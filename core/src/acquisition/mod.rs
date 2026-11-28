@@ -8,6 +8,7 @@
 mod cover;
 mod discovery;
 mod mirror;
+pub(crate) mod motw;
 mod parse;
 
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ use discovery::{SLUM_STATUS_URL, SourceDiscovery, now_unix, parse_slum};
 pub use discovery::{SourceDomainView, SourceGroup, SourceState, SourceStatus};
 pub use mirror::MirrorHealth;
 use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
+pub use motw::MotwProvider;
 pub use parse::{LibgenResult, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
 
@@ -58,6 +60,33 @@ pub struct SearchPage {
     /// Per-device health for the compiled and discovered mirrors (for
     /// diagnostics).
     pub health: Vec<MirrorHealth>,
+    /// What each selected catalogue did for this page. Empty for the
+    /// Libgen-only command; the merged catalog fills it in.
+    #[serde(default)]
+    pub sources: Vec<SourceReport>,
+}
+
+/// One catalogue's answer in a merged search page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceReport {
+    /// Stable provider id, e.g. `libgen` or `motw`.
+    pub id: String,
+    /// Human label for attribution.
+    pub label: String,
+    pub state: SourceReportState,
+    /// Rows the provider produced on this page before the client filters.
+    pub count: usize,
+    /// Calm, stable reason when `state` is `failed`.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceReportState {
+    Ok,
+    Failed,
+    Skipped,
 }
 
 /// A Libgen search client with mirror failover and a local health registry.
@@ -184,6 +213,7 @@ impl LibgenProvider {
                             filters_applied,
                             source_mirror: mirror.host.clone(),
                             health: self.health_snapshot(&candidates)?,
+                            sources: Vec::new(),
                         });
                     }
                     ParseOutcome::Empty => {
@@ -202,6 +232,7 @@ impl LibgenProvider {
                             filters_applied: false,
                             source_mirror: mirror.host.clone(),
                             health: self.health_snapshot(&candidates)?,
+                            sources: Vec::new(),
                         });
                     }
                     ParseOutcome::Challenge => {

@@ -93,6 +93,15 @@ pub enum Error {
     #[error("Libgen mirror {mirror} returned an unrecognised page")]
     MirrorFormatChanged { mirror: String },
 
+    #[error("Memory of the World answered HTTP {status}")]
+    MotwHttp { status: u16 },
+
+    #[error("Memory of the World did not answer: {message}")]
+    MotwUnavailable { message: String },
+
+    #[error("Memory of the World returned data this app cannot read: {message}")]
+    MotwFormatChanged { message: String },
+
     #[error("the download mirror failed: {message}")]
     DownloadMirrorFailed { message: String },
 
@@ -167,6 +176,9 @@ impl Error {
             Self::Offline => "offline",
             Self::AllMirrorsFailed { .. } => "all_mirrors_failed",
             Self::MirrorFormatChanged { .. } => "mirror_format_changed",
+            Self::MotwHttp { .. } => "motw_http",
+            Self::MotwUnavailable { .. } => "motw_unavailable",
+            Self::MotwFormatChanged { .. } => "motw_format_changed",
             Self::DownloadMirrorFailed { .. } => "mirror_failed",
             Self::DownloadExpiredKey => "expired_key",
             Self::DownloadTruncated => "truncated_file",
@@ -235,6 +247,15 @@ impl Error {
             }
             Self::MirrorFormatChanged { .. } => {
                 "A Libgen mirror answered, but its results could not be read."
+            }
+            Self::MotwHttp { .. } => {
+                "Memory of the World refused the search. Try again in a moment."
+            }
+            Self::MotwUnavailable { .. } => {
+                "Memory of the World did not answer. Libgen results are unaffected."
+            }
+            Self::MotwFormatChanged { .. } => {
+                "Memory of the World answered, but its results could not be read."
             }
             Self::DownloadMirrorFailed { .. } => {
                 "The download mirror refused or timed out. Try again."

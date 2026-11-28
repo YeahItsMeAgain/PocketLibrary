@@ -46,6 +46,7 @@ import {
   MOCK_DIAGNOSTICS_KEY,
   MOCK_DOWNLOAD_NAMING_KEY,
   MOCK_ENRICHMENT_KEY,
+  MOCK_MOTW_ENABLED_KEY,
   MOCK_READING_KEY,
   MOCK_SAMPLE_EPUB,
   MOCK_SAMPLE_PDF,
@@ -85,6 +86,10 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   const backupScanAdds = config.backupScanAdds
     ? [...config.backupScanAdds]
     : [];
+  let motwEnabled = readStored(
+    MOCK_MOTW_ENABLED_KEY,
+    config.motwEnabled ?? false,
+  );
   let nextBookId = Math.max(0, ...books.map((book) => book.id)) + 1;
   let nextShelfId = Math.max(0, ...shelves.map((shelf) => shelf.id)) + 1;
   let nextLabelId = Math.max(0, ...labels.map((label) => label.id)) + 1;
@@ -895,6 +900,13 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   const base: Platform = {
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
+    searchCatalog: async (query) => mockSearch(config, query, motwEnabled),
+    motwEnabled: async () => motwEnabled,
+    setMotwEnabled: async (enabled) => {
+      motwEnabled = enabled;
+      writeStored(MOCK_MOTW_ENABLED_KEY, enabled);
+      return enabled;
+    },
     resultCover: async (md5, coverUrl, size = "thumb") =>
       mockResultCover(
         config,

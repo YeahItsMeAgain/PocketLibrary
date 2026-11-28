@@ -1,0 +1,149 @@
+{
+  "_items": [
+    {
+      "abstract": "<div><p>A short abstract kept for the fixture.</p></div>",
+      "authors": [
+        "George Orwell"
+      ],
+      "baseurl": "/files/calamitousannunciation",
+      "library_url": "/files/calamitousannunciation/",
+      "cover_url": "George Orwell/Orwell on Truth (3571)/cover.jpg",
+      "formats": [
+        {
+          "format": "epub",
+          "dir_path": "George Orwell/Orwell on Truth (3571)/",
+          "file_name": "Orwell on Truth - George Orwell.epub",
+          "size": 4931799
+        }
+      ],
+      "_id": "7874cd8b-de8b-5995-a622-7c3970bd4d2c",
+      "identifiers": [
+        {
+          "scheme": "viaf_author_id",
+          "code": "95155403"
+        },
+        {
+          "scheme": "lccn",
+          "code": "lccn-n79058639"
+        },
+        {
+          "scheme": "amazon",
+          "code": "B079QJPT2K"
+        },
+        {
+          "scheme": "isbn",
+          "code": "9781328508713"
+        },
+        {
+          "scheme": "oclc-owi",
+          "code": "4417709951"
+        },
+        {
+          "scheme": "isni",
+          "code": "0000000121441305"
+        },
+        {
+          "scheme": "lc_authority_name",
+          "code": "n79058639"
+        },
+        {
+          "scheme": "google",
+          "code": "p85DDwAAQBAJ"
+        }
+      ],
+      "languages": [
+        "eng"
+      ],
+      "last_modified": "2018-10-11T20:37:22.337Z",
+      "librarian": "Calamitous Annunciation",
+      "library_uuid": "3693fec5-292d-485e-b93e-b68b1873a3e6",
+      "pubdate": "2018-04-03T05:00:00Z",
+      "publisher": "Houghton Mifflin Harcourt",
+      "series": "",
+      "tags": [
+        "Social Policy",
+        "Public Policy",
+        "Political Freedom",
+        "Propaganda",
+        "Essays",
+        "Commentary & Opinion",
+        "Political Science",
+        "Literary Collections"
+      ],
+      "title": "Orwell on Truth",
+      "title_sort": "Orwell on Truth",
+      "cover_fingerprint": "SZIkSXII"
+    },
+    {
+      "abstract": "<div><p>A short abstract kept for the fixture.</p></div>",
+      "authors": [
+        "Douglas Kerr"
+      ],
+      "baseurl": "/files/sunflower",
+      "library_url": "/files/sunflower/",
+      "cover_url": "Douglas Kerr/Orwell and Empire (4184)/cover.jpg",
+      "formats": [
+        {
+          "format": "epub",
+          "dir_path": "Douglas Kerr/Orwell and Empire (4184)/",
+          "file_name": "Orwell and Empire - Douglas Kerr.epub",
+          "size": 1034199
+        },
+        {
+          "format": "pdf",
+          "dir_path": "Douglas Kerr/Orwell and Empire (4184)/",
+          "file_name": "Orwell and Empire - Douglas Kerr.pdf",
+          "size": 1243015
+        }
+      ],
+      "_id": "b5d83bba-657e-55b9-95a1-7b3b0518a97a",
+      "identifiers": [
+        {
+          "scheme": "isbn",
+          "code": "9780192864093"
+        },
+        {
+          "scheme": "google",
+          "code": "kZ91EAAAQBAJ"
+        }
+      ],
+      "languages": [
+        "eng"
+      ],
+      "last_modified": "2026-03-23T17:51:01.064546Z",
+      "librarian": "Sunflower",
+      "library_uuid": "44ca49bd-111a-4e70-8ce8-32d1ce2fc7ec",
+      "pubdate": "2022-02-15T00:45:53Z",
+      "publisher": "Oxford University Press",
+      "series": "",
+      "tags": [
+        "Literary Criticism",
+        "General",
+        "Political Science",
+        "Colonialism & Post-Colonialism"
+      ],
+      "title": "Orwell and Empire",
+      "title_sort": "Orwell and Empire",
+      "cover_fingerprint": "Gkdu23YH"
+    }
+  ],
+  "_meta": {
+    "total": 45,
+    "page": 1,
+    "max_results": 2
+  },
+  "_links": {
+    "self": {
+      "href": "/search/titles/orwell",
+      "title": "/search/titles/orwell"
+    },
+    "next": {
+      "href": "/search/titles/orwell?offset=2&limit=2",
+      "title": "next"
+    },
+    "last": {
+      "href": "/search/titles/orwell?offset=44&limit=2",
+      "title": "last"
+    }
+  }
+}

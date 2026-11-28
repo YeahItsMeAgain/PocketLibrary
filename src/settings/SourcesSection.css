@@ -17,3 +17,50 @@
 .sources-list li::marker {
   color: #b99c6b;
 }
+
+/*
+ * The second-catalogue switch sits under the discovered-domain list. The label
+ * wraps instead of widening the card: at 320px the note is the longest text in
+ * Settings → Sources.
+ */
+
+.sources-toggle {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px dashed rgba(201, 168, 106, 0.3);
+  background: rgba(9, 5, 13, 0.45);
+  color: #e6d2ab;
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.sources-toggle input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: #c9a86a;
+}
+
+.sources-toggle-body {
+  display: block;
+  min-width: 0;
+}
+
+.sources-toggle-title {
+  display: block;
+  color: #e2c68f;
+  font-weight: 600;
+}
+
+.sources-toggle-note {
+  display: block;
+  color: #97805d;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

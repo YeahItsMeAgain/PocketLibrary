@@ -149,7 +149,7 @@ export function SearchView({
       setError(null);
       setSelected(null);
       try {
-        const next = await platform.searchLibgen(query);
+        const next = await platform.searchCatalog(query);
         setPageData(next);
         setSubmitted(query);
       } catch (rejection) {
@@ -202,6 +202,12 @@ export function SearchView({
     pageData !== null && pageData.filtersApplied
       ? Math.max(0, pageData.onPageBeforeFilters - pageData.results.length)
       : 0;
+  const failedSources =
+    pageData?.sources.filter((source) => source.state === "failed") ?? [];
+  const mergedCatalogues =
+    pageData?.sources.some(
+      (source) => source.id === "motw" && source.state === "ok",
+    ) ?? false;
   const showPager =
     pageData !== null && (pageData.page > 1 || hasNextPage);
   const clearFilters = () => {
@@ -450,8 +456,11 @@ export function SearchView({
               <h3 id="results-heading">Front desk ledger</h3>
               <p data-testid="search-counts">
                 <strong>{total}</strong>{" "}
-                {pageData.totalIsExact ? "files" : "or more files"} at Libgen ·{" "}
-                {pageData.results.length} shown on this page
+                {pageData.totalIsExact ? "files" : "or more files"}{" "}
+                {mergedCatalogues
+                  ? "across Libgen and Memory of the World"
+                  : "at Libgen"}{" "}
+                · {pageData.results.length} shown on this page
                 {hiddenByFilters > 0
                   ? ` · ${hiddenByFilters} hidden by your filters`
                   : ""}
@@ -461,6 +470,15 @@ export function SearchView({
                 {" · "}
                 answered by {pageData.sourceMirror}
               </p>
+              {failedSources.length > 0 ? (
+                <p
+                  data-testid="search-source-note"
+                  role="status"
+                >
+                  {failedSources.map((source) => source.label).join(" and ")}{" "}
+                  did not answer. Showing what the other catalogue returned.
+                </p>
+              ) : null}
             </div>
             <ul className="search-list">
               {pageData.results.map((result) => (

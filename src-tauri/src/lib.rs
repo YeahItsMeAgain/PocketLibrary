@@ -1464,6 +1464,28 @@ async fn search_libgen(
     api.search_libgen(query).await
 }
 
+/// Search every enabled catalogue. With Memory of the World off this is
+/// exactly `search_libgen`; with it on the page carries a per-source report.
+#[tauri::command]
+async fn search_catalog(
+    api: tauri::State<'_, Api>,
+    query: SearchQuery,
+) -> Result<SearchPage, ApiError> {
+    api.search_catalog(query).await
+}
+
+/// The persisted second-catalogue switch (off by default).
+#[tauri::command]
+fn motw_enabled(api: tauri::State<'_, Api>) -> Result<bool, ApiError> {
+    api.motw_enabled()
+}
+
+/// Turn Memory of the World on or off for user searches.
+#[tauri::command]
+fn set_motw_enabled(api: tauri::State<'_, Api>, enabled: bool) -> Result<bool, ApiError> {
+    api.set_motw_enabled(enabled)
+}
+
 /// Resolve one result's jacket to a data URL. The WebView never fetches a
 /// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
 #[tauri::command]
@@ -1812,6 +1834,9 @@ pub fn run() {
             updates::updates_download,
             updates::updates_install,
             search_libgen,
+            search_catalog,
+            motw_enabled,
+            set_motw_enabled,
             sources::source_status,
             sources::refresh_sources,
             result_cover,

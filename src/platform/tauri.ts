@@ -65,6 +65,9 @@ export function createTauriPlatform(call: Invoke): Platform {
   const base: Platform = {
     appInfo: () => call<AppInfo>("app_info"),
     searchLibgen: (query) => call<SearchPage>("search_libgen", { query }),
+    searchCatalog: (query) => call<SearchPage>("search_catalog", { query }),
+    motwEnabled: () => call<boolean>("motw_enabled"),
+    setMotwEnabled: (enabled) => call<boolean>("set_motw_enabled", { enabled }),
     sourceStatus: () => call<SourceStatus>("source_status"),
     refreshSources: () => call<SourceStatus>("refresh_sources"),
     resultCover: (md5, coverUrl, size = "thumb") =>
