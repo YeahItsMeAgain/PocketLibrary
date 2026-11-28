@@ -578,17 +578,29 @@ export function useShelfDrag({
     };
     const onMove = (next: PointerEvent) => handlePointerMove(next);
     const onUp = (next: PointerEvent) => handlePointerUp(next);
+    // `touch-action: none` is added with the lift class, but the browser fixes
+    // the gesture's touch-action when the finger goes down. A directly
+    // downward drag therefore starts a page scroll, the browser fires
+    // pointercancel, and the drop is read as a cancelled drag (the book
+    // returns). A non-passive touchmove listener registered before the first
+    // move lets the lift cancel that scroll; before the lift it cancels
+    // nothing, so a normal swipe still scrolls the wall.
+    const onTouchMove = (next: TouchEvent) => {
+      if (gesture.lifted && next.cancelable) next.preventDefault();
+    };
     const onContext = (next: Event) => {
       if (gesture.lifted) next.preventDefault();
     };
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("contextmenu", onContext);
     gesture.cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("contextmenu", onContext);
     };
     gesture.timer = window.setTimeout(() => {

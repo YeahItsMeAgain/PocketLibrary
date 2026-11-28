@@ -77,8 +77,8 @@ describe("planTitle", () => {
   });
 
   test("a genuinely short title stays short even with fillRun", () => {
-    // 8 chars = 47.2px, under half the 120px box.
-    const plan = planTitle("x".repeat(8), { ...box, fillRun: true }, measure);
+    // 6 chars = 35.4px, under the 36% short threshold of the 120px box.
+    const plan = planTitle("x".repeat(6), { ...box, fillRun: true }, measure);
     assert.equal(plan.short, true);
     assert.equal(plan.tracking, TITLE.shortTracking);
   });

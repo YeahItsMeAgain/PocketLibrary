@@ -370,6 +370,13 @@
     0 0 4px rgba(0, 0, 0, 0.5);
 }
 
+/* Cloth and Typography centre the title and author as one block. If the title
+   grows to absorb the free run, a short title pins to the head and the pair
+   drifts below centre; let it take its natural size and shrink if it must. */
+.spine:not([data-style="art"]) .st {
+  flex: 0 1 auto;
+}
+
 /* A short run is not tracked out to fill the box. Art centres it, as the
    Studio canvas does; Cloth and Typography start it at the head so the title
    and author still read as one centred block. RTL runs stay centred rather
