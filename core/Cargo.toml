@@ -34,3 +34,10 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 [dev-dependencies]
 tempfile = "3"
 pocketlibrary-spine = { path = "../spine" }
+
+# Day-to-day builds do not need full DWARF. Each integration test binary links
+# the whole graph with debuginfo, which is where gigabytes and minutes go; file
+# and line tables keep backtraces readable without paying for variables. The
+# release profile is untouched.
+[profile.dev]
+debug = "line-tables-only"

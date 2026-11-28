@@ -22,6 +22,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# Three groups run at once, so give each Cargo invocation a share of the cores.
+# At full width the groups oversubscribe the host: one group alone peaks above
+# 8 GiB, and three of them put a 6-core/24 GiB box at load 32. The share is a
+# default; CARGO_BUILD_JOBS and PLAYWRIGHT_WORKERS still override it.
+CORES="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+CARGO_SHARE=$((CORES / 3))
+[ "$CARGO_SHARE" -lt 1 ] && CARGO_SHARE=1
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$CARGO_SHARE}"
+PLAYWRIGHT_SHARE=$((CORES / 2))
+[ "$PLAYWRIGHT_SHARE" -lt 1 ] && PLAYWRIGHT_SHARE=1
+[ "$PLAYWRIGHT_SHARE" -gt 4 ] && PLAYWRIGHT_SHARE=4
+PLAYWRIGHT_WORKERS="${PLAYWRIGHT_WORKERS:-$PLAYWRIGHT_SHARE}"
+
 MODE="${1:-fast}"
 case "$MODE" in
   fast | full | android) ;;
@@ -54,9 +67,9 @@ else
 fi
 
 # Debug builds keep line tables (test backtraces still name file:line) but drop
-# full DWARF, which is most of target/debug. debug_assertions and overflow
-# checks are untouched: the tests run exactly as before.
-export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
+# full DWARF, which is most of target/debug. The default lives in each crate's
+# [profile.dev] so a bare `cargo test`/`cargo build` gets it too; set
+# CARGO_PROFILE_DEV_DEBUG to override for one run.
 
 host_cargo() {
   local crate="$1"
@@ -110,7 +123,9 @@ run_stage() {
 }
 
 # Playwright's config starts both the dev server and the production-preview
-# server. The subset runs in parallel; set PLAYWRIGHT_WORKERS to override.
+# server. The subset runs in parallel at half the cores (set PLAYWRIGHT_WORKERS
+# to override); four workers on a box already running three Cargo builds is what
+# made the reader specs time-sensitive.
 PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/smoke.spec.ts
   tests/e2e/spine-queue.spec.ts
@@ -125,7 +140,7 @@ PLAYWRIGHT_FAST_SPECS=(
 )
 
 playwright_fast() {
-  npx playwright test --workers="${PLAYWRIGHT_WORKERS:-4}" "${PLAYWRIGHT_FAST_SPECS[@]}"
+  npx playwright test --workers="$PLAYWRIGHT_WORKERS" "${PLAYWRIGHT_FAST_SPECS[@]}"
 }
 
 playwright_full() {
