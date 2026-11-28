@@ -26,9 +26,9 @@
 //! ```
 //!
 //! Modules mirror the proven v8 prototype: `detect` (PP-OCRv3 DBNet), `mask`
-//! (per-box CIELAB + line colour), `fill` (flat ring + MI-GAN), `crop`
-//! (spine-aspect scan), `qa` (residual OCR + structure at 52 x 236) and
-//! `fallback` (type-on-cloth).
+//! (multi-scale probability union), `fill` (flat ring + MI-GAN), `crop`
+//! (spine-aspect scan), `qa` (residual OCR + final 52 x 236 strip gate) and
+//! `fallback` (type-on-cloth, reserved for unreadable input).
 
 pub mod crop;
 pub mod detect;

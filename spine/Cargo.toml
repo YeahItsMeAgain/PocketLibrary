@@ -2,7 +2,7 @@
 name = "pocketlibrary-spine"
 version = "0.1.0"
 edition = "2021"
-description = "On-device cover-to-spine pipeline for PocketLibrary (DBNet + CIELAB mask + crop/MI-GAN + 52x236 QA)"
+description = "On-device cover-to-spine pipeline for PocketLibrary (multi-scale DBNet mask + window MI-GAN + 52x236 QA)"
 license = "Apache-2.0"
 
 [lib]

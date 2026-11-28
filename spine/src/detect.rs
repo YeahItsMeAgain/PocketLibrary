@@ -121,9 +121,22 @@ impl Detector {
         let (rw, rh) = resized.dimensions();
         let (prob, pw, ph) = self.run_map(&resized)?;
         let secs = t0.elapsed().as_secs_f64();
-        let _ = (rw, rh);
         debug_assert_eq!((pw, ph), (rw as usize, rh as usize));
+        Ok((self.boxes_from_map(&prob, pw, ph, img.dimensions()), secs))
+    }
 
+    /// Turn a probability map into boxes in source-image coordinates.
+    ///
+    /// `detect` is just preprocess + inference + this. The mask pass keeps the
+    /// 960 map it already computed and calls this directly, so the pipeline
+    /// does not pay for a fifth detector inference just to report boxes.
+    pub fn boxes_from_map(
+        &self,
+        prob: &[f32],
+        pw: usize,
+        ph: usize,
+        src: (u32, u32),
+    ) -> Vec<TextBox> {
         // binarise + 2x2 dilation (PaddleOCR `use_dilation`)
         let mut bin = vec![0u8; pw * ph];
         for i in 0..pw * ph {
@@ -152,7 +165,7 @@ impl Detector {
 
         let (labels, comps) = ops::connected_components(&bin, pw, ph);
         let mut boxes: Vec<TextBox> = Vec::new();
-        let (src_w, src_h) = img.dimensions();
+        let (src_w, src_h) = src;
         for c in comps.iter().take(self.max_candidates) {
             let cw = (c.x1 - c.x0 + 1) as f32;
             let ch = (c.y1 - c.y0 + 1) as f32;
@@ -221,7 +234,7 @@ impl Detector {
                         .unwrap_or(std::cmp::Ordering::Equal),
                 )
         });
-        Ok((boxes, secs))
+        boxes
     }
 }
 

@@ -161,6 +161,127 @@ fn assert_contract_files(dir: &Path) {
     let qa: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("qa.json")).unwrap()).unwrap();
     assert!(qa["decision"]["verdict"].is_string());
+
+    // The final-strip gate is part of the contract: every route records the
+    // 52x236 probability/OCR measurement and how many repair attempts it took.
+    assert!(
+        run["final"]["strip_text"].is_object(),
+        "run.json must record final.strip_text"
+    );
+    assert!(
+        run["final"]["strip_text"]["mean_prob"].is_number()
+            && run["final"]["strip_text"]["over_18_pct"].is_number(),
+        "strip_text must carry mean_prob and over_18_pct"
+    );
+    assert!(
+        run["final"]["attempts"].is_u64(),
+        "run.json must record final.attempts"
+    );
+    assert!(
+        matches!(
+            run["final"]["strip"].as_str(),
+            Some("text-free-crop" | "repaired-window" | "flat-ground")
+        ),
+        "final.strip must name the strip source: {}",
+        run["final"]["strip"]
+    );
+}
+
+/// A synthetic, legally safe jacket whose display words are baked into the
+/// cover. It reproduces the failure this pipeline fixes without committing a
+/// copyrighted jacket: the title spans every spine-aspect column, so there is
+/// no text-free crop, and the old whole-cover inpaint reconstructed ~90% of the
+/// cover.
+fn synthetic_display_cover() -> RgbImage {
+    let (w, h) = (600u32, 900u32);
+    let mut img = RgbImage::new(w, h);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        // A bold two-colour ground, so the window has real structure to keep
+        // and the flat-fill ring is not mistaken for a uniform field.
+        *p = if ((x / 24) + (y / 24)) % 2 == 0 {
+            image::Rgb([14, 38, 56])
+        } else {
+            image::Rgb([154, 122, 70])
+        };
+    }
+    for (text, y, scale) in [
+        ("POCKET", 110u32, 16u32),
+        ("LIBRARY", 330, 14),
+        ("SECRETS", 560, 14),
+    ] {
+        let advance = 6 * scale;
+        let tw = (text.chars().count() as u32 * advance).saturating_sub(scale);
+        let x0 = (w - tw) / 2;
+        let mut x = x0 as i32;
+        for ch in text.chars() {
+            for (gy, row) in glyph(ch).iter().enumerate() {
+                for (gx, v) in row.chars().enumerate() {
+                    if v != '1' {
+                        continue;
+                    }
+                    for yy in 0..scale {
+                        for xx in 0..scale {
+                            let px = x + (gx as u32 * scale + xx) as i32;
+                            let py = y as i32 + (gy as u32 * scale + yy) as i32;
+                            if px >= 0 && py >= 0 && (px as u32) < w && (py as u32) < h {
+                                img.put_pixel(px as u32, py as u32, image::Rgb([238, 226, 198]));
+                            }
+                        }
+                    }
+                }
+            }
+            x += advance as i32;
+        }
+    }
+    img
+}
+
+/// A 5x7 bitmap alphabet, enough to draw the synthetic display title.
+fn glyph(ch: char) -> [&'static str; 7] {
+    match ch {
+        'P' => [
+            "11110", "10001", "10001", "11110", "10000", "10000", "10000",
+        ],
+        'O' => [
+            "01110", "10001", "10001", "10001", "10001", "10001", "01110",
+        ],
+        'C' => [
+            "01111", "10000", "10000", "10000", "10000", "10000", "01111",
+        ],
+        'K' => [
+            "10001", "10010", "10100", "11000", "10100", "10010", "10001",
+        ],
+        'E' => [
+            "11111", "10000", "10000", "11110", "10000", "10000", "11111",
+        ],
+        'T' => [
+            "11111", "00100", "00100", "00100", "00100", "00100", "00100",
+        ],
+        'L' => [
+            "10000", "10000", "10000", "10000", "10000", "10000", "11111",
+        ],
+        'I' => [
+            "11111", "00100", "00100", "00100", "00100", "00100", "11111",
+        ],
+        'B' => [
+            "11110", "10001", "10001", "11110", "10001", "10001", "11110",
+        ],
+        'R' => [
+            "11110", "10001", "10001", "11110", "10100", "10010", "10001",
+        ],
+        'A' => [
+            "01110", "10001", "10001", "11111", "10001", "10001", "10001",
+        ],
+        'Y' => [
+            "10001", "10001", "01010", "00100", "00100", "00100", "00100",
+        ],
+        'S' => [
+            "01111", "10000", "10000", "01110", "00001", "00001", "11110",
+        ],
+        _ => [
+            "00000", "00000", "00000", "00000", "00000", "00000", "00000",
+        ],
+    }
 }
 
 #[test]
@@ -365,8 +486,59 @@ fn inpaint_route_end_to_end_uses_migan() {
         "MI-GAN did not run: {:?}",
         report.timings
     );
-    assert_eq!(report.verdict, Verdict::Review);
+    // The window repair clears the readable text, so this is no longer a
+    // review just because the old whole-cover pass rebuilt most of the jacket.
+    assert_eq!(report.verdict, Verdict::Pass);
+    assert_eq!(report.run["final"]["strip"], "repaired-window");
     assert_contract_files(out.path());
+}
+
+#[test]
+fn baked_in_display_type_is_removed_inside_the_painted_window() {
+    let Some(engine) = host_engine(true) else {
+        return;
+    };
+    let out = TempDir::new("display-type");
+    let source_dir = out.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    let cover = source_dir.join("cover.png");
+    synthetic_display_cover().save(&cover).expect("write cover");
+    let generated = out.path().join("out");
+    let report = engine
+        .generate(
+            &book(cover, "Pocket Library of Secrets", "Test Author", 320),
+            &generated,
+        )
+        .expect("display-type route");
+
+    assert_eq!(report.route, Route::Inpaint, "{:?}", report.run["route"]);
+    assert_ne!(report.verdict, Verdict::Fallback);
+    let final_ = &report.run["final"];
+    assert_eq!(final_["strip"], "repaired-window");
+    assert_eq!(
+        final_["strip_text"]["text_like"], false,
+        "the final 52x236 strip must not read as text: {}",
+        final_["strip_text"]
+    );
+    // The old whole-cover inpaint reconstructed ~69-91% of this cover; the
+    // local window repair has to stay near the title's own footprint.
+    assert!(
+        report.mask_pct < 50.0,
+        "removal must stay local, mask {}%",
+        report.mask_pct
+    );
+    let window = final_["mask_coverage_in_crop_pct"]
+        .as_f64()
+        .expect("window coverage");
+    assert!(
+        window < 60.0,
+        "the repaired window must not be a whole-cover rebuild, got {window}%"
+    );
+    assert!(
+        final_["attempts"].as_u64().unwrap_or(0) >= 1,
+        "the repaired-window route must record its attempts"
+    );
+    assert_contract_files(&generated);
 }
 
 #[test]

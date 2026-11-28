@@ -6,7 +6,17 @@ network, no API key.
 This crate is the production port of the proven
 `.scratch/spine-cover-art-prototype/v8-app` pipeline. The crop route is
 behaviourally identical; the inpaint route replaces LaMa with the 28 MB MI-GAN
-model. LaMa and rec INT8 are deliberately not shipped.
+model and removes text only inside the window the shelf paints. LaMa and rec
+INT8 are deliberately not shipped.
+
+The removal mask is the union of DBNet's own probability maps at 320, 480, 640
+and 960, thresholded at the detector's 0.18 and grown to word line boxes. It
+replaced the per-box CIELAB/line-colour mask, which on a display title could
+cover a whole 24%-of-cover rectangle and leave the art between words unusable.
+The final 52 × 236 strip is gated by DBNet probability plus PP-OCR; a failed
+window is reviewed, never switched to Cloth. A jacket that is essentially all
+lettering becomes a clean flat ground sampled from its own dominant colour
+instead of an MI-GAN blob.
 
 ## Public API
 
@@ -36,7 +46,7 @@ let report: SpineReport = engine.generate(
 | File | Content |
 |---|---|
 | `source.jpg` | working copy of the cover |
-| `art.jpg` | text-free art (crop route: the working cover; inpaint: flat-fill + MI-GAN) |
+| `art.jpg` | text-free art (crop route: the working cover; inpaint: the repaired window pasted back into the cover; all-type: a flat ground) |
 | `spine-2x.jpg` | 104 × 472 (the 52 × 236 spine at 2×) |
 | `fallback-spine.jpg` | 52 × 236 type-on-cloth fallback |
 | `mask.png` | full-resolution text mask |
@@ -52,7 +62,12 @@ let report: SpineReport = engine.generate(
 - `run` / `qa`: the exact JSON payloads written to disk
 
 `run.json` keeps the prototype's long route spelling (`text-free crop`,
-`inpaint`, `fallback`); the public enum uses the contract spelling.
+`inpaint`, `fallback`); the public enum uses the contract spelling. Its
+`final` block also records what the strip is (`text-free-crop`,
+`repaired-window` or `flat-ground`), the repair attempt count, and the final
+52 × 236 gate (`strip_text.mean_prob`, `strip_text.over_18_pct`, OCR hits and
+`text_like`). `flat_ground` carries the sampled colour and the three all-type
+thresholds when that rule fired.
 
 ## MI-GAN
 
@@ -74,9 +89,12 @@ ORT_DYLIB_PATH=/path/to/libonnxruntime.so cargo test
 
 The pure tests always run. The crop and inpaint route tests load the real
 models when the repo's `.scratch` evidence tree is present, and skip cleanly
-otherwise. They assert the seven-file contract, `final.crop_box_work`, the
-spine/fallback dimensions, `crop` + `pass` for the Hound cover, and
-`inpaint` + `review` with a non-zero MI-GAN timing for Rock Paper Scissors.
+otherwise. They assert the seven-file contract, `final.crop_box_work`,
+`final.strip`, `final.strip_text` and `final.attempts`, the spine/fallback
+dimensions, `crop` + `pass` for the Hound cover, and `inpaint` + `pass` with a
+non-zero MI-GAN timing for Rock Paper Scissors. A generated synthetic jacket
+with baked-in display type asserts that removal stays inside the painted window
+(the regression that the old whole-cover pass failed).
 
 Host harness:
 
@@ -98,11 +116,11 @@ src/
   engine.rs     Engine, Models, BookInput, SpineReport, seven-file writer
   detect.rs     PP-OCRv3 DBNet (det.onnx)
   ocr.rs        PP-OCRv3 recogniser (rec.onnx) for residual-text QA
-  mask.rs       per-box CIELAB segmentation + line colour + dilation
+  mask.rs       multi-scale DBNet probability union + line boxes
   fill.rs       flat-ring median + MI-GAN / substitute
   migan.rs      MI-GAN session, hash check, 512 × 512 letterbox
   crop.rs       spine-aspect integral-image scan + text-free picker
-  qa.rs         residual OCR, seam/ΔE/structure, pass|review|fallback
+  qa.rs         final-strip gate, seam/ΔE/structure, flat-ground rule
   fallback.rs   type-on-cloth spine (embedded DejaVu Serif)
   ops.rs        Lab/HSV, morphology, components, integral, edges
   ort_env.rs    one process-global ONNX Runtime environment

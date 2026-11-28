@@ -2,8 +2,11 @@
 //! seven files per book.
 //!
 //! The crop route is behaviourally identical to the proven v8 prototype. The
-//! inpaint route uses MI-GAN when `Models::migan` is present and falls back to
-//! the prototype's flat-ring fill when it is not.
+//! inpaint route removes text only inside the spine-aspect window the shelf
+//! will paint, using MI-GAN when `Models::migan` is present and the flat-ring
+//! fill when it is not. An all-lettering jacket becomes a clean flat ground
+//! sampled from its own dominant colour instead of a hallucinated blob. Cloth
+//! is reserved for unreadable or broken input, never a QA retry outcome.
 
 use anyhow::{Context, Result};
 use image::{imageops::FilterType, GrayImage, RgbImage};
@@ -16,7 +19,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use crate::crop::{self, SPINE_H, SPINE_W};
 use crate::detect::Detector;
 use crate::fallback;
-use crate::fill::{self, InpaintResult};
+use crate::fill;
 use crate::mask;
 use crate::migan::Migan;
 use crate::ocr::Ocr;
@@ -219,7 +222,11 @@ impl Inner {
         // --- detection + mask ------------------------------------------------
         progress(Stage::Art);
         let t0 = Instant::now();
-        let (mask_full, boxes, det_s) = mask::build_mask(&mut self.det, &src)?;
+        let mask_res = mask::build_mask_multiscale(&mut self.det, &src)?;
+        let mask_full = mask_res.mask;
+        let boxes = mask_res.boxes;
+        let mask_scales = mask_res.scales;
+        let det_s = mask_res.secs;
         let mask_s = t0.elapsed().as_secs_f64();
 
         let det_text = self.ocr.texts(&src, 0.5)?;
@@ -227,10 +234,10 @@ impl Inner {
         let (src_work, work_mask, (ww, wh), scale) =
             fill::prepare_work(&src, &mask_full, MAX_SIDE)?;
 
-        // --- text-free crop search (before any inpainting) -------------------
+        // --- fast path: a text-free crop on the untouched cover --------------
         let t0 = Instant::now();
         let (crop_opt, crop_checks) =
-            crop::pick_text_free_crop(&src_work, &work_mask, &mut self.ocr, 5)?;
+            crop::pick_text_free_crop(&src_work, &work_mask, &mut self.ocr, 6)?;
         let crop_s = t0.elapsed().as_secs_f64();
 
         let qa_start = Instant::now();
@@ -258,128 +265,246 @@ impl Inner {
                 reasons: vec!["no zero-coverage crop candidate".into()],
             },
         };
+        let crop_strip = crop_img
+            .as_ref()
+            .map(|ci| ops::resize_rgb(ci, SPINE_W, SPINE_H, FilterType::Lanczos3));
+        let crop_strip_text = match &crop_strip {
+            Some(s) => Some(qa::strip_text_metrics(&mut self.det, &mut self.ocr, s)?),
+            None => None,
+        };
+        let crop_ok = crop_opt.is_some()
+            && crop_dec.verdict != "fallback"
+            && crop_strip_text
+                .as_ref()
+                .map(|t| !t.text_like)
+                .unwrap_or(false);
 
-        // --- inpaint route (only reached when the crop does not pass) --------
+        // --- repaired crop: remove text only where the spine will show it ----
+        // Full-cover MI-GAN over a 60% display-title mask hallucinates the
+        // jacket (it invents a figure where the crane was). The shelf only
+        // paints 52 x 236, so the honest repair is the chosen window: keep the
+        // cover art everywhere else, and inpaint the glyphs inside the strip
+        // with the strip's own neighbouring texture as context.
         let mut art = src_work.clone();
+        let chosen_mask = mask_full.clone();
+        let cover_mask_pct = pct(chosen_mask.as_raw());
         let mut flat_s = 0.0f64;
         let mut migan_s = 0.0f64;
-        let mut flat_pct = 0.0f32;
         let mut migan_available = false;
-        let mut art_metrics_opt = None;
-        let mut art_dec_opt = None;
-        let mut visual_opt = None;
-        let mut art_crop_img_opt = None;
+        let mut art_metrics_opt: Option<qa::QaMetrics> = None;
+        let mut art_dec_opt: Option<qa::Decision> = None;
+        let mut repaired_opt: Option<RepairedCrop> = None;
 
-        if crop_dec.verdict != "pass" {
+        if !crop_ok {
             progress(Stage::Text);
-            let InpaintResult {
-                art: filled_art,
-                flat_s: fs,
-                migan_s: ms,
-                flat_pct: fp,
-                migan_available: ma,
-                ..
-            } = fill::inpaint(&src, &mask_full, MAX_SIDE, self.migan.as_mut())?;
-            art = filled_art;
-            flat_s = fs;
-            migan_s = ms;
-            flat_pct = fp;
-            migan_available = ma;
+            let mut candidates: Vec<crop::CropCand> =
+                crop::find_crops(&src_work, Some(&work_mask), 0.55);
+            let mut shortlist: Vec<crop::CropCand> = candidates
+                .iter()
+                .filter(|c| c.coverage <= 0.65)
+                .take(2)
+                .cloned()
+                .collect();
+            if shortlist.is_empty() {
+                // Fully typographic jacket (e.g. the US red Ready Player One):
+                // every window is mostly letters. Try the best window; the
+                // all-type rule below will turn it into a clean ground if there
+                // is no art behind the words.
+                shortlist = candidates.drain(..).take(1).collect();
+            }
+            let mut best: Option<RepairedCrop> = None;
+            let mut best_score = f32::MAX;
+            for cand in shortlist {
+                let raw = crop::crop_box(&src_work, cand.box_);
+                let local_mask = crop_gray(&work_mask, cand.box_);
+                // All-lettering jacket: the window has no art to preserve, so
+                // MI-GAN would only invent a blob. Build the strip from the
+                // jacket's own dominant ground colour instead.
+                if let Some(ground) = qa::flat_ground(&raw, &local_mask, cover_mask_pct) {
+                    let cleaned =
+                        RgbImage::from_pixel(cand.box_[2], cand.box_[3], image::Rgb(ground.rgb));
+                    let strip = ops::resize_rgb(&cleaned, SPINE_W, SPINE_H, FilterType::Lanczos3);
+                    let strip_text = qa::strip_text_metrics(&mut self.det, &mut self.ocr, &strip)?;
+                    best = Some(RepairedCrop {
+                        cand,
+                        cleaned,
+                        strip,
+                        strip_text,
+                        attempts: 0,
+                        flat_s: 0.0,
+                        migan_s: 0.0,
+                        flat_pct: 0.0,
+                        migan_available: false,
+                        ground: Some(ground),
+                    });
+                    break;
+                }
+                let rep = if cand.coverage < 0.02 {
+                    // Less than 2% of the window touches the text mask: the
+                    // strip is already art, and running MI-GAN over it would
+                    // only blur the window for a handful of pixels.
+                    let cleaned = raw;
+                    let strip = ops::resize_rgb(&cleaned, SPINE_W, SPINE_H, FilterType::Lanczos3);
+                    let strip_text = qa::strip_text_metrics(&mut self.det, &mut self.ocr, &strip)?;
+                    RepairedCrop {
+                        cand,
+                        cleaned,
+                        strip,
+                        strip_text,
+                        attempts: 0,
+                        flat_s: 0.0,
+                        migan_s: 0.0,
+                        flat_pct: 0.0,
+                        migan_available: false,
+                        ground: None,
+                    }
+                } else {
+                    repair_crop(
+                        &src_work,
+                        &work_mask,
+                        cand,
+                        &mut self.det,
+                        &mut self.ocr,
+                        self.migan.as_mut(),
+                    )?
+                };
+                flat_s += rep.flat_s;
+                migan_s += rep.migan_s;
+                migan_available = rep.migan_available;
+                let stats = qa::image_stats(&rep.strip);
+                let usable = stats.luma_std >= 10.0 && stats.edge_density >= 0.006;
+                let score = if rep.strip_text.text_like { 100.0 } else { 0.0 }
+                    + rep.strip_text.over_18_pct
+                    + rep.strip_text.mean_prob * 100.0
+                    + rep.cand.coverage * 10.0;
+                let clean = !rep.strip_text.text_like && usable;
+                if clean || score < best_score {
+                    best_score = score;
+                    best = Some(rep);
+                }
+                if clean {
+                    break;
+                }
+            }
+            let Some(rep) = best else {
+                anyhow::bail!("no spine-aspect crop candidate for the cleaned art");
+            };
+            art = src_work.clone();
+            image::imageops::replace(
+                &mut art,
+                &rep.cleaned,
+                rep.cand.box_[0] as i64,
+                rep.cand.box_[1] as i64,
+            );
 
-            let visual = crop::best_visual_crop(&art, None);
-            let art_crop = crop::crop_box(&art, visual.box_);
+            let [cx, cy, cw, ch] = rep.cand.box_;
+            let raw_crop = crop::crop_box(&src_work, rep.cand.box_);
+            let crop_mask = crop_gray(&work_mask, [cx, cy, cw, ch]);
             let mut m = qa::qa_report(
-                &src_work,
-                &art,
-                &work_mask,
-                &art_crop,
-                visual.box_,
+                &raw_crop,
+                &rep.cleaned,
+                &crop_mask,
+                &rep.cleaned,
+                [0, 0, cw, ch],
                 &mut self.ocr,
                 false,
             )?;
-            m.score = visual.score;
-            art_dec_opt = Some(qa::decide("inpaint", &m));
+            // Keep the full-cover coverage for the queue's reconstruction
+            // diagnostic; the crop-local value is what the seam/flat metrics
+            // were measured against.
+            m.mask_coverage_pct = cover_mask_pct;
+            m.crop_mask_coverage_pct = rep.cand.coverage * 100.0;
+            m.score = rep.cand.score;
+            let mut dec = match &rep.ground {
+                Some(ground) => qa::Decision {
+                    verdict: "review".into(),
+                    reasons: vec![format!(
+                        "jacket is essentially all lettering ({:.1}% masked, {:.1}% of the window); the spine is a clean {} ground sampled from the jacket, not a reconstruction",
+                        ground.cover_mask_pct, ground.window_mask_pct, ground.colour
+                    )],
+                },
+                None => qa::decide("inpaint", &m),
+            };
+            let usable_art = m.spine.luma_std >= 10.0 && m.spine.edge_density >= 0.006;
+            if dec.verdict == "fallback" && usable_art {
+                // The cleaned window kept its art; the cloth face stays
+                // reserved for unreadable or broken input.
+                dec.verdict = "review".into();
+                dec.reasons.push(
+                    "cleaned window kept after bounded mask retries (no cloth fallback)".into(),
+                );
+            }
+            if rep.attempts > 1 {
+                dec.reasons.push(format!(
+                    "text mask strengthened across {} attempts",
+                    rep.attempts
+                ));
+            }
+            if rep.strip_text.text_like && usable_art && rep.ground.is_none() {
+                // The bounded retries did not completely clear the strip. Keep
+                // the cleaned art, but do not claim it passed.
+                dec.verdict = "review".into();
+                dec.reasons.push(format!(
+                    "final strip still measures text-like ({:.2}% above 0.18, mean {:.3})",
+                    rep.strip_text.over_18_pct, rep.strip_text.mean_prob
+                ));
+            }
             art_metrics_opt = Some(m);
-            visual_opt = Some(visual);
-            art_crop_img_opt = Some(art_crop);
+            art_dec_opt = Some(dec);
+            repaired_opt = Some(rep);
         }
         let qa_s = qa_start.elapsed().as_secs_f64();
 
         progress(Stage::Check);
-        // --- choose the route exactly as v8 does -----------------------------
-        let rank = |v: &str| match v {
-            "pass" => 2,
-            "review" => 1,
-            _ => 0,
+        let chosen = if crop_ok {
+            Chosen {
+                route: "text-free crop",
+                metrics: crop_metrics.clone().unwrap(),
+                dec: crop_dec.clone(),
+                crop: crop_img.clone().unwrap(),
+                box_: crop_opt.as_ref().unwrap().box_,
+                strip_text: crop_strip_text.clone(),
+                attempts: 0,
+                flat_pct: 0.0,
+                visual: None,
+                ground: None,
+            }
+        } else {
+            let rep = repaired_opt
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("repaired path must produce a crop"))?;
+            let metrics = art_metrics_opt
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("inpaint path must produce art metrics"))?;
+            let dec = art_dec_opt
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("inpaint path must decide"))?;
+            let box_ = rep.cand.box_;
+            let visual = rep.cand.clone();
+            let attempts = rep.attempts;
+            let flat_pct = rep.flat_pct;
+            let ground = rep.ground;
+            Chosen {
+                route: "inpaint",
+                metrics,
+                dec,
+                crop: rep.cleaned,
+                box_,
+                strip_text: Some(rep.strip_text),
+                attempts,
+                flat_pct,
+                visual: Some(visual),
+                ground,
+            }
         };
-        let (v8_route, chosen_metrics, chosen_dec, chosen_crop, chosen_box) =
-            if crop_dec.verdict == "pass" {
-                (
-                    "text-free crop",
-                    crop_metrics.clone().unwrap(),
-                    crop_dec.clone(),
-                    crop_img.clone().unwrap(),
-                    crop_opt.as_ref().unwrap().box_,
-                )
-            } else if let (Some(am), Some(ad), Some(vis), Some(aci)) = (
-                art_metrics_opt.clone(),
-                art_dec_opt.clone(),
-                visual_opt.clone(),
-                art_crop_img_opt.clone(),
-            ) {
-                if let Some(cm) = &crop_metrics {
-                    if rank(&crop_dec.verdict) > rank(&ad.verdict) {
-                        (
-                            "text-free crop",
-                            cm.clone(),
-                            crop_dec.clone(),
-                            crop_img.clone().unwrap(),
-                            crop_opt.as_ref().unwrap().box_,
-                        )
-                    } else if rank(&ad.verdict) > 0 {
-                        ("inpaint", am, ad, aci, vis.box_)
-                    } else if rank(&crop_dec.verdict) > 0 {
-                        (
-                            "text-free crop",
-                            cm.clone(),
-                            crop_dec.clone(),
-                            crop_img.clone().unwrap(),
-                            crop_opt.as_ref().unwrap().box_,
-                        )
-                    } else {
-                        (
-                            "fallback",
-                            am,
-                            qa::Decision {
-                                verdict: "fallback".into(),
-                                reasons: ad.reasons.clone(),
-                            },
-                            aci,
-                            vis.box_,
-                        )
-                    }
-                } else if rank(&ad.verdict) > 0 {
-                    ("inpaint", am, ad, aci, vis.box_)
-                } else {
-                    (
-                        "fallback",
-                        am,
-                        qa::Decision {
-                            verdict: "fallback".into(),
-                            reasons: ad.reasons.clone(),
-                        },
-                        aci,
-                        vis.box_,
-                    )
-                }
-            } else {
-                unreachable!("inpaint path must produce art metrics")
-            };
 
-        let route = Route::from_v8(v8_route);
-        let verdict = Verdict::from_v8(&chosen_dec.verdict);
+        let flat_pct_report = chosen.flat_pct;
+        let visual_opt = chosen.visual.clone();
 
-        let spine = ops::resize_rgb(&chosen_crop, SPINE_W, SPINE_H, FilterType::Lanczos3);
+        let route = Route::from_v8(chosen.route);
+        let verdict = Verdict::from_v8(&chosen.dec.verdict);
+
+        let spine = ops::resize_rgb(&chosen.crop, SPINE_W, SPINE_H, FilterType::Lanczos3);
         let spine2 = ops::resize_rgb(&spine, SPINE_W * 2, SPINE_H * 2, FilterType::Nearest);
         let fallback = fallback::fallback_spine(&input.title, &input.author);
 
@@ -388,7 +513,7 @@ impl Inner {
         save_jpg(&out_dir.join("art.jpg"), &art, 92)?;
         save_jpg(&out_dir.join("spine-2x.jpg"), &spine2, 92)?;
         save_jpg(&out_dir.join("fallback-spine.jpg"), &fallback, 92)?;
-        save_png(&out_dir.join("mask.png"), &mask_full)?;
+        save_png(&out_dir.join("mask.png"), &chosen_mask)?;
 
         let total_s = t_all.elapsed().as_secs_f64();
         let timings = Timings {
@@ -401,13 +526,22 @@ impl Inner {
             total: round2(total_s),
         };
 
-        let text_remover = if migan_available {
+        let text_remover = if chosen.ground.is_some() {
+            "flat ground sampled from the jacket (all-lettering sleeve; no inpaint)"
+        } else if migan_available {
             "MI-GAN migan_pipeline_v2.onnx + flat-ring fill"
         } else if self.migan.is_some() {
             // The crop route passed, so MI-GAN was never needed.
             "MI-GAN ready (crop route; no fill needed)"
         } else {
             "flat-ring fill + local substitute (MI-GAN not configured)"
+        };
+        let strip_kind = if chosen.ground.is_some() {
+            "flat-ground"
+        } else if chosen.route == "text-free crop" {
+            "text-free-crop"
+        } else {
+            "repaired-window"
         };
 
         let report = json!({
@@ -420,9 +554,9 @@ impl Inner {
                 "cover": input.cover.display().to_string(),
             },
             "generated_epoch": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
-            "route": v8_route,
-            "verdict": chosen_dec.verdict,
-            "decision_reasons": chosen_dec.reasons,
+            "route": chosen.route,
+            "verdict": chosen.dec.verdict,
+            "decision_reasons": chosen.dec.reasons,
             "manual_intervention": 0,
             "model": {
                 "text_detector": "PP-OCRv3 DBNet (det.onnx, ONNX Runtime)",
@@ -444,10 +578,11 @@ impl Inner {
             "source": { "width": src_w, "height": src_h },
             "working": { "width": ww, "height": wh, "scale": round2(scale) },
             "mask": {
-                "coverage_pct": round2(pct(mask_full.as_raw())),
-                "components": count_components(&mask_full),
+                "coverage_pct": round2(pct(chosen_mask.as_raw())),
+                "components": count_components(&chosen_mask),
                 "detection_boxes": boxes.len(),
-                "flat_fill_pct": round2(flat_pct),
+                "detection_scales": mask_scales,
+                "flat_fill_pct": round2(flat_pct_report),
             },
             "detected_text": det_text,
             "crop_options": {
@@ -456,27 +591,32 @@ impl Inner {
                 "inpaint_visual": visual_opt,
             },
             "qa": {
-                "chosen": chosen_metrics,
+                "chosen": chosen.metrics,
                 "text_free": crop_metrics,
                 "inpaint": art_metrics_opt,
             },
             "final": {
-                "route": v8_route,
-                "verdict": chosen_dec.verdict,
+                "route": chosen.route,
+                "verdict": chosen.dec.verdict,
                 "spine": "spine-2x.jpg",
                 "spine_2x": "spine-2x.jpg",
                 "fallback_spine": "fallback-spine.jpg",
-                "crop_box_work": chosen_box,
-                "mask_coverage_in_crop_pct": chosen_metrics.crop_mask_coverage_pct,
+                "crop_box_work": chosen.box_,
+                "mask_coverage_in_crop_pct": chosen.metrics.crop_mask_coverage_pct,
+                "strip": strip_kind,
+                "attempts": chosen.attempts,
+                "strip_text": chosen.strip_text,
+                "flat_ground": chosen.ground,
             },
         });
         let qa = json!({
             "qa": report["qa"],
             "decision": {
-                "route": v8_route,
-                "verdict": chosen_dec.verdict,
-                "reasons": chosen_dec.reasons,
-            }
+                "route": chosen.route,
+                "verdict": chosen.dec.verdict,
+                "reasons": chosen.dec.reasons,
+            },
+            "final": report["final"],
         });
         std::fs::write(
             out_dir.join("run.json"),
@@ -487,12 +627,135 @@ impl Inner {
         Ok(SpineReport {
             route,
             verdict,
-            mask_pct: pct(mask_full.as_raw()),
+            mask_pct: chosen.metrics.mask_coverage_pct,
             timings,
             run: report,
             qa,
         })
     }
+}
+
+/// The route, metrics and strip chosen for the seven-file contract.
+struct Chosen {
+    route: &'static str,
+    metrics: qa::QaMetrics,
+    dec: qa::Decision,
+    crop: RgbImage,
+    box_: [u32; 4],
+    strip_text: Option<qa::StripText>,
+    attempts: usize,
+    flat_pct: f32,
+    visual: Option<crop::CropCand>,
+    ground: Option<qa::FlatGround>,
+}
+
+/// A crop whose own window has been repaired, plus the final strip metrics.
+struct RepairedCrop {
+    cand: crop::CropCand,
+    cleaned: RgbImage,
+    strip: RgbImage,
+    strip_text: qa::StripText,
+    attempts: usize,
+    flat_s: f64,
+    migan_s: f64,
+    flat_pct: f32,
+    migan_available: bool,
+    /// Set when the strip is a clean flat ground rather than repaired art.
+    ground: Option<qa::FlatGround>,
+}
+
+/// Inpaint only the glyphs inside one spine-aspect window. The window carries
+/// its own context, so MI-GAN is not asked to invent the whole jacket. Retries
+/// widen the same mask; the cloth face is never a retry outcome.
+fn repair_crop(
+    src_work: &RgbImage,
+    work_mask: &GrayImage,
+    cand: crop::CropCand,
+    det: &mut Detector,
+    ocr: &mut Ocr,
+    mut migan: Option<&mut Migan>,
+) -> Result<RepairedCrop> {
+    const MAX_REPAIR_ATTEMPTS: usize = 2;
+    let [x, y, w, h] = cand.box_;
+    let raw = crop::crop_box(src_work, cand.box_);
+    // The crop cuts through display glyphs. DBNet + the line-box expansion
+    // still leave a few pixels of white/red outline at the cut, and any fill
+    // then smears that letter colour across the window. Start the local repair
+    // mask a little wider than the cover mask.
+    let body = mask::strengthen(&crop_gray(work_mask, [x, y, w, h]), 6);
+    let coverage = body.as_raw().iter().filter(|v| **v > 0).count() as f32 / (w * h).max(1) as f32;
+    let attempts_allowed = if coverage < 0.005 {
+        1
+    } else {
+        MAX_REPAIR_ATTEMPTS
+    };
+
+    let mut best: Option<RepairedCrop> = None;
+    let mut best_score = f32::MAX;
+    let mut flat_s = 0.0f64;
+    let mut migan_s = 0.0f64;
+    let mut migan_available = false;
+    for attempt in 0..attempts_allowed {
+        let mask_try = if coverage < 0.005 {
+            GrayImage::new(w, h)
+        } else if attempt == 0 {
+            body.clone()
+        } else {
+            mask::strengthen(&body, attempt * 5)
+        };
+        let (cleaned, fs, ms, fp, ma) = if mask_try.as_raw().iter().all(|v| *v == 0) {
+            (raw.clone(), 0.0, 0.0, 0.0, false)
+        } else {
+            let filled = fill::inpaint(
+                &raw,
+                &mask_try,
+                raw.width().max(raw.height()),
+                migan.as_deref_mut(),
+            )?;
+            (
+                filled.art,
+                filled.flat_s,
+                filled.migan_s,
+                filled.flat_pct,
+                filled.migan_available,
+            )
+        };
+        flat_s += fs;
+        migan_s += ms;
+        migan_available |= ma;
+
+        let strip = ops::resize_rgb(&cleaned, SPINE_W, SPINE_H, FilterType::Lanczos3);
+        let strip_text = qa::strip_text_metrics(det, ocr, &strip)?;
+        let score = strip_text.over_18_pct + strip_text.mean_prob * 100.0;
+        let rep = RepairedCrop {
+            cand: cand.clone(),
+            cleaned,
+            strip,
+            strip_text,
+            attempts: attempt + 1,
+            flat_s,
+            migan_s,
+            flat_pct: fp,
+            migan_available,
+            ground: None,
+        };
+        let stats = qa::image_stats(&rep.strip);
+        let usable = stats.luma_std >= 10.0 && stats.edge_density >= 0.006;
+        let clean = !rep.strip_text.text_like && usable;
+        if clean || score < best_score {
+            best_score = score;
+            best = Some(rep);
+        }
+        if clean {
+            break;
+        }
+    }
+    best.ok_or_else(|| anyhow::anyhow!("no repair attempt produced a window"))
+}
+
+fn crop_gray(img: &GrayImage, b: [u32; 4]) -> GrayImage {
+    let [x, y, w, h] = b;
+    image::imageops::crop_imm(img, x, y, w, h).to_image()
 }
 
 fn require_file(path: &Path, role: &str) -> Result<()> {

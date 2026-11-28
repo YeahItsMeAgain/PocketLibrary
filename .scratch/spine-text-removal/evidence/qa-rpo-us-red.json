@@ -1,0 +1,101 @@
+{
+  "decision": {
+    "reasons": [
+      "jacket is essentially all lettering (68.0% masked, 70.1% of the window); the spine is a clean #ec1a38 ground sampled from the jacket, not a reconstruction"
+    ],
+    "route": "inpaint",
+    "verdict": "review"
+  },
+  "final": {
+    "attempts": 0,
+    "crop_box_work": [
+      242,
+      103,
+      115,
+      521
+    ],
+    "fallback_spine": "fallback-spine.jpg",
+    "flat_ground": {
+      "colour": "#ec1a38",
+      "cover_mask_pct": 67.95722198486328,
+      "ground_flat_pct": 66.092529296875,
+      "rgb": [
+        236,
+        26,
+        56
+      ],
+      "threshold_cover_mask_pct": 60.0,
+      "threshold_ground_flat_pct": 60.0,
+      "threshold_window_mask_pct": 60.0,
+      "window_mask_pct": 70.05758666992188
+    },
+    "mask_coverage_in_crop_pct": 70.05758666992188,
+    "route": "inpaint",
+    "spine": "spine-2x.jpg",
+    "spine_2x": "spine-2x.jpg",
+    "strip": "flat-ground",
+    "strip_text": {
+      "max_prob": 0.0,
+      "mean_prob": 0.0,
+      "ocr": [],
+      "over_18_pct": 0.0,
+      "text_like": false
+    },
+    "verdict": "review"
+  },
+  "qa": {
+    "chosen": {
+      "art_residual_ocr": [],
+      "crop_mask_coverage_pct": 70.05758666992188,
+      "crop_residual_ocr": [],
+      "mask_coverage_pct": 67.95722198486328,
+      "masked_flat_pct": 100.0,
+      "palette_corr": 0.9993140697479248,
+      "score": -2.4394876956939697,
+      "seam": {
+        "boundary_px": 1840,
+        "inside_ring_std_ratio": 0.00006300276436377317,
+        "inside_vs_ring_delta_e": 7.7267255783081055,
+        "seam_ratio": 0.0
+      },
+      "spine": {
+        "edge_density": 0.0,
+        "height_px": 236,
+        "laplacian_var": 0.0,
+        "luma_p5": 92.0,
+        "luma_p95": 92.0,
+        "luma_std": 0.0,
+        "non_dark_pct": 100.0,
+        "width_px": 52
+      },
+      "spine_residual_ocr": []
+    },
+    "inpaint": {
+      "art_residual_ocr": [],
+      "crop_mask_coverage_pct": 70.05758666992188,
+      "crop_residual_ocr": [],
+      "mask_coverage_pct": 67.95722198486328,
+      "masked_flat_pct": 100.0,
+      "palette_corr": 0.9993140697479248,
+      "score": -2.4394876956939697,
+      "seam": {
+        "boundary_px": 1840,
+        "inside_ring_std_ratio": 0.00006300276436377317,
+        "inside_vs_ring_delta_e": 7.7267255783081055,
+        "seam_ratio": 0.0
+      },
+      "spine": {
+        "edge_density": 0.0,
+        "height_px": 236,
+        "laplacian_var": 0.0,
+        "luma_p5": 92.0,
+        "luma_p95": 92.0,
+        "luma_std": 0.0,
+        "non_dark_pct": 100.0,
+        "width_px": 52
+      },
+      "spine_residual_ocr": []
+    },
+    "text_free": null
+  }
+}

@@ -1,0 +1,307 @@
+{
+  "book": {
+    "author": "Ernest Cline",
+    "cover": "/tmp/opencode/spine-text-run/covers/ready-player-one.jpg",
+    "pages": 384,
+    "title": "Ready Player One"
+  },
+  "crop_options": {
+    "inpaint_visual": {
+      "box_": [
+        383,
+        0,
+        87,
+        396
+      ],
+      "coverage": 0.3074132204055786,
+      "edge_density": 0.3439567983150482,
+      "luma_std": 76.38536071777344,
+      "non_dark": 0.8926622271537781,
+      "salience": 26.834468841552734,
+      "score": 0.7331942915916443
+    },
+    "text_free": null,
+    "text_free_ocr_checks": []
+  },
+  "decision_reasons": [
+    "40-55% of the cover was reconstructed"
+  ],
+  "detected_text": [
+    {
+      "box_": [
+        [
+          22.426774978637695,
+          15.79601001739502
+        ],
+        [
+          305.2048034667969,
+          15.79601001739502
+        ],
+        [
+          305.2048034667969,
+          41.45845031738281
+        ],
+        [
+          22.426774978637695,
+          41.45845031738281
+        ]
+      ],
+      "conf": 0.919823169708252,
+      "text": "'Enchanting.WILLY WONKA"
+    },
+    {
+      "box_": [
+        [
+          22.53620147705078,
+          39.01006317138672
+        ],
+        [
+          226.14801025390625,
+          39.01006317138672
+        ],
+        [
+          226.14801025390625,
+          64.44976043701172
+        ],
+        [
+          22.53620147705078,
+          64.44976043701172
+        ]
+      ],
+      "conf": 0.9267157912254333,
+      "text": "meets THE MATRIX."
+    },
+    {
+      "box_": [
+        [
+          20.819049835205078,
+          65.38725280761719
+        ],
+        [
+          144.97042846679688,
+          65.38725280761719
+        ],
+        [
+          144.97042846679688,
+          90.3047103881836
+        ],
+        [
+          20.819049835205078,
+          90.3047103881836
+        ]
+      ],
+      "conf": 0.889393150806427,
+      "text": "USA TODAY"
+    },
+    {
+      "box_": [
+        [
+          45.72110366821289,
+          249.4393310546875
+        ],
+        [
+          399.3446960449219,
+          249.4393310546875
+        ],
+        [
+          399.3446960449219,
+          426.56512451171875
+        ],
+        [
+          45.72110366821289,
+          426.56512451171875
+        ]
+      ],
+      "conf": 0.8654012680053711,
+      "text": "REA"
+    },
+    {
+      "box_": [
+        [
+          23.220905303955078,
+          428.4346618652344
+        ],
+        [
+          573.8185424804688,
+          428.4346618652344
+        ],
+        [
+          573.8185424804688,
+          570.0028076171875
+        ],
+        [
+          23.220905303955078,
+          570.0028076171875
+        ]
+      ],
+      "conf": 0.9924300312995911,
+      "text": "PLAYER"
+    },
+    {
+      "box_": [
+        [
+          443.9371032714844,
+          797.4002685546875
+        ],
+        [
+          537.9707641601562,
+          797.4002685546875
+        ],
+        [
+          537.9707641601562,
+          826.8184814453125
+        ],
+        [
+          443.9371032714844,
+          826.8184814453125
+        ]
+      ],
+      "conf": 0.9812864661216736,
+      "text": "ERNEST"
+    },
+    {
+      "box_": [
+        [
+          454.77435302734375,
+          820.484619140625
+        ],
+        [
+          531.0809326171875,
+          820.484619140625
+        ],
+        [
+          531.0809326171875,
+          846.9260864257812
+        ],
+        [
+          454.77435302734375,
+          846.9260864257812
+        ]
+      ],
+      "conf": 0.8646000027656555,
+      "text": "CLINE"
+    }
+  ],
+  "engine": "rust/ort/pocketlibrary-spine",
+  "final": {
+    "attempts": 1,
+    "crop_box_work": [
+      383,
+      0,
+      87,
+      396
+    ],
+    "fallback_spine": "fallback-spine.jpg",
+    "flat_ground": null,
+    "mask_coverage_in_crop_pct": 30.741321563720703,
+    "route": "inpaint",
+    "spine": "spine-2x.jpg",
+    "spine_2x": "spine-2x.jpg",
+    "strip": "repaired-window",
+    "strip_text": {
+      "max_prob": 0.0,
+      "mean_prob": 0.0,
+      "ocr": [],
+      "over_18_pct": 0.0,
+      "text_like": false
+    },
+    "verdict": "review"
+  },
+  "generated_epoch": 1795873063,
+  "manual_intervention": 0,
+  "mask": {
+    "components": 9,
+    "coverage_pct": 50.65,
+    "detection_boxes": 8,
+    "detection_scales": [
+      320,
+      480,
+      640,
+      960
+    ],
+    "flat_fill_pct": 0.0
+  },
+  "model": {
+    "crop_search": "integral-image spine-aspect scan + residual OCR",
+    "ocr_qa": "PP-OCRv3 recogniser (rec.onnx)",
+    "text_detector": "PP-OCRv3 DBNet (det.onnx, ONNX Runtime)",
+    "text_remover": "MI-GAN migan_pipeline_v2.onnx + flat-ring fill"
+  },
+  "qa": {
+    "chosen": {
+      "art_residual_ocr": [],
+      "crop_mask_coverage_pct": 30.741321563720703,
+      "crop_residual_ocr": [],
+      "mask_coverage_pct": 50.64981460571289,
+      "masked_flat_pct": 1.8034180402755737,
+      "palette_corr": 0.3393329977989197,
+      "score": 0.7331942915916443,
+      "seam": {
+        "boundary_px": 938,
+        "inside_ring_std_ratio": 0.8105822801589966,
+        "inside_vs_ring_delta_e": 41.5327262878418,
+        "seam_ratio": 0.8195178508758545
+      },
+      "spine": {
+        "edge_density": 0.4695241153240204,
+        "height_px": 236,
+        "laplacian_var": 1232.993408203125,
+        "luma_p5": 26.0,
+        "luma_p95": 222.0,
+        "luma_std": 60.56527328491211,
+        "non_dark_pct": 87.13331604003906,
+        "width_px": 52
+      },
+      "spine_residual_ocr": []
+    },
+    "inpaint": {
+      "art_residual_ocr": [],
+      "crop_mask_coverage_pct": 30.741321563720703,
+      "crop_residual_ocr": [],
+      "mask_coverage_pct": 50.64981460571289,
+      "masked_flat_pct": 1.8034180402755737,
+      "palette_corr": 0.3393329977989197,
+      "score": 0.7331942915916443,
+      "seam": {
+        "boundary_px": 938,
+        "inside_ring_std_ratio": 0.8105822801589966,
+        "inside_vs_ring_delta_e": 41.5327262878418,
+        "seam_ratio": 0.8195178508758545
+      },
+      "spine": {
+        "edge_density": 0.4695241153240204,
+        "height_px": 236,
+        "laplacian_var": 1232.993408203125,
+        "luma_p5": 26.0,
+        "luma_p95": 222.0,
+        "luma_std": 60.56527328491211,
+        "non_dark_pct": 87.13331604003906,
+        "width_px": 52
+      },
+      "spine_residual_ocr": []
+    },
+    "text_free": null
+  },
+  "route": "inpaint",
+  "runtime_s": {
+    "crop_search": 0.02,
+    "detection": 0.58,
+    "inpaint_flat": 0.0,
+    "inpaint_lama": 0.0,
+    "inpaint_migan": 1.96,
+    "mask_total": 0.58,
+    "qa": 2.41,
+    "total": 3.63
+  },
+  "slug": "ready-player-one",
+  "source": {
+    "height": 900,
+    "width": 600
+  },
+  "verdict": "review",
+  "working": {
+    "height": 720,
+    "scale": 0.8,
+    "width": 480
+  }
+}

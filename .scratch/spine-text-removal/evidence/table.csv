@@ -1,0 +1,12 @@
+slug,title,baseline_route,baseline_verdict,baseline_mask_pct,baseline_total_s,final_route,final_verdict,final_mask_pct,final_window_mask_pct,final_strip,final_strip_mean_prob,final_strip_over_18_pct,final_strip_ocr,final_strip_text_like,final_attempts,final_total_s,final_ground
+collector,The Collector,inpaint,review,42.16,5.36,inpaint,pass,27.05,13.03,repaired-window,0.0,0.0,,False,1,5.98,
+whisper-man,The Whisper Man,text-free crop,pass,17.13,2.83,text-free crop,pass,17.24,0.18,text-free-crop,0.0,0.0,,False,0,3.03,
+needful-things,Needful Things,inpaint,review,18.92,5.29,inpaint,pass,20.74,6.3,repaired-window,0.04123,4.3,,False,1,5.13,
+i-am-pilgrim,I Am Pilgrim,inpaint,pass,32.34,5.47,text-free crop,pass,25.26,0.0,text-free-crop,0.07732,8.01,,False,0,1.8,
+shadow-friend,The Shadow Friend,inpaint,review,46.49,6.84,inpaint,pass,37.77,14.09,repaired-window,0.0,0.0,,False,1,4.78,
+everyone-family,Everyone in My Family Has Killed Someone,text-free crop,pass,30.61,2.19,inpaint,review,31.72,0.75,repaired-window,0.12043,12.469,,False,0,1.92,
+rpo-uk,Ready Player One,text-free crop,pass,4.26,2.22,inpaint,review,50.65,30.74,repaired-window,0.0,0.0,,False,1,3.63,
+rpo-us-red,Ready Player One,text-free crop,pass,27.84,2.18,inpaint,review,67.96,70.06,flat-ground,0.0,0.0,,False,0,1.63,"{""colour"": ""#ec1a38"", ""cover_mask_pct"": 67.95722198486328, ""ground_flat_pct"": 66.092529296875, ""rgb"": [236, 26, 56], ""threshold_cover_mask_pct"": 60.0, ""threshold_ground_flat_pct"": 60.0, ""threshold_window_mask_pct"": 60.0, ""window_mask_pct"": 70.05758666992188}"
+rpo-movie,Ready Player One,text-free crop,pass,26.21,2.33,text-free crop,pass,18.6,0.0,text-free-crop,0.0,0.0,,False,0,1.83,
+hound,The Hound of the Baskervilles,text-free crop,pass,7.87,3.58,text-free crop,pass,7.79,0.0,text-free-crop,0.0,0.0,,False,0,2.43,
+rps,Rock Paper Scissors,inpaint,review,44.1,6.61,inpaint,pass,33.98,12.48,repaired-window,0.0,0.0,,False,1,5.49,

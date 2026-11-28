@@ -241,13 +241,62 @@ pub fn close_binary(mask: &mut [u8], w: usize, h: usize, r: usize) {
     erode_binary(mask, w, h, r);
 }
 
-pub fn erode3(mask: &mut [u8], w: usize, h: usize) {
-    erode_binary(mask, w, h, 1);
-}
-
 /// Dilate a single component by a 9x9 rectangle (used for the flat-fill ring).
 pub fn dilate9(mask: &mut [u8], w: usize, h: usize) {
     dilate_binary(mask, w, h, 4);
+}
+
+/// Fill enclosed background holes in a binary mask.
+///
+/// DBNet often returns a ring for a hollow display glyph (an "O" whose counter
+/// is cover art). Filling the counter keeps the mask from leaving a ghost
+/// outline when the strip is cropped through the letter.
+pub fn fill_holes_binary(mask: &mut [u8], w: usize, h: usize) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    // Flood the background from the border; any zero not reached is a hole.
+    let mut outside = vec![false; w * h];
+    let mut stack: Vec<usize> = Vec::new();
+    for x in 0..w {
+        for y in [0, h - 1] {
+            let i = y * w + x;
+            if mask[i] == 0 && !outside[i] {
+                outside[i] = true;
+                stack.push(i);
+            }
+        }
+    }
+    for y in 0..h {
+        for x in [0, w - 1] {
+            let i = y * w + x;
+            if mask[i] == 0 && !outside[i] {
+                outside[i] = true;
+                stack.push(i);
+            }
+        }
+    }
+    while let Some(i) = stack.pop() {
+        let x = i % w;
+        let y = i / w;
+        for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+            let nx = x as i32 + dx;
+            let ny = y as i32 + dy;
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
+            let ni = ny as usize * w + nx as usize;
+            if mask[ni] == 0 && !outside[ni] {
+                outside[ni] = true;
+                stack.push(ni);
+            }
+        }
+    }
+    for i in 0..w * h {
+        if mask[i] == 0 && !outside[i] {
+            mask[i] = 255;
+        }
+    }
 }
 
 // ------------------------------------------------------ connected components
@@ -445,41 +494,6 @@ pub fn rect_corners(centre: [f32; 2], size: [f32; 2], ang: f32) -> [[f32; 2]; 4]
         out[i] = [centre[0] + lx * c - ly * s, centre[1] + lx * s + ly * c];
     }
     out
-}
-
-pub fn fill_polygon(mask: &mut [u8], w: usize, h: usize, pts: &[[f32; 2]], val: u8) {
-    if pts.len() < 3 {
-        return;
-    }
-    let mut ys: Vec<f32> = pts.iter().map(|p| p[1]).collect();
-    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let y0 = ys[0].floor().max(0.0) as usize;
-    let y1 = (ys[ys.len() - 1].ceil() as i64).clamp(0, h as i64) as usize;
-    let mut xs: Vec<f32> = Vec::new();
-    for y in y0..y1 {
-        let sy = y as f32 + 0.5;
-        xs.clear();
-        for i in 0..pts.len() {
-            let a = pts[i];
-            let b = pts[(i + 1) % pts.len()];
-            if (a[1] <= sy && b[1] > sy) || (b[1] <= sy && a[1] > sy) {
-                let t = (sy - a[1]) / (b[1] - a[1]);
-                xs.push(a[0] + t * (b[0] - a[0]));
-            }
-        }
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let mut i = 0;
-        while i + 1 < xs.len() {
-            let xa = xs[i].ceil().max(0.0) as usize;
-            let xb = (xs[i + 1].floor() as i64).clamp(0, w as i64) as usize;
-            for x in xa..xb.min(w) {
-                if x < w {
-                    mask[y * w + x] = val;
-                }
-            }
-            i += 2;
-        }
-    }
 }
 
 // ------------------------------------------------------------- integral img
