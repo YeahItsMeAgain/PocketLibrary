@@ -375,6 +375,19 @@
     0 0 4px rgba(0, 0, 0, 0.5);
 }
 
+/* A short run is not tracked out to fill the box. Art centres it, as the
+   Studio canvas does; Cloth and Typography start it at the head so the title
+   and author still read as one centred block. RTL runs stay centred rather
+   than sliding to the tail. */
+.spine .st.is-short {
+  text-align: start;
+}
+
+.spine[data-style="art"] .st.is-short,
+.spine[dir="rtl"] .st.is-short {
+  text-align: center;
+}
+
 /* The fit may split a long title into two measured columns. In vertical
    writing, block children stack right-to-left, one column each. */
 .spine .st .st-col {

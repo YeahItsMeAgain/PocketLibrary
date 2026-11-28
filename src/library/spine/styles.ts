@@ -294,6 +294,7 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
+      track: 0.01,
     },
     author: authorFit
       ? {
@@ -453,6 +454,7 @@ export function drawTypography(
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
+      track: 0.01,
     },
     author: authorFit
       ? {
@@ -757,6 +759,7 @@ export function drawArtSpine(
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
+      track: 0.012,
     },
     author,
     // Art has no cap band, so there is no colophon mark.

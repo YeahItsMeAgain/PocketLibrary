@@ -119,8 +119,17 @@ const MIN_TITLE_FONT = 2.8;
 // this size is split across two.
 const READABLE_FONT = 6.4;
 // A short column tracked to the full run spreads "Man" into "M a n". The lab
-// caps per-column tracking at 0.12em.
-const COLUMN_TRACKING_CAP = 0.12;
+// caps tracking at 0.12em for a column, single or split.
+const TRACKING_CAP = 0.12;
+// A single column is only tracked out when the natural run already covers most
+// of the title box. Below this the title is short enough that stretching would
+// read as spaced letters ("D U N E"), so it keeps the canvas's hairline
+// tracking and centres in the box instead.
+const MIN_STRETCH_FILL = 0.75;
+// Matches the Art canvas's 0.012em track, so a short title looks the same on
+// the shelf and in the Studio. Expressed in em: at the widest title size this
+// is a fraction of a pixel per glyph.
+const SHORT_TITLE_TRACKING = 0.012;
 
 interface TitleColumn {
   text: string;
@@ -131,6 +140,8 @@ interface TitleLayout {
   size: number;
   tracking: number;
   columns: TitleColumn[] | null;
+  /** A short title keeps its run together and is not tracked to fill. */
+  short?: boolean;
 }
 
 function titleChars(title: string): number {
@@ -142,6 +153,7 @@ function sameLayout(left: TitleLayout | null, right: TitleLayout): boolean {
   if (left.size !== right.size || left.tracking !== right.tracking) {
     return false;
   }
+  if (Boolean(left.short) !== Boolean(right.short)) return false;
   if (!left.columns !== !right.columns) return false;
   if (!left.columns || !right.columns) return true;
   return left.columns.every(
@@ -172,9 +184,11 @@ function splitBalanced(
 
 /**
  * Prefer one column. A title that fits the run at the readable floor keeps the
- * full glyph size and is tracked out to fill it. Only when one column would
- * need unreadably small type does the title split into two balanced columns,
- * each tracked to the same run so neither ends halfway down the spine.
+ * full glyph size and is tracked out to fill it, up to the same 0.12em ceiling
+ * a column uses. A title too short to fill most of the run is not stretched:
+ * it keeps a hairline track so its letters stay together. Only when one column
+ * would need unreadably small type does the title split into two balanced
+ * columns, each tracked to the same run so neither ends halfway down the spine.
  */
 function fitSpineTitle(
   element: HTMLSpanElement,
@@ -224,10 +238,20 @@ function fitSpineTitle(
   try {
     const naturalMax = measure(title, maxFont);
     if (naturalMax <= target) {
+      // Short titles are not tracked out to fill the run. The residue is the
+      // canvas's hairline track; Art then centres the run in the title box the
+      // same way the canvas does.
+      const short = naturalMax < target * MIN_STRETCH_FILL;
       return {
         size: maxFont,
-        tracking: (target - naturalMax) / chars,
+        tracking: short
+          ? maxFont * SHORT_TITLE_TRACKING
+          : Math.min(
+              maxFont * TRACKING_CAP,
+              (target - naturalMax) / chars,
+            ),
         columns: null,
+        short,
       };
     }
 
@@ -307,7 +331,7 @@ function fitSpineTitle(
     const rightLength = measure(parts.right, size);
     const columnTracking = (length: number, text: string) =>
       Math.min(
-        size * COLUMN_TRACKING_CAP,
+        size * TRACKING_CAP,
         Math.max(0, (columnTarget - length) / titleChars(text)),
       );
     return {
@@ -475,7 +499,9 @@ export function SpineFace({
       ) : null}
       <span className="spine-text">
         <span
-          className={`st${layout?.columns ? " has-columns" : ""}`}
+          className={`st${layout?.columns ? " has-columns" : ""}${
+            layout?.short ? " is-short" : ""
+          }`}
           ref={titleRef}
           style={
             {

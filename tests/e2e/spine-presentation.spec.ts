@@ -198,6 +198,10 @@ const FILL_TITLES: Array<[string, SpineStyleName]> = [
   ["Dune", "typography"],
 ];
 
+/** Very short titles are no longer tracked out to fill the run: `Dune` is at
+ * indexes 0 and 5. They are asserted separately below. */
+const SHORT_FILL_INDEXES = new Set([0, 5]);
+
 for (const width of [390, 320]) {
   test(`shelf titles fill the run without clipping at ${width}px`, async ({
     page,
@@ -214,7 +218,9 @@ for (const width of [390, 320]) {
         .getByTestId("spine")
         .nth(index)
         .evaluate(measureTitle as unknown as (element: Element) => TitleFit);
-      expect(fit.fill, `${title} fill`).toBeGreaterThanOrEqual(0.8);
+      if (!SHORT_FILL_INDEXES.has(index)) {
+        expect(fit.fill, `${title} fill`).toBeGreaterThanOrEqual(0.8);
+      }
       expect(fit.fill, `${title} fill`).toBeLessThanOrEqual(1.02);
       expect(fit.columns, `${title} columns`).toBeLessThanOrEqual(2);
       expect(fit.overflowY, `${title} overflow`).toBeLessThanOrEqual(2);
@@ -222,15 +228,17 @@ for (const width of [390, 320]) {
       expect(fit.font, `${title} font`).toBeGreaterThan(2.5);
       // Two-column titles must carry type down both columns, not leave the
       // second one half empty. A single long word stays one column.
-      for (const [column, metrics] of fit.columnFits.entries()) {
-        expect(
-          metrics.fill,
-          `${title} column ${column} fill`,
-        ).toBeGreaterThanOrEqual(0.8);
-        expect(
-          metrics.gap,
-          `${title} column ${column} empty gap`,
-        ).toBeLessThanOrEqual(0.2);
+      if (fit.columns > 1) {
+        for (const [column, metrics] of fit.columnFits.entries()) {
+          expect(
+            metrics.fill,
+            `${title} column ${column} fill`,
+          ).toBeGreaterThanOrEqual(0.8);
+          expect(
+            metrics.gap,
+            `${title} column ${column} empty gap`,
+          ).toBeLessThanOrEqual(0.2);
+        }
       }
     }
     // Short and medium titles fill one column instead of being split.
@@ -241,15 +249,69 @@ for (const width of [390, 320]) {
         .evaluate(measureTitle as unknown as (element: Element) => TitleFit);
       expect(fit.columns, `${FILL_TITLES[index][0]} columns`).toBe(1);
     }
-    // Short titles specifically must not sit in a large dark field.
-    expect(
-      (
-        await page
-          .getByTestId("spine")
-          .first()
-          .evaluate(measureTitle as unknown as (element: Element) => TitleFit)
-      ).fill,
-    ).toBeGreaterThanOrEqual(0.9);
+  });
+}
+
+/** Four titles that used to be spread into letters across a short run. */
+const SHORT_TITLES = ["Dune", "1984", "It", "Emma"];
+// The same ~1% em track the canvas uses; at a 10-12px title this is a tenth of
+// a pixel per glyph, not the tens of pixels the old fill produced.
+const SHORT_TRACKING_EM_CAP = 0.02;
+
+for (const width of [390, 360, 320]) {
+  test(`short titles keep their glyphs together at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const books = SHORT_TITLES.map((title, index) =>
+      mockBook(index + 1, title, "art"),
+    );
+    await boot(page, books);
+    await expect(page.getByTestId("spine")).toHaveCount(books.length);
+    await page.waitForTimeout(300);
+
+    for (const [index, title] of SHORT_TITLES.entries()) {
+      const spine = page.getByTestId("spine").nth(index);
+      const fit = await spine.evaluate(
+        measureTitle as unknown as (element: Element) => TitleFit,
+      );
+      const text = await spine.locator(".st").textContent();
+      const spineWidth = await spine.evaluate(
+        (element) => (element as HTMLElement).clientWidth,
+      );
+      // Full glyph size: a short title must not shrink just because it no
+      // longer fills the run.
+      const fullSize = Math.min(11.8, Math.max(7, spineWidth * 0.34));
+      expect(fit.font, `${title} full glyph size`).toBeCloseTo(fullSize, 1);
+      expect(fit.columns, `${title} one column`).toBe(1);
+      expect(text, `${title} text intact`).toBe(title);
+      // The em cap and a pixel ceiling: "Dune" must never become "D U N E".
+      expect(
+        fit.letterSpacing,
+        `${title} tracking in em`,
+      ).toBeLessThanOrEqual(fit.font * SHORT_TRACKING_EM_CAP + 0.011);
+      expect(fit.letterSpacing, `${title} tracking px`).toBeLessThanOrEqual(
+        0.5,
+      );
+      // A short run still has a lot of the title box left over; that leftover
+      // is split evenly above and below, as the Studio canvas does.
+      expect(fit.fill, `${title} short run`).toBeLessThanOrEqual(0.4);
+      const glyphCenter = (fit.glyphTop + fit.glyphBottom) / 2;
+      const boxCenter = (fit.boxTop + fit.boxBottom) / 2;
+      expect(
+        Math.abs(glyphCenter - boxCenter),
+        `${title} centred in its box`,
+      ).toBeLessThanOrEqual(1);
+      expect(fit.inside, `${title} glyph inside box`).toBe(true);
+      expect(fit.overflowY, `${title} overflow`).toBeLessThanOrEqual(2);
+      expect(fit.glyphTop, `${title} stays in the spine`).toBeGreaterThanOrEqual(
+        -0.5,
+      );
+      expect(
+        fit.glyphBottom,
+        `${title} stays in the spine`,
+      ).toBeLessThanOrEqual(fit.spineHeight + 0.5);
+    }
   });
 }
 
@@ -594,16 +656,27 @@ for (const width of [390, 320]) {
     expect(typography.image).toBeNull();
     expect(typography.foot).toBeNull();
 
-    // The title still fills the middle run.
-    for (const index of [0, 1]) {
-      const fit = await page
-        .getByTestId("spine")
-        .nth(index)
-        .evaluate(measureTitle as unknown as (element: Element) => TitleFit);
-      expect(fit.fill).toBeGreaterThanOrEqual(0.8);
-      expect(fit.overflowY).toBeLessThanOrEqual(2);
-      expect(fit.inside).toBe(true);
-    }
+    // The title still fills the middle run for a medium title; a short title
+    // keeps its glyphs together and centres instead of stretching.
+    const short = await page
+      .getByTestId("spine")
+      .first()
+      .evaluate(measureTitle as unknown as (element: Element) => TitleFit);
+    expect(short.fill).toBeLessThanOrEqual(0.4);
+    expect(short.letterSpacing).toBeLessThanOrEqual(short.font * 0.02);
+    expect(
+      Math.abs(
+        (short.glyphTop + short.glyphBottom) / 2 -
+          (short.boxTop + short.boxBottom) / 2,
+      ),
+    ).toBeLessThanOrEqual(1);
+    const medium = await page
+      .getByTestId("spine")
+      .nth(1)
+      .evaluate(measureTitle as unknown as (element: Element) => TitleFit);
+    expect(medium.fill).toBeGreaterThanOrEqual(0.8);
+    expect(medium.overflowY).toBeLessThanOrEqual(2);
+    expect(medium.inside).toBe(true);
 
     // No CSS filter or blend mode anywhere in the case.
     const effects = await page.getByTestId("shelf").evaluate((shelf) => {

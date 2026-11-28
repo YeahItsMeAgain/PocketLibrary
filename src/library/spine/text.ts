@@ -144,6 +144,8 @@ export interface SpineBlock {
   height: number;
   fs: number;
   lines: number;
+  /** Letter tracking in em, as painted. Optional for older callers. */
+  track?: number;
 }
 
 /** What a renderer reports for the canvas data attributes and the tests. */

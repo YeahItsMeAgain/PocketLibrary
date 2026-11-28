@@ -1,0 +1,672 @@
+{
+  "Dune-390": {
+    "before": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 24.68,
+      "spacingEm": 2.199643493761141,
+      "columns": 1,
+      "fill": 0.9198893907123791,
+      "glyphTop": 16.014373779296875,
+      "glyphBottom": 148.20431518554688,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "head": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679336701051026,
+      "glyphTop": 10.218994140625,
+      "glyphBottom": 44.246673583984375,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "centred": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679357937762419,
+      "glyphTop": 65.09548950195312,
+      "glyphBottom": 99.12319946289062,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    }
+  },
+  "1984-390": {
+    "before": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 25.64,
+      "spacingEm": 2.793028322440087,
+      "columns": 1,
+      "fill": 0.9199698745949054,
+      "glyphTop": 15.8052978515625,
+      "glyphBottom": 144.11563110351562,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "head": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 10.197357177734375,
+      "glyphBottom": 36.408966064453125,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "centred": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 66.85464477539062,
+      "glyphBottom": 93.06625366210938,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    }
+  },
+  "It-390": {
+    "before": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 52.04,
+      "spacingEm": 4.638146167557932,
+      "columns": 1,
+      "fill": 0.91978245359755,
+      "glyphTop": 15.2645263671875,
+      "glyphBottom": 130.06829833984375,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.06851196289062
+    },
+    "head": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.08827382445577947,
+      "glyphTop": 10.218963623046875,
+      "glyphBottom": 21.236968994140625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.06851196289062
+    },
+    "centred": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.0882735799556868,
+      "glyphTop": 67.15744018554688,
+      "glyphBottom": 78.1754150390625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.06851196289062
+    }
+  },
+  "Emma-390": {
+    "before": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 23.63,
+      "spacingEm": 2.574074074074074,
+      "columns": 1,
+      "fill": 0.9200090641287106,
+      "glyphTop": 15.515625,
+      "glyphBottom": 142.390625,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "head": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 10,
+      "glyphBottom": 42.796875,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "centred": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 62.546875,
+      "glyphBottom": 95.34375,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    }
+  },
+  "Dune-360": {
+    "before": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 24.68,
+      "spacingEm": 2.199643493761141,
+      "columns": 1,
+      "fill": 0.9198893907123791,
+      "glyphTop": 16.014373779296875,
+      "glyphBottom": 148.20431518554688,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "head": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679336701051026,
+      "glyphTop": 10.218994140625,
+      "glyphBottom": 44.246673583984375,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "centred": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679357937762419,
+      "glyphTop": 65.09548950195312,
+      "glyphBottom": 99.12319946289062,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    }
+  },
+  "1984-360": {
+    "before": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 25.64,
+      "spacingEm": 2.793028322440087,
+      "columns": 1,
+      "fill": 0.9199698745949054,
+      "glyphTop": 15.8052978515625,
+      "glyphBottom": 144.11563110351562,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "head": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 10.197357177734375,
+      "glyphBottom": 36.408966064453125,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "centred": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 66.85464477539062,
+      "glyphBottom": 93.06625366210938,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    }
+  },
+  "It-360": {
+    "before": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 52.04,
+      "spacingEm": 4.638146167557932,
+      "columns": 1,
+      "fill": 0.9197826784845,
+      "glyphTop": 15.2645263671875,
+      "glyphBottom": 130.06829833984375,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    },
+    "head": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.08827384603874301,
+      "glyphTop": 10.218963623046875,
+      "glyphBottom": 21.236968994140625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    },
+    "centred": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.08827360153859055,
+      "glyphTop": 67.15744018554688,
+      "glyphBottom": 78.1754150390625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    }
+  },
+  "Emma-360": {
+    "before": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 23.63,
+      "spacingEm": 2.574074074074074,
+      "columns": 1,
+      "fill": 0.9200090641287106,
+      "glyphTop": 15.515625,
+      "glyphBottom": 142.390625,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "head": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 10,
+      "glyphBottom": 42.796875,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "centred": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 62.546875,
+      "glyphBottom": 95.34375,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    }
+  },
+  "Dune-320": {
+    "before": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 24.68,
+      "spacingEm": 2.199643493761141,
+      "columns": 1,
+      "fill": 0.9198893907123791,
+      "glyphTop": 16.014373779296875,
+      "glyphBottom": 148.20431518554688,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "head": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679336701051026,
+      "glyphTop": 10.218994140625,
+      "glyphBottom": 44.246673583984375,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    },
+    "centred": {
+      "title": "Dune",
+      "style": "art",
+      "spineHeight": 225.69076538085938,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23679357937762419,
+      "glyphTop": 65.09548950195312,
+      "glyphBottom": 99.12319946289062,
+      "boxTop": 10.2523193359375,
+      "boxBottom": 153.95431518554688
+    }
+  },
+  "1984-320": {
+    "before": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 25.64,
+      "spacingEm": 2.793028322440087,
+      "columns": 1,
+      "fill": 0.9199698745949054,
+      "glyphTop": 15.8052978515625,
+      "glyphBottom": 144.11563110351562,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "head": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 10.197357177734375,
+      "glyphBottom": 36.408966064453125,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    },
+    "centred": {
+      "title": "1984",
+      "style": "art",
+      "spineHeight": 219.55618286132812,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.18793412758966782,
+      "glyphTop": 66.85464477539062,
+      "glyphBottom": 93.06625366210938,
+      "boxTop": 10.20587158203125,
+      "boxBottom": 149.67819213867188
+    }
+  },
+  "It-320": {
+    "before": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 52.04,
+      "spacingEm": 4.638146167557932,
+      "columns": 1,
+      "fill": 0.9197826784845,
+      "glyphTop": 15.2645263671875,
+      "glyphBottom": 130.06829833984375,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    },
+    "head": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.08827384603874301,
+      "glyphTop": 10.218963623046875,
+      "glyphBottom": 21.236968994140625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    },
+    "centred": {
+      "title": "It",
+      "style": "art",
+      "spineHeight": 198.69769287109375,
+      "spineWidth": 33,
+      "font": 11.22,
+      "spacingPx": 0.13464,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.08827360153859055,
+      "glyphTop": 67.15744018554688,
+      "glyphBottom": 78.1754150390625,
+      "boxTop": 10.252288818359375,
+      "boxBottom": 135.0684814453125
+    }
+  },
+  "Emma-320": {
+    "before": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 23.63,
+      "spacingEm": 2.574074074074074,
+      "columns": 1,
+      "fill": 0.9200090641287106,
+      "glyphTop": 15.515625,
+      "glyphBottom": 142.390625,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "head": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 10,
+      "glyphBottom": 42.796875,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    },
+    "centred": {
+      "title": "Emma",
+      "style": "art",
+      "spineHeight": 217,
+      "spineWidth": 27,
+      "font": 9.18,
+      "spacingPx": 0.11016,
+      "spacingEm": 0.012,
+      "columns": 1,
+      "fill": 0.23782007704509403,
+      "glyphTop": 62.546875,
+      "glyphBottom": 95.34375,
+      "boxTop": 10,
+      "boxBottom": 147.90625
+    }
+  },
+  "long-390": {
+    "title": "The Picture of Dorian Gray",
+    "after": {
+      "title": "The Picture of Dorian Gray",
+      "columns": 1,
+      "font": 8.22,
+      "spacingPx": 0.01,
+      "spacingEm": 0.0012165450121654502,
+      "fill": 0.9214756562969816,
+      "columnTracking": [],
+      "columnFills": [
+        0.9214756562969816
+      ]
+    }
+  },
+  "two-column-390": {
+    "title": "The Extraordinarily Long and Unabridged Chronicle of the Lighthouse Keeper's Daughter, Volume the Twenty-Seventh",
+    "after": {
+      "title": "The Extraordinarily Long and Unabridged Chronicle of the Lighthouse Keeper's Daughter, Volume the Twenty-Seventh",
+      "columns": 2,
+      "font": 4.09,
+      "spacingPx": 0,
+      "spacingEm": 0,
+      "fill": 0.9385937336267421,
+      "columnTracking": [
+        0.026894865525672374,
+        0.019559902200488997
+      ],
+      "columnFills": [
+        0.9406895106360683,
+        0.9385937336267421
+      ]
+    }
+  },
+  "long-320": {
+    "title": "The Picture of Dorian Gray",
+    "after": {
+      "title": "The Picture of Dorian Gray",
+      "columns": 1,
+      "font": 8.22,
+      "spacingPx": 0.01,
+      "spacingEm": 0.0012165450121654502,
+      "fill": 0.9214756562969816,
+      "columnTracking": [],
+      "columnFills": [
+        0.9214756562969816
+      ]
+    }
+  },
+  "two-column-320": {
+    "title": "The Extraordinarily Long and Unabridged Chronicle of the Lighthouse Keeper's Daughter, Volume the Twenty-Seventh",
+    "after": {
+      "title": "The Extraordinarily Long and Unabridged Chronicle of the Lighthouse Keeper's Daughter, Volume the Twenty-Seventh",
+      "columns": 2,
+      "font": 4.09,
+      "spacingPx": 0,
+      "spacingEm": 0,
+      "fill": 0.9385937336267421,
+      "columnTracking": [
+        0.026894865525672374,
+        0.019559902200488997
+      ],
+      "columnFills": [
+        0.9406895106360683,
+        0.9385937336267421
+      ]
+    }
+  },
+  "forty-390": {
+    "title": "Forty Characters Make A Long Spine Title",
+    "after": {
+      "title": "Forty Characters Make A Long Spine Title",
+      "columns": 2,
+      "font": 10.23,
+      "spacingPx": 0,
+      "spacingEm": 0,
+      "fill": 0.8937282229965157,
+      "columnTracking": [
+        0.020527859237536656,
+        0.12023460410557184
+      ],
+      "columnFills": [
+        0.9433797909407665,
+        0.8937282229965157
+      ]
+    }
+  },
+  "forty-320": {
+    "title": "Forty Characters Make A Long Spine Title",
+    "after": {
+      "title": "Forty Characters Make A Long Spine Title",
+      "columns": 2,
+      "font": 10.23,
+      "spacingPx": 0,
+      "spacingEm": 0,
+      "fill": 0.8937282229965157,
+      "columnTracking": [
+        0.020527859237536656,
+        0.12023460410557184
+      ],
+      "columnFills": [
+        0.9433797909407665,
+        0.8937282229965157
+      ]
+    }
+  }
+}

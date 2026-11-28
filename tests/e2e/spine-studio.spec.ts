@@ -252,6 +252,69 @@ test("Art paints S1 smoked leather over a full-height strip", async ({
   );
 });
 
+for (const title of ["Dune", "1984"]) {
+  test(`the shelf and the Studio agree on ${title}'s short title`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await boot(page, {}, [], title);
+    await generate(page);
+    const canvas = page.getByTestId("spine-preview-canvas");
+    const studio = await canvas.evaluate((element) => {
+      const data = (element as HTMLCanvasElement).dataset;
+      return {
+        tracking: Number(data.titleTracking),
+        cy: Number(data.titleCy),
+        height: Number(data.titleHeight),
+        lines: Number(data.titleLines),
+        head: Number(data.headReserve),
+        footTop: Number(data.footTop),
+      };
+    });
+    // The canvas never spread a short title; it uses a hairline track and
+    // centres the run between the head reserve and the foot gap.
+    expect(studio.lines).toBe(1);
+    expect(studio.tracking).toBeGreaterThan(0);
+    expect(studio.tracking).toBeLessThanOrEqual(0.02);
+    expect(studio.cy).toBeCloseTo((studio.head + studio.footTop - 4) / 2, 0);
+
+    const shelf = await page
+      .locator('[data-testid="spine"][data-book-id="1"]')
+      .evaluate((element) => {
+        const spine = element as HTMLElement;
+        const frame = spine.getBoundingClientRect();
+        const node = spine.querySelector<HTMLElement>(".st")!;
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const glyph = range.getBoundingClientRect();
+        const font = Number.parseFloat(style.fontSize);
+        const spacing =
+          style.letterSpacing === "normal"
+            ? 0
+            : Number.parseFloat(style.letterSpacing);
+        return {
+          text: node.textContent,
+          spacing,
+          trackingEm: spacing / font,
+          glyphCenter: (glyph.top + glyph.bottom) / 2 - frame.top,
+          boxCenter: (box.top + box.bottom) / 2 - frame.top,
+          inside: glyph.top >= box.top - 1 && glyph.bottom <= box.bottom + 1,
+        };
+      });
+    expect(shelf.text).toBe(title);
+    expect(shelf.trackingEm).toBeCloseTo(studio.tracking, 2);
+    expect(shelf.trackingEm).toBeLessThanOrEqual(0.02);
+    expect(shelf.spacing).toBeLessThanOrEqual(0.5);
+    expect(
+      Math.abs(shelf.glyphCenter - shelf.boxCenter),
+      `${title} shelf centre`,
+    ).toBeLessThanOrEqual(1);
+    expect(shelf.inside).toBe(true);
+  });
+}
+
 for (const status of ["finished", "reading"] as const) {
   test(`the Studio shares the shelf's ${status} mark and face geometry`, async ({
     page,

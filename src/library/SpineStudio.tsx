@@ -97,6 +97,7 @@ export function SpineCanvas({
     canvas.dataset.titleHeight = meta.title.height.toFixed(2);
     canvas.dataset.titleFontSize = meta.title.fs.toFixed(2);
     canvas.dataset.titleLines = String(meta.title.lines);
+    canvas.dataset.titleTracking = meta.title.track?.toFixed(4) ?? "";
     canvas.dataset.authorCy = meta.author?.y.toFixed(2) ?? "";
     canvas.dataset.authorWidth = meta.author?.width.toFixed(2) ?? "";
     canvas.dataset.authorHeight = meta.author?.height.toFixed(2) ?? "";
