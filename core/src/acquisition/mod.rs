@@ -7,6 +7,7 @@
 
 mod cover;
 mod discovery;
+mod links;
 mod mirror;
 pub(crate) mod motw;
 mod parse;
