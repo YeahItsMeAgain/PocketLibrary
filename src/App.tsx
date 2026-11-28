@@ -25,6 +25,7 @@ import { Onboarding, Reconnect } from "./shell/LibraryGate";
 import { LibraryWall } from "./library/LibraryWall";
 import { LibrarySkeleton } from "./library/LibrarySkeleton";
 import { disconnected, runScan, scanNotice } from "./library/scan";
+import { seedDownloadTracking } from "./downloads/tracking";
 import { UpdateBanner } from "./updates/UpdateBanner";
 import { useUpdateCheck } from "./updates/useUpdateCheck";
 import { useAutomaticEnrichment } from "./settings/useAutomaticEnrichment";
@@ -464,10 +465,12 @@ function AppShell() {
       if (!alive) return;
       if (!initialized) {
         initialized = true;
-        for (const row of rows) {
-          announcedDownloads.current.add(row.id);
-          if (row.state === "failed") failedDownloads.current.add(row.id);
-        }
+        // In-flight rows stay unseen so their completion still counts as fresh.
+        seedDownloadTracking(
+          rows,
+          announcedDownloads.current,
+          failedDownloads.current,
+        );
         return;
       }
       for (const row of rows) {

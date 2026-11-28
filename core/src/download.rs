@@ -59,6 +59,10 @@ pub trait DownloadSink: Send + Sync {
     /// Write one complete, validated file. Implementations should use a
     /// temporary name and rename when their provider supports it.
     fn write_file(&self, name: &str, bytes: &[u8]) -> Result<()>;
+
+    /// The download landed on an existing book row. Shells queue follow-up
+    /// work such as the automatic spine here; duplicates report the book too.
+    fn completed(&self, _book_id: i64) {}
 }
 
 /// The persisted queue plus the two-client resolver/downloader.
@@ -355,6 +359,7 @@ impl DownloadManager {
             // the library path on the download row: it is serialised to the UI.
             self.service
                 .complete_download(download.id, book_id, "", true)?;
+            sink.completed(book_id);
             self.remove_part(download.id);
             return Ok(());
         }
@@ -385,10 +390,12 @@ impl DownloadManager {
             Landing::Added { book_id, .. } => {
                 self.service
                     .complete_download(download.id, book_id, &filename, false)?;
+                sink.completed(book_id);
             }
             Landing::Duplicate { book_id } => {
                 self.service
                     .complete_download(download.id, book_id, &filename, true)?;
+                sink.completed(book_id);
             }
         }
         self.remove_part(download.id);
