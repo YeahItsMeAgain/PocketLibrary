@@ -16,6 +16,43 @@ npm install
 `init` because `src-tauri/gen/android` is tracked. Sections below explain the
 provisioning, what the script patches, and how to verify the APK.
 
+## 0. Build policy: release-only
+
+Compile once, in release. There is no debug artifact worth keeping on this box:
+
+- **Android** — `./scripts/android-build.sh` (always release; `--debug` only when
+  you specifically need a debuggable APK). The release APK is 65-68 MB; the
+  debug APK is ~290 MB and its Rust `target/` is several GB larger.
+- **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
+  measure. `npm run dev` is for looking at the UI, not for producing artifacts.
+- **Rust host builds** — use one shared target root, not one `target/` per
+  worktree:
+
+  ```bash
+  export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/core    # core/
+  export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/spine   # spine/
+  ```
+
+  `scripts/check.sh` already does this (`POCKETLIBRARY_TARGET_DIR` overrides the
+  root); the per-crate subdirectory keeps the core and spine groups parallel.
+  Worktrees share the cache, so a new worktree compiles incrementally instead of
+  from zero. Two builds of the same crate in parallel serialize on the cargo
+  lock rather than duplicating gigabytes; alternating branches may recompile the
+  crate you are editing, but the dependency graph (most of the time and space)
+  is reused.
+
+**Tests stay in the dev profile on purpose.** `cargo test --release` disables
+`debug_assert!` and overflow checks, so a release-only test policy would hide
+exactly the failures those catch. `scripts/check.sh` compiles tests with
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only`: same profile, same assertions, test
+backtraces still name `file:line`, but target/debug loses most of its DWARF.
+Use `POCKETLIBRARY_TEST_RELEASE=1 ./scripts/check.sh` only when you want the
+optimised behaviour deliberately.
+
+Run `./scripts/clean.sh` before handing a worktree back. It prints what it frees
+(`--dry-run` to look first), never touches a release profile or `.scratch/`, and
+skips anything a running process holds.
+
 | Component | Version / path |
 |---|---|
 | JDK | Temurin 21.0.9+10 (`$HOME/tools/jdk-21`) |
@@ -318,9 +355,12 @@ cargo test --manifest-path core/Cargo.toml   # headless catalog tests
 npm run build              # tsc && vite build
 npm run test:e2e           # Playwright smoke
 source scripts/android-env.sh
-cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
+cargo clippy --release --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
 ./scripts/android-build.sh # patches + assets + signed arm64 APK + checks
 ```
+
+`./scripts/check.sh` runs the first four plus the spine crate and the docs
+checks in one go; use `./scripts/check.sh full` before a release.
 
 `source scripts/android-env.sh` first (the build script does it for you): it
 exports the NDK C compiler for `aarch64-linux-android`, which the bundled SQLite

@@ -25,3 +25,5 @@ Follow [`docs/updates.md`](docs/updates.md). Cut the APK, updater manifest and G
 ## Parallel work
 
 Multiple agents need one worktree each and a file-ownership table; see [`docs/agents/parallel-work.md`](docs/agents/parallel-work.md).
+
+Builds are release-only and host Rust builds share `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target`; run `./scripts/clean.sh` before handing off. See [`docs/build.md`](docs/build.md#0-build-policy-release-only).
