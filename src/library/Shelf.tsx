@@ -242,16 +242,38 @@ function fitSpineTitle(
       // Always stretch toward the run, but never past 0.12em. If the capped
       // run is still short of the shelf rhythm, keep the glyphs together with
       // the canvas's hairline track and centre the run instead of spreading.
+      const naturalFill = naturalMax / target;
       const cap = maxFont * TRACKING_CAP;
       const needed = Math.max(0, (target - naturalMax) / chars);
+      if (naturalFill < 0.5) {
+        // A genuinely short title: keep the glyphs together.
+        return {
+          size: maxFont,
+          tracking: maxFont * SHORT_TITLE_TRACKING,
+          columns: null,
+          short: true,
+        };
+      }
       const tracking = Math.min(cap, needed);
-      const cappedFill = (naturalMax + tracking * chars) / target;
-      const short = cappedFill < MIN_FILL_AFTER_CAP;
+      const cappedFill =
+        (naturalMax + tracking * chars) / target;
+      if (cappedFill >= MIN_FILL_AFTER_CAP) {
+        return { size: maxFont, tracking, columns: null, short: false };
+      }
+      // A medium title on a narrower fallback face can still be short of the
+      // shelf rhythm at the 0.12em cap. Grow the glyph size just enough to
+      // reach it rather than exceeding the cap; the cap stays 0.12em.
+      const k = Math.min(
+        1.2,
+        (MIN_FILL_AFTER_CAP * target) /
+          (naturalMax + maxFont * TRACKING_CAP * chars),
+      );
+      const size = maxFont * Math.max(1, k);
       return {
-        size: maxFont,
-        tracking: short ? maxFont * SHORT_TITLE_TRACKING : tracking,
+        size,
+        tracking: size * TRACKING_CAP,
         columns: null,
-        short,
+        short: false,
       };
     }
 

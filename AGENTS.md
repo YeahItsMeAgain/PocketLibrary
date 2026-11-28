@@ -29,6 +29,8 @@ research, use the `api-research` skill.
 
 Follow [`docs/updates.md`](docs/updates.md). Cut the APK, updater manifest and GitHub release with `./scripts/release.sh`; do not assemble a release by hand.
 
+Release notes are written for the person using the app, not for developers: a plain opening, `## What you'll see`, and the mechanism only below `## Why it happened` / `## Numbers`. `npm run check:docs` enforces this for the published version — see the notes style in [`docs/updates.md`](docs/updates.md).
+
 ## Parallel work
 
 Multiple agents need one worktree each and a file-ownership table; see [`docs/agents/parallel-work.md`](docs/agents/parallel-work.md).
