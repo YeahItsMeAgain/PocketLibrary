@@ -104,6 +104,8 @@ impl Verdict {
 pub struct Timings {
     pub detection: f64,
     pub mask_total: f64,
+    /// Chroma-ring pre-ranker scoring time for the 24 repair candidates.
+    pub pre_rank: f64,
     pub inpaint_flat: f64,
     pub inpaint_migan: f64,
     pub crop_search: f64,
@@ -290,6 +292,7 @@ impl Inner {
         let cover_mask_pct = pct(chosen_mask.as_raw());
         let mut flat_s = 0.0f64;
         let mut migan_s = 0.0f64;
+        let mut rank_s = 0.0f64;
         let mut migan_available = false;
         let mut art_metrics_opt: Option<qa::QaMetrics> = None;
         let mut art_dec_opt: Option<qa::Decision> = None;
@@ -297,32 +300,36 @@ impl Inner {
 
         if !crop_ok {
             progress(Stage::Text);
-            let mut candidates: Vec<crop::CropCand> =
-                crop::find_crops(&src_work, Some(&work_mask), 0.55);
-            let mut shortlist: Vec<crop::CropCand> = candidates
+            let all: Vec<crop::CropCand> = crop::find_crops(&src_work, Some(&work_mask), 0.55);
+            let mut candidates: Vec<crop::CropCand> = all
                 .iter()
                 .filter(|c| c.coverage <= 0.65)
-                .take(2)
+                .take(RANK_CANDIDATES)
                 .cloned()
                 .collect();
-            if shortlist.is_empty() {
+            if candidates.is_empty() {
                 // Fully typographic jacket (e.g. the US red Ready Player One):
                 // every window is mostly letters. Try the best window; the
-                // all-type rule below will turn it into a clean ground if there
-                // is no art behind the words.
-                shortlist = candidates.drain(..).take(1).collect();
+                // typographic gate below will turn it into a paper board if
+                // there is no art behind the words.
+                candidates = all.into_iter().take(1).collect();
             }
+            let rank = rank_windows(&src_work, &work_mask, &mut candidates);
+            rank_s = rank.as_ref().map(|r| r.seconds).unwrap_or(0.0);
+            let shortlist: Vec<crop::CropCand> = candidates.into_iter().take(2).collect();
             let mut best: Option<RepairedCrop> = None;
             let mut best_score = f32::MAX;
             for cand in shortlist {
                 let raw = crop::crop_box(&src_work, cand.box_);
                 let local_mask = crop_gray(&work_mask, cand.box_);
+                // The gate and the board use the same mask the repair uses:
+                // the local detection widened by 6 px, so antialiased glyph
+                // edges do not count as "art between the letters".
+                let board_mask = mask::strengthen(&local_mask, RANK_BODY_DILATE);
                 // All-lettering jacket: the window has no art to preserve, so
-                // MI-GAN would only invent a blob. Build the strip from the
-                // jacket's own dominant ground colour instead.
-                if let Some(ground) = qa::flat_ground(&raw, &local_mask, cover_mask_pct) {
-                    let cleaned =
-                        RgbImage::from_pixel(cand.box_[2], cand.box_[3], image::Rgb(ground.rgb));
+                // MI-GAN would only invent a blob. Build a printed-paper board
+                // in the jacket's own colour instead.
+                if let Some((board, cleaned)) = qa::paper_board(&raw, &board_mask) {
                     let strip = ops::resize_rgb(&cleaned, SPINE_W, SPINE_H, FilterType::Lanczos3);
                     let strip_text = qa::strip_text_metrics(&mut self.det, &mut self.ocr, &strip)?;
                     best = Some(RepairedCrop {
@@ -335,11 +342,12 @@ impl Inner {
                         migan_s: 0.0,
                         flat_pct: 0.0,
                         migan_available: false,
-                        ground: Some(ground),
+                        ground: Some(board),
+                        rank: rank.clone(),
                     });
                     break;
                 }
-                let rep = if cand.coverage < 0.02 {
+                let mut rep = if cand.coverage < 0.02 {
                     // Less than 2% of the window touches the text mask: the
                     // strip is already art, and running MI-GAN over it would
                     // only blur the window for a handful of pixels.
@@ -357,6 +365,7 @@ impl Inner {
                         flat_pct: 0.0,
                         migan_available: false,
                         ground: None,
+                        rank: rank.clone(),
                     }
                 } else {
                     repair_crop(
@@ -368,6 +377,7 @@ impl Inner {
                         self.migan.as_mut(),
                     )?
                 };
+                rep.rank = rank.clone();
                 flat_s += rep.flat_s;
                 migan_s += rep.migan_s;
                 migan_available = rep.migan_available;
@@ -419,8 +429,8 @@ impl Inner {
                 Some(ground) => qa::Decision {
                     verdict: "review".into(),
                     reasons: vec![format!(
-                        "jacket is essentially all lettering ({:.1}% masked, {:.1}% of the window); the spine is a clean {} ground sampled from the jacket, not a reconstruction",
-                        ground.cover_mask_pct, ground.window_mask_pct, ground.colour
+                        "typographic jacket ({:.1}% of the window masked, unmasked luma std {:.1}); the spine is a clean {} printed-paper board in the jacket's own colour, not a reconstruction",
+                        ground.window_mask_coverage * 100.0, ground.unmasked_luma_std, ground.colour
                     )],
                 },
                 None => qa::decide("inpaint", &m),
@@ -468,6 +478,7 @@ impl Inner {
                 flat_pct: 0.0,
                 visual: None,
                 ground: None,
+                rank: None,
             }
         } else {
             let rep = repaired_opt
@@ -495,6 +506,7 @@ impl Inner {
                 flat_pct,
                 visual: Some(visual),
                 ground,
+                rank: rep.rank,
             }
         };
 
@@ -519,6 +531,7 @@ impl Inner {
         let timings = Timings {
             detection: round2(det_s),
             mask_total: round2(mask_s),
+            pre_rank: round2(rank_s),
             inpaint_flat: round2(flat_s),
             inpaint_migan: round2(migan_s),
             crop_search: round2(crop_s),
@@ -527,7 +540,7 @@ impl Inner {
         };
 
         let text_remover = if chosen.ground.is_some() {
-            "flat ground sampled from the jacket (all-lettering sleeve; no inpaint)"
+            "printed-paper board in the jacket's own colour (typographic sleeve; no inpaint)"
         } else if migan_available {
             "MI-GAN migan_pipeline_v2.onnx + flat-ring fill"
         } else if self.migan.is_some() {
@@ -537,7 +550,7 @@ impl Inner {
             "flat-ring fill + local substitute (MI-GAN not configured)"
         };
         let strip_kind = if chosen.ground.is_some() {
-            "flat-ground"
+            "paper-board"
         } else if chosen.route == "text-free crop" {
             "text-free-crop"
         } else {
@@ -567,6 +580,7 @@ impl Inner {
             "runtime_s": {
                 "detection": timings.detection,
                 "mask_total": timings.mask_total,
+                "pre_rank": timings.pre_rank,
                 "inpaint_flat": timings.inpaint_flat,
                 "inpaint_migan": timings.inpaint_migan,
                 // Retained for v8-app schema compatibility; MI-GAN replaces LaMa.
@@ -606,7 +620,8 @@ impl Inner {
                 "strip": strip_kind,
                 "attempts": chosen.attempts,
                 "strip_text": chosen.strip_text,
-                "flat_ground": chosen.ground,
+                "paper_board": chosen.ground,
+                "window_rank": chosen.rank,
             },
         });
         let qa = json!({
@@ -635,6 +650,51 @@ impl Inner {
     }
 }
 
+/// Decisive-spread constants for the chroma-ring pre-ranker.
+const RANK_CANDIDATES: usize = 24;
+/// The original spread gate. It only says the candidate set has a low-chroma
+/// outlier; it is not enough to justify a switch.
+const RANK_TRIGGER_SPREAD: f32 = 1.5;
+/// The winner must beat the incumbent by this much, not merely rank first.
+/// RPO UK's margin is 2.41; the 1.5 spread gate alone was too weak on the
+/// popular corpus.
+const RANK_MARGIN_MIN: f32 = 2.0;
+/// The winner's ring must be genuinely low-chroma: the clean RPO windows
+/// measure 4.34-4.77, the blob windows 6.76-7.20. A lower-but-still-high
+/// winner is not the clean class.
+const RANK_GOOD_RING_MAX: f32 = 5.0;
+/// A wild spread means the minimum is an outlier, not a representative clean
+/// window (Project Hail Mary 15.65, To Kill a Mockingbird 17.89).
+const RANK_SPREAD_MAX: f32 = 5.0;
+/// The incumbent must be a typical or high-chroma window, not already in the
+/// low tail. Project Hail Mary's incumbent (7.08) is already far below its
+/// median (18.68), so a lower min is not evidence of a better window.
+const RANK_INCUMBENT_MEDIAN_FRAC: f32 = 0.9;
+const RANK_RING_RADIUS: usize = 5;
+const RANK_BODY_DILATE: usize = 6;
+
+/// Pre-ranker record for one repaired-window decision.
+#[derive(Clone, Debug, serde::Serialize)]
+struct WindowRank {
+    /// Chroma std of the winning window's 5 px ring (the minimum when fired).
+    pub ring_chroma_std: f32,
+    pub ring_median: f32,
+    pub ring_min: f32,
+    /// Ring score of the crop-score pick (the incumbent).
+    pub incumbent_ring: f32,
+    /// How much better the winner's ring score is than the incumbent's.
+    pub margin: f32,
+    pub ring_spread: f32,
+    /// The original spread gate fired.
+    pub triggered: bool,
+    /// The stricter acceptance rule actually re-ranked the window.
+    pub re_ranked: bool,
+    /// Crop-score order index of the window actually chosen.
+    pub selected_index: usize,
+    pub candidates: usize,
+    pub seconds: f64,
+}
+
 /// The route, metrics and strip chosen for the seven-file contract.
 struct Chosen {
     route: &'static str,
@@ -646,7 +706,8 @@ struct Chosen {
     attempts: usize,
     flat_pct: f32,
     visual: Option<crop::CropCand>,
-    ground: Option<qa::FlatGround>,
+    ground: Option<qa::PaperBoard>,
+    rank: Option<WindowRank>,
 }
 
 /// A crop whose own window has been repaired, plus the final strip metrics.
@@ -660,8 +721,122 @@ struct RepairedCrop {
     migan_s: f64,
     flat_pct: f32,
     migan_available: bool,
-    /// Set when the strip is a clean flat ground rather than repaired art.
-    ground: Option<qa::FlatGround>,
+    /// Set when the strip is a printed-paper board rather than repaired art.
+    ground: Option<qa::PaperBoard>,
+    rank: Option<WindowRank>,
+}
+
+/// Score the repair windows by the colour variation in a 5 px ring around the
+/// removal mask, before any MI-GAN run. Low ring chroma std means the fill
+/// boundary sits in a chromatically consistent neighbourhood, where MI-GAN
+/// stays photographic; high means it is bridging a colourful boundary (the RPO
+/// UK bus stripe) and may invent a blob.
+///
+/// The rule is deliberately decisive-only: re-rank when the spread between the
+/// median and the minimum is greater than 1.5. A blind re-rank makes The Shadow
+/// Friend worse (its ring minimum is a brown-smear window), so the guard is the
+/// mechanism that makes the cheap feature safe.
+/// The acceptance rule for a window switch. A spread above 1.5 only makes a
+/// candidate eligible; the winner must also:
+///
+/// - beat the incumbent by at least 2.0 ring-chroma std (RPO UK 2.41),
+/// - be genuinely low-chroma (<= 5.0; the clean RPO windows are 4.34-4.77,
+///   the blob windows 6.76-7.20), so a lower-but-still-colourful window is not
+///   mistaken for the clean class,
+/// - come from a distribution whose spread is <= 5.0, so a wild outlier is not
+///   treated as a representative clean window (Project Hail Mary 15.65, To Kill
+///   a Mockingbird 17.89), and
+/// - replace an incumbent that is itself typical or high-chroma (>= 0.9 x
+///   median). Project Hail Mary's incumbent is 7.08 against a 18.68 median, so
+///   a lower min is not evidence of a better window.
+fn rank_is_decisive(incumbent: f32, median: f32, min: f32, spread: f32) -> bool {
+    spread > RANK_TRIGGER_SPREAD
+        && incumbent - min >= RANK_MARGIN_MIN
+        && min <= RANK_GOOD_RING_MAX
+        && spread <= RANK_SPREAD_MAX
+        && incumbent >= RANK_INCUMBENT_MEDIAN_FRAC * median
+}
+
+fn rank_windows(
+    work: &RgbImage,
+    work_mask: &GrayImage,
+    candidates: &mut [crop::CropCand],
+) -> Option<WindowRank> {
+    if candidates.is_empty() || work.width() == 0 || work.height() == 0 {
+        return None;
+    }
+    let t0 = Instant::now();
+    let (ww, wh) = work.dimensions();
+    // Lab a/b for the whole work image, converted once rather than once per
+    // candidate. The ring pass is then a single index read per pixel and needs
+    // no model, no allocation per window and no colour conversion.
+    let chroma: Vec<[f32; 2]> = work
+        .pixels()
+        .map(|p| {
+            let lab = ops::rgb_to_lab([p[0], p[1], p[2]]);
+            [lab[1], lab[2]]
+        })
+        .collect();
+    let _ = wh;
+    let mut values: Vec<f32> = Vec::with_capacity(candidates.len());
+    for cand in candidates.iter() {
+        let [x, y, w, h] = cand.box_;
+        let local = crop_gray(work_mask, cand.box_);
+        let body = mask::strengthen(&local, RANK_BODY_DILATE);
+        let mut ring_data = body.as_raw().clone();
+        ops::dilate_binary(&mut ring_data, w as usize, h as usize, RANK_RING_RADIUS);
+        let ring = GrayImage::from_raw(w, h, ring_data).expect("ring dimensions");
+        let mut vals: Vec<f32> = Vec::new();
+        for yy in 0..h {
+            for xx in 0..w {
+                if ring.get_pixel(xx, yy)[0] == 0 || body.get_pixel(xx, yy)[0] > 0 {
+                    continue;
+                }
+                let gi = (y + yy) as usize * ww as usize + (x + xx) as usize;
+                vals.push(chroma[gi][0]);
+                vals.push(chroma[gi][1]);
+            }
+        }
+        values.push(ops::std_dev(&vals));
+    }
+    let mut sorted = values.clone();
+    let median = ops::median_f32(&mut sorted);
+    let min = values.iter().cloned().fold(f32::MAX, f32::min);
+    let spread = median - min;
+    let incumbent = values[0];
+    let margin = incumbent - min;
+    let triggered = spread > RANK_TRIGGER_SPREAD;
+    let re_ranked = rank_is_decisive(incumbent, median, min, spread);
+    let mut selected_index = 0usize;
+    if re_ranked {
+        let mut order: Vec<usize> = (0..values.len()).collect();
+        order.sort_by(|&a, &b| {
+            values[a]
+                .partial_cmp(&values[b])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        selected_index = order[0];
+        let mut reordered = Vec::with_capacity(candidates.len());
+        for i in order {
+            reordered.push(candidates[i].clone());
+        }
+        for (slot, cand) in candidates.iter_mut().zip(reordered) {
+            *slot = cand;
+        }
+    }
+    Some(WindowRank {
+        ring_chroma_std: values[selected_index],
+        ring_median: median,
+        ring_min: min,
+        incumbent_ring: incumbent,
+        margin,
+        ring_spread: spread,
+        triggered,
+        re_ranked,
+        selected_index,
+        candidates: values.len(),
+        seconds: t0.elapsed().as_secs_f64(),
+    })
 }
 
 /// Inpaint only the glyphs inside one spine-aspect window. The window carries
@@ -738,6 +913,7 @@ fn repair_crop(
             flat_pct: fp,
             migan_available,
             ground: None,
+            rank: None,
         };
         let stats = qa::image_stats(&rep.strip);
         let usable = stats.luma_std >= 10.0 && stats.edge_density >= 0.006;
@@ -819,4 +995,33 @@ pub fn save_jpg(path: &Path, img: &RgbImage, quality: u8) -> Result<()> {
 pub fn save_png(path: &Path, img: &GrayImage) -> Result<()> {
     img.save(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rank_is_decisive;
+
+    #[test]
+    fn rpo_uk_switches_on_a_decisive_margin() {
+        // inc 6.75, median 6.81, min 4.34, spread 2.47.
+        assert!(rank_is_decisive(6.75, 6.81, 4.34, 2.47));
+    }
+
+    #[test]
+    fn a_wild_spread_is_not_a_better_window() {
+        // Project Hail Mary: inc 7.08, median 18.68, min 3.03, spread 15.65.
+        assert!(!rank_is_decisive(7.08, 18.68, 3.03, 15.65));
+    }
+
+    #[test]
+    fn a_lower_but_colourful_winner_is_not_the_clean_class() {
+        // Midnight Library: inc 14.69, median 14.68, min 12.25, spread 1.76.
+        assert!(!rank_is_decisive(14.69, 14.68, 12.25, 1.76));
+    }
+
+    #[test]
+    fn an_incumbent_already_in_the_low_tail_is_left_alone() {
+        // Shadow Friend: inc 13.7, median 13.7, min 13.67, spread 0.04.
+        assert!(!rank_is_decisive(13.7, 13.7, 13.67, 0.04));
+    }
 }

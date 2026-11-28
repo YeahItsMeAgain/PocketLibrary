@@ -1,7 +1,9 @@
 # Spine text removal
 
-**Status: shipped in 0.1.21.** Pipeline version 3, policy version 3. Every
-existing spine artifact is stale and is rebuilt once on the next launch.
+**Status: shipped in 0.1.21; superseded in 0.1.22 by the chroma-ring
+pre-ranker and paper board (`.scratch/spine-rerank/spec.md`).** This file is the
+0.1.21 evidence record: pipeline version 3, policy version 3. 0.1.22 is version
+4 and rebuilds once more.
 
 ## Symptom
 

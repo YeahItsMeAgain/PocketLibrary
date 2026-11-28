@@ -13,10 +13,12 @@ The removal mask is the union of DBNet's own probability maps at 320, 480, 640
 and 960, thresholded at the detector's 0.18 and grown to word line boxes. It
 replaced the per-box CIELAB/line-colour mask, which on a display title could
 cover a whole 24%-of-cover rectangle and leave the art between words unusable.
-The final 52 × 236 strip is gated by DBNet probability plus PP-OCR; a failed
-window is reviewed, never switched to Cloth. A jacket that is essentially all
-lettering becomes a clean flat ground sampled from its own dominant colour
-instead of an MI-GAN blob.
+The repair window is chosen with a cheap chroma-ring pre-ranker: score the 24
+candidates by the CIELAB chroma std in a 5 px ring around the removal mask and
+switch only on a decisive margin (see the rule in `engine.rs`). The final
+52 × 236 strip is gated by DBNet probability plus PP-OCR; a failed window is
+reviewed, never switched to Cloth. An all-lettering or heavy-type jacket becomes
+a printed-paper board in its own dominant colour instead of an MI-GAN blob.
 
 ## Public API
 
@@ -64,10 +66,13 @@ let report: SpineReport = engine.generate(
 `run.json` keeps the prototype's long route spelling (`text-free crop`,
 `inpaint`, `fallback`); the public enum uses the contract spelling. Its
 `final` block also records what the strip is (`text-free-crop`,
-`repaired-window` or `flat-ground`), the repair attempt count, and the final
+`repaired-window` or `paper-board`), the repair attempt count, and the final
 52 × 236 gate (`strip_text.mean_prob`, `strip_text.over_18_pct`, OCR hits and
-`text_like`). `flat_ground` carries the sampled colour and the three all-type
-thresholds when that rule fired.
+`text_like`). `paper_board` carries the sampled colour, the gate (`all-type` or `slab`), the
+window coverage and unmasked luma std; `window_rank` records the chroma-ring
+incumbent, minimum, margin, spread, and whether the strict rule actually
+re-ranked (`triggered` is the old spread gate; `re_ranked` is the shipped
+decision). `runtime_s.pre_rank` is the scoring time.
 
 ## MI-GAN
 
@@ -120,7 +125,7 @@ src/
   fill.rs       flat-ring median + MI-GAN / substitute
   migan.rs      MI-GAN session, hash check, 512 × 512 letterbox
   crop.rs       spine-aspect integral-image scan + text-free picker
-  qa.rs         final-strip gate, seam/ΔE/structure, flat-ground rule
+  qa.rs         final-strip gate, seam/ΔE/structure, paper-board rule
   fallback.rs   type-on-cloth spine (embedded DejaVu Serif)
   ops.rs        Lab/HSV, morphology, components, integral, edges
   ort_env.rs    one process-global ONNX Runtime environment

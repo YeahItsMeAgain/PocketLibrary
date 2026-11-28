@@ -180,7 +180,7 @@ fn assert_contract_files(dir: &Path) {
     assert!(
         matches!(
             run["final"]["strip"].as_str(),
-            Some("text-free-crop" | "repaired-window" | "flat-ground")
+            Some("text-free-crop" | "repaired-window" | "paper-board")
         ),
         "final.strip must name the strip source: {}",
         run["final"]["strip"]
@@ -537,6 +537,10 @@ fn baked_in_display_type_is_removed_inside_the_painted_window() {
     assert!(
         final_["attempts"].as_u64().unwrap_or(0) >= 1,
         "the repaired-window route must record its attempts"
+    );
+    assert!(
+        final_["window_rank"].is_object(),
+        "the repaired-window route must record its chroma-ring rank"
     );
     assert_contract_files(&generated);
 }

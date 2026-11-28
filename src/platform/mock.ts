@@ -68,7 +68,7 @@ import type {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-  appVersion: "0.1.21",
+  appVersion: "0.1.22",
   schemaVersion: 8,
 };
 
@@ -227,7 +227,7 @@ async function buildMockSpineArtifact(
 
   return {
     bookId: book.id,
-    pipelineVersion: 3,
+    pipelineVersion: 4,
     route,
     verdict,
     maskPercent,
