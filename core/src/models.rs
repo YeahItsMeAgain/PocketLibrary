@@ -681,6 +681,64 @@ pub struct LibraryStatus {
     pub folder_name: Option<String>,
 }
 
+/// What the download worker is doing. The UI turns each phase into a short
+/// human label; a running row is never left with a stale or empty phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadPhase {
+    /// Waiting its turn in the persisted queue.
+    Queued,
+    /// Reading the ads page and minting the short-lived CDN link.
+    Resolving,
+    /// The file request is in flight but the body has not started.
+    Connecting,
+    /// Bytes are arriving; `bytes` and (when known) `total_bytes` move.
+    Downloading,
+    /// The body finished; the file is being read back, checked and hashed.
+    Verifying,
+    /// The checked bytes are being written and catalogued.
+    Landing,
+    /// Landed; the automatic spine job is still being prepared.
+    Preparing,
+}
+
+impl DownloadPhase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Resolving => "resolving",
+            Self::Connecting => "connecting",
+            Self::Downloading => "downloading",
+            Self::Verifying => "verifying",
+            Self::Landing => "landing",
+            Self::Preparing => "preparing",
+        }
+    }
+}
+
+impl ToSql for DownloadPhase {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(self.as_str()))
+    }
+}
+
+impl FromSql for DownloadPhase {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_str()? {
+            "queued" => Ok(Self::Queued),
+            "resolving" => Ok(Self::Resolving),
+            "connecting" => Ok(Self::Connecting),
+            "downloading" => Ok(Self::Downloading),
+            "verifying" => Ok(Self::Verifying),
+            "landing" => Ok(Self::Landing),
+            "preparing" => Ok(Self::Preparing),
+            other => Err(FromSqlError::Other(
+                format!("unknown download phase: {other}").into(),
+            )),
+        }
+    }
+}
+
 /// A persisted download queue item. The queue survives relaunch; a row that was
 /// running when the app stopped is recovered to `queued` and resumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -761,6 +819,8 @@ pub struct Download {
     pub state: DownloadState,
     /// Host currently serving, or last tried by, this download.
     pub mirror: Option<String>,
+    /// What the worker is doing right now; null on a terminal row.
+    pub phase: Option<DownloadPhase>,
     pub bytes: u64,
     pub total_bytes: Option<u64>,
     /// Terminal failure text, or a transient note such as

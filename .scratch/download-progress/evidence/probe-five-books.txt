@@ -1,0 +1,119 @@
+SEARCH took 2.240945755s, 11 results, mirror libgen.li
+PICK md5=081059b75d7def1e1ceafda5eb60520c size=Some(284000) 284 kB ext=epub title=Dune: Tales of Dune Expanded Edition: Brian Herbert & Kevin J Anderson
+PICK md5=4a702054b356e7ed5364318bc954c99c size=Some(704000) 704 kB ext=epub title=Dreamer of Dune: the biography of Frank Herbert
+PICK md5=614903e49d3d24f2654e4b07e67d1265 size=Some(1000000) 1 MB ext=epub title=Hunters of Dune: Dune chronicles. Vol. 7 First edition
+PICK md5=24778aacb1d0844950bf463c145b3d21 size=Some(3000000) 3 MB ext=epub title=Frank Herbert's Dune Saga Collection: Books 1 - 6
+PICK md5=38d020df68fef15961be13332aa2b79e size=Some(9000000) 9 MB ext=epub title=Saga Dune 1-6. La mayor epopeya de todos los tiempos: (edición estuche con: Dune | El mesías de Dune | Hijos de Dune | Dios emperador de Dune | Herejes de Dune | Casa capitular Dune)
+DOWNLOAD id=1 state=Completed elapsed=6.596732137s bytes=290814 total=Some(290814) error=None
+  t+  0.000s phase=Some("Queued") mirror=None bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  0.053s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  0.788s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  5.668s phase=Some("Downloading") mirror=Some("libgen.li") bytes=       0 B total=    284 KB pct=  0.0% note=None
+  t+  5.861s phase=Some("Downloading") mirror=Some("libgen.li") bytes=     42 KB total=    284 KB pct= 14.7% note=None
+  t+  6.025s phase=Some("Downloading") mirror=Some("libgen.li") bytes=     43 KB total=    284 KB pct= 15.2% note=None
+  t+  6.182s phase=Some("Downloading") mirror=Some("libgen.li") bytes=    141 KB total=    284 KB pct= 49.6% note=None
+  t+  6.234s phase=Some("Landing") mirror=Some("libgen.li") bytes=    284 KB total=    284 KB pct=100.0% note=None
+  t+  6.597s phase=None mirror=Some("libgen.li") bytes=    284 KB total=    284 KB pct=100.0% note=None
+pocketlibrary: download 2 failed (offline): the network is unavailable
+DOWNLOAD id=2 state=Failed elapsed=71.172217863s bytes=0 total=None error=Some("The network is unavailable. Your shelf is unaffected.")
+  t+  0.000s phase=Some("Queued") mirror=None bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  0.051s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  0.936s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 20.961s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 22.160s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 42.119s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 44.851s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.143s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.913s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.965s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 47.764s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 48.123s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 51.816s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 51.921s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 53.003s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 53.065s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 55.295s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 55.401s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 56.026s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 56.131s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 71.172s phase=None mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("The network is unavailable. Your shelf is unaffected.")
+pocketlibrary: download 3 failed (offline): the network is unavailable
+DOWNLOAD id=3 state=Failed elapsed=22.073524528s bytes=0 total=None error=Some("The network is unavailable. Your shelf is unaffected.")
+  t+  0.005s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  1.114s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  1.165s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  1.787s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  1.889s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  5.045s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  5.097s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  6.961s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  7.063s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 22.073s phase=None mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("The network is unavailable. Your shelf is unaffected.")
+pocketlibrary: download 4 failed (mirror_failed): the download mirror failed: file request answered 503 Service Unavailable
+DOWNLOAD id=4 state=Failed elapsed=48.326409466s bytes=0 total=None error=Some("Trying another mirror failed. Try again in a moment.")
+  t+  0.006s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  1.002s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  1.110s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  3.801s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  3.904s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  7.081s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  7.184s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  8.577s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+  8.685s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 12.115s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 12.424s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 12.941s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 32.947s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 33.544s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 33.698s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.238s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.339s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.865s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.967s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 39.799s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 40.417s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 41.443s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 41.544s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 42.468s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 42.570s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 44.989s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.041s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.613s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 45.715s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 48.224s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 48.326s phase=None mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror failed. Try again in a moment.")
+pocketlibrary: download 5 failed (mirror_failed): the download mirror failed: the mirror did not answer within 20 seconds
+DOWNLOAD id=5 state=Failed elapsed=66.220245674s bytes=0 total=None error=Some("Trying another mirror failed. Try again in a moment.")
+  t+  0.000s phase=Some("Queued") mirror=None bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  0.052s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  1.333s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 21.367s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 22.061s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 22.218s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 24.384s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 24.539s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 25.624s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 25.730s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 28.269s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 28.580s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 30.985s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 31.088s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 31.919s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 32.022s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.437s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 35.540s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 36.294s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 36.397s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 39.036s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 39.712s phase=Some("Resolving") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 40.237s phase=Some("Connecting") mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+ 40.340s phase=Some("Resolving") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 40.973s phase=Some("Connecting") mirror=Some("libgen.bz") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 41.084s phase=Some("Resolving") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 42.573s phase=Some("Connecting") mirror=Some("libgen.vg") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 42.675s phase=Some("Resolving") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 43.703s phase=Some("Connecting") mirror=Some("libgen.la") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 43.806s phase=Some("Resolving") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 46.222s phase=Some("Connecting") mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror…")
+  t+ 66.220s phase=None mirror=Some("libgen.gl") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror failed. Try again in a moment.")
+WORKDIR /tmp/.tmpahhhUh

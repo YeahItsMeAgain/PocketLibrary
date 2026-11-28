@@ -331,6 +331,15 @@ CREATE INDEX idx_books_quick_key ON books (quick_key) WHERE quick_key IS NOT NUL
 CREATE INDEX idx_books_title ON books (title COLLATE NOCASE);
 "#;
 
+/// Honest download progress: a running row carries the phase the worker is in
+/// so the queue can say what it is doing while a mirror is slow.
+const MIGRATE_V7_TO_V8: &str = r#"
+ALTER TABLE downloads ADD COLUMN phase TEXT
+    CHECK (phase IS NULL OR phase IN (
+        'queued', 'resolving', 'connecting', 'downloading',
+        'verifying', 'landing', 'preparing'));
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -397,6 +406,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 7 {
         tx.execute_batch(MIGRATE_V6_TO_V7)?;
     }
+    if version < 8 {
+        tx.execute_batch(MIGRATE_V7_TO_V8)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -424,6 +436,38 @@ mod tests {
     }
 
     #[test]
+    fn version_seven_gains_the_download_phase_column() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_six(&conn);
+        conn.execute_batch(MIGRATE_V6_TO_V7).expect("spine rebuild");
+        conn.pragma_update(None, "user_version", 7)
+            .expect("mark as version seven");
+
+        migrate(&mut conn).expect("migrate seven to eight");
+
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read version");
+        assert_eq!(version, 8);
+
+        conn.execute(
+            "INSERT INTO downloads (md5, title, format, created_at, updated_at)
+             VALUES ('abc', 'A Book', 'epub', 1, 1)",
+            [],
+        )
+        .expect("insert download");
+        let phase: Option<String> = conn
+            .query_row("SELECT phase FROM downloads", [], |row| row.get(0))
+            .expect("read phase");
+        assert_eq!(phase, None, "legacy rows have no phase");
+
+        conn.execute("UPDATE downloads SET phase = 'connecting'", [])
+            .expect("connecting is a valid phase");
+        conn.execute("UPDATE downloads SET phase = 'guessing'", [])
+            .expect_err("unknown phases are rejected");
+    }
+
+    #[test]
     fn version_five_gains_the_three_spine_styles() {
         let mut conn = Connection::open_in_memory().expect("in-memory database");
         conn.execute_batch(SCHEMA_V2).expect("version-two schema");
@@ -441,7 +485,7 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read version");
         assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         conn.execute(
             "INSERT INTO books (content_hash, path, format, title, authors, added_at)
@@ -535,7 +579,7 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read version");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let styles: Vec<Option<String>> = conn
             .prepare("SELECT spine_style FROM books ORDER BY id")

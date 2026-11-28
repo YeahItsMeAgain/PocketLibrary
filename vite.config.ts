@@ -50,7 +50,15 @@ export default defineConfig(() => ({
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: [
+        "**/src-tauri/**",
+        // Rust build output and test artifacts are not app sources; watching
+        // them exhausts the inotify budget when several worktrees build.
+        "**/core/target/**",
+        "**/target/**",
+        "**/test-results/**",
+        "**/playwright-report/**",
+      ],
     },
   },
 }));

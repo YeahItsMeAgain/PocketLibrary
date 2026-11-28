@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use scraper::{Html, Selector};
@@ -23,17 +23,32 @@ use wreq_util::Emulation;
 
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
-use crate::models::{BookFormat, Download, DownloadRequest, Landing};
+use crate::models::{BookFormat, Download, DownloadPhase, DownloadRequest, Landing};
 use crate::service::Service;
 
 /// How many times the whole mirror list is walked for a transient failure:
-/// the initial pass plus two retries.
-const MIRROR_PASSES: usize = 3;
+/// the initial pass plus one retry. A second full walk rarely helps a host that
+/// never sent headers, and every extra pass doubles the time the user waits.
+const MIRROR_PASSES: usize = 2;
 /// Bounded waits between mirror-list passes: short enough to feel like a tap,
 /// long enough to outlast a momentary 5xx.
 const MIRROR_BACKOFF: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(500)];
 /// How often a backoff checks the cancel flag.
 const CANCEL_POLL: Duration = Duration::from_millis(25);
+/// Longest a running body may go without a byte before the mirror is treated
+/// as stalled. A healthy slow mirror still reports chunks more often than this;
+/// a dead one fails over in half a minute instead of hanging for the whole
+/// client timeout.
+const STREAM_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest wait for response headers after the connection is accepted. A
+/// Cloudflare-protected host can hold a socket open without ever answering;
+/// without this bound the queue sits in `connecting` for the whole client
+/// timeout and never reaches the next mirror.
+const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(12);
+/// Throttle persisted progress to something a phone can poll without writing
+/// SQLite for every 16 KiB chunk. The first byte and the final byte are always
+/// written, so the bar never starts from a stale zero or stops short.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Where validated book bytes can be written. Implemented by the Android SAF
 /// adapter; tests use a fake that can fail or pre-seed collisions.
@@ -62,7 +77,7 @@ impl DownloadManager {
         let page_client = wreq::Client::builder()
             .emulation(Emulation::Chrome136)
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(12))
             .redirect(wreq::redirect::Policy::none())
             .build()
             .map_err(|error| {
@@ -72,7 +87,9 @@ impl DownloadManager {
         let file_client = wreq::Client::builder()
             .http1_only()
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
+            // A large book on a slow mirror can legitimately take minutes; a
+            // dead stream is caught by STREAM_STALL_TIMEOUT instead.
+            .timeout(Duration::from_secs(1800))
             .redirect(wreq::redirect::Policy::limited(8))
             .build()
             .map_err(|error| {
@@ -278,6 +295,9 @@ impl DownloadManager {
                     if cancel.load(Ordering::SeqCst) {
                         return Ok(());
                     }
+                    let _ = self
+                        .service
+                        .update_download_phase(download.id, DownloadPhase::Resolving);
                     let result = async {
                         let url = self.resolve(mirror).await?;
                         self.fetch_to_part(download, &url, &part, cancel).await
@@ -315,6 +335,9 @@ impl DownloadManager {
             return Ok(());
         }
 
+        let _ = self
+            .service
+            .update_download_phase(download.id, DownloadPhase::Verifying);
         let bytes = fs::read(&part).map_err(|error| Error::DownloadDisk {
             message: error.to_string(),
         })?;
@@ -337,6 +360,9 @@ impl DownloadManager {
         }
 
         let pattern = self.service.download_naming()?;
+        let _ = self
+            .service
+            .update_download_phase(download.id, DownloadPhase::Landing);
         let filename = {
             // Hold the lock across the write so two concurrent downloads
             // cannot both choose the same free name.
@@ -482,7 +508,20 @@ impl DownloadManager {
         if existing > 0 {
             request = request.header(RANGE, format!("bytes={existing}-"));
         }
-        let response = request.send().await.map_err(|_| Error::Offline)?;
+        self.service
+            .update_download_phase(download.id, DownloadPhase::Connecting)?;
+        let response = match tokio::time::timeout(FIRST_BYTE_TIMEOUT, request.send()).await {
+            Ok(Ok(response)) => response,
+            Ok(Err(_)) => return Err(Error::Offline),
+            Err(_) => {
+                return Err(Error::DownloadMirrorFailed {
+                    message: format!(
+                        "the mirror did not answer within {} seconds",
+                        FIRST_BYTE_TIMEOUT.as_secs()
+                    ),
+                });
+            }
+        };
         let status = response.status();
         if matches!(status.as_u16(), 401 | 403 | 404 | 410 | 416) {
             return Err(Error::DownloadExpiredKey);
@@ -524,8 +563,12 @@ impl DownloadManager {
             total = length;
         }
 
-        self.service
-            .update_download_progress(download.id, existing, Some(total))?;
+        self.service.update_download_progress(
+            download.id,
+            existing,
+            Some(total),
+            DownloadPhase::Downloading,
+        )?;
         if existing > 0 && existing == total {
             return Ok(());
         }
@@ -541,23 +584,73 @@ impl DownloadManager {
             })?;
 
         let mut written = existing;
+        let mut last_progress = Instant::now();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let next = match tokio::time::timeout(STREAM_STALL_TIMEOUT, stream.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    let _ = self.service.update_download_progress(
+                        download.id,
+                        written,
+                        Some(total),
+                        DownloadPhase::Downloading,
+                    );
+                    return Err(Error::DownloadMirrorFailed {
+                        message: format!(
+                            "the mirror stopped sending after {written} of {total} bytes"
+                        ),
+                    });
+                }
+            };
+            let Some(chunk) = next else { break };
             if cancel.load(Ordering::SeqCst) {
+                let _ = self.service.update_download_progress(
+                    download.id,
+                    written,
+                    Some(total),
+                    DownloadPhase::Downloading,
+                );
                 return Ok(());
             }
-            let chunk = chunk.map_err(|_| Error::DownloadTruncated)?;
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(_) => {
+                    // Keep the resume point even when the body dies mid-stream.
+                    let _ = self.service.update_download_progress(
+                        download.id,
+                        written,
+                        Some(total),
+                        DownloadPhase::Downloading,
+                    );
+                    return Err(Error::DownloadTruncated);
+                }
+            };
             file.write_all(&chunk)
                 .map_err(|error| Error::DownloadDisk {
                     message: error.to_string(),
                 })?;
             written += chunk.len() as u64;
-            self.service
-                .update_download_progress(download.id, written, Some(total))?;
+            if last_progress.elapsed() >= PROGRESS_INTERVAL || written >= total {
+                self.service.update_download_progress(
+                    download.id,
+                    written,
+                    Some(total),
+                    DownloadPhase::Downloading,
+                )?;
+                last_progress = Instant::now();
+            }
             if written > total {
                 return Err(Error::DownloadTruncated);
             }
         }
+        // The last chunk may have arrived inside the throttle window.
+        self.service.update_download_progress(
+            download.id,
+            written,
+            Some(total),
+            DownloadPhase::Downloading,
+        )?;
         file.flush().map_err(|error| Error::DownloadDisk {
             message: error.to_string(),
         })?;
@@ -843,6 +936,7 @@ mod tests {
             mirror_urls: vec!["https://libgen.li/ads.php?md5=x".into()],
             state: DownloadState::Queued,
             mirror: None,
+            phase: None,
             bytes: 0,
             total_bytes: None,
             error: None,

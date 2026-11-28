@@ -1,0 +1,9 @@
+pocketlibrary: download 1 failed (mirror_failed): the download mirror failed: the mirror did not answer within 12 seconds
+DOWNLOAD id=1 state=Failed elapsed=27.147732633s bytes=0 total=None error=Some("Trying another mirror failed. Try again in a moment.")
+  t+   0.000s phase=Some(Queued) mirror=None bytes=       0 B total=   unknown pct=   n/a note=None
+  t+   0.053s phase=Some(Resolving) mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+   2.033s phase=Some(Connecting) mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  14.236s phase=Some(Resolving) mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  15.100s phase=Some(Connecting) mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=None
+  t+  27.148s phase=None mirror=Some("libgen.li") bytes=       0 B total=   unknown pct=   n/a note=Some("Trying another mirror failed. Try again in a moment.")
+WORKDIR /tmp/.tmpS3ZuVw
