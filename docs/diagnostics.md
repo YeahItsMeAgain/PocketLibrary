@@ -69,5 +69,5 @@ The core log implementation and its rotation/export tests are in
 `core/src/diagnostics.rs`. The Tauri commands (`export_diagnostics`,
 `save_diagnostics`, `diagnostics_summary`, `clear_diagnostics`) are in
 `src-tauri/src/lib.rs`; the typed adapter is `sendDiagnostics` in
-`src/platform.ts`. The Playwright share path is mocked, so the real Android
+`src/platform/`. The Playwright share path is mocked, so the real Android
 share sheet and SAF fallback remain a device check.

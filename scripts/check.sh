@@ -99,6 +99,8 @@ android_cross_check() {
 web_group() {
   run_stage "TypeScript" npx tsc --noEmit
   run_stage "Docs" node scripts/check-docs.mjs
+  run_stage "Contract" node scripts/check-contract.mjs
+  run_stage "Structure" node scripts/check-structure.mjs
   run_stage "Web build" npm run build
   run_stage "Playwright (fast)" playwright_fast
   run_stage "Android patch check" "$ROOT/scripts/android-patch.sh" check

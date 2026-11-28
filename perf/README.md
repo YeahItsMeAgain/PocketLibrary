@@ -37,7 +37,8 @@ are kept in the JSON so the percentiles can be recomputed.
 photographic cover and a cached 52×236 spine artifact) and taps its spine at
 390×844 under 4× CPU throttling. It reports click-to-content, the spine
 preview, long tasks and rAF frame deltas for the following 800 ms. The sibling
-CI check is `tests/e2e/detail-open-perf.spec.ts`.
+spec is `tests/e2e/detail-open-perf.spec.ts`; it belongs to the full suite
+(`./scripts/check.sh full`), not the fast gate CI runs on every push.
 
 | Variable | Default | Meaning |
 |---|---|---|

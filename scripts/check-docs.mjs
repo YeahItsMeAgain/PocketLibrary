@@ -6,7 +6,7 @@
  *   - package.json, src-tauri/tauri.conf.json, core/Cargo.toml,
  *     src-tauri/Cargo.toml                         -> app version
  *   - src-tauri/gen/android/app/tauri.properties   -> Android version/code
- *   - src/platform/mock.ts (MOCK_APP_INFO)         -> app + schema version
+ *   - src/platform/mock/fixtures.ts (MOCK_APP_INFO)         -> app + schema version
  *   - core/src/lib.rs (SCHEMA_VERSION)             -> schema version
  *   - src/spineSpec.ts                             -> spine geometry + bundle id
  *   - scripts/stage-spine-android-assets.sh        -> bundled model bytes
@@ -133,7 +133,7 @@ function checkVersions() {
     }
   }
 
-  const mock = read("src/platform/mock.ts");
+  const mock = read("src/platform/mock/fixtures.ts");
   const mockBlock = mock.slice(mock.indexOf("MOCK_APP_INFO"));
   const mockVersion = mockBlock.match(/appVersion:\s*"([^"]+)"/)?.[1];
   const mockSchema = Number(mockBlock.match(/schemaVersion:\s*(\d+)/)?.[1]);
@@ -291,11 +291,17 @@ function checkDocs(owners, published) {
 
   const docs = [
     "README.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
     "GLOSSARY.md",
     ...readdirSync(path.join(ROOT, "docs"))
       .filter((name) => name.endsWith(".md"))
       .sort()
       .map((name) => `docs/${name}`),
+    ...readdirSync(path.join(ROOT, "docs/agents"))
+      .filter((name) => name.endsWith(".md"))
+      .sort()
+      .map((name) => `docs/agents/${name}`),
     ".scratch/spine-engine/spec.md",
     ".scratch/spine-engine/CONTRACT.md",
   ].filter((file) => existsSync(path.join(ROOT, file)));

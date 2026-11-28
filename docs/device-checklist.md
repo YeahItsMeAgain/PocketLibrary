@@ -1,0 +1,27 @@
+# Device checklist
+
+Run these on a real phone against the signed release, not a debug build. This is
+the release's definition of done: Playwright runs against the browser mock, so
+storage, sharing and reader gestures are only covered here.
+
+- [ ] Fresh install, then install the next release over it without uninstalling;
+      the library folder grant, shelves, labels and progress survive.
+- [ ] Choose a real folder, scan it, and confirm EPUB and PDF covers/metadata.
+- [ ] Read an EPUB: page turns, swipe/tap, Contents, bookmark, position resume,
+      highlight and note with a finger.
+- [ ] Read a PDF: fit-width, pinch zoom, page jump, outline and position resume.
+- [ ] Search Libgen, download a book, cancel/retry a slow download, confirm it
+      lands on the lowest shelf with room.
+- [ ] Export a backup to Downloads, import it, and confirm matched/new counts;
+      try the explicit replace path on a throwaway library.
+- [ ] Open a book in another app, return, and confirm it is marked reading.
+- [ ] In Settings → Help & diagnostics, tap **Send diagnostics** and confirm the
+      Android share sheet offers the zip to email/WhatsApp/Drive; if the WebView
+      refuses file sharing, confirm the SAF save picker still writes it. Check
+      `Copy summary` and `Clear logs`.
+- [ ] Settings → Updates: check, read the notes, download, allow installs, and
+      install over the previous build without losing data. Cancel the installer
+      once and retry.
+- [ ] Check Android back unwinds sheets, then the reader, then the app.
+- [ ] Scroll a large library, drag a book, filter by label and status, and check
+      the first-paint and memory numbers from `docs/perf-shelf-benchmark.md`.
