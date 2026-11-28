@@ -57,7 +57,7 @@ The narrow strip a book shows when it sits on a shelf: either the generated spin
 _Avoid_: side, edge
 
 **Spine engine**:
-The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, and turns an all-lettering jacket into a clean flat ground sampled from its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
+The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, pre-ranks the repair windows by a cheap chroma-ring score, and turns an all-lettering or heavy-type jacket into a printed-paper board in its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
 _Avoid_: model, generator, spine service
 
 **Spine artifact**:

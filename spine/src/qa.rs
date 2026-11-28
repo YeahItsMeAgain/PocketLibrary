@@ -77,7 +77,20 @@ pub fn strip_text_metrics(
     let ocr = ocr
         .texts(&strip, 0.45)?
         .into_iter()
-        .filter(|h| !h.text.trim().is_empty() && h.conf >= 0.45)
+        .filter(|h| {
+            let text = h.text.trim();
+            if text.is_empty() {
+                return false;
+            }
+            // Match clean(): a single character needs a confident read. A
+            // 0.53 "茶" on tree branches is art, not residual type; a real
+            // one-character fragment on a display title reads above 0.60.
+            if text.chars().count() < 2 {
+                h.conf >= 0.60
+            } else {
+                h.conf >= 0.45
+            }
+        })
         .collect::<Vec<_>>();
     let text_like = strip_is_text_like(mean_prob, over_18_pct, ocr.is_empty());
     Ok(StripText {
@@ -379,113 +392,202 @@ pub fn flat_pct(img: &RgbImage, mask: &GrayImage, want_masked: bool) -> f32 {
     }
 }
 
-/// All-type jacket rule. The lettering has to be most of the jacket *and* of
-/// the chosen window, and what is left between the letters has to be a flat
-/// ground. The US red Ready Player One measures 68.0% cover mask, 70.1% window
-/// mask and a 66.1% flat ground; the next-most typographic jacket (UK Ready
-/// Player One) is 50.7% / 30.7% / 3.6%. The 90% visual impression is not what
-/// the detector measures: the jacket's red ground is 32% of the pixels.
-pub const ALL_TYPE_COVER_MASK_PCT: f32 = 60.0;
-pub const ALL_TYPE_WINDOW_MASK_PCT: f32 = 60.0;
-pub const ALL_TYPE_GROUND_FLAT_PCT: f32 = 60.0;
+/// Typographic-jacket gate. A window is treated as an all-lettering jacket
+/// when the removal mask covers more than 60% of it *and* the pixels left
+/// between the letters are flat (unmasked luma std below 30). The US red Ready
+/// Player One measures 70.1% window coverage and 13-15 unmasked luma std; the
+/// next-most typographic jacket (UK Ready Player One) is 30.7% coverage, so the
+/// gate does not fire there. "Coverage" here is the window, not the whole
+/// jacket: the jacket's red ground is 32% of the pixels.
+pub const TYPE_MASK_COVERAGE_MIN: f32 = 0.60;
+pub const TYPE_UNMASKED_LUMA_STD_MAX: f32 = 30.0;
+/// Heavy-type slab branch: the window is not "almost all lettering" (Sapiens
+/// 33%, Atomic Habits 42%) but there is no art between the letters either.
+/// At this coverage a nearly uniform unmasked luma (std < 15) means the repair
+/// can only leave a slab.
+pub const SLAB_MASK_COVERAGE_MIN: f32 = 0.25;
+pub const SLAB_UNMASKED_LUMA_STD_MAX: f32 = 15.0;
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct FlatGround {
-    /// Dominant colour sampled from the jacket's own unmasked ground.
+pub struct PaperBoard {
+    /// Base colour sampled from the jacket's own unmasked ground.
     pub rgb: [u8; 3],
     pub colour: String,
-    pub cover_mask_pct: f32,
-    pub window_mask_pct: f32,
-    pub ground_flat_pct: f32,
-    pub threshold_cover_mask_pct: f32,
-    pub threshold_window_mask_pct: f32,
-    pub threshold_ground_flat_pct: f32,
+    /// "all-type" (coverage > 0.60) or "slab" (coverage > 0.25 and a flat
+    /// unmasked field).
+    pub gate: String,
+    /// Masked share of the chosen window, 0-1.
+    pub window_mask_coverage: f32,
+    /// Luma standard deviation of the unmasked pixels in the window.
+    pub unmasked_luma_std: f32,
+    pub threshold_mask_coverage: f32,
+    pub threshold_unmasked_luma_std: f32,
 }
 
-/// Detect an all-lettering jacket and return the clean ground colour.
-///
-/// The repair window is the wrong tool when there is no art behind the words:
-/// MI-GAN can only hallucinate a blob. Building the strip from the jacket's own
-/// dominant ground colour keeps it honest and leaves the app's own title as the
-/// only type on the spine.
-pub fn flat_ground(img: &RgbImage, mask: &GrayImage, cover_mask_pct: f32) -> Option<FlatGround> {
+/// Detect an all-lettering jacket and build a printed-paper board in its own
+/// colour. The repair window is the wrong tool when there is no art behind the
+/// words: MI-GAN can only hallucinate a blob. A board with a gentle head-to-tail
+/// ramp, low-frequency mottle, a vignette and fine grain reads as printed paper
+/// and cannot produce a glyph-shaped artefact.
+pub fn paper_board(img: &RgbImage, mask: &GrayImage) -> Option<(PaperBoard, RgbImage)> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
         return None;
     }
     let total = (w * h) as f32;
     let masked = mask.as_raw().iter().filter(|v| **v > 0).count() as f32;
-    let window_mask_pct = masked / total * 100.0;
-    if cover_mask_pct < ALL_TYPE_COVER_MASK_PCT || window_mask_pct < ALL_TYPE_WINDOW_MASK_PCT {
+    let coverage = masked / total;
+    let gray = ops::to_gray(img);
+    let unmasked: Vec<f32> = gray
+        .as_raw()
+        .iter()
+        .zip(mask.as_raw())
+        .filter(|(_, m)| **m == 0)
+        .map(|(v, _)| *v as f32)
+        .collect();
+    if unmasked.is_empty() {
         return None;
     }
-    let ground_flat_pct = flat_pct(img, mask, false);
-    if ground_flat_pct < ALL_TYPE_GROUND_FLAT_PCT {
-        return None;
-    }
-    let rgb = dominant_colour(img, mask);
-    Some(FlatGround {
-        rgb,
-        colour: format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]),
-        cover_mask_pct,
-        window_mask_pct,
-        ground_flat_pct,
-        threshold_cover_mask_pct: ALL_TYPE_COVER_MASK_PCT,
-        threshold_window_mask_pct: ALL_TYPE_WINDOW_MASK_PCT,
-        threshold_ground_flat_pct: ALL_TYPE_GROUND_FLAT_PCT,
-    })
+    let luma_std = ops::std_dev(&unmasked);
+    let (gate, threshold_coverage, threshold_std) =
+        if coverage > TYPE_MASK_COVERAGE_MIN && luma_std < TYPE_UNMASKED_LUMA_STD_MAX {
+            (
+                "all-type",
+                TYPE_MASK_COVERAGE_MIN,
+                TYPE_UNMASKED_LUMA_STD_MAX,
+            )
+        } else if coverage > SLAB_MASK_COVERAGE_MIN && luma_std < SLAB_UNMASKED_LUMA_STD_MAX {
+            ("slab", SLAB_MASK_COVERAGE_MIN, SLAB_UNMASKED_LUMA_STD_MAX)
+        } else {
+            return None;
+        };
+    let base = median_colour(img, mask);
+    let board = render_paper_board(w, h, base);
+    Some((
+        PaperBoard {
+            rgb: base,
+            colour: format!("#{:02x}{:02x}{:02x}", base[0], base[1], base[2]),
+            gate: gate.to_string(),
+            window_mask_coverage: coverage,
+            unmasked_luma_std: luma_std,
+            threshold_mask_coverage: threshold_coverage,
+            threshold_unmasked_luma_std: threshold_std,
+        },
+        board,
+    ))
 }
 
-/// Most frequent 16-level RGB bucket over the ground pixels, returned as that
-/// bucket's mean colour. The ground pixels are the ones the text mask leaves;
-/// if the mask covers everything, the whole image is used.
-fn dominant_colour(img: &RgbImage, mask: &GrayImage) -> [u8; 3] {
-    let mut sums = vec![[0u64; 4]; 16 * 16 * 16];
+/// Median RGB of the unmasked pixels. If the mask covers everything, the whole
+/// image is used.
+fn median_colour(img: &RgbImage, mask: &GrayImage) -> [u8; 3] {
+    let mut rs: Vec<f32> = Vec::new();
+    let mut gs: Vec<f32> = Vec::new();
+    let mut bs: Vec<f32> = Vec::new();
     let mut any = false;
     for (x, y, p) in img.enumerate_pixels() {
         if mask.get_pixel(x, y)[0] > 0 {
             continue;
         }
         any = true;
-        let idx = ((p[0] as usize / 16) << 8) | ((p[1] as usize / 16) << 4) | (p[2] as usize / 16);
-        let s = &mut sums[idx];
-        s[0] += p[0] as u64;
-        s[1] += p[1] as u64;
-        s[2] += p[2] as u64;
-        s[3] += 1;
-    }
-    if !any {
-        return median_rgb(img);
-    }
-    let mut best = [0u64; 4];
-    for s in sums {
-        if s[3] > best[3] {
-            best = s;
-        }
-    }
-    if best[3] == 0 {
-        return median_rgb(img);
-    }
-    [
-        (best[0] / best[3]) as u8,
-        (best[1] / best[3]) as u8,
-        (best[2] / best[3]) as u8,
-    ]
-}
-
-fn median_rgb(img: &RgbImage) -> [u8; 3] {
-    let mut rs: Vec<f32> = Vec::new();
-    let mut gs: Vec<f32> = Vec::new();
-    let mut bs: Vec<f32> = Vec::new();
-    for p in img.pixels() {
         rs.push(p[0] as f32);
         gs.push(p[1] as f32);
         bs.push(p[2] as f32);
+    }
+    if !any {
+        for p in img.pixels() {
+            rs.push(p[0] as f32);
+            gs.push(p[1] as f32);
+            bs.push(p[2] as f32);
+        }
     }
     [
         ops::median_f32(&mut rs) as u8,
         ops::median_f32(&mut gs) as u8,
         ops::median_f32(&mut bs) as u8,
+    ]
+}
+
+/// Printed-paper board: flat base, 4.5% head-to-tail ramp, low-frequency mottle
+/// (paper fibre), 5% vignette and fine grain. Deterministic; no model.
+fn render_paper_board(w: u32, h: u32, base: [u8; 3]) -> RgbImage {
+    let mut rng: u64 = 0x853c49e6748fea9b;
+    let mut rnd = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng >> 33) as f32 / (1u64 << 31) as f32 - 1.0
+    };
+    let mw = (w / 4).max(2);
+    let mh = (h / 6).max(2);
+    let mut noise = RgbImage::new(mw, mh);
+    for p in noise.pixels_mut() {
+        let v = rnd() * 7.0;
+        *p = image::Rgb(clamp_rgb([128.0 + v, 128.0 + v, 128.0 + v]));
+    }
+    let mottle = ops::resize_rgb(&noise, w, h, FilterType::Triangle);
+    let mut out = RgbImage::new(w, h);
+    for y in 0..h {
+        let t = y as f32 / (h - 1).max(1) as f32;
+        let lum = 1.045 - 0.09 * t;
+        for x in 0..w {
+            let m = mottle.get_pixel(x, y)[0] as f32 - 128.0;
+            out.put_pixel(
+                x,
+                y,
+                image::Rgb(clamp_rgb([
+                    base[0] as f32 * lum + m,
+                    base[1] as f32 * lum + m,
+                    base[2] as f32 * lum + m,
+                ])),
+            );
+        }
+    }
+    // 5% vignette, then fine grain.
+    for y in 0..h {
+        for x in 0..w {
+            let nx = x as f32 / (w - 1).max(1) as f32 * 2.0 - 1.0;
+            let ny = y as f32 / (h - 1).max(1) as f32 * 2.0 - 1.0;
+            let r = (nx * nx + ny * ny).sqrt();
+            let f = 1.0 - 0.05 * (r * r * 0.5).min(1.0);
+            let p = out.get_pixel(x, y);
+            out.put_pixel(
+                x,
+                y,
+                image::Rgb(clamp_rgb([
+                    p[0] as f32 * f,
+                    p[1] as f32 * f,
+                    p[2] as f32 * f,
+                ])),
+            );
+        }
+    }
+    let mut rng: u64 = 0x243f6a8885a308d3;
+    for y in 0..h {
+        for x in 0..w {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let g = ((rng >> 33) as f32 / (1u64 << 31) as f32 - 1.0) * 2.6;
+            let p = out.get_pixel(x, y);
+            out.put_pixel(
+                x,
+                y,
+                image::Rgb(clamp_rgb([
+                    p[0] as f32 + g,
+                    p[1] as f32 + g,
+                    p[2] as f32 + g,
+                ])),
+            );
+        }
+    }
+    out
+}
+
+fn clamp_rgb(c: [f32; 3]) -> [u8; 3] {
+    [
+        c[0].clamp(0.0, 255.0) as u8,
+        c[1].clamp(0.0, 255.0) as u8,
+        c[2].clamp(0.0, 255.0) as u8,
     ]
 }
 
@@ -699,14 +801,13 @@ mod tests {
         assert!(strip_is_text_like(0.0, 0.0, false));
     }
 
-    fn all_type_fixture(ground_noisy: bool) -> (RgbImage, GrayImage) {
+    fn all_type_fixture(ground_noisy: bool, lettering_width: u32) -> (RgbImage, GrayImage) {
         let (w, h) = (200u32, 300u32);
         let mut img = RgbImage::from_pixel(w, h, image::Rgb([190, 30, 40]));
         let mut mask = GrayImage::new(w, h);
-        // A lettering block covering 70% of the jacket; the remaining 30% is
-        // the flat ground the rule samples.
+        // A lettering block; the remaining strip is the ground the rule samples.
         for y in 0..h {
-            for x in 0..140 {
+            for x in 0..lettering_width {
                 img.put_pixel(x, y, image::Rgb([230, 205, 80]));
                 mask.put_pixel(x, y, image::Luma([255]));
             }
@@ -714,8 +815,16 @@ mod tests {
         if ground_noisy {
             for (x, y, p) in img.enumerate_pixels_mut() {
                 if mask.get_pixel(x, y)[0] == 0 {
-                    let v = ((x * 37 + y * 71) % 160) as u8;
-                    *p = image::Rgb([v, v / 2, 255 - v]);
+                    let mut h = (x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                        ^ (y as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                    h ^= h >> 33;
+                    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+                    h ^= h >> 29;
+                    *p = image::Rgb([
+                        (h & 255) as u8,
+                        ((h >> 8) & 255) as u8,
+                        ((h >> 16) & 255) as u8,
+                    ]);
                 }
             }
         }
@@ -723,24 +832,42 @@ mod tests {
     }
 
     #[test]
-    fn an_all_lettering_jacket_returns_its_ground_colour() {
-        let (img, mask) = all_type_fixture(false);
-        let ground = flat_ground(&img, &mask, 70.0).expect("all-type jacket");
-        assert_eq!(ground.rgb, [190, 30, 40]);
-        assert_eq!(ground.colour, "#be1e28");
-        assert!(ground.window_mask_pct >= ALL_TYPE_WINDOW_MASK_PCT);
-        assert!(ground.ground_flat_pct >= ALL_TYPE_GROUND_FLAT_PCT);
+    fn an_all_lettering_jacket_gets_a_paper_board_in_its_colour() {
+        let (img, mask) = all_type_fixture(false, 140);
+        let (board, rendered) = paper_board(&img, &mask).expect("all-type jacket");
+        assert_eq!(board.rgb, [190, 30, 40]);
+        assert_eq!(board.colour, "#be1e28");
+        assert_eq!(board.gate, "all-type");
+        assert!(board.window_mask_coverage > TYPE_MASK_COVERAGE_MIN);
+        assert!(board.unmasked_luma_std < TYPE_UNMASKED_LUMA_STD_MAX);
+        assert_eq!(rendered.dimensions(), img.dimensions());
+        // The board is textured, not a flat slab: it must have some local
+        // variation from the ramp, mottle, vignette and grain.
+        let stats = image_stats(&rendered);
+        assert!(stats.luma_std > 1.0, "board luma std {}", stats.luma_std);
     }
 
     #[test]
     fn a_textured_ground_is_not_an_all_type_jacket() {
-        let (img, mask) = all_type_fixture(true);
-        assert!(flat_ground(&img, &mask, 70.0).is_none());
+        let (img, mask) = all_type_fixture(true, 140);
+        assert!(paper_board(&img, &mask).is_none());
     }
 
     #[test]
     fn a_small_title_is_not_an_all_type_jacket() {
-        let (img, mask) = all_type_fixture(false);
-        assert!(flat_ground(&img, &mask, 30.0).is_none());
+        let (img, mask) = all_type_fixture(false, 40);
+        assert!(paper_board(&img, &mask).is_none());
+    }
+
+    #[test]
+    fn a_heavy_type_slab_gets_the_slab_branch() {
+        // 35% lettering, flat cream field: too little for the all-type branch,
+        // but there is no art to keep, so the board is still the honest output.
+        let (img, mask) = all_type_fixture(false, 70);
+        let (board, rendered) = paper_board(&img, &mask).expect("slab jacket");
+        assert_eq!(board.gate, "slab");
+        assert!(board.window_mask_coverage > SLAB_MASK_COVERAGE_MIN);
+        assert!(board.unmasked_luma_std < SLAB_UNMASKED_LUMA_STD_MAX);
+        assert_eq!(rendered.dimensions(), img.dimensions());
     }
 }

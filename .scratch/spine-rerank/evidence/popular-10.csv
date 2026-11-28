@@ -1,0 +1,11 @@
+book,slug,route,verdict,strip,triggered,re_ranked,margin,spread,paper_gate,total_0122,total_0121,verdict_0121
+Dune,dune,text-free crop,pass,text-free-crop,,,0,0,,1.8,2.97,pass
+The Hobbit,hobbit,text-free crop,pass,text-free-crop,,,0,0,,1.89,4.17,pass
+1984,1984,inpaint,review,repaired-window,False,False,0.47,0.2,,4.42,9.66,review
+The Great Gatsby,gatsby,text-free crop,pass,text-free-crop,,,0,0,,2.12,3.06,pass
+Harry Potter and the Philosopher's Stone,hp1,text-free crop,pass,text-free-crop,,,0,0,,1.87,3.59,pass
+Project Hail Mary,hail-mary,inpaint,pass,repaired-window,True,False,4.04,15.65,,4.16,7.71,pass
+Sapiens,sapiens,inpaint,review,paper-board,False,False,0.13,0.05,slab,2.87,21.98,fallback
+Atomic Habits,atomic-habits,inpaint,review,paper-board,False,False,0.05,0.81,slab,2.16,11.04,review
+Normal People,normal-people,inpaint,pass,repaired-window,False,False,0.29,0.38,,5.29,10.69,pass
+The Midnight Library,midnight-library,inpaint,pass,repaired-window,True,False,2.44,1.76,,4.33,6.92,pass

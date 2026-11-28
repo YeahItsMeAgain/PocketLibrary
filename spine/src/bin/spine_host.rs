@@ -159,6 +159,7 @@ fn run_batch(args: &[String]) -> Result<()> {
                     timings: pocketlibrary_spine::Timings {
                         detection: 0.0,
                         mask_total: 0.0,
+                        pre_rank: 0.0,
                         inpaint_flat: 0.0,
                         inpaint_migan: 0.0,
                         crop_search: 0.0,

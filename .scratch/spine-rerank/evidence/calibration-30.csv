@@ -1,0 +1,31 @@
+book,slug,route,verdict,strip,triggered,re_ranked,incumbent_ring,ring_min,margin,spread,paper_gate,pre_rank_s,total_s
+Brave New World,9780060850524,inpaint,pass,repaired-window,False,False,2.14,1.47,0.66,0.86,,0.14,4.87
+To Kill a Mockingbird,9780061120084,inpaint,pass,repaired-window,True,False,18.93,1.82,17.11,17.89,,0.11,11.74
+Sapiens,9780062316097,inpaint,review,paper-board,False,False,2.13,2.0,0.13,0.05,slab,0.11,8.88
+East of Eden,9780143039433,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.07
+The Secret History,9780143127741,inpaint,review,repaired-window,False,False,19.74,19.55,0.19,0.15,,0.07,5.79
+The Girl with the Dragon Tattoo,9780307474278,inpaint,review,repaired-window,True,False,15.86,13.55,2.31,1.98,,0.11,13.84
+Gone Girl,9780307588371,inpaint,pass,repaired-window,False,False,1.22,0.84,0.38,0.24,,0.06,9.63
+The Catcher in the Rye,9780316769488,inpaint,pass,repaired-window,False,False,9.92,9.92,0.0,0.06,,0.09,4.54
+The Hitchhiker's Guide to the Galaxy,9780345391803,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.17
+"Thinking, Fast and Slow",9780374533557,inpaint,review,repaired-window,False,False,1.26,1.25,0.01,0.01,,0.08,4.95
+The Night Circus,9780385533225,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.68
+Harry Potter and the Sorcerer's Stone,9780439708180,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,1.96
+1984,9780451524935,inpaint,pass,repaired-window,False,False,2.51,2.51,0.0,1.17,,0.15,7.82
+The Midnight Library,9780525559474,inpaint,review,repaired-window,False,False,14.11,13.39,0.73,0.66,,0.13,8.59
+A Brief History of Time,9780553380163,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.22
+Project Hail Mary,9780593135204,inpaint,pass,repaired-window,True,False,7.08,3.03,4.04,15.65,,0.07,7.51
+Pride and Prejudice,9780679783268,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.06
+The Great Gatsby,9780743273565,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,3.87
+It,9781501142970,inpaint,review,repaired-window,True,False,13.33,10.4,2.93,2.55,,0.08,3.94
+The Girl on the Train,9781594631931,inpaint,review,repaired-window,False,False,11.47,11.11,0.36,0.49,,0.12,7.65
+Normal People,9781984822178,inpaint,review,repaired-window,True,False,21.67,17.87,3.8,8.29,,0.07,4.55
+The Collector,collector,inpaint,pass,repaired-window,False,False,9.62,9.55,0.07,0.31,,0.07,4.3
+Everyone in My Family Has Killed Someone,everyone-family,inpaint,review,repaired-window,False,False,11.47,10.94,0.53,0.49,,0.07,1.74
+I Am Pilgrim,i-am-pilgrim,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,1.56
+Needful Things,needful-things,inpaint,pass,repaired-window,False,False,19.4,19.4,0.0,0.04,,0.08,4.05
+Ready Player One,rpo-movie,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,1.81
+Ready Player One,rpo-uk,inpaint,review,repaired-window,True,True,6.75,4.34,2.41,2.47,,0.07,3.37
+Ready Player One,rpo-us-red,inpaint,review,paper-board,False,False,16.6,16.6,0.0,0.0,all-type,0.04,1.59
+The Shadow Friend,shadow-friend,inpaint,pass,repaired-window,False,False,14.06,13.68,0.38,0.04,,0.06,3.98
+The Whisper Man,whisper-man,text-free crop,pass,text-free-crop,,,0,0,0,0,,0.0,2.5
