@@ -669,6 +669,19 @@ export interface DownloadRequest {
   mirrorUrls: string[];
 }
 
+/** Mirrors `pocketlibrary_core::SourceReportState`. */
+export type SourceReportState = "ok" | "failed" | "skipped";
+
+/** Mirrors `pocketlibrary_core::SourceReport`. */
+export interface SourceReport {
+  id: string;
+  label: string;
+  state: SourceReportState;
+  /** Rows this source produced on the page before client filters. */
+  count: number;
+  error: string | null;
+}
+
 /** Mirrors `pocketlibrary_core::SearchPage`. */
 export interface SearchPage {
   results: LibgenResult[];
@@ -682,6 +695,8 @@ export interface SearchPage {
   filtersApplied: boolean;
   sourceMirror: string;
   health: MirrorHealth[];
+  /** Per-catalogue answer for a merged search; empty for Libgen alone. */
+  sources: SourceReport[];
 }
 
 /** Narrow an unknown rejection from `invoke` to the command API error shape. */
@@ -701,6 +716,10 @@ export function isLibraryUnavailable(error: unknown): error is ApiError {
 export interface Platform {
   appInfo(): Promise<AppInfo>;
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
+  /** Every enabled catalogue; identical to `searchLibgen` when MOTW is off. */
+  searchCatalog(query: SearchQuery): Promise<SearchPage>;
+  motwEnabled(): Promise<boolean>;
+  setMotwEnabled(enabled: boolean): Promise<boolean>;
   sourceStatus(): Promise<SourceStatus>;
   refreshSources(): Promise<SourceStatus>;
   resultCover(

@@ -23,8 +23,9 @@ pub mod spine_strip;
 pub mod updates;
 
 pub use acquisition::{
-    CoverCache, CoverSize, LibgenProvider, LibgenResult, MirrorHealth, MirrorLink, PAGE_SIZE,
-    ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceState, SourceStatus,
+    CoverCache, CoverSize, LibgenProvider, LibgenResult, MirrorHealth, MirrorLink, MotwProvider,
+    PAGE_SIZE, ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceReport,
+    SourceReportState, SourceState, SourceStatus,
 };
 pub use api::Api;
 pub use backup::{

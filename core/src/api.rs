@@ -8,7 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::acquisition::{
-    CoverCache, CoverSize, LibgenProvider, ResultCover, SearchPage, SearchQuery, SourceStatus,
+    CoverCache, CoverSize, LibgenProvider, MotwProvider, ResultCover, SearchPage, SearchQuery,
+    SourceReport, SourceReportState, SourceStatus,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
@@ -27,6 +28,7 @@ use crate::source::FileSource;
 pub struct Api {
     service: Arc<Service>,
     acquisition: LibgenProvider,
+    motw: MotwProvider,
     downloads: DownloadManager,
     enrichment: Arc<EnrichmentService>,
     cover_cache: CoverCache,
@@ -45,6 +47,7 @@ impl Api {
             path,
             LibgenProvider::new()?.with_discovery_cache(cache),
             None,
+            None,
         )
     }
 
@@ -52,7 +55,18 @@ impl Api {
     /// point the five mirrors at a local fake HTTP server.
     pub fn open_with_search(path: impl AsRef<Path>, acquisition: LibgenProvider) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, acquisition, None)
+        Self::build(path, acquisition, None, None)
+    }
+
+    /// Open with explicit search and second-catalogue providers. Tests use a
+    /// local fake server in place of Memory of the World.
+    pub fn open_with_search_and_motw(
+        path: impl AsRef<Path>,
+        acquisition: LibgenProvider,
+        motw: MotwProvider,
+    ) -> Result<Self> {
+        let path = path.as_ref();
+        Self::build(path, acquisition, None, Some(motw))
     }
 
     /// Open with an explicit metadata provider. Tests inject deterministic
@@ -62,7 +76,7 @@ impl Api {
         provider: Arc<dyn MetadataProvider>,
     ) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, LibgenProvider::new()?, Some(provider))
+        Self::build(path, LibgenProvider::new()?, Some(provider), None)
     }
 
     /// Open with both seams injected.
@@ -72,13 +86,14 @@ impl Api {
         provider: Arc<dyn MetadataProvider>,
     ) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, acquisition, Some(provider))
+        Self::build(path, acquisition, Some(provider), None)
     }
 
     fn build(
         path: &Path,
         acquisition: LibgenProvider,
         provider: Option<Arc<dyn MetadataProvider>>,
+        motw: Option<MotwProvider>,
     ) -> Result<Self> {
         let service = Arc::new(Service::open(path)?);
         let temp_dir = path
@@ -100,6 +115,10 @@ impl Api {
         Ok(Self {
             service,
             acquisition,
+            motw: match motw {
+                Some(motw) => motw,
+                None => MotwProvider::new()?,
+            },
             downloads,
             enrichment: Arc::new(enrichment),
             cover_cache,
@@ -243,6 +262,143 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// Whether the optional second catalogue may join a search.
+    pub fn motw_enabled(&self) -> ApiResult<bool> {
+        self.service.motw_enabled().map_err(ApiError::from)
+    }
+
+    /// Turn the second catalogue on or off. Off is the default.
+    pub fn set_motw_enabled(&self, enabled: bool) -> ApiResult<bool> {
+        self.service
+            .set_motw_enabled(enabled)
+            .map_err(ApiError::from)
+    }
+
+    /// Search every enabled catalogue and merge the pages.
+    ///
+    /// Partial success is success: a dead Memory of the World still returns
+    /// Libgen's page with a failed source report, and a dead Libgen still
+    /// returns MOTW's page. The command only fails when every selected source
+    /// fails. When the second catalogue is off this is exactly
+    /// [`Self::search_libgen`].
+    pub async fn search_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {
+        if !self.motw_enabled()? {
+            return self.search_libgen(query).await;
+        }
+
+        // The source has no ISBN/MD5 route and no combined text field; skipping
+        // it keeps an identifier search honest instead of guessing.
+        let motw_applicable = !query.is_empty()
+            && query.isbn.trim().is_empty()
+            && query.md5.trim().is_empty()
+            && !(query.title.trim().is_empty()
+                && query.author.trim().is_empty()
+                && query.query.trim().is_empty());
+
+        let libgen = self.acquisition.search(&query);
+        let motw = async {
+            if motw_applicable {
+                Some(self.motw.search(&query).await)
+            } else {
+                None
+            }
+        };
+        let (libgen, motw) = tokio::join!(libgen, motw);
+
+        let mut reports = Vec::with_capacity(2);
+        let mut libgen_error: Option<ApiError> = None;
+        let libgen_page = match libgen {
+            Ok(page) => {
+                reports.push(SourceReport {
+                    id: "libgen".to_owned(),
+                    label: "Libgen".to_owned(),
+                    state: SourceReportState::Ok,
+                    count: page.on_page_before_filters.max(page.results.len()),
+                    error: None,
+                });
+                Some(page)
+            }
+            Err(error) => {
+                let error = ApiError::from(error);
+                reports.push(SourceReport {
+                    id: "libgen".to_owned(),
+                    label: "Libgen".to_owned(),
+                    state: SourceReportState::Failed,
+                    count: 0,
+                    error: Some(error.message.clone()),
+                });
+                libgen_error = Some(error);
+                None
+            }
+        };
+
+        let motw_page = match motw {
+            None => {
+                reports.push(SourceReport {
+                    id: crate::acquisition::motw::PROVIDER_ID.to_owned(),
+                    label: crate::acquisition::motw::PROVIDER_LABEL.to_owned(),
+                    state: SourceReportState::Skipped,
+                    count: 0,
+                    error: None,
+                });
+                None
+            }
+            Some(Ok(page)) => {
+                reports.push(SourceReport {
+                    id: crate::acquisition::motw::PROVIDER_ID.to_owned(),
+                    label: crate::acquisition::motw::PROVIDER_LABEL.to_owned(),
+                    state: SourceReportState::Ok,
+                    count: page.on_page_before_filters.max(page.results.len()),
+                    error: None,
+                });
+                Some(page)
+            }
+            Some(Err(error)) => {
+                reports.push(SourceReport {
+                    id: crate::acquisition::motw::PROVIDER_ID.to_owned(),
+                    label: crate::acquisition::motw::PROVIDER_LABEL.to_owned(),
+                    state: SourceReportState::Failed,
+                    count: 0,
+                    error: Some(ApiError::from(error).message),
+                });
+                None
+            }
+        };
+
+        match (libgen_page, motw_page) {
+            (Some(mut libgen), Some(motw)) => {
+                libgen.results.extend(motw.results);
+                libgen.total = libgen.total.saturating_add(motw.total);
+                libgen.total_is_exact = false;
+                libgen.on_page_before_filters = libgen
+                    .on_page_before_filters
+                    .saturating_add(motw.on_page_before_filters);
+                libgen.rows_returned = libgen.rows_returned.max(motw.rows_returned);
+                libgen.unsupported_rows = libgen
+                    .unsupported_rows
+                    .saturating_add(motw.unsupported_rows);
+                libgen.filters_applied = libgen.filters_applied || motw.filters_applied;
+                libgen.source_mirror =
+                    format!("{} and {}", libgen.source_mirror, motw.source_mirror);
+                libgen.sources = reports;
+                Ok(libgen)
+            }
+            (Some(mut libgen), None) => {
+                libgen.sources = reports;
+                Ok(libgen)
+            }
+            (None, Some(mut motw)) => {
+                motw.sources = reports;
+                Ok(motw)
+            }
+            (None, None) => Err(libgen_error.unwrap_or(ApiError {
+                code: "all_mirrors_failed",
+                message: "Every selected source refused or timed out. Try again in a moment."
+                    .to_owned(),
+            })),
+        }
+    }
+
     /// The cached domain-discovery view. Read-only and never waits on network.
     pub fn source_status(&self) -> SourceStatus {
         self.acquisition.source_status()
@@ -265,6 +421,12 @@ impl Api {
         cover_url: Option<&str>,
         size: &str,
     ) -> ApiResult<ResultCover> {
+        if MotwProvider::is_result_key(md5) {
+            return Ok(self
+                .motw
+                .cover(md5, cover_url, CoverSize::parse(size))
+                .await);
+        }
         Ok(self
             .acquisition
             .result_cover(md5, cover_url, CoverSize::parse(size), &self.cover_cache)

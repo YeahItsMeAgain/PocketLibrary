@@ -255,6 +255,8 @@ export interface MockConfig extends MockCoverConfig {
   searchTotalIsExact?: boolean;
   /** Force a front-desk state for UI tests. */
   searchMode?: "ok" | "offline" | "allFailed" | "formatChanged" | "empty";
+  /** Start with the opt-in second catalogue enabled. */
+  motwEnabled?: boolean;
   /** Milliseconds between mock download progress ticks. */
   downloadStepMs?: number;
   /** Hold each synthetic phase (resolving, connecting, verifying, landing) for this long. */
@@ -392,6 +394,7 @@ export const MOCK_BOOKMARKS_KEY = "pocketlibrary.mock.bookmarks";
 export const MOCK_ANNOTATIONS_KEY = "pocketlibrary.mock.annotations";
 export const MOCK_DOWNLOAD_NAMING_KEY = "pocketlibrary.mock.downloadNaming";
 export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
+export const MOCK_MOTW_ENABLED_KEY = "pocketlibrary.mock.motwEnabled";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
@@ -569,6 +572,33 @@ export const MOCK_SEARCH_RESULTS: LibgenResult[] = [
   },
 ];
 
+/** One Memory of the World row for the opt-in second catalogue. Its key is a
+ * `motw:<uuid>:<format>` string, and its only link is a direct file URL, not
+ * an `ads.php` page. */
+export const MOCK_MOTW_RESULTS: LibgenResult[] = [
+  {
+    md5: "motw:7874cd8b-de8b-5995-a622-7c3970bd4d2c:epub",
+    title: "Orwell on Truth",
+    authors: ["George Orwell"],
+    publisher: "Houghton Mifflin Harcourt",
+    year: 2018,
+    language: "English",
+    pages: null,
+    sizeText: "4.9 MB",
+    sizeBytes: 4_931_799,
+    extension: "epub",
+    fileId: null,
+    coverUrl: null,
+    source: "library.memoryoftheworld.org",
+    mirrors: [
+      {
+        label: "Memory of the World (EPUB)",
+        url: "https://library.memoryoftheworld.org/files/calamitousannunciation/George%20Orwell/Orwell%20on%20Truth%20(3571)/Orwell%20on%20Truth%20-%20George%20Orwell.epub",
+      },
+    ],
+  },
+];
+
 export interface StoredReading {
   status: ReadingStatus;
   statusSource: "auto" | "manual";
@@ -718,7 +748,11 @@ export function mirrorHostOf(url: string): string | null {
   }
 }
 
-export function mockSearch(config: MockConfig, query: SearchQuery): SearchPage {
+export function mockSearch(
+  config: MockConfig,
+  query: SearchQuery,
+  motwEnabled = false,
+): SearchPage {
   const mode = config.searchMode ?? "ok";
   if (mode === "offline") {
     throw {
@@ -740,46 +774,58 @@ export function mockSearch(config: MockConfig, query: SearchQuery): SearchPage {
     };
   }
 
+  const matchesFilters = (result: LibgenResult) => {
+    if (query.format && result.extension !== query.format.toLowerCase()) {
+      return false;
+    }
+    if (query.language) {
+      const language = (result.language ?? "").toLowerCase();
+      if (!language.startsWith(query.language.toLowerCase())) return false;
+    }
+    if (query.yearFrom !== null || query.yearTo !== null) {
+      if (result.year === null) return false;
+      if (query.yearFrom !== null && result.year < query.yearFrom) return false;
+      if (query.yearTo !== null && result.year > query.yearTo) return false;
+    }
+    return true;
+  };
+
   const all = config.searchResults ?? MOCK_SEARCH_RESULTS;
   const total = mode === "empty" ? 0 : (config.searchTotal ?? all.length);
   const filtersApplied =
     Boolean(query.language || query.format || query.yearFrom || query.yearTo);
-  const matches = mode === "empty"
-    ? []
-    : all.filter((result) => {
-        if (query.format && result.extension !== query.format.toLowerCase()) {
-          return false;
-        }
-        if (query.language) {
-          const language = (result.language ?? "").toLowerCase();
-          if (!language.startsWith(query.language.toLowerCase())) return false;
-        }
-        if (query.yearFrom !== null || query.yearTo !== null) {
-          if (result.year === null) return false;
-          if (query.yearFrom !== null && result.year < query.yearFrom) return false;
-          if (query.yearTo !== null && result.year > query.yearTo) return false;
-        }
-        return true;
-      });
+  const matches =
+    mode === "empty" ? [] : all.filter(matchesFilters);
   const page = Math.max(1, query.page);
   const perPage = 25;
   const start = (page - 1) * perPage;
   const results = matches.slice(start, start + perPage);
+  const motwResults =
+    motwEnabled && mode !== "empty"
+      ? MOCK_MOTW_RESULTS.filter(matchesFilters)
+      : [];
   return {
-    results,
+    results: [...results, ...motwResults],
     page,
     perPage,
-    total,
-    totalIsExact: config.searchTotalIsExact ?? true,
+    total: total + (motwEnabled ? MOCK_MOTW_RESULTS.length : 0),
+    totalIsExact: motwEnabled
+      ? false
+      : (config.searchTotalIsExact ?? true),
     onPageBeforeFilters:
-      config.searchOnPageBeforeFilters ??
-      Math.min(perPage, Math.max(0, total - start)),
-    rowsReturned:
+      (config.searchOnPageBeforeFilters ??
+        Math.min(perPage, Math.max(0, total - start))) +
+      motwResults.length,
+    rowsReturned: Math.max(
       config.searchRowsReturned ??
-      Math.min(perPage, Math.max(0, total - start)),
+        Math.min(perPage, Math.max(0, total - start)),
+      motwResults.length,
+    ),
     unsupportedRows: config.searchUnsupportedRows ?? 0,
     filtersApplied,
-    sourceMirror: "libgen.li",
+    sourceMirror: motwEnabled
+      ? "libgen.li and library.memoryoftheworld.org"
+      : "libgen.li",
     health: [
       {
         host: "libgen.li",
@@ -788,6 +834,24 @@ export function mockSearch(config: MockConfig, query: SearchQuery): SearchPage {
         lastSuccess: true,
       },
     ],
+    sources: motwEnabled
+      ? [
+          {
+            id: "libgen",
+            label: "Libgen",
+            state: "ok",
+            count: results.length,
+            error: null,
+          },
+          {
+            id: "motw",
+            label: "Memory of the World",
+            state: "ok",
+            count: motwResults.length,
+            error: null,
+          },
+        ]
+      : [],
   };
 }
 
