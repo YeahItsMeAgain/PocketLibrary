@@ -3,6 +3,7 @@ import { inflateSync } from "node:zlib";
 
 import type { Book, MockSpineConfig, SpineArtifact } from "../../src/platform";
 import { shelfSpineStyle } from "../../src/library/spine";
+import { TITLE } from "../../src/library/spine/layout";
 
 type SpineStyleName = "art" | "cloth" | "typography" | "full-bleed";
 
@@ -279,10 +280,18 @@ for (const width of [390, 360, 320]) {
       const spineWidth = await spine.evaluate(
         (element) => (element as HTMLElement).clientWidth,
       );
-      // Full glyph size: a short title must not shrink just because it no
-      // longer fills the run.
-      const fullSize = Math.min(11.8, Math.max(7, spineWidth * 0.34));
-      expect(fit.font, `${title} full glyph size`).toBeCloseTo(fullSize, 1);
+      // A short title never drops below the spine's base size, and it may grow
+      // up to the shared 1.2 bound so it matches its neighbours on the shelf.
+      const baseSize = Math.min(
+        TITLE.maxSize,
+        Math.max(TITLE.widthFloor, spineWidth * TITLE.widthFactor),
+      );
+      expect(fit.font, `${title} not below its base size`).toBeGreaterThanOrEqual(
+        baseSize - 0.11,
+      );
+      expect(fit.font, `${title} growth bounded`).toBeLessThanOrEqual(
+        TITLE.maxSize * 1.2 + 0.11,
+      );
       expect(fit.columns, `${title} one column`).toBe(1);
       expect(text, `${title} text intact`).toBe(title);
       // The em cap and a pixel ceiling: "Dune" must never become "D U N E".
@@ -293,9 +302,9 @@ for (const width of [390, 360, 320]) {
       expect(fit.letterSpacing, `${title} tracking px`).toBeLessThanOrEqual(
         0.5,
       );
-      // A short run still has a lot of the title box left over; that leftover
-      // is split evenly above and below, as the Studio canvas does.
-      expect(fit.fill, `${title} short run`).toBeLessThanOrEqual(0.4);
+      // A short run still leaves part of the title box empty; growth is
+      // bounded, so it never reaches the 0.8 fill a medium title does.
+      expect(fit.fill, `${title} short run`).toBeLessThan(TITLE.minFill);
       const glyphCenter = (fit.glyphTop + fit.glyphBottom) / 2;
       const boxCenter = (fit.boxTop + fit.boxBottom) / 2;
       expect(
