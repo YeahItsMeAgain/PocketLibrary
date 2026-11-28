@@ -77,9 +77,11 @@ interface SpineStyle {
 }
 
 export function shelfSpineStyle(book: Book): SpineStyle {
-  const seed =
-    hashString(book.contentHash || `${book.title}|${book.authors.join("|")}`) +
-    (book.slotIndex ?? 0) * 2654435761;
+  // Placement is deliberately not part of the seed: a book must keep its
+  // width, height, lean and palette when the reader moves it to another slot.
+  const seed = hashString(
+    book.contentHash || `${book.title}|${book.authors.join("|")}`,
+  );
   const palette = SPINE_PALETTES[seed % SPINE_PALETTES.length];
   const width = 27 + (seed % 8);
   const height = 198 + ((seed >>> 3) % 41);

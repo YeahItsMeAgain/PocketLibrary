@@ -341,7 +341,6 @@ export function drawTypography(
     contentHash: book.contentHash ?? `${book.title}|${book.author}`,
     title: book.title,
     authors: book.author ? [book.author] : [],
-    slotIndex: book.slotIndex ?? 0,
     format: book.format ?? "epub",
   } as Book;
   const board = shelfSpineStyle(hashBook);

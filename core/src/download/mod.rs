@@ -303,7 +303,11 @@ impl DownloadManager {
                         .service
                         .update_download_phase(download.id, DownloadPhase::Resolving);
                     let result = async {
-                        let url = self.resolve(mirror).await?;
+                        let url = if direct_file_mirror(&download.md5, mirror) {
+                            mirror.to_owned()
+                        } else {
+                            self.resolve(mirror).await?
+                        };
                         self.fetch_to_part(download, &url, &part, cancel).await
                     }
                     .await;
@@ -740,6 +744,15 @@ fn validate_magic(format: BookFormat, bytes: &[u8]) -> Result<()> {
 
 fn is_get_url(url: &str) -> bool {
     url.contains("get.php")
+}
+
+/// Memory of the World rows carry the file URL itself (`/files/…`), not a
+/// Libgen `ads.php` landing page. Running one through [`DownloadManager::resolve`]
+/// would fetch the whole book with the page client looking for a `get.php`
+/// link that is never there, then fail the row. The key prefix is what marks
+/// the difference; the URL must still parse before it is trusted.
+fn direct_file_mirror(md5: &str, mirror: &str) -> bool {
+    crate::acquisition::MotwProvider::is_result_key(md5) && Url::parse(mirror).is_ok()
 }
 
 fn mirror_host(url: &str) -> String {

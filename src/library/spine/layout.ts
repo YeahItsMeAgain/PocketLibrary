@@ -73,8 +73,8 @@ export const TITLE = {
   /** Below this the type stops reading as a title. */
   minSize: 2.8,
   /** The spine's own width caps a narrow book's title. */
-  widthFactor: 0.34,
-  widthFloor: 7,
+  widthFactor: 0.44,
+  widthFloor: 9.6,
   /** One column is preferred all the way down to this size. */
   readableSize: 6.4,
   /** A short column tracked to the full run spreads "Man" into "M a n". */
@@ -162,12 +162,17 @@ export function planTitle(
     // fifth, rather than left as a short centred block; Cloth and Typography
     // keep the hairline track and centre.
     const short = box.fillRun
-      ? naturalMax / boxRun < 0.5
+      ? naturalMax / boxRun < 0.36
       : naturalMax < target * 0.75;
     if (short) {
-      // A genuinely short title: keep the glyphs together.
+      // A genuinely short title keeps its glyphs together, but on the Art face
+      // it still grows into the shelf's glyph size: hairline tracking spreads
+      // `Found` into letters, a larger size does not.
+      const size = box.fillRun
+        ? maxSize * Math.min(1.2, minRun / Math.max(1, naturalMax))
+        : maxSize;
       return {
-        size: maxSize,
+        size,
         tracking: TITLE.shortTracking,
         columns: null,
         short: true,

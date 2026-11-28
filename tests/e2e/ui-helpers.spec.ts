@@ -62,9 +62,12 @@ test("shelfMark uses Roman numerals and falls back past twelve", () => {
   expect(shelfMark(12)).toBe("13");
 });
 
-test("shelfSpineStyle is deterministic and only depends on the book", () => {
+test("shelfSpineStyle is deterministic and independent of placement", () => {
   const first = book(1);
   expect(shelfSpineStyle(first)).toEqual(shelfSpineStyle({ ...first }));
+  expect(shelfSpineStyle(first)).toEqual(
+    shelfSpineStyle({ ...first, slotIndex: 7, shelfId: 3 }),
+  );
   expect(shelfSpineStyle(book(2, { contentHash: "other" }))).not.toEqual(
     shelfSpineStyle(first),
   );
