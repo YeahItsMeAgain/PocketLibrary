@@ -117,6 +117,161 @@ pub fn build_mask_multiscale(det: &mut Detector, img: &RgbImage) -> Result<MaskR
     })
 }
 
+/// YCrCb's Cr plane, as an RGB image the detector can read. A coloured
+/// display outline (an orange stroke on a pale jacket) is a strong red
+/// difference and survives here even when its hollow interior reads as
+/// background in the luminance image.
+fn cr_plate(img: &RgbImage) -> RgbImage {
+    let (w, h) = img.dimensions();
+    let mut out = RgbImage::new(w, h);
+    for (x, y, p) in img.enumerate_pixels() {
+        let r = p[0] as f32;
+        let g = p[1] as f32;
+        let b = p[2] as f32;
+        let yy = 0.299 * r + 0.587 * g + 0.114 * b;
+        let cr = (128.0 + 0.713 * (r - yy)).clamp(0.0, 255.0) as u8;
+        out.put_pixel(x, y, image::Rgb([cr, cr, cr]));
+    }
+    out
+}
+
+/// A text mask derived from the Cr chroma plane, for repair windows only.
+///
+/// Hollow display type with a coloured outline (the US Ready Player One
+/// paperback's orange-stroked white letters) reads as background in the
+/// luminance detector: the fill is pale and the stroke is thin, so the whole
+/// "ONE" word scores under 0.18. The outline itself is a strong red difference,
+/// and DBNet sees it as text at a 480 px detector input. This mask is never
+/// unioned into the cover mask (that would change window choice and over-mask
+/// colourful art); the repair adds it to the chosen window's local mask only.
+pub fn chroma_mask(img: &RgbImage, det: &mut Detector) -> Result<GrayImage> {
+    let (w, h) = img.dimensions();
+    let plate = cr_plate(img);
+    det.limit_side = 480;
+    det.limit_type = "max".to_string();
+    let pre = det.preprocess(&plate);
+    let (prob, pw, ph) = det.run_map(&pre)?;
+    let mut map = GrayImage::new(pw as u32, ph as u32);
+    for y in 0..ph {
+        for x in 0..pw {
+            let v = (prob[y * pw + x].clamp(0.0, 1.0) * 255.0).round() as u8;
+            map.put_pixel(x as u32, y as u32, image::Luma([v]));
+        }
+    }
+    let up = ops::resize_gray(&map, w, h, image::imageops::FilterType::Triangle);
+    let mut mask: Vec<u8> = up
+        .as_raw()
+        .iter()
+        .map(|p| {
+            if *p as f32 / 255.0 > MASK_PROB_THRESH {
+                255
+            } else {
+                0
+            }
+        })
+        .collect();
+    expand_text_components(&mut mask, w as usize, h as usize);
+    ops::close_binary(&mut mask, w as usize, h as usize, MASK_CLOSE_R);
+    ops::fill_holes_binary(&mut mask, w as usize, h as usize);
+    ops::dilate_binary(&mut mask, w as usize, h as usize, MASK_DILATE_R);
+    Ok(GrayImage::from_raw(w, h, mask).expect("chroma mask dimensions"))
+}
+
+/// Grow a repair mask through flat, pale pixels that touch it.
+///
+/// A display glyph cut by the window keeps a large white fill: the coloured
+/// outline is masked but the counter/fill is not enclosed, so `fill_holes`
+/// cannot take it. The fill is flat and pale; the cover art around it is
+/// textured. Flood from the mask through low-gradient, pale pixels only, inside
+/// the window, so the whole glyph body is repaired without a blanket dilate.
+///
+/// Returns `None` when the flood would take more than half the window: that is
+/// a pale background or sky, not a glyph fill, and the caller must not claim a
+/// clean pass after a failed retry.
+pub fn grow_flat(mask: &GrayImage, window: &RgbImage) -> Option<GrayImage> {
+    use std::collections::VecDeque;
+    let (w, h) = mask.dimensions();
+    let (wi, hi) = (w as usize, h as usize);
+    if wi == 0 || hi == 0 {
+        return Some(mask.clone());
+    }
+    let gray = ops::to_gray(window);
+    let edges = ops::edge_mask(gray.as_raw(), wi, hi, 28.0);
+    let original = mask.as_raw().clone();
+    let mut data = original.clone();
+    let mut queue: VecDeque<usize> = data
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| **v > 0)
+        .map(|(i, _)| i)
+        .collect();
+    // A glyph fill cut by the window border has no masked seed on that side.
+    // Pale, flat border pixels are the fill or the sky; both are safe to
+    // repair and otherwise keep their letter shape.
+    for x in 0..wi {
+        for y in [0, hi - 1] {
+            let i = y * wi + x;
+            if data[i] == 0 && edges[i] == 0 && gray.as_raw()[i] > 170 {
+                data[i] = 255;
+                queue.push_back(i);
+            }
+        }
+    }
+    for y in 0..hi {
+        for x in [0, wi - 1] {
+            let i = y * wi + x;
+            if data[i] == 0 && edges[i] == 0 && gray.as_raw()[i] > 170 {
+                data[i] = 255;
+                queue.push_back(i);
+            }
+        }
+    }
+    let limit = wi * hi / 2;
+    let mut grown = data.iter().filter(|v| **v > 0).count();
+    if grown > limit {
+        return None;
+    }
+    while let Some(i) = queue.pop_front() {
+        let x = i % wi;
+        let y = i / wi;
+        let mut push = |n: usize, data: &mut Vec<u8>, queue: &mut VecDeque<usize>| {
+            if data[n] == 0 && edges[n] == 0 && gray.as_raw()[n] > 170 {
+                data[n] = 255;
+                queue.push_back(n);
+                grown += 1;
+            }
+        };
+        if x > 0 {
+            push(i - 1, &mut data, &mut queue);
+        }
+        if x + 1 < wi {
+            push(i + 1, &mut data, &mut queue);
+        }
+        if y > 0 {
+            push(i - wi, &mut data, &mut queue);
+        }
+        if y + 1 < hi {
+            push(i + wi, &mut data, &mut queue);
+        }
+        if grown > limit {
+            return None;
+        }
+    }
+    Some(GrayImage::from_raw(w, h, data).expect("grown mask dimensions"))
+}
+
+/// Pixel-wise union of two same-size masks.
+pub fn union(a: &GrayImage, b: &GrayImage) -> GrayImage {
+    let (w, h) = a.dimensions();
+    let mut data = a.as_raw().clone();
+    for (i, v) in b.as_raw().iter().enumerate() {
+        if *v > 0 {
+            data[i] = 255;
+        }
+    }
+    GrayImage::from_raw(w, h, data).expect("union dimensions")
+}
+
 /// Grow each thresholded text component to its full line box. DBNet's output
 /// is deliberately shrunken; the unclip step that restores it lives in the box
 /// path, which the mask no longer uses. A word box is the honest removal
@@ -158,4 +313,52 @@ pub fn strengthen(mask: &GrayImage, extra_r: usize) -> GrayImage {
     let mut data = mask.as_raw().clone();
     ops::dilate_binary(&mut data, w as usize, h as usize, extra_r);
     GrayImage::from_raw(w, h, data).expect("strengthened mask dimensions")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{GrayImage, Luma, Rgb, RgbImage};
+
+    #[test]
+    fn grow_flat_takes_an_open_pale_fill() {
+        let (w, h) = (100u32, 100u32);
+        let mut window = RgbImage::from_pixel(w, h, Rgb([30, 30, 30]));
+        // A pale glyph fill cut open at the window border, next to a masked
+        // stroke. The border seed is what lets the flood enter the fill.
+        for y in 20..50 {
+            for x in 20..100 {
+                window.put_pixel(x, y, Rgb([245, 245, 245]));
+            }
+        }
+        let mut mask = GrayImage::new(w, h);
+        for y in 20..50 {
+            for x in 18..20 {
+                mask.put_pixel(x, y, Luma([255]));
+            }
+        }
+        let before = mask.as_raw().iter().filter(|v| **v > 0).count();
+        let grown = grow_flat(&mask, &window).expect("bounded fill");
+        let after = grown.as_raw().iter().filter(|v| **v > 0).count();
+        assert!(
+            after > before + 800,
+            "the open pale fill must be taken: {before} -> {after}"
+        );
+    }
+
+    #[test]
+    fn grow_flat_refuses_a_whole_pale_background() {
+        let (w, h) = (100u32, 100u32);
+        let window = RgbImage::from_pixel(w, h, Rgb([245, 245, 245]));
+        let mut mask = GrayImage::new(w, h);
+        for y in 0..10 {
+            for x in 0..10 {
+                mask.put_pixel(x, y, Luma([255]));
+            }
+        }
+        assert!(
+            grow_flat(&mask, &window).is_none(),
+            "a sky/background flood must hit the bound and return None"
+        );
+    }
 }

@@ -121,11 +121,12 @@ const READABLE_FONT = 6.4;
 // A short column tracked to the full run spreads "Man" into "M a n". The lab
 // caps tracking at 0.12em for a column, single or split.
 const TRACKING_CAP = 0.12;
-// A single column is only tracked out when the natural run already covers most
-// of the title box. Below this the title is short enough that stretching would
-// read as spaced letters ("D U N E"), so it keeps the canvas's hairline
-// tracking and centres in the box instead.
-const MIN_STRETCH_FILL = 0.75;
+// A single column is stretched toward the run, but the cap above is the hard
+// limit. If even the capped run still covers less than this share of the box
+// ("D U N E"), the title keeps the canvas's hairline tracking and centres
+// instead of spreading. Medium titles (Rock Paper Scissors, ~0.68 natural)
+// still reach ~0.86 with the cap, so they keep the shelf rhythm.
+const MIN_FILL_AFTER_CAP = 0.8;
 // Matches the Art canvas's 0.012em track, so a short title looks the same on
 // the shelf and in the Studio. Expressed in em: at the widest title size this
 // is a fraction of a pixel per glyph.
@@ -238,18 +239,17 @@ function fitSpineTitle(
   try {
     const naturalMax = measure(title, maxFont);
     if (naturalMax <= target) {
-      // Short titles are not tracked out to fill the run. The residue is the
-      // canvas's hairline track; Art then centres the run in the title box the
-      // same way the canvas does.
-      const short = naturalMax < target * MIN_STRETCH_FILL;
+      // Always stretch toward the run, but never past 0.12em. If the capped
+      // run is still short of the shelf rhythm, keep the glyphs together with
+      // the canvas's hairline track and centre the run instead of spreading.
+      const cap = maxFont * TRACKING_CAP;
+      const needed = Math.max(0, (target - naturalMax) / chars);
+      const tracking = Math.min(cap, needed);
+      const cappedFill = (naturalMax + tracking * chars) / target;
+      const short = cappedFill < MIN_FILL_AFTER_CAP;
       return {
         size: maxFont,
-        tracking: short
-          ? maxFont * SHORT_TITLE_TRACKING
-          : Math.min(
-              maxFont * TRACKING_CAP,
-              (target - naturalMax) / chars,
-            ),
+        tracking: short ? maxFont * SHORT_TITLE_TRACKING : tracking,
         columns: null,
         short,
       };
@@ -266,7 +266,10 @@ function fitSpineTitle(
       }
       return {
         size,
-        tracking: Math.max(0, (target - natural) / chars),
+        tracking: Math.min(
+          size * TRACKING_CAP,
+          Math.max(0, (target - natural) / chars),
+        ),
         columns: null,
       };
     }
@@ -298,7 +301,10 @@ function fitSpineTitle(
       }
       return {
         size: single,
-        tracking: Math.max(0, (target - measure(title, single)) / chars),
+        tracking: Math.min(
+          single * TRACKING_CAP,
+          Math.max(0, (target - measure(title, single)) / chars),
+        ),
         columns: null,
       };
     }
