@@ -6,7 +6,7 @@ An Android-only reading room for the EPUBs and PDFs you already own. Point it at
 a folder, arrange the books on manual shelves, and read them in place. No
 account, sync service, store or telemetry.
 
-**Latest release 0.1.23** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
+**Latest release 0.1.24** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
 
 ## Features
 
@@ -54,7 +54,7 @@ Download the signed APK from
 sideload it:
 
 ```bash
-adb install -r PocketLibrary-0.1.23.apk
+adb install -r PocketLibrary-0.1.24.apk
 ```
 
 The release is signed with `CN=PocketLibrary`. Installing over an earlier release
@@ -62,8 +62,8 @@ with the same key keeps the database, folder grant and settings. On first launch
 choose a normal subfolder such as `Documents/PocketLibrary`; Android will not
 grant the storage root or `Download`.
 
-APK: `PocketLibrary-0.1.23.apk` · 68,222,757 bytes · SHA-256
-`80d2d9ca96f2a43f09691e4df49ec31e43402c29202c6782d70f6b4dfde531cd`.
+APK: `PocketLibrary-0.1.24.apk` · 68,257,717 bytes · SHA-256
+`c44f00ac632af577cdc1ffd384d5ee31ac4cf8ca386ba0ed74c40b6147ad9053`.
 
 ## Development
 
@@ -103,7 +103,7 @@ debug APK when no release keystore is configured.
 
 ## Documentation
 
-- [Release notes](docs/release-0.1.23.md) · [Diagnostics](docs/diagnostics.md) ·
+- [Release notes](docs/release-0.1.24.md) · [Diagnostics](docs/diagnostics.md) ·
   [Updates and signing](docs/updates.md) · [Build guide](docs/build.md)
 - [Performance benchmark](docs/perf-shelf-benchmark.md) ·
   [Architecture decisions](docs/adr/) · [Contributing](CONTRIBUTING.md)
