@@ -1,0 +1,19 @@
+/*
+ * Settings → Sources is a plain status list: the discovered Libgen hosts that
+ * are candidates right now, with state and latency, plus the last error when a
+ * refresh failed.
+ */
+
+.sources-list {
+  margin: 10px 0 0;
+  padding: 10px 12px 10px 26px;
+  border: 1px dashed rgba(201, 168, 106, 0.3);
+  background: rgba(9, 5, 13, 0.45);
+  color: #e6d2ab;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.sources-list li::marker {
+  color: #b99c6b;
+}

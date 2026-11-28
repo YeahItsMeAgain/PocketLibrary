@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { platform, type SourceStatus } from "../platform";
+import "./SourcesSection.css";
 
 function refreshedLabel(seconds: number | null): string {
   if (seconds === null) return "never";
@@ -8,9 +9,9 @@ function refreshedLabel(seconds: number | null): string {
 }
 
 /**
- * Read-only view of the domains SLUM reports. The list is a hint for search
- * ordering, not a promise that a download works: the shard probe is still the
- * runtime truth.
+ * Status view of the domains SLUM reports, with an explicit refresh action.
+ * The list is a hint for search ordering, not a promise that a download works:
+ * the shard probe is still the runtime truth.
  */
 export function SourcesSection() {
   const [status, setStatus] = useState<SourceStatus | null>(null);
@@ -53,7 +54,9 @@ export function SourcesSection() {
       const protectedCount = group.domains.filter(
         (domain) => domain.state === "protected",
       ).length;
-      return `${group.id}: ${group.domains.length} domains, ${protectedCount} protected`;
+      return `${group.id}: ${group.domains.length} domain${
+        group.domains.length === 1 ? "" : "s"
+      }, ${protectedCount} protected`;
     });
 
   return (
@@ -65,9 +68,9 @@ export function SourcesSection() {
       <h3 id="settings-sources">Sources</h3>
       <p className="settings-note">
         Libgen domains discovered from open-slum.org. Discovery is additive: the
-        compiled list remains the fallback, and protected or down domains are
-        never tried. A domain is a candidate, not a promise — downloads still
-        probe the file shard.
+        compiled list remains the fallback, and nothing SLUM marks protected or
+        down is added to it. A domain is a candidate, not a promise — downloads
+        still probe the file shard.
       </p>
       {status ? (
         <>

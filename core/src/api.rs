@@ -248,8 +248,8 @@ impl Api {
         self.acquisition.source_status()
     }
 
-    /// Refresh discovery when the cached snapshot is stale; otherwise returns
-    /// the cached view. A failure is reported in `lastError`, not as an error.
+    /// Refresh discovery now, whether or not the cached snapshot is fresh.
+    /// A failure is reported in `lastError`, not as an error.
     pub async fn refresh_sources(&self) -> SourceStatus {
         self.acquisition.refresh_sources().await
     }

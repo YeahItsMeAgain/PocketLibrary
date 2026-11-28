@@ -192,7 +192,8 @@ pub struct SourceStatus {
     /// The last fetch/parse failure. A failure never discards a cached
     /// snapshot; this is shown beside the stale list.
     pub last_error: Option<String>,
-    /// Hosts that are currently candidates in addition to the compiled list.
+    /// Libgen base URLs adopted from the snapshot; some may already be in the
+    /// compiled list.
     pub active: Vec<String>,
     /// Every parsed group/domain, including ones that were not adopted.
     pub groups: Vec<SourceGroup>,
@@ -395,10 +396,11 @@ impl SourceDiscovery {
     }
 
     /// A 304 means the cached body is still current. Extend the TTL and keep
-    /// the same snapshot.
+    /// the same snapshot; a successful refresh also clears the last error.
     pub fn touch(&mut self, now: u64) {
         if self.snapshot.is_some() {
             self.fetched_at = Some(now);
+            self.last_error = None;
             self.persist();
         }
     }
@@ -943,9 +945,11 @@ mod tests {
         let mut discovery = SourceDiscovery::default();
         let snapshot = parse_slum(SNAPSHOT).expect("snapshot");
         discovery.store(snapshot, Some("etag".to_owned()), 1_000);
+        discovery.record_error("SLUM is unreachable");
         discovery.touch(2_000);
         assert_eq!(discovery.fetched_at(), Some(2_000));
         assert_eq!(discovery.adopted_libgen().len(), 3);
+        assert!(discovery.last_error().is_none(), "a 304 clears the error");
         assert!(!discovery.status(2_000).stale);
     }
 

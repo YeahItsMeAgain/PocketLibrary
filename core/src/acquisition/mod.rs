@@ -55,7 +55,8 @@ pub struct SearchPage {
     pub filters_applied: bool,
     /// Host that answered, e.g. `libgen.li`.
     pub source_mirror: String,
-    /// Per-device health for the five compiled mirrors (for diagnostics).
+    /// Per-device health for the compiled and discovered mirrors (for
+    /// diagnostics).
     pub health: Vec<MirrorHealth>,
 }
 

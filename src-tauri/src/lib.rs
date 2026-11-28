@@ -1469,8 +1469,8 @@ fn source_status(api: tauri::State<'_, Api>) -> SourceStatus {
     api.source_status()
 }
 
-/// Refresh discovery if stale. Never fails: an outage is reported in
-/// `lastError` while the last good list stays active.
+/// Refresh discovery now, bypassing the cache TTL. Never fails: an outage is
+/// reported in `lastError` while the last good list stays active.
 #[tauri::command]
 async fn refresh_sources(api: tauri::State<'_, Api>) -> Result<SourceStatus, ApiError> {
     Ok(api.refresh_sources().await)
