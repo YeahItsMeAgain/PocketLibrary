@@ -3,10 +3,7 @@ import { ReportAction } from "../Diagnostics";
 import { useLayerExit } from "../navigation";
 import { useSpineActivity } from "../library/spineActivity";
 import { DownloadProgress } from "../downloads/DownloadQueue";
-import {
-  downloadShowsProgress,
-  downloadStatusText,
-} from "../downloads/format";
+import { downloadStatusText } from "../downloads/format";
 import { supportedBookFormat } from "./query";
 import { ResultCoverPreview } from "./ResultCover";
 

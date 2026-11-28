@@ -3,116 +3,92 @@
 Android-only, arm64-v8a, package `app.pocketlibrary`, version `0.1.22`
 (versionCode `1022`), Android 8.0+ (API 24, targets API 36).
 
-0.1.22 adds honest download phases and a stricter spine-window pre-ranker on
-0.1.21. The database schema moves to **8**; the migration adds the nullable
-`downloads.phase` column and keeps every existing row. Signing is unchanged, so
-this installs over 0.1.x.
+0.1.22 is a combined release: honest download phases, LibGen result jackets, a
+fixed and redesigned change-cover flow, short-title spine tracking, and the
+chroma-ring spine window prior with printed-paper boards. The database schema
+moves to **8** (nullable `downloads.phase`, in-place migration). Signing is
+unchanged, so this installs over 0.1.x.
 
 ## Downloads
 
-- **The download row now names its phase.** A running download shows
-  *Finding a mirror*, *Connecting*, *Downloading 12.4 MB of 46.1 MB*,
-  *Checking the file*, *Adding to your library* (and *Preparing the spine*)
-  instead of a frozen `Downloading 0%`.
-- **Why it sat at 0%.** The percent needs `totalBytes`, but the old code only
-  wrote the total after response headers arrived. Mirror resolution and the
-  wait for headers were invisible, and a host that accepted the connection but
-  never sent headers held the row until the 120 s client timeout. The row had no
-  phase field at all, so the UI could only say 0%. The old UI also showed 100%
-  while the file was still being hashed and written; completed is now the only
-  100% state.
-- **Measured:** a 284 KB EPUB showed `Downloading 0%` for 5.7 s; a 36.5 MiB PDF
-  showed it for 25.2 s and then succeeded. After the fix the same 37 MB book
-  completed end to end; a stalled attempt is reminted after 12 s and the worst
-  case is bounded (12 s per header attempt × 5 hosts × 2 passes, 30 s mid-body
-  stall), instead of 120 s × 5 × 3.
-- **Honest failover.** A stalled mirror shows *Trying another mirror…* and ends
-  in a typed reason (`truncated_file`, `mirror_failed`, `offline`) within a
-  bounded walk, not after 240 s.
+- **The row names its phase.** *Finding a mirror*, *Connecting*, *Downloading
+  12.4 MB of 46.1 MB*, *Checking the file*, *Adding to your library*,
+  *Preparing the spine* replace a frozen `Downloading 0%`.
+- **The measured cause.** The percent needs `totalBytes`, which the old code
+  only wrote after response headers. Mirror resolution and the header wait were
+  invisible, a host could hold the connection until the 120 s client timeout,
+  and the row had no phase field. A 284 KB EPUB sat at 0% for 5.7 s; a 36.5 MiB
+  PDF sat at 0% for 25.2 s and then succeeded. The old UI also showed 100%
+  while hashing and writing; completed is now the only 100% state.
+- **Bounded failover.** A stalled mirror is reminted after 12 s, a dead body
+  fails after 30 s without a chunk, and the walk is two passes, not three. A
+  42-second class of hang now says *Trying another mirror…* and ends in a typed
+  reason within a bounded time.
+
+## Cover search and change cover
+
+- **The root cause of “Find covers” finding nothing** was query construction:
+  a retailer subtitle or series parenthetical was sent to Open Library's
+  `title:` field, an ISBN miss ended the search instead of falling back, and the
+  author was a hard requirement (Alex North is filed as Steve Mosby).
+- The chooser now searches the cleaned title, falls back from a missing ISBN or
+  edition key to title+author, retries title alone with a title-similarity
+  guard, and includes the matched work's edition jackets. It reports “the
+  service lists no jacket” separately from “jackets came back and none was
+  usable”, and a cancelled search no longer looks like silence.
+- **Four jackets now come back for *Everyone in My Family Has Killed Someone***:
+  US Mariner, German Ullstein, UK HarperCollins and a US alternate. The four
+  are the same for the plain title, the series parenthetical and an ISBN Open
+  Library does not hold.
+- **Direction A redesign.** One hero jacket, one results grid, clear empty /
+  loading / refused / no-match states, 44 px targets, a focus trap, and the
+  current jacket is not repeated as a tile. Tapping the jacket on the Flip
+  opens the chooser. LibGen results now show the fetched/validated/cached
+  jacket thumbnail in the result row and the sheet, with a sticky Download
+  button and mirrors collapsed.
 
 ## Spine
 
-- **Chroma-ring window pre-ranker.** Among the 24 repair candidates, score the
-  CIELAB chroma standard deviation in a 5 px ring around the removal mask. This
-  is a cheap CPU feature: no extra model run. On 0.1.21 the UK *Ready Player One*
-  picked the crane column with the orange MI-GAN blob; the pre-ranker puts the
-  clean bus/container column first and the blob is gone.
-- **The rule is deliberately conservative.** The old spread gate
-  (`median − min > 1.5`) alone is not evidence of a better window. A switch now
-  also requires: the winner beats the incumbent by at least **2.0** ring-chroma
-  std; the winner's ring is at most **5.0** (the clean RPO windows measure
-  4.34–4.77, the blob windows 6.76–7.20); the candidate spread is at most
-  **5.0** (a wild outlier is not representative); and the incumbent is at least
-  **0.9 × median** (it is not already in the low tail). On the 30-jacket
-  calibration the spread gate fired on 6 and the full rule re-ranked **one**:
-  Ready Player One UK. That is the honest outcome; the mechanism is a safe
-  window prior, not a general fix.
-- **Typographic / paper board.** A jacket with almost no art behind the letters
-  now gets a printed-paper board in its own dominant colour instead of a flat
-  slab or a MI-GAN blob. Two measured gates: `all-type` (window coverage >
-  0.60 and unmasked luma std < 30) for the US red *Ready Player One*, and `slab`
-  (coverage > 0.25 and unmasked luma std < 15) for *Sapiens* and *Atomic
-  Habits*. The board adds a 4.5% head-to-tail ramp, low-frequency mottle, a 5%
-  vignette and fine grain, costs under 10 ms and skips MI-GAN entirely.
-- **1984 is not a board.** Our integrated crop keeps structured border/chair
-  art (strip luma std 54.9, edge 0.29, unmasked luma std 53.4); replacing it
-  with a board would discard art. The popular-ten preview expected a slab, but
-  the 0.1.22 engine does not produce one for this window.
-
-## Calibration (30 jackets, host)
-
-| Outcome | Count |
-|---|---:|
-| Spread gate fired | 6 / 30 |
-| Strict rule re-ranked | 1 / 30 (Ready Player One UK) |
-| Paper board | 2 / 30 (Ready Player One US red, Sapiens) |
-| Residual OCR on final strip | 0 / 30 |
-| Cloth fallback caused by the new rule | 0 |
-
-The six trigger cases were To Kill a Mockingbird (17.89 spread), Project Hail
-Mary (15.65), Normal People (8.29), It (2.55), Ready Player One UK (2.47) and
-The Girl with the Dragon Tattoo (1.98). Only RPO UK passed the full margin,
-good-winner, spread-cap and incumbent tests; the others stayed on the incumbent
-window. The Shadow Friend (spread 0.04) was the known regression case and did
-not move.
-
-Popular ten (research set, same engine):
-
-| Book | 0.1.22 | Note |
-|---|---|---|
-| Dune | crop / pass | clean |
-| The Hobbit | crop / pass | clean |
-| 1984 | inpaint / review | structured border/chair art kept; no board |
-| The Great Gatsby | crop / pass | clean |
-| Harry Potter and the Philosopher's Stone | crop / pass | clean |
-| Project Hail Mary | inpaint / pass | spread gate fired; strict rule did **not** switch |
-| Sapiens | inpaint / review | `slab` paper board |
-| Atomic Habits | inpaint / review | `slab` paper board |
-| Normal People | inpaint / pass | clean |
-| The Midnight Library | inpaint / pass | spread gate fired; strict rule did **not** switch |
-
-No popular-ten strip regressed visually and no readable cover text remained.
-The cost of the pre-ranker is 0.04–0.13 s host per inpaint book (24 windows,
-one Lab pass and a ring pass); the paper board removes a MI-GAN run for the slab
-class. Full tables: `.scratch/spine-rerank/calibration.csv` and
-`popular10.csv`.
+- **Short titles no longer track out into letters.** `Dune` was painted at
+  2.20em tracking and `It` at 4.64em; both are now 0.012em. A single column is
+  only tracked out when its natural run covers at least 75% of the title box,
+  and near-fill titles obey the 0.12em cap. Art centres the short run; Cloth and
+  Typography keep the title at the head.
+- **Chroma-ring window prior.** The 24 repair candidates are scored by CIELAB
+  chroma std in a 5 px ring around the removal mask (no extra model run). A
+  switch needs all of: a 2.0 margin over the incumbent, a winner ring <= 5.0, a
+  spread <= 5.0 and an incumbent >= 0.9 x median. On the 30-jacket calibration
+  the spread gate fired 6 times and the full rule switched **one**: Ready Player
+  One UK, whose orange blob is gone. Project Hail Mary and The Midnight Library
+  keep their incumbent window.
+- **Printed-paper board.** All-type (coverage > 0.60, unmasked luma std < 30)
+  and slab (coverage > 0.25, unmasked luma std < 15) jackets get a board in the
+  jacket's own colour with a gentle ramp, mottle, vignette and grain. The US red
+  Ready Player One, Sapiens and Atomic Habits are board; 1984 keeps its
+  structured border/chair art rather than a board. No readable cover text
+  remained on 30 calibrated jackets.
+- **Not included in 0.1.22:** a general blob gate after MI-GAN (The Midnight
+  Library's low-spread blue/orange oval remains; it is pre-existing), and a
+  second MI-GAN pass or 24-window scan (both measured as smearing or far too
+  slow).
 
 ## Regeneration
 
 The spine pipeline and policy versions are now **4**. Every cached spine
 artifact is ignored once, so the first launch after updating shows
-**Preparing spines** and rebuilds each book once. No user action is needed; the
-queue is pausable from the progress chip. Schema 8 migrates in place.
+**Preparing spines** and rebuilds each book once. That also regenerates the
+short-title tracking and the new window/board choices. No user action is needed;
+the queue is pausable from the progress chip. Schema 8 migrates in place.
 
 ## Verification
 
 | Check | Result |
 |---|---|
-| Spine crate `cargo test` | TBD |
-| Core `cargo test` | TBD |
-| `npm run build` / `check:contract` / `check:docs` / `check:structure` | TBD |
-| `./scripts/check.sh` (fast gate) | TBD |
-| Full Playwright suite (2 workers) | TBD |
-| `./scripts/release-check.sh` | TBD |
+| Spine crate `cargo test` | 27 passed |
+| Core `cargo test` | 254 passed, 1 ignored |
+| `npm run build` / `check:contract` / `check:docs` / `check:structure` | pass |
+| `./scripts/check.sh` (fast gate) | pass |
+| Full Playwright suite (2 workers) | 319 passed (one schema-8 assertion fixed and re-run alone) |
+| `./scripts/release-check.sh` | pass |
 
-APK: `PocketLibrary-0.1.22.apk` · TBD bytes · SHA-256 `TBD`.
+APK: `PocketLibrary-0.1.22.apk` · 68,213,989 bytes · SHA-256 `fa4fa0b88cae630c561a0e6efe9f9d90be81adb166c0870046603989ca10c8ed`.

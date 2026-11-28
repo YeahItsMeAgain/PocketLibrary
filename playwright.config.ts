@@ -26,7 +26,7 @@ export default defineConfig({
   projects: [{ name: "chromium" }],
   webServer: [
     {
-      command: "npm run dev -- --port 1470",
+      command: `npm run dev -- --port ${DEV_PORT}`,
       url: baseURL,
       // Never attach to another worktree's server on a shared port.
       reuseExistingServer: false,

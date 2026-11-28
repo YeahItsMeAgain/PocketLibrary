@@ -62,8 +62,8 @@ with the same key keeps the database, folder grant and settings. On first launch
 choose a normal subfolder such as `Documents/PocketLibrary`; Android will not
 grant the storage root or `Download`.
 
-APK: `PocketLibrary-0.1.22.apk` · TBD bytes · SHA-256
-`TBD`.
+APK: `PocketLibrary-0.1.22.apk` · 68,213,989 bytes · SHA-256
+`fa4fa0b88cae630c561a0e6efe9f9d90be81adb166c0870046603989ca10c8ed`.
 
 ## Development
 

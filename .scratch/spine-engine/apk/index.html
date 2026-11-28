@@ -125,13 +125,13 @@
 
   <p class="kicker">Signed arm64 release · version 0.1.22 (1022)</p>
   <h1>The Art spine,<br><em>finished.</em></h1>
-  <p class="lede">A real PocketLibrary build with the <b>on-device spine engine</b>, which prepares spines <b>automatically</b>: after downloads, scans, the first-library backfill and cover changes. <b>0.1.22 adds honest download phases and a stricter spine-window pre-ranker.</b> A download now says whether it is finding a mirror, connecting, downloading, checking or landing, so it no longer sits on “Downloading 0%”. On the shelf, the chroma-ring pre-ranker keeps the clean window on Ready Player One UK and only switches when the gain is decisive; all-type and slab jackets get a printed-paper board in their own colour. Because the spine pipeline version changed, the first launch after updating rebuilds each book once (the shelf shows “Preparing spines”).</p>
+  <p class="lede">A real PocketLibrary build with the <b>on-device spine engine</b>, which prepares spines <b>automatically</b>: after downloads, scans, the first-library backfill and cover changes. <b>0.1.22 combines honest download phases, LibGen result jackets, a fixed and redesigned change-cover flow, short-title spine tracking and the spine window pre-ranker.</b> A download now says whether it is finding a mirror, connecting, downloading, checking or landing, so it no longer sits on “Downloading 0%”. Change cover shows one hero jacket and a real results grid, finds four jackets for the reported book, and separates “no jacket listed” from “nothing usable”. Short titles such as Dune and It no longer spread into single letters. On the shelf, the chroma-ring pre-ranker keeps the clean window on Ready Player One UK; all-type and slab jackets get a printed-paper board in their own colour. Because the spine pipeline version changed, the first launch after updating rebuilds each book once (the shelf shows “Preparing spines”).</p>
 
   <div class="card">
     <div class="download">
       <div>
         <h2>PocketLibrary 0.1.22 · spine arm64</h2>
-        <p>APK · TBD · release-signed · arm64-v8a only</p>
+        <p>APK · 65.05 MiB · release-signed · arm64-v8a only</p>
       </div>
       <a class="button" href="pocketlibrary-0.1.22-spine-arm64.apk" download>Download APK</a>
     </div>
@@ -140,9 +140,9 @@
       <dt>File</dt>
       <dd class="mono">pocketlibrary-0.1.22-spine-arm64.apk</dd>
       <dt>Size</dt>
-      <dd>TBD bytes</dd>
+      <dd>68,213,989 bytes · 65.05 MiB</dd>
       <dt>SHA-256</dt>
-      <dd><code class="hash">TBD</code></dd>
+      <dd><code class="hash">fa4fa0b88cae630c561a0e6efe9f9d90be81adb166c0870046603989ca10c8ed</code></dd>
       <dt>Package</dt>
       <dd class="mono">app.pocketlibrary</dd>
       <dt>Version</dt>
@@ -231,7 +231,7 @@
       <ul>
         <li><b>Models are still bundled</b> in this APK for testing. The production model downloader/cache is not part of 0.1.22.</li>
         <li><b>arm64 only.</b> It will not install on 32-bit, x86, or an emulator without arm64 translation.</li>
-        <li><b>TBD download</b> plus ~41 MiB extracted models on first run. Leave roughly 120 MiB free.</li>
+        <li><b>65.05 MiB download</b> plus ~41 MiB extracted models on first run. Leave roughly 120 MiB free.</li>
         <li>Generation runs fully on the device. On a phone it is slower than the host timings in the evidence.</li>
         <li>Release-signed, so it will not install over a debug build. Uninstall the old app first.</li>
       </ul>
@@ -240,8 +240,8 @@
 
   <footer>
     Built from the download-progress and spine pre-ranker release at <span class="mono">0.1.22</span> on 2026-11-28.
-    Version 0.1.22 (1022), TBD bytes, SHA-256
-    <span class="mono">TBD</span>.
+    Version 0.1.22 (1022), 68,213,989 bytes, SHA-256
+    <span class="mono">fa4fa0b88cae630c561a0e6efe9f9d90be81adb166c0870046603989ca10c8ed</span>.
     Verification: <span class="mono">apksigner</span> v2 signature valid,
     <span class="mono">zipalign -c -P 16 -v 4</span> passed, packaged manifest has <span class="mono">android:extractNativeLibs="true"</span>.
     <a href="../">Spine engine notes</a>.
