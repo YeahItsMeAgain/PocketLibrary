@@ -195,6 +195,78 @@ function checkModelBundle() {
   return { bytes: modelBytes, files: modelFiles, hashes: hashes.slice(0, 4) };
 }
 
+/**
+ * Release notes are the GitHub body and the update prompt text, so they are
+ * written for the person using the app, not for the next developer. This gate
+ * keeps the first screen plain and pushes the mechanism down into
+ * "Why it happened" / "Numbers". See docs/updates.md.
+ */
+function checkReleaseNotesVoice(doc, docName) {
+  const at = (message) => `${docName}: ${message}`;
+
+  if (!/^# PocketLibrary \d/m.test(doc)) {
+    fail(at("notes must start with a `# PocketLibrary <version> release notes` heading"));
+    return;
+  }
+  if (!/^##\s+What you'?ll see\s*$/im.test(doc)) {
+    fail(at("notes need a `## What you'll see` section describing what the user notices"));
+  }
+  if (/^##\s+Root cause\s*$/im.test(doc)) {
+    fail(at("do not open with `## Root cause`; write for the user, put the cause under `## Why it happened`"));
+  }
+
+  const lines = doc.split("\n");
+  const boundary = lines.findIndex((line) =>
+    /^##\s+(Why it happened|Numbers)\s*$/im.test(line),
+  );
+  const userFacing = (boundary === -1 ? lines : lines.slice(0, boundary)).join("\n");
+
+  const jargon = [
+    "DBNet",
+    "MI-GAN",
+    "mask",
+    "pipeline",
+    "OCR",
+    "crate",
+    "cargo",
+    "Rust",
+    "schema",
+    "commit",
+    "regression",
+    "Playwright",
+    "e2e",
+    "unit test",
+    "byte-identical",
+    "versionCode",
+  ];
+  for (const word of jargon) {
+    const hit = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    if (hit.test(userFacing)) {
+      fail(
+        at(
+          `"${word}" is developer language above \`## Why it happened\`; move it below or rewrite it for the user`,
+        ),
+      );
+    }
+  }
+
+  if (userFacing.split(/\s+/).filter(Boolean).length > 260) {
+    fail(at("the part before `## Why it happened` is over 260 words; keep the first screen short"));
+  }
+
+  const lead = (doc.split(/^##\s+/m)[0] ?? "")
+    .replace(/^#\s+.*$/m, "")
+    .trim();
+  if (lead.split(/\s+/).filter(Boolean).length > 65) {
+    fail(at("the opening paragraph should be one or two sentences (<= 65 words)"));
+  }
+  if (lead.includes("%")) {
+    fail(at("keep percentages out of the opening paragraph; they belong under `## Numbers`"));
+  }
+
+  pass(`${docName}: reads for the user (plain opening, cause below the fold)`);
+}
+
 function checkLatestRelease(appVersion) {
   if (!existsSync(path.join(ROOT, "latest.json"))) {
     warn("latest.json is absent (gitignored release artifact); published-release checks skipped");
@@ -221,6 +293,7 @@ function checkLatestRelease(appVersion) {
   }
 
   const doc = read(docName);
+  checkReleaseNotesVoice(doc, docName);
   // The size may be bold or plain; the number is the contract.
   const docSize = Number(doc.match(/\*{0,2}([\d,]+) bytes/)?.[1]?.replaceAll(",", ""));
   const docSha = doc.match(/SHA-256\s*`([0-9a-f]{64})`/i)?.[1];
