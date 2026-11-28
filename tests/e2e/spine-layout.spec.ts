@@ -43,8 +43,8 @@ test("the layout module owns the 52 x 236 spine", () => {
 });
 
 /**
- * Hand-worked from the policy: `maxFont = min(11.8, max(7, width * 0.34))`
- * (10.2 for this box), `target = run * 0.92` (147.2), `columnTarget =
+ * Hand-worked from the policy: `maxSize = min(11.8, max(9.6, width * 0.44))`
+ * (11.8 for this box), `target = run * 0.92` (147.2), `columnTarget =
  * run * 0.94` (150.4), a 0.12em column cap and a 0.012em short track.
  */
 const TITLES: Array<{
@@ -58,9 +58,9 @@ const TITLES: Array<{
 }> = [
   {
     title: "Dune",
-    // Natural run 20.4px at 10.2px; even at the 0.12em cap it fills 0.17 of
+    // Natural run 23.6px at 11.8px; even at the 0.12em cap it fills 0.16 of
     // the run, so it keeps the hairline 0.012em track and centres.
-    size: 10.2,
+    size: 11.8,
     tracking: 0.012,
     columns: 1,
     short: true,
@@ -68,19 +68,18 @@ const TITLES: Array<{
   },
   {
     title: "Rock Paper Scissors",
-    // Natural 96.9px against a 147.2px run. Since the Art rhythm fix the short
-    // test is `natural < 0.75 x target` (110.4px), not the old capped-fill
-    // ratio, so this now counts as short: hairline track, centred, not spread
-    // to the 0.12em cap.
-    size: 10.2,
-    tracking: 0.012,
+    // 19 chars at 11.8px is a 112.1px natural run, just over the non-Art
+    // short test (`natural < 0.75 x target`, 110.4px), so it is tracked to the
+    // 0.12em cap instead of taking the hairline track.
+    size: 11.8,
+    tracking: 0.12,
     columns: 1,
-    short: true,
-    note: "medium title under 75% of the run keeps its glyphs together",
+    short: false,
+    note: "a medium run fills to the tracking cap",
   },
   {
     title: "Forty Characters Make A Long Spine Title",
-    // 40 chars is 20em: 204px at 10.2. Shrinking to 147.2/20 = 7.36px is above
+    // 40 chars is 20em: 236px at 11.8. Shrinking to 147.2/20 = 7.36px is above
     // the 6.4px readable floor, so one column, no tracking needed.
     size: 7.36,
     tracking: 0,
@@ -93,7 +92,7 @@ const TITLES: Array<{
     // 62 chars is 31em: one column would need 4.75px, under the readable
     // floor. Two columns fit at 9.40px; each half is 31 chars (with the
     // trailing space) and is tracked 0.016em toward the 150.4px run.
-    size: 9.4019,
+    size: 9.4018,
     tracking: 0.016,
     columns: 2,
     short: false,
@@ -102,8 +101,8 @@ const TITLES: Array<{
   {
     title: "Dune",
     box: { run: 160, width: 20 },
-    // A narrow spine caps the glyphs at 7px; still short.
-    size: 7,
+    // A narrow spine caps the glyphs at its 9.6px floor; still short.
+    size: 9.6,
     tracking: 0.012,
     columns: 1,
     short: true,

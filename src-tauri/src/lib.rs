@@ -23,11 +23,12 @@ use pocketlibrary_core::{
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
-    ResultCover, ScanReport, SearchPage, SearchQuery, Shelf,
+    ScanReport, Shelf,
 };
 
 #[cfg(target_os = "android")]
 mod saf;
+mod search;
 mod sources;
 mod spine_assets;
 mod spine_diagnostics;
@@ -1454,50 +1455,6 @@ fn enrichment_targets(api: tauri::State<'_, Api>, limit: usize) -> Result<Vec<Bo
     api.enrichment_targets(limit)
 }
 
-/// Search Libgen from the front desk. Network work runs on the async runtime;
-/// the provider keeps mirror health in memory between calls.
-#[tauri::command]
-async fn search_libgen(
-    api: tauri::State<'_, Api>,
-    query: SearchQuery,
-) -> Result<SearchPage, ApiError> {
-    api.search_libgen(query).await
-}
-
-/// Search every enabled catalogue. With Memory of the World off this is
-/// exactly `search_libgen`; with it on the page carries a per-source report.
-#[tauri::command]
-async fn search_catalog(
-    api: tauri::State<'_, Api>,
-    query: SearchQuery,
-) -> Result<SearchPage, ApiError> {
-    api.search_catalog(query).await
-}
-
-/// The persisted second-catalogue switch (off by default).
-#[tauri::command]
-fn motw_enabled(api: tauri::State<'_, Api>) -> Result<bool, ApiError> {
-    api.motw_enabled()
-}
-
-/// Turn Memory of the World on or off for user searches.
-#[tauri::command]
-fn set_motw_enabled(api: tauri::State<'_, Api>, enabled: bool) -> Result<bool, ApiError> {
-    api.set_motw_enabled(enabled)
-}
-
-/// Resolve one result's jacket to a data URL. The WebView never fetches a
-/// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
-#[tauri::command]
-async fn result_cover(
-    api: tauri::State<'_, Api>,
-    md5: String,
-    cover_url: Option<String>,
-    size: String,
-) -> Result<ResultCover, ApiError> {
-    api.result_cover(&md5, cover_url.as_deref(), &size).await
-}
-
 /// The list payload behind the wall: the catalogue plus the cached strip for
 /// every book, projected once from disk. Generation and inference are never
 /// part of this path, and a failed projection only leaves strips absent.
@@ -1833,13 +1790,13 @@ pub fn run() {
             updates::updates_check,
             updates::updates_download,
             updates::updates_install,
-            search_libgen,
-            search_catalog,
-            motw_enabled,
-            set_motw_enabled,
+            search::search_libgen,
+            search::search_catalog,
+            search::motw_enabled,
+            search::set_motw_enabled,
             sources::source_status,
             sources::refresh_sources,
-            result_cover,
+            search::result_cover,
             enqueue_download,
             list_downloads,
             cancel_download,
