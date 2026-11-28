@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 
+use super::matching::title_similarity;
 use super::{SOURCE_OPEN_LIBRARY, SOURCE_URL};
 use crate::cover;
 use crate::error::{Error, Result};
@@ -21,6 +22,40 @@ pub struct LookupRequest {
     pub title: String,
     pub authors: Vec<String>,
     pub year: Option<i64>,
+    /// When the answer comes from a title search, add the covers of the first
+    /// work's editions after the work cover. The manual chooser wants the UK and
+    /// US jackets of the same book; automatic enrichment does not, because a
+    /// different edition's jacket is exactly the guess its confidence rules
+    /// exist to avoid.
+    pub include_edition_covers: bool,
+}
+
+/// The text to put in Open Library's `title:` search field.
+///
+/// The search index matches words, not the catalogue's display title, so a
+/// retailer subtitle or a series parenthetical turns a book that Open Library
+/// does hold into zero results ("Everyone in My Family Has Killed Someone: The
+/// most gripping, twisty…" is the UK jacket's title; dropping the subtitle finds
+/// the work). This mirrors [`super::normalise_title`]: cut at the first
+/// subtitle separator or parenthetical, but only when what remains is still a
+/// title rather than a single word.
+pub(super) fn search_title(title: &str) -> &str {
+    let mut main = title.trim();
+    for separator in [':', '：'] {
+        if let Some((head, _)) = main.split_once(separator)
+            && head.split_whitespace().count() >= 2
+        {
+            main = head.trim();
+        }
+    }
+    for separator in ['—', '('] {
+        if let Some((head, _)) = main.split_once(separator)
+            && head.split_whitespace().count() >= 2
+        {
+            main = head.trim();
+        }
+    }
+    main
 }
 
 /// An Internet Archive item linked to a matched Open Library edition.
@@ -292,6 +327,68 @@ impl OpenLibraryProvider {
         serde_json::from_slice(&bytes).map_err(|_| ProviderError::malformed())
     }
 
+    /// One search request with the shared field list and rate limit.
+    async fn search(&self, query: &str) -> ProviderResult<Vec<ProviderCandidate>> {
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("q", query)
+            .append_pair(
+                "fields",
+                "key,title,author_name,first_publish_year,publisher,cover_i,edition_key,description",
+            )
+            .append_pair("limit", "8")
+            .finish();
+        Self::gate(&self.metadata_gate, Duration::from_millis(360)).await;
+        let value = self
+            .get_json(format!("{}/search.json?{encoded}", self.base))
+            .await?;
+        Ok(value
+            .get("docs")
+            .and_then(|value| value.as_array())
+            .map(|docs| {
+                docs.iter()
+                    .filter_map(|doc| self.search_candidate(doc))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// The cover ids of the editions of one work, in the provider's order.
+    ///
+    /// A work record carries a single cover, so the UK and US jackets of the
+    /// same novel only appear on its editions. One request per work; an
+    /// unreadable or missing edition list is not an error — the work cover is
+    /// still a jacket.
+    async fn work_edition_cover_keys(&self, work_key: &str) -> Vec<String> {
+        let path = work_key
+            .strip_prefix("open_library:")
+            .unwrap_or(work_key)
+            .trim_end_matches(".json");
+        if !path.starts_with("/works/") {
+            return Vec::new();
+        }
+        Self::gate(&self.metadata_gate, Duration::from_millis(360)).await;
+        let Ok(value) = self
+            .get_json(format!("{}{}/editions.json?limit=25", self.base, path))
+            .await
+        else {
+            return Vec::new();
+        };
+        let mut keys: Vec<String> = Vec::new();
+        for edition in value
+            .get("entries")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
+            for key in edition_cover_keys(edition, None) {
+                if key.starts_with("id:") && !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
+    }
+
     async fn edition_candidate(
         &self,
         edition: &serde_json::Value,
@@ -482,6 +579,10 @@ fn edition_cover_keys(value: &serde_json::Value, isbn: Option<&str>) -> Vec<Stri
     keys
 }
 
+fn is_missing(kind: &ProviderErrorKind) -> bool {
+    matches!(kind, ProviderErrorKind::Status(404))
+}
+
 pub(super) fn first_year(value: &str) -> Option<i64> {
     let digits: String = value
         .chars()
@@ -509,63 +610,92 @@ impl MetadataProvider for OpenLibraryProvider {
         request: LookupRequest,
     ) -> BoxFuture<'a, ProviderResult<Vec<ProviderCandidate>>> {
         Box::pin(async move {
+            // A key that Open Library does not hold must not end the search:
+            // remember the miss and try the title and author below.
+            let mut missing: Option<ProviderError> = None;
             if let Some(isbn) = request.isbn.as_deref() {
                 Self::gate(&self.metadata_gate, Duration::from_millis(360)).await;
-                let value = self
+                let lookup = self
                     .get_json(format!("{}/isbn/{isbn}.json", self.base))
-                    .await?;
-                return Ok(self
-                    .edition_candidate(&value, Some(isbn))
-                    .await
-                    .into_iter()
-                    .collect());
+                    .await;
+                match lookup {
+                    Ok(value) => {
+                        return Ok(self
+                            .edition_candidate(&value, Some(isbn))
+                            .await
+                            .into_iter()
+                            .collect());
+                    }
+                    // The catalogue's ISBN is not in Open Library. That is a
+                    // miss on one key, not on the book: fall through to the
+                    // title and author search instead of answering "no match".
+                    Err(error) if is_missing(&error.kind) => missing = Some(error),
+                    Err(error) => return Err(error),
+                }
             }
 
             if let Some(key) = request.edition_key.as_deref() {
                 let path = key.strip_prefix("open_library:").unwrap_or(key).to_owned();
                 Self::gate(&self.metadata_gate, Duration::from_millis(360)).await;
-                let value = self.get_json(format!("{}{}", self.base, path)).await?;
-                return Ok(self
-                    .edition_candidate(&value, None)
-                    .await
-                    .into_iter()
-                    .collect());
-            }
-
-            let mut query = Vec::new();
-            if !request.title.trim().is_empty() {
-                query.push(format!("title:{}", request.title.trim()));
-            }
-            for author in &request.authors {
-                if !author.trim().is_empty() {
-                    query.push(format!("author:{}", author.trim()));
-                    break;
+                let lookup = self.get_json(format!("{}{}", self.base, path)).await;
+                match lookup {
+                    Ok(value) => {
+                        return Ok(self
+                            .edition_candidate(&value, None)
+                            .await
+                            .into_iter()
+                            .collect());
+                    }
+                    Err(error) if is_missing(&error.kind) => missing = Some(error),
+                    Err(error) => return Err(error),
                 }
             }
-            if query.is_empty() {
-                return Ok(Vec::new());
+
+            // The raw title is what the catalogue shows; the search index wants
+            // the words of the title without a subtitle or series suffix.
+            let title = search_title(&request.title);
+            let mut query = Vec::new();
+            if !title.is_empty() {
+                query.push(format!("title:{title}"));
             }
-            let encoded = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("q", &query.join(" "))
-                .append_pair(
-                    "fields",
-                    "key,title,author_name,first_publish_year,publisher,cover_i,edition_key,description",
-                )
-                .append_pair("limit", "8")
-                .finish();
-            Self::gate(&self.metadata_gate, Duration::from_millis(360)).await;
-            let value = self
-                .get_json(format!("{}/search.json?{encoded}", self.base))
-                .await?;
-            let candidates = value
-                .get("docs")
-                .and_then(|value| value.as_array())
-                .map(|docs| {
-                    docs.iter()
-                        .filter_map(|doc| self.search_candidate(doc))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let author = request
+                .authors
+                .iter()
+                .find(|author| !author.trim().is_empty())
+                .map(|author| author.trim().to_owned());
+            if let Some(author) = &author {
+                query.push(format!("author:{author}"));
+            }
+            if query.is_empty() {
+                // Nothing to fall back on. If a key was tried and missed, that
+                // miss is the answer; otherwise there is no request to make.
+                return match missing {
+                    Some(error) => Err(error),
+                    None => Ok(Vec::new()),
+                };
+            }
+            let mut candidates = self.search(&query.join(" ")).await?;
+            if candidates.is_empty() && author.is_some() && !title.is_empty() {
+                // A pen name ("Alex North" is catalogued as Steve Mosby) or a
+                // differently punctuated author is not a reason to show
+                // nothing. Keep only records whose title still agrees, so the
+                // jacket grid does not fill up with other books that share a
+                // word.
+                let fallback = self.search(&format!("title:{title}")).await?;
+                candidates = fallback
+                    .into_iter()
+                    .filter(|candidate| title_similarity(title, &candidate.title) >= 0.7)
+                    .collect();
+            }
+            if request.include_edition_covers
+                && let Some(first) = candidates.first_mut()
+            {
+                for key in self.work_edition_cover_keys(&first.key).await {
+                    if !first.cover_keys.contains(&key) {
+                        first.cover_keys.push(key);
+                    }
+                }
+            }
             Ok(candidates)
         })
     }
@@ -674,5 +804,42 @@ impl MetadataProvider for OpenLibraryProvider {
                 access_restricted,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::search_title;
+
+    #[test]
+    fn the_search_title_drops_a_subtitle_or_series_suffix() {
+        // The UK jacket's full title returns zero search results; the work is
+        // found without it.
+        assert_eq!(
+            search_title(
+                "Everyone in My Family Has Killed Someone: The most gripping, twisty murder mystery thriller of the year"
+            ),
+            "Everyone in My Family Has Killed Someone"
+        );
+        assert_eq!(
+            search_title("Everyone in My Family Has Killed Someone: A Novel"),
+            "Everyone in My Family Has Killed Someone"
+        );
+        assert_eq!(
+            search_title(
+                "Everyone in My Family Has Killed Someone (Everyone in My Family Has Killed Someone, #1)"
+            ),
+            "Everyone in My Family Has Killed Someone"
+        );
+        assert_eq!(search_title("The Whisper Man — A Novel"), "The Whisper Man");
+    }
+
+    #[test]
+    fn the_search_title_keeps_a_short_title_before_a_colon() {
+        // Cutting "Dune" out of "Dune: Messiah" would search for the wrong book,
+        // exactly as `normalise_title` refuses to do.
+        assert_eq!(search_title("Dune: Messiah"), "Dune: Messiah");
+        assert_eq!(search_title("Ready Player One"), "Ready Player One");
+        assert_eq!(search_title("  Spaced  "), "Spaced");
     }
 }

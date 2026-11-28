@@ -38,7 +38,8 @@ export default defineConfig(() => ({
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 1420,
+    // Each parallel worktree picks its own pair; see playwright.ports.ts.
+    port: Number(process.env.POCKETLIBRARY_DEV_PORT ?? 1420),
     strictPort: true,
     host: host || false,
     hmr: host

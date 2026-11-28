@@ -305,8 +305,11 @@ npm run test:e2e
 ```
 
 The config (`playwright.config.ts`) starts the Vite dev server at
-`http://localhost:1420` automatically. Screenshots, traces, and reports land in
-`test-results/` and `playwright-report/`, both gitignored. Do not commit them.
+`http://localhost:1420` automatically. Both ports come from
+`playwright.ports.ts`; override them per worktree with
+`POCKETLIBRARY_DEV_PORT` and `POCKETLIBRARY_PREVIEW_PORT`. Screenshots, traces,
+and reports land in `test-results/` and `playwright-report/`, both gitignored.
+Do not commit them.
 
 ## 8. Per-merge checks
 

@@ -34,6 +34,11 @@ const EnrichmentReview = lazy(() =>
     default: module.EnrichmentReview,
   })),
 );
+const CoverChooser = lazy(() =>
+  import("./CoverChooser").then((module) => ({
+    default: module.CoverChooser,
+  })),
+);
 
 export interface DetailPanelProps {
   bookId: number;
@@ -79,6 +84,7 @@ export function DetailPanel({
   const [blurbOverflowing, setBlurbOverflowing] = useState(false);
   const [blurbAnnouncement, setBlurbAnnouncement] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
   const blurbRef = useRef<HTMLParagraphElement>(null);
   const autoLookupDone = useRef<number | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -98,6 +104,7 @@ export function DetailPanel({
     setBlurbOverflowing(false);
     setBlurbAnnouncement("");
     setEditOpen(false);
+    setCoverOpen(false);
     autoLookupDone.current = null;
     Promise.all([
       platform.getBookDetail(bookId),
@@ -228,6 +235,7 @@ export function DetailPanel({
     const timer = window.setTimeout(() => {
       void import("./EditBook");
       void import("./EnrichmentReview");
+      void import("./CoverChooser");
     }, 900);
     return () => window.clearTimeout(timer);
   }, [detail]);
@@ -413,6 +421,18 @@ export function DetailPanel({
                         )}
                       </span>
                     ) : null}
+                    <button
+                      type="button"
+                      className="v4-cover-hit"
+                      data-testid="detail-change-cover"
+                      aria-haspopup="dialog"
+                      aria-label={`Change the cover of ${detail.title}`}
+                      onClick={() => setCoverOpen(true)}
+                    >
+                      <span className="v4-cover-hit-label" aria-hidden="true">
+                        Change cover
+                      </span>
+                    </button>
                   </div>
                 </div>
 
@@ -583,6 +603,17 @@ export function DetailPanel({
             onBookChanged={onBookChanged}
             onLabelsChanged={onLabelsChanged}
             onDeleted={onDeleted}
+          />
+        ) : null}
+        {coverOpen && detail ? (
+          <CoverChooser
+            bookId={bookId}
+            bookTitle={detail.title}
+            onClose={() => setCoverOpen(false)}
+            onChanged={(next) => {
+              handleDetailChanged(next);
+              enqueueSpine([bookId]);
+            }}
           />
         ) : null}
         {review ? (

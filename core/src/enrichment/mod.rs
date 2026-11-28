@@ -94,6 +94,11 @@ pub struct EnrichmentService {
     service: Arc<Service>,
     provider: Shared<dyn MetadataProvider>,
     generations: Mutex<HashMap<i64, u64>>,
+    /// Cover-chooser generations, kept apart from `generations` on purpose.
+    /// The chooser writes nothing, so an automatic lookup that starts while the
+    /// reader is waiting for jackets must not invalidate the explicit request
+    /// and turn it into a silent "nothing happened".
+    cover_generations: Mutex<HashMap<i64, u64>>,
     retry_delays: Vec<Duration>,
     device_pending: Mutex<HashMap<String, PendingDevice>>,
     next_device_token: Mutex<u64>,
@@ -105,6 +110,7 @@ impl EnrichmentService {
             service,
             provider,
             generations: Mutex::new(HashMap::new()),
+            cover_generations: Mutex::new(HashMap::new()),
             retry_delays: vec![
                 Duration::from_secs(1),
                 Duration::from_secs(4),
@@ -141,9 +147,29 @@ impl EnrichmentService {
             .unwrap_or(false)
     }
 
+    /// The cover chooser's own generation counter. Only another explicit cover
+    /// search or an explicit cancel may invalidate one.
+    fn begin_cover(&self, book_id: i64) -> Result<u64> {
+        let mut generations = self
+            .cover_generations
+            .lock()
+            .map_err(|_| Error::LockPoisoned)?;
+        let next = generations.entry(book_id).or_insert(0);
+        *next += 1;
+        Ok(*next)
+    }
+
+    fn is_current_cover(&self, book_id: i64, generation: u64) -> bool {
+        self.cover_generations
+            .lock()
+            .map(|generations| generations.get(&book_id).copied() == Some(generation))
+            .unwrap_or(false)
+    }
+
     /// Invalidate any in-flight lookup. A late response writes nothing.
     pub fn cancel(&self, book_id: i64) -> Result<()> {
         self.begin(book_id)?;
+        self.begin_cover(book_id)?;
         Ok(())
     }
 
@@ -298,6 +324,7 @@ impl EnrichmentService {
             title: snapshot.title.clone(),
             authors: snapshot.authors.clone(),
             year: publication_year(snapshot),
+            include_edition_covers: false,
         }
     }
 

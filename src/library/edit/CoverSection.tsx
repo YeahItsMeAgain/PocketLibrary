@@ -1,6 +1,15 @@
 import type { BookDetail } from "../../platform";
 import { Section } from "./Section";
 
+const SOURCE_COPY: Record<string, string> = {
+  embedded: "The cover embedded in this book.",
+  rendered: "The cover rendered from this PDF.",
+  generated: "The plain jacket used when no cover exists.",
+  open_library: "A jacket chosen from Open Library.",
+  internet_archive: "A jacket chosen from a linked Internet Archive scan.",
+  device: "A jacket chosen from this device.",
+};
+
 interface CoverSectionProps {
   title: string;
   detail: BookDetail;
@@ -12,12 +21,20 @@ export function CoverSection({
   detail,
   onOpenCover,
 }: CoverSectionProps) {
+  const source = detail.enrichment.coverSource ?? "generated";
   return (
     <Section id="cover" title={title}>
       <div className="edit-cover-row">
-        <div className="edit-cover-art">
+        <button
+          type="button"
+          className="edit-cover-art"
+          data-testid="edit-cover-art"
+          aria-haspopup="dialog"
+          aria-label={`Change the cover of ${detail.title}`}
+          onClick={() => void onOpenCover()}
+        >
           {detail.coverDataUrl ? (
-            <img src={detail.coverDataUrl} alt={`Cover of ${detail.title}`} />
+            <img src={detail.coverDataUrl} alt="" />
           ) : (
             <div className="cover" aria-hidden="true">
               <span className="cov-frame" />
@@ -29,17 +46,24 @@ export function CoverSection({
               <span className="cov-imprint">Pocket Library</span>
             </div>
           )}
-        </div>
+          <span className="edit-cover-art-label" aria-hidden="true">
+            Change
+          </span>
+        </button>
         <div className="edit-cover-copy">
+          <p className="edit-cover-source" data-testid="edit-cover-source">
+            {SOURCE_COPY[source] ?? "The cover shown on the shelf."}
+          </p>
           <p>
             {detail.enrichment.coverManual
-              ? "Your chosen cover is protected from refreshes."
-              : "The cover shown on the shelf and in the read view."}
+              ? "Your chosen jacket is protected from refreshes."
+              : "Find a jacket online, choose an image from this device, or go back to the original."}
           </p>
           <button
             type="button"
             className="secondary-action"
             data-testid="edit-change-cover"
+            aria-haspopup="dialog"
             onClick={() => void onOpenCover()}
           >
             Change cover…

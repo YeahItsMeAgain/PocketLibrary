@@ -1,0 +1,58 @@
+# Open Library probe — replica of the PRE-FIX provider logic (2026-11-28)
+# Mirrors core/src/enrichment/provider.rs at f49a6b6: raw title in title:, author in author:,
+# ISBN lookup with no fallback, prepare_manual's manual gate for each cover key.
+
+
+=== Everyone in My Family Has Killed Someone: {"title": "Everyone in My Family Has Killed Someone", "authors": ["Benjamin Stevenson"]}
+  candidates=2
+  - open_library:/books/OL59627409M title='Everyone in My Family Has Killed Someone' keys=['id:13260574']
+      id:13260574                  -> ('OK-warn:low-res 223x346', '223x346 29383b final=https://ia801909.us.archive.org/view_archive.php?archive=/31/items/l_c')
+  - open_library:/books/OL57378069M title='Na Minha Família Todos Mataram Alguém' keys=['id:14831655']
+      id:14831655                  -> ('OK', '334x500 50753b final=https://covers.openlibrary.org/b/id/14831655-L.jpg?default=false')
+
+=== The Collector: {"title": "The Collector", "authors": ["John Fowles"]}
+  candidates=7
+  - open_library:/books/OL61371873M title='The Collector' keys=['id:3329936']
+      id:3329936                   -> ('REJECTED', 'too small 122x180')
+  - open_library:/books/OL35654056M title='The Collector' keys=['id:12360389']
+      id:12360389                  -> ('OK', '326x500 33711b final=https://ia600100.us.archive.org/view_archive.php?archive=/5/items/l_co')
+  - open_library:/books/OL58768620M title='the collector ' keys=[]
+  - open_library:/books/OL62993011M title='Neitoperho' keys=[]
+
+=== The Whisper Man: {"title": "The Whisper Man", "authors": ["Alex North"]}
+  candidates=0
+
+=== Needful Things: {"title": "Needful Things", "authors": ["Stephen King"]}
+  candidates=7
+  - open_library:/books/OL60561812M title='Needful Things' keys=['id:8404327']
+      id:8404327                   -> ('OK', '330x500 39609b final=https://ia902809.us.archive.org/view_archive.php?archive=/18/items/l_c')
+  - open_library:/books/OL27052103M title='Works (Four Past Midnight / Needful Things)' keys=['id:8669844']
+      id:8669844                   -> ('OK-warn:low-res 286x475', '286x475 33128b final=https://ia802809.us.archive.org/view_archive.php?archive=/18/items/l_c')
+  - open_library:/books/OL42986362M title='Stephen King, No 9' keys=[]
+  - open_library:/books/OL47850703M title='Needful Things [1/2]' keys=['id:14655555']
+      id:14655555                  -> ('OK', '306x500 48813b final=https://ia800505.us.archive.org/view_archive.php?archive=/35/items/l_c')
+
+=== I Am Pilgrim: {"title": "I Am Pilgrim", "authors": ["Terry Hayes"]}
+  candidates=6
+  - open_library:/books/OL61112473M title='I am Pilgrim' keys=['id:9128395']
+      id:9128395                   -> ('OK', '322x500 88157b final=https://ia600507.us.archive.org/view_archive.php?archive=/8/items/l_co')
+  - open_library:/books/OL27156823M title='I am Pilgrim' keys=['id:10347778']
+      id:10347778                  -> ('OK', '329x500 66031b final=https://ia600404.us.archive.org/view_archive.php?archive=/33/items/l_c')
+  - open_library:/books/OL62578114M title='The Year of the Locust' keys=['id:10869377']
+      id:10869377                  -> ('OK', '333x500 89159b final=https://ia600404.us.archive.org/view_archive.php?archive=/33/items/l_c')
+  - open_library:/books/OL46952687M title='Soy pilgrim' keys=['id:12364046']
+      id:12364046                  -> ('OK', '350x500 64805b final=https://ia600100.us.archive.org/view_archive.php?archive=/5/items/l_co')
+
+=== The Shadow Friend: {"title": "The Shadow Friend", "authors": ["Alex North"]}
+  candidates=0
+
+=== Ready Player One: {"title": "Ready Player One", "authors": ["Ernest Cline"]}
+  candidates=6
+  - open_library:/books/OL57798109M title='Ready Player One' keys=['id:8737626']
+      id:8737626                   -> ('OK', '331x500 75438b final=https://ia902809.us.archive.org/view_archive.php?archive=/18/items/l_c')
+  - open_library:/books/OL31827808M title='Ready Player Two' keys=['id:10250001']
+      id:10250001                  -> ('OK-warn:landscape 500x500', '500x500 45665b final=https://ia800404.us.archive.org/view_archive.php?archive=/33/items/l_c')
+  - open_library:/books/OL39197182M title='Armada' keys=['id:7421644']
+      id:7421644                   -> ('OK', '320x500 29768b final=https://covers.openlibrary.org/b/id/7421644-L.jpg?default=false')
+  - open_library:/books/OL28312164M title='Ready Player One (Movie Tie-In)' keys=['id:8443283']
+      id:8443283                   -> ('OK', '324x500 70795b final=https://ia802809.us.archive.org/view_archive.php?archive=/18/items/l_c')

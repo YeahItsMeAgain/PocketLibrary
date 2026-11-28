@@ -2,12 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { PREVIEW_PORT } from "../../playwright.ports";
+
 import type { Book } from "../../src/platform";
 
 // The production bundle, like the perf benchmark: the dev server injects React
 // Refresh and leaves modules unbundled, which would make the frame budget
 // meaningless.
-test.use({ baseURL: "http://localhost:1421" });
+test.use({ baseURL: `http://localhost:${PREVIEW_PORT}` });
 
 const cover = `data:image/jpeg;base64,${readFileSync(
   new URL("../../test-assets/cover.jpg", import.meta.url),

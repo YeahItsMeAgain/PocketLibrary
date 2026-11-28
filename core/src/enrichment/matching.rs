@@ -75,7 +75,7 @@ pub fn normalise_title(value: &str) -> String {
     words.join(" ")
 }
 
-fn title_similarity(left: &str, right: &str) -> f64 {
+pub(super) fn title_similarity(left: &str, right: &str) -> f64 {
     let left = normalise_title(left);
     let right = normalise_title(right);
     if left == right {
