@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 const PAGE_ONE: &str = include_str!("fixtures/libgen-rock-paper-scissors.html");
 const PAGE_TWO: &str = include_str!("fixtures/libgen-rock-paper-scissors-p2.html");
+const SLUM_CHANGED: &str = include_str!("fixtures/slum-status-changed.json");
 
 #[derive(Clone)]
 enum Reply {
@@ -544,6 +545,48 @@ fn slum_hint_prefers_a_tier_zero_mirror_over_a_down_one() {
     assert_eq!(down.requests().len(), 0, "DOWN mirror is tried last");
     assert_eq!(healthy.requests().len(), 1);
     assert_eq!(page.results.len(), 8, "the healthy mirror answered first");
+}
+
+#[test]
+fn a_slum_outage_never_fails_a_search_and_is_reported_in_status() {
+    let mirror = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let status = FakeServer::start(vec![Reply::Status(503)]);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let provider = LibgenProvider::with_mirrors(vec![mirror.base.clone()])
+        .expect("provider")
+        .with_slum_url(format!("{}/status.json", status.base));
+    let discovery = runtime.block_on(provider.refresh_sources());
+    assert!(discovery.stale);
+    assert!(discovery.active.is_empty());
+    assert!(discovery.last_error.is_some());
+    let page = runtime
+        .block_on(provider.search(&rock_paper_scissors()))
+        .expect("search still uses the compiled list");
+    assert_eq!(page.results.len(), 18);
+}
+
+#[test]
+fn changed_slum_markup_falls_back_silently_but_keeps_the_error_for_diagnostics() {
+    let mirror = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let status = FakeServer::start(vec![Reply::Html(SLUM_CHANGED.to_owned())]);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let provider = LibgenProvider::with_mirrors(vec![mirror.base.clone()])
+        .expect("provider")
+        .with_slum_url(format!("{}/status.json", status.base));
+    let discovery = runtime.block_on(provider.refresh_sources());
+    assert!(discovery.active.is_empty());
+    assert!(
+        discovery
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("changed shape")),
+        "diagnostics keeps the parse error: {:?}",
+        discovery.last_error
+    );
+    let page = runtime
+        .block_on(provider.search(&rock_paper_scissors()))
+        .expect("search");
+    assert_eq!(page.results.len(), 18);
 }
 
 #[test]

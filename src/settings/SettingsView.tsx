@@ -23,6 +23,7 @@ import {
 } from "../reader/settings";
 import { BackupSection } from "./BackupSection";
 import { CopyLogsAction } from "./CopyLogsAction";
+import { SourcesSection } from "./SourcesSection";
 import { SpineStatusPanel } from "./SpineStatusPanel";
 import { downloadNameExample } from "./naming";
 import { UpdateSection } from "./UpdateSection";
@@ -425,6 +426,8 @@ export function SettingsView({
             </p>
           ) : null}
         </section>
+
+        <SourcesSection />
 
         <SpineStatusPanel />
 

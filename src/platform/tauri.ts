@@ -38,6 +38,7 @@ import type {
   LabelUsage,
   LibraryStatus,
   Platform,
+  SourceStatus,
   ReadingState,
   ReadingStatus,
   ResultCover,
@@ -64,6 +65,8 @@ export function createTauriPlatform(call: Invoke): Platform {
   const base: Platform = {
     appInfo: () => call<AppInfo>("app_info"),
     searchLibgen: (query) => call<SearchPage>("search_libgen", { query }),
+    sourceStatus: () => call<SourceStatus>("source_status"),
+    refreshSources: () => call<SourceStatus>("refresh_sources"),
     resultCover: (md5, coverUrl, size = "thumb") =>
       call<ResultCover>("result_cover", { md5, coverUrl, size }),
     enqueueDownload: (request) =>

@@ -6,23 +6,27 @@
 //! resolves search results.
 
 mod cover;
+mod discovery;
 mod mirror;
 mod parse;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use wreq::header::ETAG;
+use wreq::header::{ETAG, IF_NONE_MATCH};
 use wreq_util::Emulation;
 
+use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 pub use cover::{CoverCache, CoverSize, ResultCover};
+use discovery::{SLUM_STATUS_URL, SourceDiscovery, now_unix, parse_slum};
+pub use discovery::{SourceDomainView, SourceGroup, SourceState, SourceStatus};
 pub use mirror::MirrorHealth;
-use mirror::{
-    BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, SLUM_STATUS_URL, SlumState, order_mirrors,
-};
+use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
 pub use parse::{LibgenResult, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
 
@@ -58,9 +62,11 @@ pub struct SearchPage {
 /// A Libgen search client with mirror failover and a local health registry.
 pub struct LibgenProvider {
     client: wreq::Client,
-    mirrors: Vec<Mirror>,
+    /// The compiled fallback list. Discovery only ever adds to this.
+    bootstrap: Vec<Mirror>,
     registry: Mutex<HealthRegistry>,
-    slum: Arc<Mutex<SlumState>>,
+    discovery: Arc<Mutex<SourceDiscovery>>,
+    discovery_refreshing: Arc<AtomicBool>,
     slum_url: String,
     use_slum: bool,
     /// Recently absent jackets, so a reopen does not cycle every mirror.
@@ -104,14 +110,23 @@ impl LibgenProvider {
             })?;
         Ok(Self {
             client,
-            mirrors,
+            bootstrap: mirrors,
             registry: Mutex::new(HealthRegistry::new()),
-            slum: Arc::new(Mutex::new(SlumState::default())),
+            discovery: Arc::new(Mutex::new(SourceDiscovery::default())),
+            discovery_refreshing: Arc::new(AtomicBool::new(false)),
             slum_url: SLUM_STATUS_URL.to_owned(),
             use_slum,
             cover_misses: Mutex::new(HashMap::new()),
             cover_miss_ttl: cover::MISSING_TTL,
         })
+    }
+
+    /// Persist the last good snapshot beside the library database.
+    pub fn with_discovery_cache(self, path: impl Into<PathBuf>) -> Self {
+        if let Ok(mut discovery) = self.discovery.lock() {
+            *discovery = SourceDiscovery::with_cache_path(path);
+        }
+        self
     }
 
     /// Point the SLUM hint at another URL. Used by tests; production never
@@ -127,10 +142,15 @@ impl LibgenProvider {
         query.validate()?;
         self.maybe_refresh_slum();
 
+        let candidates = self.candidate_mirrors();
         let ordered = {
             let registry = self.registry.lock().map_err(|_| Error::LockPoisoned)?;
-            let slum = self.slum.lock().map_err(|_| Error::LockPoisoned)?;
-            order_mirrors(&self.mirrors, &registry, &slum)
+            let ranks = self
+                .discovery
+                .lock()
+                .map(|discovery| discovery.ranks())
+                .unwrap_or_default();
+            order_mirrors(&candidates, &registry, &ranks)
         };
 
         let mut attempts = 0usize;
@@ -162,7 +182,7 @@ impl LibgenProvider {
                             unsupported_rows: parsed.unsupported_rows,
                             filters_applied,
                             source_mirror: mirror.host.clone(),
-                            health: self.health_snapshot()?,
+                            health: self.health_snapshot(&candidates)?,
                         });
                     }
                     ParseOutcome::Empty => {
@@ -180,7 +200,7 @@ impl LibgenProvider {
                             unsupported_rows: 0,
                             filters_applied: false,
                             source_mirror: mirror.host.clone(),
-                            health: self.health_snapshot()?,
+                            health: self.health_snapshot(&candidates)?,
                         });
                     }
                     ParseOutcome::Challenge => {
@@ -214,18 +234,42 @@ impl LibgenProvider {
         Err(Error::AllMirrorsFailed { attempts })
     }
 
-    /// Probe `status.json` now. This is best-effort: a hint must never fail a
-    /// search, so a SLUM outage is swallowed.
-    pub async fn refresh_health_hint(&self) {
+    /// The read-only discovery view for diagnostics and Settings.
+    pub fn source_status(&self) -> SourceStatus {
+        self.discovery
+            .lock()
+            .map(|discovery| discovery.status(now_unix()))
+            .unwrap_or_else(|_| SourceStatus {
+                stale: true,
+                last_error: Some("discovery state is unavailable".to_owned()),
+                ..SourceStatus::default()
+            })
+    }
+
+    /// Probe `status.json` now. This is the explicit Settings action, so it
+    /// bypasses the TTL; `search()` uses [`Self::maybe_refresh_slum`] instead.
+    /// This is best-effort: a hint must never fail a search, so a SLUM outage
+    /// is swallowed and only recorded for diagnostics.
+    pub async fn refresh_sources(&self) -> SourceStatus {
         if !self.use_slum {
-            return;
+            return self.source_status();
+        }
+        if self.discovery_refreshing.swap(true, Ordering::SeqCst) {
+            return self.source_status();
         }
         let etag = self
-            .slum
+            .discovery
             .lock()
             .ok()
-            .and_then(|state| state.etag().map(str::to_owned));
-        refresh_slum(&self.client, &self.slum_url, &self.slum, etag).await;
+            .and_then(|discovery| discovery.etag().map(str::to_owned));
+        refresh_slum(&self.client, &self.slum_url, &self.discovery, etag).await;
+        self.discovery_refreshing.store(false, Ordering::SeqCst);
+        self.source_status()
+    }
+
+    /// Compatibility shim for the original background-health API.
+    pub async fn refresh_health_hint(&self) {
+        let _ = self.refresh_sources().await;
     }
 
     fn maybe_refresh_slum(&self) {
@@ -233,25 +277,52 @@ impl LibgenProvider {
             return;
         }
         let stale = self
-            .slum
+            .discovery
             .lock()
-            .map(|state| !state.is_fresh(std::time::Instant::now()))
-            .unwrap_or(false);
+            .map(|discovery| !discovery.is_fresh(now_unix()))
+            .unwrap_or(true);
         if !stale {
             return;
         }
+        if self.discovery_refreshing.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let etag = self
-            .slum
+            .discovery
             .lock()
             .ok()
-            .and_then(|state| state.etag().map(str::to_owned));
+            .and_then(|discovery| discovery.etag().map(str::to_owned));
         let client = self.client.clone();
         let url = self.slum_url.clone();
-        let slum = Arc::clone(&self.slum);
-        // Non-blocking: this search proceeds on the compiled/known order.
+        let discovery = Arc::clone(&self.discovery);
+        let refreshing = Arc::clone(&self.discovery_refreshing);
+        // Non-blocking: this search proceeds on the compiled/discovered order.
         tokio::spawn(async move {
-            refresh_slum(&client, &url, &slum, etag).await;
+            refresh_slum(&client, &url, &discovery, etag).await;
+            refreshing.store(false, Ordering::SeqCst);
         });
+    }
+
+    /// The compiled list plus any adoptable domains from the last snapshot.
+    /// Dedupe is by host, so a discovered alias of a compiled host is ignored.
+    fn candidate_mirrors(&self) -> Vec<Mirror> {
+        let mut mirrors = self.bootstrap.clone();
+        if !self.use_slum {
+            return mirrors;
+        }
+        let Ok(discovery) = self.discovery.lock() else {
+            return mirrors;
+        };
+        for base in discovery.adopted_libgen() {
+            let mirror = Mirror::new(base);
+            if !mirrors
+                .iter()
+                .any(|existing| existing.host.eq_ignore_ascii_case(&mirror.host))
+            {
+                mirrors.push(mirror);
+            }
+        }
+        mirrors
     }
 
     async fn fetch_page(
@@ -290,9 +361,9 @@ impl LibgenProvider {
         Ok(())
     }
 
-    fn health_snapshot(&self) -> Result<Vec<MirrorHealth>> {
+    fn health_snapshot(&self, mirrors: &[Mirror]) -> Result<Vec<MirrorHealth>> {
         let registry = self.registry.lock().map_err(|_| Error::LockPoisoned)?;
-        Ok(registry.snapshot(&self.mirrors))
+        Ok(registry.snapshot(mirrors))
     }
 }
 
@@ -304,23 +375,44 @@ enum FetchError {
 async fn refresh_slum(
     client: &wreq::Client,
     url: &str,
-    slum: &Arc<Mutex<SlumState>>,
+    discovery: &Arc<Mutex<SourceDiscovery>>,
     etag: Option<String>,
 ) {
     let mut request = client.get(url).timeout(Duration::from_secs(8));
     if let Some(etag) = etag {
-        request = request.header(wreq::header::IF_NONE_MATCH, etag);
+        request = request.header(IF_NONE_MATCH, etag);
     }
-    let Ok(response) = request.send().await else {
-        return;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            let message = format!("SLUM is unreachable ({error})");
+            if let Ok(mut discovery) = discovery.lock() {
+                discovery.record_error(message.clone());
+            }
+            log_event(
+                Level::Warn,
+                "sources",
+                &format!("{message}; keeping the compiled and cached domain list"),
+            );
+            return;
+        }
     };
     if response.status() == wreq::StatusCode::NOT_MODIFIED {
-        if let Ok(mut state) = slum.lock() {
-            state.touch();
+        if let Ok(mut discovery) = discovery.lock() {
+            discovery.touch(now_unix());
         }
         return;
     }
     if !response.status().is_success() {
+        let message = format!("SLUM answered HTTP {}", response.status().as_u16());
+        if let Ok(mut discovery) = discovery.lock() {
+            discovery.record_error(message.clone());
+        }
+        log_event(
+            Level::Warn,
+            "sources",
+            &format!("{message}; keeping the compiled and cached domain list"),
+        );
         return;
     }
     let etag = response
@@ -328,10 +420,114 @@ async fn refresh_slum(
         .get(ETAG)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
-    let Ok(body) = response.text().await else {
-        return;
+    let body = match response.text().await {
+        Ok(body) => body,
+        Err(error) => {
+            let message = format!("SLUM response was unreadable ({error})");
+            if let Ok(mut discovery) = discovery.lock() {
+                discovery.record_error(message.clone());
+            }
+            log_event(Level::Warn, "sources", &message);
+            return;
+        }
     };
-    if let Ok(mut state) = slum.lock() {
-        state.store(&body, etag);
+    let snapshot = match parse_slum(&body) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            let message = format!("SLUM snapshot changed shape: {error}");
+            if let Ok(mut discovery) = discovery.lock() {
+                discovery.record_error(message.clone());
+            }
+            log_event(
+                Level::Warn,
+                "sources",
+                &format!("{message}; keeping the previous list"),
+            );
+            return;
+        }
+    };
+    let generated_at = snapshot.generated_at.clone().unwrap_or_default();
+    if let Ok(mut discovery) = discovery.lock() {
+        let summary = discovery.store(snapshot, etag, now_unix());
+        log_event(
+            Level::Info,
+            "sources",
+            &format!(
+                "SLUM {generated_at}: {} libgen domains, {} adopted ({} new), {} protected, {} down",
+                summary.total, summary.adopted, summary.added, summary.protected, summary.down
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod discovery_integration_tests {
+    use super::*;
+
+    fn provider_with_snapshot(body: &str) -> LibgenProvider {
+        let provider = LibgenProvider::new().expect("provider");
+        let snapshot = parse_slum(body).expect("snapshot");
+        provider
+            .discovery
+            .lock()
+            .expect("discovery")
+            .store(snapshot, None, now_unix());
+        provider
+    }
+
+    #[test]
+    fn an_unprotected_discovered_domain_is_added_once() {
+        let body = r#"{
+          "generated_at": "2026-11-28T00:00:00Z",
+          "sites": [{"id": "libgen", "domains": [
+            {"url": "https://libgen.bz", "status": "UP", "last_check": {"timestamp": "t", "body_contains_pass": true}},
+            {"url": "https://libgen.example", "status": "UP", "last_check": {"timestamp": "t", "body_contains_pass": true}},
+            {"url": "https://libgen.example/", "status": "UP", "last_check": {"timestamp": "t", "body_contains_pass": true}},
+            {"url": "https://protected.example", "status": "PROTECTED", "last_check": {"timestamp": "t", "protection_type": "Cloudflare"}}
+          ]}]
+        }"#;
+        let provider = provider_with_snapshot(body);
+        let hosts: Vec<String> = provider
+            .candidate_mirrors()
+            .into_iter()
+            .map(|mirror| mirror.host)
+            .collect();
+        assert_eq!(
+            hosts
+                .iter()
+                .filter(|host| *host == "libgen.example")
+                .count(),
+            1
+        );
+        assert!(!hosts.iter().any(|host| host == "protected.example"));
+        // The compiled five are always present; discovery only appends.
+        for bootstrap in BOOTSTRAP_MIRRORS {
+            let host = Mirror::new(bootstrap).host;
+            assert!(hosts.contains(&host));
+        }
+    }
+
+    #[test]
+    fn a_parse_failure_leaves_the_compiled_list_untouched() {
+        let body = r#"{"generated_at":"2026-11-28T00:00:00Z","sites":[{"id":"libgen","domains":[
+          {"url":"https://libgen.extra","status":"UP","last_check":{"timestamp":"t","body_contains_pass":true}}
+        ]}]}"#;
+        let provider = provider_with_snapshot(body);
+        assert_eq!(
+            provider.candidate_mirrors().len(),
+            BOOTSTRAP_MIRRORS.len() + 1
+        );
+        // A later bad parse is rejected before it can clear the candidates.
+        assert!(parse_slum("{\"sites\":[]}").is_err());
+        provider
+            .discovery
+            .lock()
+            .expect("discovery")
+            .record_error("SLUM snapshot changed shape");
+        assert_eq!(
+            provider.candidate_mirrors().len(),
+            BOOTSTRAP_MIRRORS.len() + 1
+        );
+        assert!(provider.source_status().last_error.is_some());
     }
 }

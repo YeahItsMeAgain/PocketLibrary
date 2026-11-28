@@ -492,9 +492,10 @@ impl LibgenProvider {
         if self.cover_is_known_missing(&md5, size) {
             return ResultCover::None;
         }
+        let candidates = self.candidate_mirrors();
         let Some(target) = cover_url.and_then(|url| {
             let target = parse_cover_target(url, &md5)?;
-            self.mirrors
+            candidates
                 .iter()
                 .any(|mirror| mirror.host == target.host)
                 .then_some(target)
@@ -553,14 +554,12 @@ impl LibgenProvider {
     /// Health is deliberately untouched here.
     async fn fetch_cover(&self, target: &CoverTarget, size: CoverSize) -> CoverFetch {
         let deadline = Instant::now() + size.deadline();
-        let source = self
-            .mirrors
-            .iter()
-            .find(|mirror| mirror.host == target.host);
+        let candidates = self.candidate_mirrors();
+        let source = candidates.iter().find(|mirror| mirror.host == target.host);
         let ordered: Vec<&Mirror> = source
             .into_iter()
             .chain(
-                self.mirrors
+                candidates
                     .iter()
                     .filter(|mirror| mirror.host != target.host),
             )

@@ -23,7 +23,7 @@ use pocketlibrary_core::{
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
-    ResultCover, ScanReport, SearchPage, SearchQuery, Shelf,
+    ResultCover, ScanReport, SearchPage, SearchQuery, Shelf, SourceStatus,
 };
 
 #[cfg(target_os = "android")]
@@ -1463,6 +1463,19 @@ async fn search_libgen(
     api.search_libgen(query).await
 }
 
+/// The cached source-discovery view for Settings.
+#[tauri::command]
+fn source_status(api: tauri::State<'_, Api>) -> SourceStatus {
+    api.source_status()
+}
+
+/// Refresh discovery if stale. Never fails: an outage is reported in
+/// `lastError` while the last good list stays active.
+#[tauri::command]
+async fn refresh_sources(api: tauri::State<'_, Api>) -> Result<SourceStatus, ApiError> {
+    Ok(api.refresh_sources().await)
+}
+
 /// Resolve one result's jacket to a data URL. The WebView never fetches a
 /// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
 #[tauri::command]
@@ -1811,6 +1824,8 @@ pub fn run() {
             updates::updates_download,
             updates::updates_install,
             search_libgen,
+            source_status,
+            refresh_sources,
             result_cover,
             enqueue_download,
             list_downloads,

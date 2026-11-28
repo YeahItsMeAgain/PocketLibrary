@@ -8,7 +8,9 @@ local HTTP server.
 |---|---|
 | `libgen-rock-paper-scissors.html` | `https://libgen.li/index.php?req=Rock+Paper+Scissors+Alice+Feeney&res=25` |
 | `libgen-rock-paper-scissors-p2.html` | `https://libgen.li/index.php?req=Rock+Paper+Scissors+Alice+Feeney&res=25&page=2` |
-| `slum-status.json` | `https://open-slum.org/status.json` (full snapshot, used only for the hint parser) |
+| `slum-status.json` | `https://open-slum.org/status.json` captured 2026-11-25 (full snapshot, all six groups) |
+| `slum-status-2026-11-28.json` | `https://open-slum.org/status.json` captured 2026-11-28; same shape, `libgen.li` is `DOWN` |
+| `slum-status-changed.json` | Synthetic renamed keys (`monitors`/`nodes`), used to prove discovery falls back without panicking |
 
 Page 1 reports **Files 43** and 25 rows; page 2 has 18 rows with no md5 overlap.
 The acceptance EPUB is `a1423442916f2f3def9517a3bf4dee48`

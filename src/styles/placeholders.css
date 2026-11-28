@@ -221,6 +221,24 @@
   letter-spacing: 0.04em;
 }
 
+.sources-list {
+  margin: 10px 0 0;
+  padding: 10px 12px 10px 26px;
+  border: 1px dashed rgba(201, 168, 106, 0.3);
+  background: rgba(9, 5, 13, 0.45);
+  color: #e6d2ab;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.sources-list li::marker {
+  color: #b99c6b;
+}
+
+#settings-sources + p + .settings-value {
+  margin-bottom: 0 !important;
+}
+
 .settings-credits {
   margin-top: 13px !important;
 }

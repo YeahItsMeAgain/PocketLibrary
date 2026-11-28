@@ -51,6 +51,7 @@ import type {
   SearchPage,
   SearchQuery,
   Shelf,
+  SourceStatus,
   SpineArtifact,
   SpineCachedStrip,
   SpineCropBox,
@@ -65,6 +66,71 @@ import type {
   SpineStyle,
   SpineVerdict,
 } from "./types";
+
+export const MOCK_SOURCE_STATUS: SourceStatus = {
+  generatedAt: "2026-11-28T17:25:44Z",
+  refreshedAt: Math.floor(Date.now() / 1000),
+  stale: false,
+  lastError: null,
+  active: ["https://libgen.bz", "https://libgen.vg"],
+  groups: [
+    {
+      id: "libgen",
+      domains: [
+        {
+          host: "libgen.bz",
+          base: "https://libgen.bz",
+          state: "up",
+          protection: null,
+          lastChecked: "2026-11-28T17:25:00Z",
+          latencyMs: 630,
+          adopted: true,
+        },
+        {
+          host: "libgen.vg",
+          base: "https://libgen.vg",
+          state: "up",
+          protection: null,
+          lastChecked: "2026-11-28T17:25:00Z",
+          latencyMs: 4863,
+          adopted: true,
+        },
+        {
+          host: "libgen.gl",
+          base: "https://libgen.gl",
+          state: "protected",
+          protection: "Cloudflare",
+          lastChecked: "2026-11-28T17:25:00Z",
+          latencyMs: 935,
+          adopted: false,
+        },
+        {
+          host: "libgen.li",
+          base: "https://libgen.li",
+          state: "down",
+          protection: null,
+          lastChecked: "2026-11-28T17:25:00Z",
+          latencyMs: 640,
+          adopted: false,
+        },
+      ],
+    },
+    {
+      id: "annas",
+      domains: [
+        {
+          host: "annas-archive.gl",
+          base: "https://annas-archive.gl",
+          state: "protected",
+          protection: "DDoS-Guard",
+          lastChecked: "2026-11-28T17:25:00Z",
+          latencyMs: 868,
+          adopted: false,
+        },
+      ],
+    },
+  ],
+};
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
@@ -1659,6 +1725,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   const base: Platform = {
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
+    sourceStatus: async () => MOCK_SOURCE_STATUS,
+    refreshSources: async () => MOCK_SOURCE_STATUS,
     resultCover: async (md5, coverUrl, size = "thumb") =>
       mockResultCover(
         config,

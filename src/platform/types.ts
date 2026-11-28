@@ -583,6 +583,43 @@ export interface MirrorHealth {
   lastSuccess: boolean;
 }
 
+/** Mirrors `pocketlibrary_core::SourceState`. */
+export type SourceState =
+  | "up"
+  | "degraded"
+  | "protected"
+  | "down"
+  | "unknown";
+
+/** One domain in a SLUM snapshot. Mirrors `SourceDomainView`. */
+export interface SourceDomainView {
+  host: string;
+  base: string;
+  state: SourceState;
+  protection: string | null;
+  lastChecked: string | null;
+  latencyMs: number | null;
+  /** True when this domain is currently a Libgen search candidate. */
+  adopted: boolean;
+}
+
+export interface SourceGroup {
+  id: string;
+  domains: SourceDomainView[];
+}
+
+/** Mirrors `pocketlibrary_core::SourceStatus`. */
+export interface SourceStatus {
+  generatedAt: string | null;
+  /** Unix seconds. */
+  refreshedAt: number | null;
+  stale: boolean;
+  lastError: string | null;
+  /** Adopted Libgen base URLs. */
+  active: string[];
+  groups: SourceGroup[];
+}
+
 /** Mirrors `pocketlibrary_core::DownloadPhase`. */
 export type DownloadPhase =
   | "queued"
@@ -664,6 +701,8 @@ export function isLibraryUnavailable(error: unknown): error is ApiError {
 export interface Platform {
   appInfo(): Promise<AppInfo>;
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
+  sourceStatus(): Promise<SourceStatus>;
+  refreshSources(): Promise<SourceStatus>;
   resultCover(
     md5: string,
     coverUrl: string | null,
