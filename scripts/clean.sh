@@ -27,8 +27,12 @@
 #                *-target/ cargo caches under $TMPDIR/opencode.
 #
 # Safety rules:
-#   - release build output, .scratch/, docs/, .git, tracked files and every
-#     release APK are never deleted;
+#   - in this checkout and the shared target only debug profiles are deleted:
+#     target/release and aarch64-linux-android/release are never touched;
+#   - .scratch/, docs/, .git, tracked files and every release APK are never
+#     deleted. Retiring a merged worktree (--worktrees) removes its ignored
+#     build output, including its own release target, because the branch is
+#     already in master; the published APK lives outside the worktree;
 #   - only paths inside this checkout, a linked worktree, the shared target
 #     root or the temp root are deleted; anything else is refused;
 #   - a directory is skipped when a process holds it open or has its cwd in it;

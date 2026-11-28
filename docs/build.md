@@ -57,10 +57,13 @@ optimised behaviour deliberately.
 
 Run `./scripts/clean.sh --all` before handing a worktree back: it frees
 per-checkout debug output, the shared target's debug dirs, merged worktrees and
-old temp APKs, and prints what it frees (`--dry-run` looks first). It never
-touches a release profile, a release APK, `.scratch/` or the shared
-`target/release` / `aarch64-linux-android/release` trees, and it skips anything
-a running cargo build holds.
+old temp APKs, and prints what it frees (`--dry-run` looks first). In the
+checkout and the shared target it removes only debug profiles: `target/release`
+and `aarch64-linux-android/release` are never touched. It never deletes a
+release APK, `.scratch/` or tracked files, and it skips anything a running cargo
+build holds. Retiring a merged worktree does take that worktree's own ignored
+build output with it, release target included — the branch is already in
+`master` and the published APK does not live in the worktree.
 
 | Component | Version / path |
 |---|---|
@@ -375,8 +378,9 @@ cargo clippy --release --manifest-path src-tauri/Cargo.toml --target aarch64-lin
 ./scripts/android-build.sh # patches + assets + signed arm64 APK + checks
 ```
 
-`./scripts/check.sh` runs the first four plus the spine crate and the docs
-checks in one go; use `./scripts/check.sh full` before a release.
+`./scripts/check.sh` runs the formatters, the web/Unit/Contract/Docs/Structure/
+Guards checks, the Playwright subset and the core and spine groups in one go; use
+`./scripts/check.sh full` before a release.
 
 `source scripts/android-env.sh` first (the build script does it for you): it
 exports the NDK C compiler for `aarch64-linux-android`, which the bundled SQLite

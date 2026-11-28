@@ -105,6 +105,6 @@ is enough for the integrator to finish without guessing.
 Before handoff (or after merging a branch), run `./scripts/clean.sh --all` to
 drop per-checkout debug output, the shared target's debug dirs and merged
 worktrees whose branch is already in `master`, and old temp APKs. `--dry-run`
-prints the plan first; branches are kept, release profiles are never touched,
-and a worktree with a running process, a dirty tree or an unmerged branch is
-reported and skipped.
+prints the plan first; branches are kept, debug profiles only (never
+`target/release` in a live checkout), and a worktree with a running process, a
+dirty tree or an unmerged branch is reported and skipped.

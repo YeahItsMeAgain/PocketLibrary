@@ -137,8 +137,9 @@ android_cross_check() {
   source "$ROOT/scripts/android-env.sh"
   (
     cd "$ROOT/src-tauri"
-    # Release profile: reuses the APK build's artifacts instead of keeping a
-    # second ~5G aarch64 debug tree that ships nowhere.
+    # Release profile: writes into the release output the APK build already
+    # owns, instead of keeping a second ~5G aarch64 debug tree that ships
+    # nowhere. Dependencies are still checked (rmeta), not rebuilt as rlibs.
     cargo check --release --target aarch64-linux-android -p pocketlibrary
   )
 }
