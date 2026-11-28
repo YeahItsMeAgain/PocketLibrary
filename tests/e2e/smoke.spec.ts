@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { APP_VERSION } from "./version";
+
 test("fresh install opens on folder onboarding", async ({ page }) => {
   await page.goto("/");
 
@@ -12,7 +14,7 @@ test("fresh install opens on folder onboarding", async ({ page }) => {
 
   const appInfo = page.getByTestId("app-info");
   await expect(appInfo).toContainText("PocketLibrary");
-  await expect(appInfo).toContainText("v0.1.23");
+  await expect(appInfo).toContainText(`v${APP_VERSION}`);
   await expect(appInfo).toContainText("schema 8");
 });
 

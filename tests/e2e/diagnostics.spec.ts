@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { APP_VERSION } from "./version";
+
 async function boot(page: Page, mock: Record<string, unknown> = {}) {
   await page.addInitScript((config) => {
     window.localStorage.setItem(
@@ -81,7 +83,7 @@ test("settings shows log details, sends, copies and clears", async ({
   const copied = await page.evaluate(
     () => (window as unknown as { __copied?: string }).__copied,
   );
-  expect(copied).toContain("PocketLibrary v0.1.23");
+  expect(copied).toContain(`PocketLibrary v${APP_VERSION}`);
   expect(copied).toContain("1 error, 1 warning");
   expect(copied).toContain("Book One");
 
@@ -126,7 +128,7 @@ test("copy logs writes the full report including spine.log", async ({ page }) =>
   const copied = await page.evaluate(
     () => (window as unknown as { __copied?: string }).__copied,
   );
-  expect(copied).toContain("PocketLibrary v0.1.23");
+  expect(copied).toContain(`PocketLibrary v${APP_VERSION}`);
   expect(copied).toContain("===== spine.log =====");
   expect(copied).toContain("ensure_models: start");
   expect(copied).toContain("Book One: mirror_failed");

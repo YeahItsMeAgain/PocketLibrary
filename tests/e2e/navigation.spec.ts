@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { APP_VERSION } from "./version";
+
 import type { Book } from "../../src/platform";
 
 function mockBook(id: number, title: string, slotIndex: number): Book {
@@ -421,7 +423,9 @@ test("the wall carries no debug version text and Settings carries About", async 
     "aria-hidden",
     "true",
   );
-  await expect(page.getByTestId("settings-version")).toContainText("v0.1.23");
+  await expect(page.getByTestId("settings-version")).toContainText(
+    `v${APP_VERSION}`,
+  );
   await expect(page.getByTestId("settings-schema")).toContainText("8");
   await expect(page.getByTestId("settings-view")).toContainText(
     "SIL Open Font License",

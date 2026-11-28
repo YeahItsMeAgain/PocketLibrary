@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { APP_VERSION } from "./version";
+
 import type {
   Book,
   MockSpineConfig,
@@ -279,6 +281,6 @@ test("Spine Retry enqueues the book and Copy logs still works", async ({
   const copied = await page.evaluate(
     () => (window as unknown as { __copied?: string }).__copied,
   );
-  expect(copied).toContain("PocketLibrary v0.1.23");
+  expect(copied).toContain(`PocketLibrary v${APP_VERSION}`);
   expect(copied).toContain("===== spine.log =====");
 });
