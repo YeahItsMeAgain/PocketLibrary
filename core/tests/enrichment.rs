@@ -1085,3 +1085,141 @@ fn manual_cover_provenance_survives_a_backup_round_trip() {
     );
     drop(restore_dir);
 }
+
+#[test]
+fn a_cover_search_that_found_only_unusable_jackets_says_so() {
+    // The covers were fetched and rejected, not missing. The chooser must be
+    // able to tell the reader which happened.
+    let provider =
+        FakeProvider::with_candidate(candidate("The Dispossessed", &["Ursula K. Le Guin"]));
+    *provider.cover.lock().unwrap() = png_cover(80, 120);
+    let (_dir, api) = database_with_provider(Arc::clone(&provider));
+    let book = add_book(
+        &api,
+        "The Dispossessed.epub",
+        &basic_metadata("The Dispossessed", "Ursula K. Le Guin", "1974"),
+        None,
+    );
+
+    let outcome = runtime()
+        .block_on(api.lookup_cover_candidates(book.id))
+        .expect("find covers");
+    match outcome {
+        pocketlibrary_core::CoverLookupOutcome::NoMatch { reason, .. } => {
+            assert_eq!(reason, "covers_rejected");
+        }
+        other => panic!("expected a rejected-cover report, got {other:?}"),
+    }
+    assert_eq!(provider.cover_requests(), vec!["id:123".to_owned()]);
+}
+
+#[test]
+fn a_cover_search_that_found_nothing_to_fetch_says_no_cover() {
+    let mut bare = candidate("The Dispossessed", &["Ursula K. Le Guin"]);
+    bare.cover_keys.clear();
+    let provider = FakeProvider::with_candidate(bare);
+    let (_dir, api) = database_with_provider(Arc::clone(&provider));
+    let book = add_book(
+        &api,
+        "The Dispossessed.epub",
+        &basic_metadata("The Dispossessed", "Ursula K. Le Guin", "1974"),
+        None,
+    );
+
+    let outcome = runtime()
+        .block_on(api.lookup_cover_candidates(book.id))
+        .expect("find covers");
+    match outcome {
+        pocketlibrary_core::CoverLookupOutcome::NoMatch { reason, .. } => {
+            assert_eq!(reason, "no_cover");
+        }
+        other => panic!("expected no_cover, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_cover_search_with_no_provider_records_says_no_result() {
+    let provider =
+        FakeProvider::with_candidate(candidate("The Dispossessed", &["Ursula K. Le Guin"]));
+    *provider.candidates.lock().unwrap() = Vec::new();
+    let (_dir, api) = database_with_provider(Arc::clone(&provider));
+    let book = add_book(
+        &api,
+        "The Dispossessed.epub",
+        &basic_metadata("The Dispossessed", "Ursula K. Le Guin", "1974"),
+        None,
+    );
+
+    let outcome = runtime()
+        .block_on(api.lookup_cover_candidates(book.id))
+        .expect("find covers");
+    match outcome {
+        pocketlibrary_core::CoverLookupOutcome::NoMatch { reason, .. } => {
+            assert_eq!(reason, "no_result");
+        }
+        other => panic!("expected no_result, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_automatic_lookup_cannot_cancel_an_explicit_cover_search() {
+    // Regression: both paths shared one generation counter, so the automatic
+    // lookup that the Flip starts when it opens invalidated the reader's
+    // "Find covers" and the sheet went quiet with no result and no notice.
+    let provider =
+        FakeProvider::with_candidate(candidate("The Dispossessed", &["Ursula K. Le Guin"]));
+    provider.set_lookup_delay(80);
+    let (_dir, api) = database_with_provider(Arc::clone(&provider));
+    let book = add_book(
+        &api,
+        "The Dispossessed.epub",
+        &basic_metadata("The Dispossessed", "Ursula K. Le Guin", "1974"),
+        None,
+    );
+
+    let runtime = runtime();
+    let (found, enriched) = runtime.block_on(async {
+        tokio::join!(
+            api.lookup_cover_candidates(book.id),
+            api.lookup_enrichment(book.id, true),
+        )
+    });
+    assert!(
+        matches!(
+            found.expect("cover search"),
+            pocketlibrary_core::CoverLookupOutcome::Found { .. }
+        ),
+        "the explicit cover search was cancelled by the automatic lookup"
+    );
+    assert!(enriched.is_ok());
+}
+
+#[test]
+fn a_closed_sheet_still_cancels_its_cover_search() {
+    // The sheet's own cancel must keep working, so a late thumbnail is dropped.
+    let provider =
+        FakeProvider::with_candidate(candidate("The Dispossessed", &["Ursula K. Le Guin"]));
+    provider.set_lookup_delay(80);
+    let (_dir, api) = database_with_provider(Arc::clone(&provider));
+    let book = add_book(
+        &api,
+        "The Dispossessed.epub",
+        &basic_metadata("The Dispossessed", "Ursula K. Le Guin", "1974"),
+        None,
+    );
+
+    let runtime = runtime();
+    let outcome = runtime.block_on(async {
+        let search = api.lookup_cover_candidates(book.id);
+        let cancel = async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            api.cancel_enrichment(book.id).expect("cancel");
+        };
+        let (search, ()) = tokio::join!(search, cancel);
+        search.expect("cover search")
+    });
+    assert!(matches!(
+        outcome,
+        pocketlibrary_core::CoverLookupOutcome::Cancelled
+    ));
+}

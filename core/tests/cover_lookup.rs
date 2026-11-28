@@ -153,6 +153,7 @@ fn title_search_maps_cover_i_and_fetches_the_slashed_cover_path() {
             title: "The Dispossessed".to_owned(),
             authors: vec!["Ursula K. Le Guin".to_owned()],
             year: Some(1974),
+            include_edition_covers: false,
         }))
         .expect("title lookup");
     assert_eq!(candidates.len(), 1);
@@ -230,6 +231,7 @@ fn isbn_edition_without_covers_borrows_the_work_cover() {
             title: "Rock Paper Scissors".to_owned(),
             authors: vec!["Alice Feeney".to_owned()],
             year: Some(2021),
+            include_edition_covers: false,
         }))
         .expect("isbn lookup");
     assert_eq!(candidates.len(), 1);
@@ -274,6 +276,7 @@ fn isbn_lookup_keeps_edition_cover_keys() {
             title: String::new(),
             authors: Vec::new(),
             year: None,
+            include_edition_covers: false,
         }))
         .expect("isbn lookup");
     assert_eq!(candidates.len(), 1);
@@ -283,4 +286,259 @@ fn isbn_lookup_keeps_edition_cover_keys() {
             .cover_keys
             .contains(&"isbn:9780670839537".to_owned())
     );
+}
+
+#[test]
+fn a_subtitle_or_series_suffix_does_not_break_the_title_search() {
+    // Regression: the cover chooser sent the catalogue's raw title to
+    // `title:`, so a UK jacket subtitle or a series parenthetical produced
+    // zero results for a book Open Library holds. Only the search text may be
+    // trimmed; the candidate keeps the provider's own title.
+    let search = r#"{"docs":[{"key":"/works/OL27411902W","title":"Everyone in My Family Has Killed Someone","author_name":["Benjamin Stevenson"],"first_publish_year":2022,"cover_i":13260574,"edition_key":["OL38153839M"]}]}"#;
+    let server = FakeServer::start(move |path| {
+        if path.starts_with("/search.json?") {
+            Reply::json(search)
+        } else {
+            Reply::not_found()
+        }
+    });
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+
+    for title in [
+        "Everyone in My Family Has Killed Someone: The most gripping, twisty murder mystery thriller of the year",
+        "Everyone in My Family Has Killed Someone (Everyone in My Family Has Killed Someone, #1)",
+    ] {
+        let candidates = runtime
+            .block_on(provider.lookup(LookupRequest {
+                isbn: None,
+                edition_key: None,
+                title: title.to_owned(),
+                authors: vec!["Benjamin Stevenson".to_owned()],
+                year: Some(2022),
+                include_edition_covers: false,
+            }))
+            .expect("title lookup");
+        assert_eq!(candidates.len(), 1, "no candidate for {title}");
+        assert_eq!(
+            candidates[0].title, "Everyone in My Family Has Killed Someone",
+            "the provider's title is shown as-is"
+        );
+        assert_eq!(candidates[0].cover_keys, vec!["id:13260574"]);
+    }
+
+    let searches: Vec<String> = server
+        .paths()
+        .into_iter()
+        .filter(|path| path.starts_with("/search.json?"))
+        .collect();
+    assert_eq!(searches.len(), 2);
+    for path in searches {
+        let query = path
+            .split("q=")
+            .nth(1)
+            .expect("q parameter")
+            .split('&')
+            .next()
+            .expect("query value");
+        let query = url_decode(query);
+        assert_eq!(
+            query, "title:Everyone in My Family Has Killed Someone author:Benjamin Stevenson",
+            "the subtitle must not reach the search index"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_isbn_falls_back_to_the_title_and_author_search() {
+    // A phone's ISBN is one key, not the book. A 404 must not end the search
+    // when the title and author can still find the work.
+    let search = r#"{"docs":[{"key":"/works/OL27411902W","title":"Everyone in My Family Has Killed Someone","author_name":["Benjamin Stevenson"],"first_publish_year":2022,"cover_i":13260574}]}"#;
+    let server = FakeServer::start(move |path| {
+        if path == "/isbn/9780000000002.json" {
+            Reply::not_found()
+        } else if path.starts_with("/search.json?") {
+            Reply::json(search)
+        } else {
+            Reply::not_found()
+        }
+    });
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let candidates = runtime
+        .block_on(provider.lookup(LookupRequest {
+            isbn: Some("9780000000002".to_owned()),
+            edition_key: None,
+            title: "Everyone in My Family Has Killed Someone".to_owned(),
+            authors: vec!["Benjamin Stevenson".to_owned()],
+            year: None,
+            include_edition_covers: false,
+        }))
+        .expect("isbn lookup with fallback");
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].cover_keys, vec!["id:13260574"]);
+    assert!(
+        server
+            .paths()
+            .iter()
+            .any(|path| path.starts_with("/search.json?")),
+        "the fallback search was not made: {:?}",
+        server.paths()
+    );
+}
+
+#[test]
+fn an_unknown_isbn_without_a_title_still_reports_not_found() {
+    let server = FakeServer::start(|_| Reply::not_found());
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let error = runtime
+        .block_on(provider.lookup(LookupRequest {
+            isbn: Some("9780000000002".to_owned()),
+            edition_key: None,
+            title: String::new(),
+            authors: Vec::new(),
+            year: None,
+            include_edition_covers: false,
+        }))
+        .expect_err("an empty request cannot fall back");
+    assert_eq!(error.code(), "not_found");
+}
+
+fn url_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = &value[index + 1..index + 3];
+                out.push(u8::from_str_radix(hex, 16).expect("percent escape"));
+                index += 3;
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).expect("utf-8 query")
+}
+
+#[test]
+fn an_author_form_open_library_does_not_use_falls_back_to_the_title() {
+    // Open Library files Alex North under Steve Mosby, so
+    // `title:The Whisper Man author:Alex North` is empty. The jacket is still
+    // there under the title alone, and the chooser shows its author and year.
+    let empty = r#"{"docs":[]}"#;
+    let search = r#"{"docs":[{"key":"/works/OL20094468W","title":"The Whisper Man","author_name":["Steve Mosby"],"first_publish_year":2019,"cover_i":8758647},{"key":"/works/OL28616516W","title":"Chained Man","author_name":["Gerald Verner"],"first_publish_year":2013,"cover_i":14449904}]}"#;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&seen);
+    let server = FakeServer::start(move |path| {
+        if path.starts_with("/search.json?") {
+            recorded.lock().expect("record").push(path.to_owned());
+            if path.contains("author%3AAlex") {
+                Reply::json(empty)
+            } else {
+                Reply::json(search)
+            }
+        } else {
+            Reply::not_found()
+        }
+    });
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let candidates = runtime
+        .block_on(provider.lookup(LookupRequest {
+            isbn: None,
+            edition_key: None,
+            title: "The Whisper Man".to_owned(),
+            authors: vec!["Alex North".to_owned()],
+            year: Some(2019),
+            include_edition_covers: false,
+        }))
+        .expect("title lookup");
+    assert_eq!(
+        candidates.len(),
+        1,
+        "a title-only retry keeps the title's book"
+    );
+    assert_eq!(candidates[0].cover_keys, vec!["id:8758647"]);
+
+    let paths = seen.lock().expect("paths").clone();
+    assert_eq!(
+        paths.len(),
+        2,
+        "expected a retry without the author: {paths:?}"
+    );
+    assert!(paths[1].contains("q=title%3AThe+Whisper+Man&"));
+}
+
+#[test]
+fn the_chooser_also_gets_the_other_editions_jackets() {
+    // A work carries one cover id; the UK and US jackets live on its editions.
+    // The manual chooser asks for them so the reader can tell the editions
+    // apart; the automatic path does not (see `include_edition_covers`).
+    let search = r#"{"docs":[{"key":"/works/OL27411902W","title":"Everyone in My Family Has Killed Someone","author_name":["Benjamin Stevenson"],"first_publish_year":2022,"cover_i":13260574}]}"#;
+    let editions = r#"{"entries":[{"key":"/books/OL1M","covers":[14652554]},{"key":"/books/OL2M","covers":[13260574,15264016]},{"key":"/books/OL3M","covers":[]}]}"#;
+    let server = FakeServer::start(move |path| {
+        if path.starts_with("/search.json?") {
+            Reply::json(search)
+        } else if path.starts_with("/works/OL27411902W/editions.json") {
+            Reply::json(editions)
+        } else {
+            Reply::not_found()
+        }
+    });
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let candidates = runtime
+        .block_on(provider.lookup(LookupRequest {
+            isbn: None,
+            edition_key: None,
+            title: "Everyone in My Family Has Killed Someone".to_owned(),
+            authors: vec!["Benjamin Stevenson".to_owned()],
+            year: Some(2022),
+            include_edition_covers: true,
+        }))
+        .expect("title lookup");
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(
+        candidates[0].cover_keys,
+        vec![
+            "id:13260574".to_owned(),
+            "id:14652554".to_owned(),
+            "id:15264016".to_owned()
+        ],
+        "the work jacket first, then the editions' jackets, without repeats"
+    );
+}
+
+#[test]
+fn an_edition_list_that_cannot_be_read_still_leaves_the_work_jacket() {
+    let search = r#"{"docs":[{"key":"/works/OL1W","title":"The Dispossessed","author_name":["Ursula K. Le Guin"],"cover_i":6979680}]}"#;
+    let server = FakeServer::start(move |path| {
+        if path.starts_with("/search.json?") {
+            Reply::json(search)
+        } else {
+            Reply::not_found()
+        }
+    });
+    let provider = provider(&server.base);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let candidates = runtime
+        .block_on(provider.lookup(LookupRequest {
+            isbn: None,
+            edition_key: None,
+            title: "The Dispossessed".to_owned(),
+            authors: vec!["Ursula K. Le Guin".to_owned()],
+            year: Some(1974),
+            include_edition_covers: true,
+        }))
+        .expect("title lookup");
+    assert_eq!(candidates[0].cover_keys, vec!["id:6979680"]);
 }

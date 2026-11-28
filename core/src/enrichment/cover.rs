@@ -194,12 +194,15 @@ impl EnrichmentService {
 
     /// Explicit "Find covers". No request is made merely by opening the sheet.
     pub async fn lookup_cover_candidates(&self, book_id: i64) -> Result<CoverLookupOutcome> {
-        let generation = self.begin(book_id)?;
+        let generation = self.begin_cover(book_id)?;
         let snapshot = {
             let conn = self.service.connection()?;
             snapshot(&conn, book_id)?
         };
-        let request = self.lookup_request(&snapshot);
+        // The chooser offers the jackets of the matched work's editions, so
+        // the UK and US covers of the same book are both on the table.
+        let mut request = self.lookup_request(&snapshot);
+        request.include_edition_covers = true;
         let candidates = match self.lookup_with_retry(request).await {
             Ok(candidates) => candidates,
             Err(error) => {
@@ -219,27 +222,35 @@ impl EnrichmentService {
                 });
             }
         };
-        if !self.is_current(book_id, generation) {
+        if !self.is_current_cover(book_id, generation) {
             return Ok(CoverLookupOutcome::Cancelled);
         }
         let mut options = Vec::new();
         let mut seen_keys = HashSet::new();
+        let mut keys_tried = 0usize;
+        let mut rejected = 0usize;
         'candidates: for candidate in candidates.iter() {
             for (key, from_supplement) in cover_candidate_keys(candidate) {
                 if options.len() >= MAX_REVIEW_CANDIDATES {
                     break 'candidates;
                 }
-                if !self.is_current(book_id, generation) {
+                if !self.is_current_cover(book_id, generation) {
                     return Ok(CoverLookupOutcome::Cancelled);
                 }
                 if !seen_keys.insert(key.clone()) {
                     continue;
                 }
-                let Ok(fetched) = self
+                keys_tried += 1;
+                let fetched = match self
                     .fetch_cover(key, from_supplement, CoverCheck::Manual)
                     .await
-                else {
-                    continue;
+                {
+                    Ok(fetched) => fetched,
+                    Err(CoverFetchError::Rejected) => {
+                        rejected += 1;
+                        continue;
+                    }
+                    Err(CoverFetchError::Unavailable) => continue,
                 };
                 let source = if fetched.from_supplement {
                     SOURCE_INTERNET_ARCHIVE
@@ -255,13 +266,16 @@ impl EnrichmentService {
                 } else {
                     candidate.source_url.clone()
                 };
+                // The edition context is what tells two jackets of the same
+                // book apart, so the year and publisher come first and the
+                // author trails. The grid shows this line under each thumbnail.
                 let detail = [
-                    candidate.authors.join(" · ").trim().to_owned(),
                     candidate
                         .year
                         .map(|year| year.to_string())
                         .unwrap_or_default(),
                     candidate.publisher.clone().unwrap_or_default(),
+                    candidate.authors.join(" · ").trim().to_owned(),
                 ]
                 .into_iter()
                 .filter(|part| !part.is_empty())
@@ -290,13 +304,31 @@ impl EnrichmentService {
                 });
             }
         }
-        if !self.is_current(book_id, generation) {
+        if !self.is_current_cover(book_id, generation) {
             return Ok(CoverLookupOutcome::Cancelled);
         }
         if options.is_empty() {
+            // Say which kind of nothing this was. "No cover matched" is a lie
+            // when Open Library listed jackets and every one was unusable.
+            let reason = if candidates.is_empty() {
+                "no_result"
+            } else if keys_tried == 0 {
+                "no_cover"
+            } else if rejected > 0 {
+                "covers_rejected"
+            } else {
+                "covers_unavailable"
+            };
+            if rejected > 0 {
+                crate::diagnostics::log_event(
+                    crate::diagnostics::Level::Warn,
+                    "enrichment_cover",
+                    "the cover chooser rejected every online cover candidate",
+                );
+            }
             return Ok(CoverLookupOutcome::NoMatch {
                 source: SOURCE_OPEN_LIBRARY.to_owned(),
-                reason: "no_cover".to_owned(),
+                reason: reason.to_owned(),
             });
         }
         Ok(CoverLookupOutcome::Found {
