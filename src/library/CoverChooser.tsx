@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 
 import {
   isApiError,
@@ -23,9 +30,16 @@ interface DeviceChoice {
   warning: string | null;
 }
 
+type Lookup =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "found"; options: CoverOption[] }
+  | { kind: "empty"; reason: string }
+  | { kind: "error"; message: string };
+
 const SOURCE_LABELS: Record<string, string> = {
-  embedded: "Embedded cover",
-  rendered: "Rendered cover",
+  embedded: "From this book",
+  rendered: "From this book",
   generated: "Generated plate",
   open_library: "Open Library",
   internet_archive: "Internet Archive",
@@ -36,11 +50,51 @@ function sourceLabel(option: CoverOption): string {
   return SOURCE_LABELS[option.source] ?? option.source;
 }
 
-function optionAria(option: CoverOption): string {
-  const base = option.isCurrent
-    ? `Current cover, ${sourceLabel(option)}`
-    : `Preview ${sourceLabel(option)} cover: ${option.label}`;
+function optionAria(option: CoverOption, current: boolean): string {
+  const base = current
+    ? `Current jacket, ${sourceLabel(option)}: ${option.label}`
+    : `Preview ${sourceLabel(option)} jacket: ${option.label}`;
   return option.detail ? `${base}. ${option.detail}` : base;
+}
+
+/** Two cover options are the same jacket when their cached bytes match. */
+function sameCover(left: CoverOption | null, right: CoverOption | null) {
+  return Boolean(
+    left?.previewDataUrl &&
+      right?.previewDataUrl &&
+      left.previewDataUrl === right.previewDataUrl,
+  );
+}
+
+/** Honest copy for each kind of "nothing to show". */
+function emptyCopy(reason: string): { title: string; body: string } {
+  switch (reason) {
+    case "covers_rejected":
+      return {
+        title: "Jackets came back, but none could be used.",
+        body: "Open Library listed jackets for this book and every one was unreadable, too small or not jacket-shaped. Nothing was saved.",
+      };
+    case "covers_unavailable":
+      return {
+        title: "Jackets were listed, but none could be downloaded.",
+        body: "The records are there; the images were not. Try again in a moment, or choose an image from this device.",
+      };
+    case "no_result":
+      return {
+        title: "Open Library has no record of this book.",
+        body: "The title or author may be spelled differently there. Check them in Edit, or choose an image from this device.",
+      };
+    case "no_cover":
+      return {
+        title: "Open Library knows this book but lists no jacket.",
+        body: "Nothing was downloaded, so nothing was rejected. Choose an image from this device, or keep the current jacket.",
+      };
+    default:
+      return {
+        title: "No online jacket matched this edition.",
+        body: "Choose an image from this device, or keep the current jacket.",
+      };
+  }
 }
 
 export function CoverChooser({
@@ -52,10 +106,12 @@ export function CoverChooser({
   const [choices, setChoices] = useState<CoverChoices | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [device, setDevice] = useState<DeviceChoice | null>(null);
-  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookup, setLookup] = useState<Lookup>({ kind: "idle" });
   const [applyBusy, setApplyBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const sheetRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const close = useLayerExit(true, onClose);
   const { enqueue: enqueueSpine } = useSpineActivity();
 
@@ -81,59 +137,103 @@ export function CoverChooser({
     };
   }, [bookId]);
 
-  const options = useMemo(() => {
-    if (!choices) return [] as CoverOption[];
-    return [
-      ...(choices.current ? [choices.current] : []),
-      ...(choices.original.key === choices.current?.key
-        ? []
-        : [choices.original]),
-      ...choices.online,
-      ...(device ? [device.option] : []),
-    ];
-  }, [choices, device]);
-
-  const selected =
-    options.find((option) => option.key === selectedKey) ?? null;
-  const warning = device && selected?.key === device.option.key
-    ? device.warning
-    : (selected?.warning ?? null);
-  const isCurrent = selected?.isCurrent ?? false;
-
-  const pick = useCallback((option: CoverOption) => {
-    setSelectedKey(option.key);
-    setAcknowledged(false);
-    setNotice(null);
+  // The sheet is the only layer above the Flip; keep focus inside it and put
+  // it on the close control, so Escape, Tab and a screen reader all agree
+  // about where the reader is.
+  useEffect(() => {
+    closeRef.current?.focus();
   }, []);
 
+  const onKeyDown = useCallback((event: ReactKeyboardEvent) => {
+    if (event.key !== "Tab" || !sheetRef.current) return;
+    const focusable = Array.from(
+      sheetRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => element.offsetParent !== null);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    }
+  }, []);
+
+  const current = choices?.current ?? null;
+  const original = choices?.original ?? null;
+
+  /**
+   * The jackets the reader may choose. The file's own cover is an action
+   * ("Original"), not a tile, so the grid never repeats the hero image.
+   */
+  const options = useMemo(() => {
+    const found = lookup.kind === "found" ? lookup.options : [];
+    return [...found, ...(device ? [device.option] : [])];
+  }, [lookup, device]);
+
+  const selected =
+    (selectedKey && options.find((option) => option.key === selectedKey)) ||
+    (selectedKey === current?.key ? current : null) ||
+    (selectedKey === original?.key ? original : null) ||
+    null;
+  const selectionIsCurrent = Boolean(
+    selected && (selected.key === current?.key || sameCover(selected, current)),
+  );
+  const warning =
+    device && selected?.key === device.option.key
+      ? device.warning
+      : (selected?.warning ?? null);
+  const needsAcknowledgement = Boolean(warning) && !acknowledged;
+
+  const pick = useCallback(
+    (option: CoverOption) => {
+      setSelectedKey(
+        sameCover(option, current) && current ? current.key : option.key,
+      );
+      setAcknowledged(false);
+      setNotice(null);
+    },
+    [current],
+  );
+
+  const keepCurrent = useCallback(() => {
+    setSelectedKey(current?.key ?? original?.key ?? null);
+    setAcknowledged(false);
+    setNotice(null);
+  }, [current, original]);
+
   const findCovers = useCallback(async () => {
-    setLookupBusy(true);
+    setLookup({ kind: "loading" });
     setNotice(null);
     try {
       const outcome = await platform.lookupCoverCandidates(bookId);
       if (outcome.state === "found") {
-        setChoices((current) =>
-          current ? { ...current, online: outcome.candidates } : current,
+        setLookup({ kind: "found", options: outcome.candidates });
+        setChoices((previous) =>
+          previous ? { ...previous, online: outcome.candidates } : previous,
         );
-        if (outcome.candidates.length > 0) {
-          setSelectedKey(outcome.candidates[0].key);
-          setAcknowledged(false);
-        } else {
-          setNotice("No online cover matched this edition.");
-        }
-      } else if (outcome.state === "unavailable") {
-        setNotice(outcome.message);
       } else if (outcome.state === "noMatch") {
-        setNotice("No online cover matched this edition.");
+        setLookup({ kind: "empty", reason: outcome.reason });
+      } else if (outcome.state === "cancelled") {
+        setLookup({
+          kind: "error",
+          message:
+            "That search was interrupted before it finished. Try again.",
+        });
+      } else {
+        setLookup({ kind: "error", message: outcome.message });
       }
     } catch (error) {
-      setNotice(
-        isApiError(error)
+      setLookup({
+        kind: "error",
+        message: isApiError(error)
           ? error.message
-          : "Open Library could not answer just now. The current cover is unchanged.",
-      );
-    } finally {
-      setLookupBusy(false);
+          : "Open Library could not answer just now. The current jacket is unchanged.",
+      });
     }
   }, [bookId]);
 
@@ -145,7 +245,7 @@ export function CoverChooser({
       const option: CoverOption = {
         key: `device:${preview.token}`,
         source: "device",
-        label: "Cover chosen from this device",
+        label: "Image from this device",
         detail: `${preview.width} × ${preview.height} image, kept on this device.`,
         previewDataUrl: preview.previewDataUrl,
         isCurrent: false,
@@ -157,23 +257,23 @@ export function CoverChooser({
         option,
         warning: preview.warning,
       });
-      setSelectedKey(option.key);
-      setAcknowledged(false);
+      pick(option);
     } catch (error) {
       setNotice(
         isApiError(error)
           ? error.message
-          : "That image could not be used. The current cover is unchanged.",
+          : "That image could not be used. The current jacket is unchanged.",
       );
     }
-  }, [bookId]);
+  }, [bookId, pick]);
 
   const useSelected = useCallback(async () => {
-    if (!selected || isCurrent || !selected.previewDataUrl) return;
+    if (!selected || selectionIsCurrent || !selected.previewDataUrl) return;
+    if (needsAcknowledgement) return;
     setApplyBusy(true);
     setNotice(null);
     try {
-      if (selected.key === device?.option.key) {
+      if (device && selected.key === device.option.key) {
         await platform.applyDeviceCover(bookId, device.token, acknowledged);
       } else {
         await platform.applyCoverChoice(bookId, selected, acknowledged);
@@ -189,15 +289,25 @@ export function CoverChooser({
         setNotice(
           isApiError(error)
             ? error.message
-            : "That cover could not be saved. The old cover is unchanged.",
+            : "That jacket could not be saved. The old jacket is unchanged.",
         );
       }
     } finally {
       setApplyBusy(false);
     }
-  }, [selected, isCurrent, device, bookId, acknowledged, onChanged, close, enqueueSpine]);
+  }, [
+    selected,
+    selectionIsCurrent,
+    needsAcknowledgement,
+    device,
+    bookId,
+    acknowledged,
+    onChanged,
+    close,
+    enqueueSpine,
+  ]);
 
-  const reset = useCallback(async () => {
+  const restoreOriginal = useCallback(async () => {
     setApplyBusy(true);
     setNotice(null);
     try {
@@ -210,31 +320,24 @@ export function CoverChooser({
       setNotice(
         isApiError(error)
           ? error.message
-          : "The original cover could not be restored just now.",
+          : "The original jacket could not be restored just now.",
       );
     } finally {
       setApplyBusy(false);
     }
   }, [bookId, onChanged, close, enqueueSpine]);
 
-  const groups = choices
-    ? [
-        {
-          id: "current",
-          title: "Current",
-          options: choices.current ? [choices.current] : [],
-        },
-        {
-          id: "book",
-          title: "From this book",
-          options:
-            choices.original.key === choices.current?.key
-              ? []
-              : [choices.original],
-        },
-      ]
-    : [];
-  const onlineGroup = choices?.online ?? [];
+  const foundCount = lookup.kind === "found" ? lookup.options.length : 0;
+  // Four jackets of one work share one edition line; repeating it under every
+  // thumbnail reads as four copies of the same record. Show it only when it
+  // actually tells the jackets apart.
+  const detailIsShared =
+    options.length > 1 &&
+    Boolean(options[0].detail) &&
+    options.every((option) => option.detail === options[0].detail);
+  const originalIsCurrent = sameCover(original, current);
+  const originalAction =
+    original?.source === "generated" ? "Use generated plate" : "Use original";
 
   return (
     <>
@@ -245,204 +348,237 @@ export function CoverChooser({
         onClick={close}
       />
       <section
-        className="cover-sheet"
+        ref={sheetRef}
+        className="cover-sheet cover-sheet-v2"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cover-sheet-title"
         data-testid="cover-chooser"
+        onKeyDown={onKeyDown}
       >
         <div className="cover-sheet-head">
           <div>
             <p className="cover-sheet-kicker">The jacket</p>
-            <h2 id="cover-sheet-title">Choose a cover</h2>
+            <h2 id="cover-sheet-title">Change cover</h2>
             <p className="cover-sheet-book">{bookTitle}</p>
           </div>
           <button
+            ref={closeRef}
             type="button"
             className="cover-sheet-close"
             aria-label="Close cover chooser"
+            data-testid="cover-close"
             onClick={close}
           >
             <span aria-hidden="true">×</span>
           </button>
         </div>
 
-        <div className="cover-sheet-preview" data-testid="cover-preview">
-          {selected?.previewDataUrl ? (
-            <img src={selected.previewDataUrl} alt={optionAria(selected)} />
-          ) : (
-            <div className="cover-sheet-placeholder" aria-hidden="true">
-              <span>No preview</span>
-            </div>
-          )}
-        </div>
-        {selected ? (
-          <p className="cover-sheet-selected" data-testid="cover-selected">
-            <strong>{selected.label}</strong>
-            <span>
-              {sourceLabel(selected)}
-              {selected.detail ? ` · ${selected.detail}` : ""}
-            </span>
-          </p>
-        ) : null}
-
         <div className="cover-sheet-body">
-          {groups.map((group) => (
-            <section
-              key={group.id}
-              className="cover-sheet-group"
-              aria-labelledby={`cover-group-${group.id}`}
+          <div className="cover-hero">
+            <div
+              className={`cover-hero-art${selectionIsCurrent ? "" : " is-selected"}`}
+              data-testid="cover-preview"
             >
-              <h3 id={`cover-group-${group.id}`}>{group.title}</h3>
-              {group.options.length > 0 ? (
-                <div className="cover-candidates">
-                  {group.options.map((option) => (
-                    <CoverTile
-                      key={option.key}
-                      option={option}
-                      selected={selectedKey === option.key}
-                      onPick={pick}
-                    />
-                  ))}
-                </div>
+              {selected?.previewDataUrl ? (
+                <img
+                  src={selected.previewDataUrl}
+                  alt={
+                    selectionIsCurrent
+                      ? `The current jacket of ${bookTitle}`
+                      : `Preview of the ${sourceLabel(selected)} jacket: ${selected.label}`
+                  }
+                />
               ) : (
-                <p className="cover-sheet-empty">No file cover was found.</p>
+                <span className="cover-hero-blank" aria-hidden="true">
+                  No preview
+                </span>
               )}
-            </section>
-          ))}
+            </div>
+            <div className="cover-hero-meta" data-testid="cover-selected">
+              <span
+                className={`cover-hero-state${selectionIsCurrent ? " is-current" : ""}`}
+                data-testid="cover-current"
+              >
+                {selectionIsCurrent ? "Current jacket" : "Selected"}
+              </span>
+              <p className="cover-hero-name">
+                {selectionIsCurrent && selected
+                  ? sourceLabel(selected)
+                  : selected?.label}
+              </p>
+              {!selectionIsCurrent && selected?.detail ? (
+                <p className="cover-hero-detail">{selected.detail}</p>
+              ) : null}
+              {!selectionIsCurrent && current?.previewDataUrl ? (
+                <span className="cover-hero-was">
+                  <img src={current.previewDataUrl} alt="" aria-hidden="true" />
+                  <span>Now</span>
+                </span>
+              ) : null}
+              {warning ? (
+                <p className="cover-hero-warning" role="alert">
+                  {warning}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="cover-actions">
+            <button
+              type="button"
+              className={`cover-action is-primary${
+                foundCount > 0 ? " is-quiet" : ""
+              }`}
+              data-testid="cover-find"
+              disabled={lookup.kind === "loading" || applyBusy}
+              onClick={() => void findCovers()}
+            >
+              {lookup.kind === "loading"
+                ? "Looking for jackets…"
+                : foundCount > 0
+                  ? "Find more jackets"
+                  : "Find covers"}
+            </button>
+            <button
+              type="button"
+              className="cover-action"
+              data-testid="cover-device"
+              disabled={applyBusy}
+              onClick={() => void chooseFromDevice()}
+            >
+              From device
+            </button>
+            <button
+              type="button"
+              className="cover-action"
+              data-testid="cover-reset"
+              aria-label={originalAction}
+              disabled={applyBusy || originalIsCurrent}
+              onClick={() => void restoreOriginal()}
+            >
+              {original?.source === "generated" ? "Generated plate" : "Original"}
+            </button>
+          </div>
 
           <section
-            className="cover-sheet-group"
-            aria-labelledby="cover-group-online"
+            className="cover-results"
+            aria-labelledby="cover-results-head"
+            aria-busy={lookup.kind === "loading"}
           >
-            <h3 id="cover-group-online">From Open Library</h3>
-            {onlineGroup.length > 0 ? (
-              <div className="cover-candidates">
-                {onlineGroup.map((option) => (
+            <div className="cover-results-head">
+              <h3 id="cover-results-head">
+                {foundCount === 0 && device ? "From this device" : "From Open Library"}
+              </h3>
+              <span
+                className="cover-results-count"
+                data-testid="cover-count"
+                aria-live="polite"
+              >
+                {lookup.kind === "found"
+                  ? `${foundCount} found`
+                  : lookup.kind === "loading"
+                    ? "searching…"
+                    : ""}
+              </span>
+            </div>
+
+            {lookup.kind === "loading" ? (
+              <div className="cover-results-loading" aria-hidden="true">
+                {[0, 1, 2].map((index) => (
+                  <span key={index} className="cover-skeleton" />
+                ))}
+              </div>
+            ) : null}
+
+            {lookup.kind === "empty" || lookup.kind === "error" ? (
+              <div
+                className="cover-sheet-state"
+                data-testid="cover-state"
+                role={lookup.kind === "error" ? "alert" : "status"}
+              >
+                <h4>
+                  {lookup.kind === "error"
+                    ? lookup.message
+                    : emptyCopy(lookup.reason).title}
+                </h4>
+                {lookup.kind === "empty" ? (
+                  <p>{emptyCopy(lookup.reason).body}</p>
+                ) : null}
+                <button
+                  type="button"
+                  className="cover-retry"
+                  data-testid="cover-retry"
+                  disabled={applyBusy}
+                  onClick={() => void findCovers()}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : null}
+
+            {options.length > 0 ? (
+              <div className="cover-grid" data-testid="cover-candidates">
+                {options.map((option) => (
                   <CoverTile
                     key={option.key}
                     option={option}
                     selected={selectedKey === option.key}
+                    current={sameCover(option, current)}
+                    meta={detailIsShared ? null : option.detail}
                     onPick={pick}
                   />
                 ))}
               </div>
-            ) : (
-              <p className="cover-sheet-empty">
-                Look up covers only when you ask; opening this sheet sends
-                nothing.
+            ) : lookup.kind === "idle" ? (
+              <p className="cover-results-hint">
+                {choices && choices.online.length > 0
+                  ? `${choices.online.length} jackets were listed for this book earlier. Find covers loads them.`
+                  : "Open Library is asked only when you tap Find covers."}
               </p>
-            )}
-            <div className="cover-sheet-actions">
-              <button
-                type="button"
-                className="secondary-action"
-                data-testid="cover-find"
-                disabled={lookupBusy}
-                onClick={() => void findCovers()}
-              >
-                {lookupBusy
-                  ? "Looking up covers…"
-                  : onlineGroup.length > 0
-                    ? "Find more covers"
-                    : "Find covers"}
-              </button>
-            </div>
+            ) : null}
           </section>
 
-          <section
-            className="cover-sheet-group"
-            aria-labelledby="cover-group-device"
-          >
-            <h3 id="cover-group-device">From this device</h3>
-            {device ? (
-              <div className="cover-candidates">
-                <CoverTile
-                  option={device.option}
-                  selected={selectedKey === device.option.key}
-                  onPick={pick}
-                />
-              </div>
-            ) : (
-              <p className="cover-sheet-empty">
-                Pick a scan or photograph with the system image picker. It stays
-                on this device.
-              </p>
-            )}
-            <div className="cover-sheet-actions">
-              <button
-                type="button"
-                className="secondary-action"
-                data-testid="cover-device"
-                disabled={applyBusy}
-                onClick={() => void chooseFromDevice()}
-              >
-                {device ? "Choose another image…" : "Choose from device…"}
-              </button>
-            </div>
-          </section>
-
-          {warning ? (
-            <p className="cover-sheet-warning" role="alert">
-              {warning}
-            </p>
-          ) : null}
           {notice ? (
-            <p
-              className="cover-sheet-notice"
-              role="status"
-              data-testid="cover-notice"
-            >
+            <p className="cover-sheet-notice" role="status" data-testid="cover-notice">
               {notice}
             </p>
           ) : null}
         </div>
 
-        <div className="cover-sheet-footer">
-          {warning ? (
-            <label className="cover-sheet-ack">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              <span>Use this low-resolution or landscape image anyway</span>
-            </label>
-          ) : null}
-          <button
-            type="button"
-            className="primary-action"
-            data-testid="cover-use"
-            disabled={!selected || isCurrent || applyBusy || (warning !== null && !acknowledged)}
-            onClick={() => void useSelected()}
-          >
-            {applyBusy
-              ? "Saving cover…"
-              : isCurrent
-                ? "Current cover"
-                : "Use this cover"}
-          </button>
-          <button
-            type="button"
-            className="settings-back"
-            data-testid="cover-reset"
-            disabled={applyBusy}
-            onClick={() => void reset()}
-          >
-            {choices?.original.source === "generated"
-              ? "Use generated plate"
-              : "Reset to original cover"}
-          </button>
-          <button
-            type="button"
-            className="settings-back"
-            data-testid="cover-cancel"
-            disabled={applyBusy}
-            onClick={close}
-          >
-            Cancel
-          </button>
-        </div>
+        {!selectionIsCurrent && selected ? (
+          <div className="cover-sheet-footer">
+            {warning ? (
+              <label className="cover-sheet-ack">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  data-testid="cover-ack"
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                />
+                <span>Use this jacket anyway</span>
+              </label>
+            ) : null}
+            <button
+              type="button"
+              className="primary-action"
+              data-testid="cover-use"
+              disabled={applyBusy || needsAcknowledgement}
+              onClick={() => void useSelected()}
+            >
+              {applyBusy ? "Saving jacket…" : "Use this jacket"}
+            </button>
+            <button
+              type="button"
+              className="settings-back"
+              data-testid="cover-cancel"
+              disabled={applyBusy}
+              onClick={keepCurrent}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
       </section>
     </>
   );
@@ -451,42 +587,50 @@ export function CoverChooser({
 function CoverTile({
   option,
   selected,
+  current,
+  meta,
   onPick,
 }: {
   option: CoverOption;
   selected: boolean;
+  current: boolean;
+  meta: string | null;
   onPick: (option: CoverOption) => void;
 }) {
   return (
     <button
       type="button"
-      className={`cover-candidate${selected ? " is-selected" : ""}${
-        option.isCurrent ? " is-current" : ""
+      className={`cover-tile${selected ? " is-selected" : ""}${
+        current ? " is-current" : ""
       }`}
       aria-pressed={selected}
-      aria-label={optionAria(option)}
+      aria-label={optionAria(option, current)}
       data-testid={`cover-option-${option.key.replace(/[^a-z0-9]+/gi, "-")}`}
       onClick={() => onPick(option)}
     >
-      <span className="cover-candidate-art">
+      <span className="cover-tile-art">
         {option.previewDataUrl ? (
           <img src={option.previewDataUrl} alt="" loading="lazy" />
         ) : (
-          <span className="cover-candidate-blank" aria-hidden="true">
+          <span className="cover-tile-blank" aria-hidden="true">
             ?
           </span>
         )}
-      </span>
-      <span className="cover-candidate-meta">
-        <span className="cover-candidate-label">{option.label}</span>
-        <span className="cover-candidate-source">
-          {sourceLabel(option)}
-          {option.isCurrent ? " · Current" : ""}
-        </span>
-        {option.detail ? (
-          <span className="cover-candidate-detail">{option.detail}</span>
+        {current ? <span className="cover-tile-badge">Current</span> : null}
+        {selected && !current ? (
+          <span className="cover-tile-tick" aria-hidden="true">
+            ✓
+          </span>
         ) : null}
       </span>
+      <span className="cover-tile-name">{option.label}</span>
+      <span className="cover-tile-source">
+        {sourceLabel(option)}
+        {meta ? ` · ${meta}` : ""}
+      </span>
+      {option.warning ? (
+        <span className="cover-tile-flag">Soft on a large screen</span>
+      ) : null}
     </button>
   );
 }

@@ -42,8 +42,9 @@ integrator apply the combined edit.
 
 ## Unique dev-server and Playwright ports
 
-`vite.config.ts` and `playwright.config.ts` currently hardcode the dev server
-on `1420` and the production preview on `1421`. Give each agent its own pair:
+`vite.config.ts` and `playwright.config.ts` take the dev server and the
+production preview ports from `playwright.ports.ts`, which defaults to `1420`
+and `1421`. Give each agent its own pair:
 
 | Agent | Dev | Preview |
 |---|---:|---:|
@@ -51,11 +52,12 @@ on `1420` and the production preview on `1421`. Give each agent its own pair:
 | B | 1430 | 1431 |
 | C | 1440 | 1441 |
 
-Pass `--port` to `vite` / `vite preview` and change the two constants in that
-worktree's `playwright.config.ts` if needed. Do not point one agent's Playwright
-run at another agent's server, and do not set `reuseExistingServer` loose in a
-shared checkout. Run the full suite once at integration, not in every worktree
-at the same time.
+Set `POCKETLIBRARY_DEV_PORT` and `POCKETLIBRARY_PREVIEW_PORT` in that worktree
+whenever you run Playwright; do not edit the defaults per worktree, so the two
+files merge unchanged. Do not point one agent's Playwright run at another
+agent's server, and do not set `reuseExistingServer` loose in a shared
+checkout. Run the full suite once at integration, not in every worktree at the
+same time.
 
 ## Generated directories are not shared state
 

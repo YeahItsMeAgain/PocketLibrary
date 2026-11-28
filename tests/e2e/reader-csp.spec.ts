@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+import { PREVIEW_PORT } from "../../playwright.ports";
+
 import type { Book } from "../../src/platform";
 
-test.use({ baseURL: "http://localhost:1421" });
+test.use({ baseURL: `http://localhost:${PREVIEW_PORT}` });
 
 const BOOK: Book = {
   id: 7,

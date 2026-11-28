@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-const PORT = 1420;
-const baseURL = `http://localhost:${PORT}`;
+import { DEV_PORT, PREVIEW_PORT } from "./playwright.ports";
+
+const baseURL = `http://localhost:${DEV_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -34,8 +35,8 @@ export default defineConfig({
       // The built app carries the production CSP meta tag; the dev server
       // needs 'unsafe-inline' for React refresh. The CSP spec runs here.
       command:
-        "npm run build && npm run preview -- --port 1421 --strictPort",
-      url: "http://localhost:1421",
+        `npm run build && npm run preview -- --port ${PREVIEW_PORT} --strictPort`,
+      url: `http://localhost:${PREVIEW_PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },

@@ -46,9 +46,10 @@ async function boot(
   page: Page,
   books: Book[],
   enrichment: MockEnrichmentConfig = {},
+  options: { coverDataUrl?: string } = {},
 ) {
   await page.addInitScript(
-    ({ nextBooks, nextEnrichment }) => {
+    ({ nextBooks, nextEnrichment, nextCover }) => {
       (
         window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
       ).__POCKETLIBRARY_MOCK__ = {
@@ -57,9 +58,14 @@ async function boot(
         books: nextBooks,
         shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
         enrichment: nextEnrichment,
+        ...(nextCover ? { coverDataUrl: nextCover } : {}),
       };
     },
-    { nextBooks: books, nextEnrichment: enrichment },
+    {
+      nextBooks: books,
+      nextEnrichment: enrichment,
+      nextCover: options.coverDataUrl,
+    },
   );
   await page.goto("/");
   await expect(page.getByTestId("library-wall")).toBeVisible();
@@ -291,18 +297,21 @@ test("the cover chooser previews an online cover, applies it, and resets", async
   await openDetail(page);
   const original = await page.getByTestId("detail-cover").getAttribute("src");
 
-  await openBookMenu(page);
-  await page.getByTestId("edit-change-cover").click();
+  // The jacket itself is the second way in; it opens the same sheet as Edit.
+  await page.getByTestId("detail-change-cover").click();
   await expect(page.getByTestId("cover-chooser")).toBeVisible();
+  // The hero shows the jacket in use exactly once, marked as current.
   await expect(page.getByTestId("cover-preview")).toBeVisible();
-  // Opening the sheet makes no request and shows no online candidate yet.
+  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
+  // Opening the sheet makes no request and shows no online jacket yet.
   await expect(page.getByTestId("cover-find")).toBeVisible();
+  await expect(page.getByTestId("cover-candidates")).toHaveCount(0);
 
   await page.getByTestId("cover-find").click();
-  await expect(page.getByTestId("cover-option-online-open-library-id-123")).toBeVisible();
-  await page
-    .getByTestId("cover-option-online-open-library-id-123")
-    .click();
+  await expect(page.getByTestId("cover-count")).toHaveText("1 found");
+  await expect(page.getByTestId("cover-use")).toHaveCount(0);
+  await page.getByTestId("cover-option-online-open-library-id-123").click();
+  await expect(page.getByTestId("cover-current")).toHaveText("Selected");
   await page.getByTestId("cover-use").click();
 
   await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
@@ -310,19 +319,39 @@ test("the cover chooser previews an online cover, applies it, and resets", async
     "src",
     original ?? "",
   );
+
+  // The new jacket is attributed and protected in Edit.
+  await openBookMenu(page);
   await expect(page.getByTestId("edit-attribution")).toContainText(
     "Open Library",
   );
+  await expect(page.getByTestId("edit-manual-provenance")).toContainText(
+    "Cover chosen by you",
+  );
 
+  // Going back to the file's own jacket is an action, not a second tile.
   await page.getByTestId("edit-change-cover").click();
+  await expect(page.getByTestId("cover-reset")).toBeEnabled();
   await page.getByTestId("cover-reset").click();
   await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
+  await expect(page.getByTestId("edit-attribution")).toHaveCount(0);
   await page.getByTestId("edit-book-close").click();
   await expect(page.getByTestId("detail-cover")).toHaveAttribute(
     "src",
     original ?? "",
   );
-  await expect(page.getByTestId("detail-attribution")).toHaveCount(0);
+});
+
+test("Edit opens the same cover sheet as the jacket", async ({ page }) => {
+  await boot(page, [book(1, "The Dispossessed")], { fileCoverIds: [1] });
+  await openDetail(page);
+  await openBookMenu(page);
+  await page.getByTestId("edit-change-cover").click();
+  await expect(page.getByTestId("cover-chooser")).toBeVisible();
+  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
+  await page.getByTestId("cover-close").click();
+  await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
+  await expect(page.getByTestId("edit-book")).toBeVisible();
 });
 
 test("a device image can be previewed and applied without leaving the app", async ({
@@ -346,6 +375,78 @@ test("a device image can be previewed and applied without leaving the app", asyn
   await expect(page.getByTestId("edit-manual-provenance")).toContainText(
     "Cover chosen by you",
   );
+});
+
+test("a jacket that needs acknowledgement cannot be used unchecked", async ({
+  page,
+}) => {
+  const warning = "This image is 800 × 300 and not jacket-shaped.";
+  await boot(page, [book(1, "The Dispossessed")], {
+    fileCoverIds: [1],
+    devicePreview: {
+      1: {
+        token: "device-1-9",
+        previewDataUrl: ALT_COVER,
+        width: 800,
+        height: 300,
+        warning,
+      },
+    },
+  });
+  await openDetail(page);
+  await page.getByTestId("detail-change-cover").click();
+  await page.getByTestId("cover-device").click();
+
+  // The warning sits with the preview; the commit is disabled until it is
+  // acknowledged.
+  await expect(page.getByTestId("cover-preview")).toBeVisible();
+  await expect(page.getByTestId("cover-chooser")).toContainText(warning);
+  await expect(page.getByTestId("cover-use")).toBeDisabled();
+  await expect(page.getByTestId("cover-current")).toHaveText("Selected");
+
+  await page.getByTestId("cover-ack").check();
+  await expect(page.getByTestId("cover-use")).toBeEnabled();
+  await page.getByTestId("cover-use").click();
+  await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
+  await expect(page.getByTestId("detail-cover")).not.toHaveAttribute(
+    "src",
+    "",
+  );
+});
+
+test("a found jacket that is already the current one is marked, not duplicated", async ({
+  page,
+}) => {
+  // The cache is content-addressed, so the same bytes mean the same jacket.
+  const shared = ALT_COVER;
+  const candidate: CoverOption = {
+    key: "online:open_library:id:123",
+    source: "open_library",
+    label: "The Dispossessed",
+    detail: "1974 · Harper & Row · Ursula K. Le Guin",
+    previewDataUrl: shared,
+    isCurrent: false,
+    isOriginal: false,
+    providerCoverKey: "id:123",
+    sourceUrl: "https://openlibrary.org/books/OL1M",
+  };
+  await boot(
+    page,
+    [book(1, "The Dispossessed")],
+    { coverCandidates: { 1: [candidate] } },
+    { coverDataUrl: shared },
+  );
+  await openDetail(page);
+  await page.getByTestId("detail-change-cover").click();
+  await page.getByTestId("cover-find").click();
+
+  const tile = page.getByTestId("cover-option-online-open-library-id-123");
+  await expect(tile).toContainText("Current");
+  await tile.click();
+  // Choosing it changes nothing: the hero stays on the current jacket and no
+  // commit bar appears.
+  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
+  await expect(page.getByTestId("cover-use")).toHaveCount(0);
 });
 
 test("automatic mode looks up a gap when the Flip opens", async ({ page }) => {
@@ -443,7 +544,7 @@ test("revert removes online details and restores the file's blank", async ({
   await expect(page.getByTestId("detail-attribution")).toHaveCount(0);
 });
 
-test("a cover lookup with no results shows an honest empty state", async ({
+test("a cover lookup with no jacket says the book is known but has none", async ({
   page,
 }) => {
   await boot(page, [book(1, "The Dispossessed")], {
@@ -452,16 +553,61 @@ test("a cover lookup with no results shows an honest empty state", async ({
     },
   });
   await openDetail(page);
-  await openBookMenu(page);
-  await page.getByTestId("edit-change-cover").click();
+  await page.getByTestId("detail-change-cover").click();
   await page.getByTestId("cover-find").click();
 
-  await expect(page.getByTestId("cover-notice")).toHaveText(
-    "No online cover matched this edition.",
+  const state = page.getByTestId("cover-state");
+  await expect(state).toContainText(
+    "Open Library knows this book but lists no jacket.",
   );
+  await expect(state).not.toContainText("no record");
   // The spinner ends and the reader can try again.
   await expect(page.getByTestId("cover-find")).toBeEnabled();
   await expect(page.getByTestId("cover-find")).toHaveText("Find covers");
+  await expect(page.getByTestId("cover-count")).toHaveText("");
+});
+
+test("jackets that were fetched and rejected are not reported as no match", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "The Dispossessed")], {
+    coverLookup: {
+      1: {
+        state: "noMatch",
+        source: "open_library",
+        reason: "covers_rejected",
+      },
+    },
+  });
+  await openDetail(page);
+  await page.getByTestId("detail-change-cover").click();
+  await page.getByTestId("cover-find").click();
+
+  const state = page.getByTestId("cover-state");
+  await expect(state).toContainText(
+    "Jackets came back, but none could be used.",
+  );
+  await expect(state).not.toContainText("lists no jacket");
+  await expect(page.getByTestId("cover-retry")).toBeEnabled();
+});
+
+test("a book with no record at all says so, and offers a retry", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "The Dispossessed")], {
+    coverLookup: {
+      1: { state: "noMatch", source: "open_library", reason: "no_result" },
+    },
+  });
+  await openDetail(page);
+  await page.getByTestId("detail-change-cover").click();
+  await page.getByTestId("cover-find").click();
+
+  await expect(page.getByTestId("cover-state")).toContainText(
+    "Open Library has no record of this book.",
+  );
+  await page.getByTestId("cover-retry").click();
+  await expect(page.getByTestId("cover-state")).toBeVisible();
 });
 
 test("a failed cover lookup shows a retryable error instead of an empty state", async ({
@@ -480,15 +626,32 @@ test("a failed cover lookup shows a retryable error instead of an empty state", 
     },
   });
   await openDetail(page);
-  await openBookMenu(page);
-  await page.getByTestId("edit-change-cover").click();
+  await page.getByTestId("detail-change-cover").click();
   await page.getByTestId("cover-find").click();
 
-  await expect(page.getByTestId("cover-notice")).toHaveText(message);
-  await expect(page.getByTestId("cover-notice")).not.toHaveText(
-    "No online cover matched this edition.",
-  );
+  const state = page.getByTestId("cover-state");
+  await expect(state).toHaveText(new RegExp(message.slice(0, 32)));
+  await expect(state).not.toContainText("lists no jacket");
   await expect(page.getByTestId("cover-find")).toBeEnabled();
+  await expect(page.getByTestId("cover-retry")).toBeEnabled();
+});
+
+test("an interrupted cover search is reported instead of going quiet", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "The Dispossessed")], {
+    coverLookup: {
+      1: { state: "cancelled" },
+    },
+  });
+  await openDetail(page);
+  await page.getByTestId("detail-change-cover").click();
+  await page.getByTestId("cover-find").click();
+
+  await expect(page.getByTestId("cover-state")).toContainText(
+    "That search was interrupted before it finished.",
+  );
+  await expect(page.getByTestId("cover-find")).toHaveText("Find covers");
 });
 
 test("the cover chooser shows the online cover found for Rock Paper Scissors", async ({
@@ -519,15 +682,14 @@ test("the cover chooser shows the online cover found for Rock Paper Scissors", a
     },
   );
   await openDetail(page);
-  await openBookMenu(page);
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.getByTestId("edit-change-cover").click();
+    await page.getByTestId("detail-change-cover").click();
     await page.getByTestId("cover-find").click();
-    await expect(
-      page.getByTestId("cover-option-online-open-library-id-10826952"),
-    ).toBeVisible();
+    const tile = page.getByTestId("cover-option-online-open-library-id-10826952");
+    await expect(tile).toBeVisible();
+    await tile.click();
     await expect(page.getByTestId("cover-selected")).toContainText(
       "Rock Paper Scissors",
     );
@@ -535,16 +697,24 @@ test("the cover chooser shows the online cover found for Rock Paper Scissors", a
       const sheet = document.querySelector<HTMLElement>(
         '[data-testid="cover-chooser"]',
       );
+      const grid = document.querySelector<HTMLElement>("[data-testid=cover-candidates]");
       return {
         document: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
         sheet: sheet?.scrollWidth ?? 0,
         sheetClient: sheet?.clientWidth ?? 0,
+        grid: grid?.scrollWidth ?? 0,
+        gridClient: grid?.clientWidth ?? 0,
       };
     });
     expect(overflow.document).toBeLessThanOrEqual(overflow.viewport);
     expect(overflow.sheet).toBeLessThanOrEqual(overflow.sheetClient + 1);
+    expect(overflow.grid).toBeLessThanOrEqual(overflow.gridClient + 1);
     await page.getByTestId("cover-cancel").click();
+    await expect(page.getByTestId("cover-current")).toHaveText(
+      "Current jacket",
+    );
+    await page.getByTestId("cover-close").click();
   }
 });
 
@@ -567,11 +737,10 @@ test("the cover chooser keeps online results inside a narrow screen", async ({
     coverCandidates: { 1: [candidate] },
   });
   await openDetail(page);
-  await openBookMenu(page);
 
-  for (const width of [390, 320]) {
+  for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.getByTestId("edit-change-cover").click();
+    await page.getByTestId("detail-change-cover").click();
     await expect(page.getByTestId("cover-chooser")).toBeVisible();
     await page.getByTestId("cover-find").click();
     await expect(
@@ -592,7 +761,21 @@ test("the cover chooser keeps online results inside a narrow screen", async ({
     expect(overflow.document).toBeLessThanOrEqual(overflow.viewport);
     expect(overflow.sheet).toBeLessThanOrEqual(overflow.sheetClient + 1);
 
-    await page.getByTestId("cover-cancel").click();
+    // Every control is at least a 44px tap target. A checkbox counts as its
+    // label, which is the whole row the reader can tap.
+    const small = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-testid="cover-chooser"] button, [data-testid="cover-chooser"] label',
+        ),
+      )
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => el.getBoundingClientRect())
+        .filter((rect) => rect.height < 43.5 || rect.width < 43.5).length,
+    );
+    expect(small).toBe(0);
+
+    await page.getByTestId("cover-close").click();
     await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
   }
 });
