@@ -19,10 +19,8 @@ import { noteFailure } from "../diagnostics";
 import {
   openPdf,
   pageSize,
-  parsePdfLocator,
   readOutline,
   renderPage,
-  type PdfLocator,
   type PdfOutlineEntry,
 } from "./pdf";
 import {
@@ -39,6 +37,8 @@ import {
   useReaderExit,
 } from "./ReaderControls";
 import { useLayerExit } from "../navigation";
+import { createReadingSession } from "./session";
+import { pdfLocator, pdfPosition } from "./session/pdf";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import "./pdf.css";
 
@@ -63,20 +63,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function progressForPage(page: number, total: number): number {
-  if (total <= 0) return 0;
-  return clamp(page / total, 0, 1);
-}
-
-function locatorForPage(page: number, total: number): PdfLocator {
-  return {
-    v: 1,
-    page,
-    progress: progressForPage(page, total),
-    quote: `Page ${page}`,
-  };
-}
-
 function touchDistance(touches: TouchList): number {
   const first = touches[0];
   const second = touches[1];
@@ -91,8 +77,10 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
   const textRef = useRef<HTMLDivElement>(null);
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
   const renderTask = useRef<{ cancel(): void } | null>(null);
-  const latestLocator = useRef<PdfLocator | null>(null);
-  const persistTimer = useRef(0);
+  const session = useMemo(
+    () => createReadingSession(book.id, pdfLocator, { store: platform }),
+    [book.id],
+  );
   const zoomRef = useRef(1);
   const pageRef = useRef(1);
   const totalRef = useRef(0);
@@ -134,30 +122,9 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
   }, []);
   const closeSheet = useLayerExit(sheet !== null, requestCloseSheet);
 
-  const persist = useCallback(
-    (page: number, total: number, immediate = false) => {
-      if (total <= 0) return;
-      const locator = locatorForPage(page, total);
-      latestLocator.current = locator;
-      window.clearTimeout(persistTimer.current);
-      const write = () => {
-        void platform
-          .recordProgress(book.id, locator.progress ?? 0, JSON.stringify(locator))
-          .catch(() => {});
-      };
-      if (immediate) write();
-      else persistTimer.current = window.setTimeout(write, 450);
-    },
-    [book.id],
-  );
-
   const refreshBookmarks = useCallback(async () => {
-    try {
-      setBookmarks(await platform.listBookmarks(book.id));
-    } catch {
-      setBookmarks([]);
-    }
-  }, [book.id]);
+    setBookmarks(await session.marks());
+  }, [session]);
 
   useEffect(() => {
     void refreshBookmarks();
@@ -216,15 +183,13 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
           })
           .catch(() => {});
 
-        const state = await platform.readingState(book.id);
-        const saved = parsePdfLocator(state.locator);
+        const saved = await session.open();
         const page = clamp(saved?.page ?? 1, 1, pdf.numPages);
-        await platform.recordOpen(book.id);
         if (cancelled) return;
         setPageNumber(page);
         pageRef.current = page;
         setPageInput(String(page));
-        setProgress(progressForPage(page, pdf.numPages));
+        setProgress(pdfPosition(page, pdf.numPages).progress ?? 0);
         setReady(true);
       } catch (error) {
         if (cancelled) return;
@@ -299,26 +264,18 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
     };
   }, [ready, pageNumber, zoom, stageWidth]);
 
-  // Persist each settled page turn. The end of the book also resolves status.
+  // Persist each settled page turn. The session resolves Finished at the end.
   useEffect(() => {
     if (!ready || numPages <= 0) return;
-    const nextProgress = progressForPage(pageNumber, numPages);
-    setProgress(nextProgress);
+    const position = pdfPosition(pageNumber, numPages);
+    setProgress(position.progress ?? 0);
     setPageInput(String(pageNumber));
-    persist(pageNumber, numPages, pageNumber >= numPages);
-  }, [pageNumber, numPages, ready, persist]);
+    session.goTo(position);
+  }, [pageNumber, numPages, ready, session]);
 
   useEffect(() => {
-    return () => {
-      window.clearTimeout(persistTimer.current);
-      const locator = latestLocator.current;
-      if (locator) {
-        void platform
-          .recordProgress(book.id, locator.progress ?? 0, JSON.stringify(locator))
-          .catch(() => {});
-      }
-    };
-  }, [book.id]);
+    return () => session.close();
+  }, [session]);
 
   const turn = useCallback(
     (direction: "prev" | "next") => {
@@ -417,16 +374,13 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
   );
 
   const currentLocator = useMemo(
-    () => (numPages > 0 ? locatorForPage(pageNumber, numPages) : null),
+    () => (numPages > 0 ? pdfPosition(pageNumber, numPages) : null),
     [pageNumber, numPages],
   );
 
   const currentBookmark = useMemo(
-    () =>
-      bookmarks.find(
-        (bookmark) => parsePdfLocator(bookmark.locator)?.page === pageNumber,
-      ) ?? null,
-    [bookmarks, pageNumber],
+    () => (currentLocator ? session.markAt(currentLocator) : null),
+    [bookmarks, currentLocator, session],
   );
 
   const currentOutline = useMemo(() => {
@@ -462,12 +416,7 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
     if (!currentLocator) return;
     setBookmarkNotice(null);
     try {
-      if (currentBookmark) {
-        await platform.deleteBookmark(book.id, currentBookmark.id);
-      } else {
-        await platform.addBookmark(book.id, JSON.stringify(currentLocator));
-      }
-      await refreshBookmarks();
+      setBookmarks(await session.toggleMark(currentLocator));
     } catch (error) {
       setBookmarkNotice(
         isApiError(error)
@@ -475,11 +424,11 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
           : "That bookmark could not be saved.",
       );
     }
-  }, [book.id, currentBookmark, currentLocator, refreshBookmarks]);
+  }, [currentLocator, session]);
 
   const jumpBookmark = useCallback(
     (bookmark: Bookmark) => {
-      const locator = parsePdfLocator(bookmark.locator);
+      const locator = pdfLocator.parse(bookmark.locator);
       if (!locator) return;
       goToPage(locator.page);
       closeSheet();
@@ -797,7 +746,7 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
                   </li>
                 ) : (
                   bookmarks.map((bookmark) => {
-                    const locator = parsePdfLocator(bookmark.locator);
+                    const locator = pdfLocator.parse(bookmark.locator);
                     return (
                       <li key={bookmark.id} data-testid="reader-bookmark-row">
                         <button

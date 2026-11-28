@@ -1,7 +1,7 @@
 /**
  * Core-field edits for the browser mock.
  *
- * Kept out of `mock.ts` so the large mock module does not grow; the rules
+ * Kept out of `mock/platform.ts` so the mock adapter does not grow; the rules
  * mirror `core/src/service/edit.rs` and its error codes.
  */
 import type { Book, BookDetail, BookEdit, BookEnrichmentState } from "./types";

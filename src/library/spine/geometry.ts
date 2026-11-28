@@ -7,9 +7,11 @@
  */
 
 import type { ReadingStatus, SpineRoute, SpineVerdict } from "../../platform";
+import { ART_SCRIM, SPINE_H, SPINE_W } from "./layout";
 
-export const SPINE_W = 52;
-export const SPINE_H = 236;
+// The strip size and the Art scrim live in the shared layout policy; this
+// canvas geometry module re-exports them so the renderer has one import path.
+export { ART_SCRIM, SPINE_H, SPINE_W };
 
 /** The 52 x 236 shelf strip; every style previews and shelves at this size. */
 export const SPINE_STRIP_SIZE = { width: SPINE_W, height: SPINE_H } as const;
@@ -19,13 +21,6 @@ export const SPINE_STRIP_SIZE = { width: SPINE_W, height: SPINE_H } as const;
 /** The Art foot: the scrim's deepest 30%, holding the author and chips. */
 export const ART_FOOT_RATIO = 0.3;
 export const ART_FOOT_TOP = SPINE_H * (1 - ART_FOOT_RATIO);
-
-/** The warm near-black scrim, head to tail. No filter, no blend. */
-export const ART_SCRIM = {
-  head: 0.64,
-  mid: 0.72,
-  tail: 0.84,
-} as const;
 
 /** The title box starts under the status ribbon; unread has no ribbon. */
 export const ART_HEAD_RESERVE_UNREAD = 10;

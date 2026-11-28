@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use base64::Engine as _;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::placement::{ordered_book_ids, reassign_slots};
@@ -99,12 +98,7 @@ impl Service {
             }
         };
 
-        let cover_data_url = bytes.map(|bytes| {
-            format!(
-                "data:image/jpeg;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(bytes)
-            )
-        });
+        let cover_data_url = bytes.map(|bytes| crate::cover::gate::data_url(&bytes));
 
         Ok(BookDetail {
             book,

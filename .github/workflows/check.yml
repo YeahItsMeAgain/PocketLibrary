@@ -51,6 +51,10 @@ jobs:
         env:
           CHECK_LOG_DIR: ${{ runner.temp }}/check-logs
 
+      - name: Check commit subjects and protected paths
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-pr.mjs "${{ github.event.pull_request.base.sha }}"
+
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

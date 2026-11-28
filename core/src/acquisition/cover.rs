@@ -10,37 +10,28 @@
 //! * A cover failure never touches the mirror health registry. Search ordering
 //!   must stay honest: a slow image host must not demote a working text mirror.
 //!
-//! The disk cache is keyed by md5 and preview size, bounded to 200 entries /
-//! 32 MB, and evicts the least recently used file by mtime. Images are stored
+//! The disk cache is keyed by md5 and preview size, bounded to 1,000 entries /
+//! 50 MB, and evicts the least recently used file by mtime. Images are stored
 //! as received (a 3 KB `_small.jpg` thumbnail or the full jacket), not
 //! re-encoded: the preview must show the mirror's jacket, not a normalised
-//! derivative.
+//! derivative. Whether an image is usable at each size is the gate's answer.
 
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::LibgenProvider;
 use super::mirror::Mirror;
+use crate::cover::gate;
 
-/// Hard ceiling for one preview response, before it reaches the WebView.
-pub const MAX_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
 /// Entries and bytes the on-disk preview cache may hold.
 pub const CACHE_MAX_ENTRIES: usize = 1_000;
 pub const CACHE_MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// The origin sends `Cache-Control: max-age=604800`.
 pub const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// Anything smaller than this is a placeholder, not a jacket.
-const MIN_PREVIEW_SIDE: u32 = 40;
-/// The app's manual cover gate; the automatic gate (300x450) rejects real
-/// 292x500 jackets that are perfectly readable previews.
-const MIN_FULL_WIDTH: u32 = 200;
-const MIN_FULL_HEIGHT: u32 = 300;
 /// A `none` answer is remembered briefly so reopening a sheet does not cycle
 /// every mirror. `unavailable` is never remembered: Retry must reach the net.
 pub(super) const MISSING_TTL: Duration = Duration::from_secs(300);
@@ -94,13 +85,12 @@ impl CoverSize {
         }
     }
 
-    /// The smallest image worth showing at this size. Thumbnails are decoration
-    /// at 44x66, so the mirror's 64x100 `_small` passes; the sheet uses the
-    /// app's manual gate rather than the stricter automatic one.
-    fn min_dimensions(self) -> (u32, u32) {
+    /// The gate policy for this preview size. The thumbnail is decoration at
+    /// 44x66; the sheet uses the manual floor so a 292x500 jacket passes.
+    fn policy(self) -> gate::Policy {
         match self {
-            Self::Thumb => (MIN_PREVIEW_SIDE, MIN_PREVIEW_SIDE),
-            Self::Full => (MIN_FULL_WIDTH, MIN_FULL_HEIGHT),
+            Self::Thumb => gate::Policy::Preview(gate::PreviewSize::Thumb),
+            Self::Full => gate::Policy::Preview(gate::PreviewSize::Full),
         }
     }
 }
@@ -129,7 +119,7 @@ pub enum ResultCover {
 impl ResultCover {
     fn found(bytes: &[u8], source: String, width: u32, height: u32) -> Self {
         Self::Found {
-            data_url: data_url(bytes),
+            data_url: gate::data_url(bytes),
             source,
             width,
             height,
@@ -139,69 +129,6 @@ impl ResultCover {
 
 pub fn is_md5(value: &str) -> bool {
     value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-fn mime_for(bytes: &[u8]) -> &'static str {
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        "image/jpeg"
-    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        "image/png"
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        "image/webp"
-    } else {
-        "application/octet-stream"
-    }
-}
-
-fn looks_like_image(bytes: &[u8]) -> bool {
-    mime_for(bytes) != "application/octet-stream"
-}
-
-fn data_url(bytes: &[u8]) -> String {
-    format!(
-        "data:{};base64,{}",
-        mime_for(bytes),
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
-}
-
-fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    if !looks_like_image(bytes) {
-        return None;
-    }
-    image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
-}
-
-/// Reject bodies that were cut off mid-stream.
-///
-/// The `.la` mirror was observed answering `200` with exactly 20 480 bytes and
-/// then stalling. A truncated JPEG still yields header dimensions, so the
-/// trailer is the honest completeness check. Unknown formats are refused.
-fn is_complete_image(bytes: &[u8]) -> bool {
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        let end = bytes
-            .iter()
-            .rposition(|byte| !byte.is_ascii_whitespace())
-            .map(|index| index + 1)
-            .unwrap_or(0);
-        end >= 4 && bytes[end - 2] == 0xFF && bytes[end - 1] == 0xD9
-    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        bytes.ends_with(b"IEND\xaeB`\x82")
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        let Some(size) = bytes
-            .get(4..8)
-            .and_then(|field| <[u8; 4]>::try_from(field).ok())
-        else {
-            return false;
-        };
-        u32::from_le_bytes(size) as usize + 8 <= bytes.len()
-    } else {
-        false
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +224,7 @@ impl CoverCache {
         height: u32,
         bytes: &[u8],
     ) -> Option<()> {
-        if !is_md5(md5) || bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
+        if !is_md5(md5) || bytes.is_empty() || bytes.len() > gate::MAX_BYTES {
             return None;
         }
         fs::create_dir_all(&self.dir).ok()?;
@@ -665,7 +592,7 @@ impl LibgenProvider {
         }
         if response
             .content_length()
-            .is_some_and(|length| length > MAX_PREVIEW_BYTES as u64)
+            .is_some_and(|length| length > gate::MAX_BYTES as u64)
         {
             return CoverFetch::Missing;
         }
@@ -675,26 +602,23 @@ impl LibgenProvider {
         if bytes.is_empty() {
             return CoverFetch::Missing;
         }
-        if bytes.len() > MAX_PREVIEW_BYTES {
+        if bytes.len() > gate::MAX_BYTES {
             return CoverFetch::Missing;
         }
-        if !is_complete_image(&bytes) {
+        let jacket = match gate::admit(&bytes, size.policy(), None) {
+            Ok(jacket) => jacket,
             // A cut-off body is a bad fetch, not proof that the jacket is
             // absent; fail over and allow a later retry.
-            return CoverFetch::Unavailable;
-        }
-        let Some((width, height)) = image_dimensions(&bytes) else {
-            return CoverFetch::Missing;
+            Err(gate::CoverRejection::Incomplete | gate::CoverRejection::UnsupportedFormat) => {
+                return CoverFetch::Unavailable;
+            }
+            Err(_) => return CoverFetch::Missing,
         };
-        let (min_width, min_height) = size.min_dimensions();
-        if width < min_width || height < min_height {
-            return CoverFetch::Missing;
-        }
         CoverFetch::Found {
-            bytes: bytes.to_vec(),
+            bytes: jacket.bytes.into_owned(),
             source: mirror.host.clone(),
-            width,
-            height,
+            width: jacket.width,
+            height: jacket.height,
         }
     }
 }
@@ -836,10 +760,20 @@ mod tests {
     #[test]
     fn a_truncated_jpeg_is_rejected_even_though_its_header_decodes() {
         let mut bytes = jpeg(324, 500);
-        assert!(is_complete_image(&bytes));
+        assert!(
+            gate::admit(&bytes, CoverSize::Full.policy(), None).is_ok(),
+            "a complete jpeg passes"
+        );
         bytes.truncate(bytes.len() - 100);
-        assert_eq!(image_dimensions(&bytes), Some((324, 500)));
-        assert!(!is_complete_image(&bytes));
+        let header = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .expect("format")
+            .into_dimensions();
+        assert_eq!(header.ok(), Some((324, 500)), "the header still decodes");
+        assert!(matches!(
+            gate::admit(&bytes, CoverSize::Full.policy(), None),
+            Err(gate::CoverRejection::Incomplete)
+        ));
     }
 
     #[test]
@@ -883,12 +817,20 @@ mod tests {
     }
 
     #[test]
-    fn a_small_real_image_yields_dimensions_but_html_does_not() {
-        assert_eq!(image_dimensions(&jpeg(66, 100)), Some((66, 100)));
-        assert!(is_complete_image(&jpeg(66, 100)));
-        assert_eq!(image_dimensions(b"<html>challenge</html>"), None);
-        assert!(!is_complete_image(b"<html>challenge</html>"));
-        assert_eq!(image_dimensions(&[]), None);
+    fn a_small_real_image_passes_thumb_but_not_full_and_html_passes_neither() {
+        assert!(gate::admit(&jpeg(66, 100), CoverSize::Thumb.policy(), None).is_ok());
+        assert!(matches!(
+            gate::admit(&jpeg(66, 100), CoverSize::Full.policy(), None),
+            Err(gate::CoverRejection::TooSmall { .. })
+        ));
+        assert!(matches!(
+            gate::admit(b"<html>challenge</html>", CoverSize::Thumb.policy(), None),
+            Err(gate::CoverRejection::UnsupportedFormat)
+        ));
+        assert!(matches!(
+            gate::admit(&[], CoverSize::Thumb.policy(), None),
+            Err(gate::CoverRejection::Empty)
+        ));
     }
 
     #[test]

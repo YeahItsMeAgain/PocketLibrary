@@ -1,0 +1,14 @@
+# Evidence, not source: prototypes, screenshots, model weights and APKs live
+# here. Keep the heavy artefacts out of every search and glob so agents stay on
+# code; the specs, notes and manifests beside them stay greppable.
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.onnx
+*.apk
+*.aar
+*.so
+*.zip
+**/screenshots/
