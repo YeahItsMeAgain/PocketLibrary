@@ -28,6 +28,14 @@ either. Each doc says which kind it saw.
 No credentials, cookies or API keys are recorded here. Where a source needs an
 account, the doc says so and stops at the login boundary.
 
+A cold probe is what a native client would get, so the docs record the cold
+result even when a browser could get further. The escalation for *discovery* is
+a warm Patchright session — one real browser load, read the XHR the page itself
+makes, replay it cold, record the endpoint. That recipe lives in the
+`api-research` skill (`reference/patchright-session.md`). If the replay works
+with a user-supplied session, the source is integrable with an account; if only
+the browser works, it stays a *needs a browser* verdict.
+
 ## How open-slum classifies a domain
 
 `https://open-slum.org/status.json` is the machine-readable snapshot. Each site

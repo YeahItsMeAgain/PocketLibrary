@@ -344,6 +344,10 @@ Follow the existing pattern: no network in tests.
 - **Not a goal.** Proxying, challenge solving, CAPTCHA farms, or bundling
   mirrors. If a source needs an interactive challenge (WeLib), it is out of
   scope until a real product decision says otherwise.
+- **Research tooling is not runtime.** A warm session (`patchright-cli`,
+  `wraith`, `cloak`) may be used to discover an endpoint and prove a replay.
+  The shipped app still has to reach it natively or through a user-supplied
+  session; the discovery tool does not become a dependency by default.
 
 ## 8. Decision record
 
