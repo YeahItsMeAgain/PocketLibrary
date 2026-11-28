@@ -1,7 +1,8 @@
 //! Mirror order and per-device health.
 //!
-//! SLUM's `status.json` is a coarse, homepage-only hint. The compiled five-host
-//! list is the cold-start truth and every real request updates local health.
+//! The compiled five-host list in [`BOOTSTRAP_MIRRORS`] is the cold-start
+//! truth. Live domains discovered from SLUM are additive candidates (see
+//! `discovery.rs`); every real request still updates local health here.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -18,10 +19,6 @@ pub const BOOTSTRAP_MIRRORS: [&str; 5] = [
     "https://libgen.gl",
 ];
 
-pub const SLUM_STATUS_URL: &str = "https://open-slum.org/status.json";
-
-/// How long a SLUM snapshot is trusted before a background refresh.
-pub const SLUM_TTL: Duration = Duration::from_secs(10 * 60);
 const INITIAL_COOLDOWN: Duration = Duration::from_secs(15);
 const MAX_COOLDOWN: Duration = Duration::from_secs(300);
 
@@ -132,128 +129,13 @@ impl HealthRegistry {
     }
 }
 
-/// The parsed shape of `https://open-slum.org/status.json` that we need.
-#[derive(Debug, Deserialize)]
-struct SlumStatus {
-    #[serde(default)]
-    generated_at: Option<String>,
-    #[serde(default)]
-    sites: Vec<SlumSite>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SlumSite {
-    id: String,
-    #[serde(default)]
-    domains: Vec<SlumDomain>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SlumDomain {
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    collecting: bool,
-    #[serde(default)]
-    last_check: Option<SlumCheck>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SlumCheck {
-    #[serde(default)]
-    timestamp: Option<String>,
-    #[serde(default)]
-    body_contains_pass: Option<bool>,
-    #[serde(default)]
-    protection_type: Option<String>,
-}
-
-/// Tier ordering from SLUM. Lower is preferred. Unknown hosts are neutral.
-fn slum_tier(domain: &SlumDomain) -> Option<u8> {
-    if domain.collecting || domain.url.is_empty() {
-        return None;
-    }
-    let check = domain.last_check.as_ref()?;
-    // A snapshot without a check timestamp is not evidence.
-    check.timestamp.as_ref()?;
-    let protected = check.protection_type.is_some();
-    match domain.status.as_str() {
-        "UP" if check.body_contains_pass == Some(true) && !protected => Some(0),
-        "UP" | "PROTECTED" => Some(1),
-        "DEGRADED" => Some(2),
-        "DOWN" | "TIMEOUT" => Some(3),
-        _ => None,
-    }
-}
-
-/// Extract host -> tier from a SLUM snapshot.
-pub fn slum_ranks(body: &str) -> (HashMap<String, u8>, Option<String>) {
-    let Ok(status) = serde_json::from_str::<SlumStatus>(body) else {
-        return (HashMap::new(), None);
-    };
-    let mut ranks = HashMap::new();
-    for site in status.sites.iter().filter(|site| site.id == "libgen") {
-        for domain in &site.domains {
-            if let Some(tier) = slum_tier(domain) {
-                let host = domain
-                    .url
-                    .split_once("://")
-                    .map(|(_, rest)| rest)
-                    .unwrap_or(&domain.url)
-                    .trim_end_matches('/')
-                    .to_owned();
-                ranks.insert(host, tier);
-            }
-        }
-    }
-    (ranks, status.generated_at)
-}
-
-/// Cached SLUM hint. This never gates a search: a cold cache means the
-/// compiled order is used and a refresh happens in the background.
-#[derive(Debug, Default)]
-pub struct SlumState {
-    fetched_at: Option<Instant>,
-    etag: Option<String>,
-    ranks: HashMap<String, u8>,
-}
-
-impl SlumState {
-    pub fn is_fresh(&self, now: Instant) -> bool {
-        self.fetched_at
-            .is_some_and(|fetched| now.duration_since(fetched) < SLUM_TTL)
-    }
-
-    pub fn etag(&self) -> Option<&str> {
-        self.etag.as_deref()
-    }
-
-    pub fn ranks(&self) -> &HashMap<String, u8> {
-        &self.ranks
-    }
-
-    pub fn store(&mut self, body: &str, etag: Option<String>) {
-        let (ranks, _generated_at) = slum_ranks(body);
-        if !ranks.is_empty() {
-            self.ranks = ranks;
-            self.etag = etag;
-            self.fetched_at = Some(Instant::now());
-        }
-    }
-
-    pub fn touch(&mut self) {
-        self.fetched_at = Some(Instant::now());
-    }
-}
-
 /// Order mirrors by local health first, then the SLUM tier hint, then the
-/// compiled order. A fresh local success always outranks a stale snapshot.
+/// order they arrived in (compiled bootstrap, then discovered). A fresh local
+/// success always outranks a stale snapshot.
 pub fn order_mirrors(
     mirrors: &[Mirror],
     registry: &HealthRegistry,
-    slum: &SlumState,
+    ranks: &HashMap<String, u8>,
 ) -> Vec<Mirror> {
     let now = Instant::now();
     let mut ranked: Vec<(u8, u8, usize, Mirror)> = mirrors
@@ -261,7 +143,7 @@ pub fn order_mirrors(
         .enumerate()
         .map(|(index, mirror)| {
             let health = registry.rank(&mirror.host, now);
-            let hint = slum.ranks().get(&mirror.host).copied().unwrap_or(1);
+            let hint = ranks.get(&mirror.host).copied().unwrap_or(1);
             (health, hint, index, mirror.clone())
         })
         .collect();
@@ -274,18 +156,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_libgen_tiers_from_a_snapshot() {
-        let body = include_str!("../../tests/fixtures/slum-status.json");
-        let (ranks, generated) = slum_ranks(body);
-        assert_eq!(ranks.get("libgen.li"), Some(&0));
-        assert_eq!(ranks.get("libgen.bz"), Some(&0));
-        assert_eq!(ranks.get("libgen.vg"), Some(&0));
-        assert_eq!(ranks.get("libgen.la"), Some(&1));
-        assert_eq!(ranks.get("libgen.gl"), Some(&1));
-        assert!(generated.is_some());
-    }
-
-    #[test]
     fn two_failures_cool_a_host_and_success_resets_it() {
         let mut registry = HealthRegistry::new();
         registry.record_failure("libgen.li");
@@ -296,5 +166,27 @@ mod tests {
         let snapshot = registry.snapshot(&[Mirror::new("https://libgen.li")]);
         assert!(!snapshot[0].cooling_down);
         assert_eq!(snapshot[0].failures, 0);
+    }
+
+    #[test]
+    fn slum_tiers_reorder_but_never_drop_a_bootstrap_mirror() {
+        let mirrors = vec![
+            Mirror::new("https://libgen.li"),
+            Mirror::new("https://libgen.bz"),
+            Mirror::new("https://libgen.gl"),
+        ];
+        let ranks = HashMap::from([
+            ("libgen.bz".to_owned(), 0),
+            ("libgen.gl".to_owned(), 1),
+            ("libgen.li".to_owned(), 3),
+        ]);
+        let ordered = order_mirrors(&mirrors, &HealthRegistry::new(), &ranks);
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|mirror| mirror.host.as_str())
+                .collect::<Vec<_>>(),
+            vec!["libgen.bz", "libgen.gl", "libgen.li"]
+        );
     }
 }
