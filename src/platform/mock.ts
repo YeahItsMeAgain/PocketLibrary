@@ -134,7 +134,7 @@ export const MOCK_SOURCE_STATUS: SourceStatus = {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-  appVersion: "0.1.22",
+  appVersion: "0.1.23",
   schemaVersion: 8,
 };
 
@@ -293,7 +293,7 @@ async function buildMockSpineArtifact(
 
   return {
     bookId: book.id,
-    pipelineVersion: 4,
+    pipelineVersion: 5,
     route,
     verdict,
     maskPercent,

@@ -132,6 +132,26 @@ Write `docs/release-<version>.md`, then run `npm run check:docs`. It fails if
 the version copies disagree, the release notes do not match `latest.json`, or a
 doc still claims the old release. The docs check is also part of the fast gate.
 
+### Write the notes for the person using the app
+
+These notes are the GitHub release body and the text inside the update prompt.
+Write them as a message to the user, not a changelog for the next developer.
+
+- Open with one plain paragraph: what changed for them. No jargon, no file
+  paths, no percentages.
+- Then **What you'll see** — two to five things they can actually notice.
+- **Before you update** only when there is something to know (a migration, a
+  rebuild, signing in again). Drop the section otherwise.
+- **If something looks wrong** — the one useful thing they can check and send.
+- Put the mechanism, measurements and evidence at the bottom under **Why it
+  happened** / **Numbers**. Curious people scroll; everyone else stops after the
+  first screen.
+- Write like a person: short sentences, second person, no "leverage", "robust",
+  "seamless", no em-dash pile-ups, and never a "Root cause" heading above the
+  fold.
+- Keep the facts `check-docs` needs: the `# PocketLibrary <version> release
+  notes` heading, the APK size, the SHA-256 and the version/versionCode.
+
 The one release command is:
 
 ```bash

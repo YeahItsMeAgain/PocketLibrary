@@ -5,7 +5,9 @@
 
 use image::{GrayImage, RgbImage};
 use pocketlibrary_spine::crop;
+use pocketlibrary_spine::detect::Detector;
 use pocketlibrary_spine::fallback;
+use pocketlibrary_spine::mask;
 use pocketlibrary_spine::ops;
 use pocketlibrary_spine::{BookInput, Engine, Models, Route, Verdict};
 use std::path::{Path, PathBuf};
@@ -460,6 +462,81 @@ fn crop_route_end_to_end() {
     assert_eq!(report.timings.inpaint_migan, 0.0);
     assert!(report.run["final"]["crop_box_work"].is_array());
     assert_contract_files(out.path());
+}
+
+/// The US movie-tie-in paperback's "ONE" is hollow pale type with a thin
+/// orange outline. The luminance DBNet pass misses the word; the Cr pass must
+/// recover the outline in the chosen window. This uses the real jacket that
+/// produced the device report (committed as test evidence); it skips on a
+/// checkout without the models.
+#[test]
+fn chroma_pass_recovers_the_us_paperback_hollow_outline() {
+    let models = models_dir();
+    if !models.join("det.onnx").is_file() || !ort_available() {
+        eprintln!("models/ONNX Runtime missing; skipping chroma regression");
+        return;
+    }
+    set_ort();
+    let Some(cover) = load_evidence("ed-600x900.jpg") else {
+        eprintln!("US paperback evidence missing; skipping chroma regression");
+        return;
+    };
+    let mut det = Detector::new(
+        models.join("det.onnx").to_str().expect("model path"),
+        960,
+        "max",
+    )
+    .expect("detector");
+    let luma = mask::build_mask_multiscale(&mut det, &cover)
+        .expect("luma mask")
+        .mask;
+    let chroma = mask::chroma_mask(&cover, &mut det).expect("chroma mask");
+    // The chosen repair window on the 600x900 plate (source coordinates).
+    let window = [292u32, 389, 109, 495];
+    let luma_pct = mask_pct(&luma, window);
+    let chroma_pct = mask_pct(&chroma, window);
+    assert!(
+        chroma_pct > 25.0,
+        "Cr pass should recover the hollow outline, got {chroma_pct:.1}%"
+    );
+    assert!(
+        chroma_pct > luma_pct + 10.0,
+        "Cr pass must add the undetected word: luma {luma_pct:.1}% vs chroma {chroma_pct:.1}%"
+    );
+
+    // The 300x450 plate follows the same geometry after normalisation.
+    let small = image::imageops::resize(&cover, 300, 450, image::imageops::FilterType::Lanczos3);
+    let mut det = Detector::new(
+        models.join("det.onnx").to_str().expect("model path"),
+        960,
+        "max",
+    )
+    .expect("detector");
+    let luma = mask::build_mask_multiscale(&mut det, &small)
+        .expect("luma mask")
+        .mask;
+    let chroma = mask::chroma_mask(&small, &mut det).expect("chroma mask");
+    let window = [146u32, 194, 55, 248];
+    let luma_pct = mask_pct(&luma, window);
+    let chroma_pct = mask_pct(&chroma, window);
+    assert!(
+        chroma_pct > luma_pct + 5.0,
+        "300x450 Cr pass must add the undetected word: luma {luma_pct:.1}% vs chroma {chroma_pct:.1}%"
+    );
+}
+
+fn load_evidence(name: &str) -> Option<image::RgbImage> {
+    let path = repo().join(".scratch/spine-repro/assets").join(name);
+    if !path.is_file() {
+        return None;
+    }
+    Some(image::open(path).ok()?.to_rgb8())
+}
+
+fn mask_pct(mask: &GrayImage, b: [u32; 4]) -> f32 {
+    let [x, y, w, h] = b;
+    let crop = image::imageops::crop_imm(mask, x, y, w, h).to_image();
+    crop.as_raw().iter().filter(|v| **v > 0).count() as f32 / (w * h).max(1) as f32 * 100.0
 }
 
 #[test]
