@@ -57,9 +57,46 @@ Cheapest rung first, one change at a time:
 For every rung record: URL, method, status, `content-type`, `size_download`,
 first ~200 bytes of the body, and the date. Keep the command copy-pasteable.
 
-Done when every candidate has a probe row, or is marked "needs step 5".
+Done when every candidate has a probe row, or is marked for the warm-session
+rung.
 
-## 4. Classify the response
+## 4. Escalate to a warm session
+
+A challenge page or an SPA shell is not a closed door. See what a real browser
+asks for: open the one URL, read the network log, and take the request the page
+itself uses.
+
+```bash
+patchright-cli open "https://host/path?q=…"    # headed by default
+patchright-cli network                          # #id METHOD STATUS URL
+patchright-cli request 12 --body                # headers + response body
+patchright-cli state-save /tmp/opencode/auth.json
+patchright-cli close
+```
+
+- `patchright-cli` is the preferred driver: a real Chrome behind a persistent
+  daemon, `network` / `request <id> --body` for capture, `state-save` and
+  `cookie-export` for replay.
+- `wraith-mcp` is the same idea as an MCP server, installed at
+  `~/.local/bin/wraith-mcp`; use it when the harness registers it and a
+  natural-language task is enough.
+- `cloak` (the `agentcloak` skill) is also installed and captures network
+  traffic.
+
+Take the smallest thing that answers the question: one page load, one XHR, one
+replay. Re-run the cold probe with the captured cookies and headers. If the data
+only answers inside the browser, the verdict is *needs a browser* and the doc
+says so.
+
+Guardrails: public or user-owned sessions only; stop at login; never capture
+credentials; never solve an interactive CAPTCHA. A passive JS/TLS challenge
+(DDoS-Guard, Cloudflare interstitial) is what the browser is for; a Turnstile
+checkbox or image grid is a verdict.
+
+Done when the network log names the data endpoint, or the site is proven
+browser-only.
+
+## 5. Classify the response
 
 Status alone lies. Four things look like `200`:
 
@@ -68,14 +105,14 @@ Status alone lies. Four things look like `200`:
 | Real content | keep going |
 | SPA shell (small HTML, same title on every path) | the route is client-rendered; find the API |
 | Challenge page | anti-bot; see the fingerprint table |
-| JSON error | the contract; read it (step 5) |
+| JSON error | the contract; read it (step 6) |
 
 And two things look like failure but are not: `403` on HTML with `200` on
 `/api/*` (path-scoped protection), and `200` with a challenge title (WeLib).
 
 Done when each non-content response has a named cause, not "blocked".
 
-## 5. Read the contract error
+## 6. Read the contract error
 
 The most valuable response is often a rejected request. Send the endpoint with a
 missing or invalid key and read the body: many APIs describe every parameter and
@@ -86,7 +123,7 @@ optional parameters and the error shape, from a `401 Invalid secret key`.
 
 Done when the doc can state the request and response shape without guessing.
 
-## 6. Prove the download
+## 7. Prove the download
 
 A listing is not a download. For the final URL:
 
@@ -99,7 +136,7 @@ A listing is not a download. For the final URL:
 
 Done when the file's type, size and range behaviour are recorded.
 
-## 7. Write the findings doc
+## 8. Write the findings doc
 
 Match the repo's existing docs; if there is none, put one file per source under
 `docs/sources/` with a shared `README.md`. Each doc:
@@ -108,7 +145,7 @@ Match the repo's existing docs; if there is none, put one file per source under
 - **Domains** — hosts plus independent health data, if a tracker exists.
 - **Read** — endpoint, params, response, limits.
 - **Write** — the exact URL chain.
-- **Protection** — what blocked which client.
+- **Protection** — what blocked which client, and what a warm session reached.
 - **Fit** — adapter cost and where it plugs in.
 - **Probes** — commands and results, dated.
 
@@ -121,13 +158,27 @@ Done when a fresh agent can re-run the probes and reach the same verdict.
 
 - **Date every claim.** These hosts change weekly; an undated endpoint is a rumour.
 - **Separate evidence from hearsay.** Mark community-client knowledge as such.
+- **Escalate once, then classify.** A challenge on a cold probe earns one warm
+  session; if that cannot reach the data, write `needs a browser`.
 - **Stop at the login boundary.** Record that auth is required; never store or
   request credentials.
-- **Report interactive challenges, do not solve them.** A JavaScript CAPTCHA is a
-  verdict (`needs a browser`), not an obstacle to grind through.
-- **Prefer the smallest request.** One field probe beats a full crawl.
+- **Do not solve interactive CAPTCHAs.** A Turnstile checkbox or image grid is a
+  verdict, not an obstacle to grind through.
+- **Prefer the smallest request.** One field probe beats a full crawl; one page
+  load beats a browser crawl.
 - **Record the negative results.** "DNS did not resolve" and "403 on HTML, 200 on
   JSON" are findings.
 
+## Browser drivers
+
+| Tool | Use |
+|---|---|
+| `patchright-cli` | default warm session: headed Chrome, network capture, state save |
+| `wraith-mcp` | when the harness registers it; natural-language browser tasks |
+| `cloak` / `agentcloak` | already installed; stealth plus network capture |
+| `universal-data-acquisition-pipeline` | access classes and the warm-session replay method |
+
 See [reference/probe-playbook.md](reference/probe-playbook.md) for fingerprints,
-header sets, the status matrix and the probe-log template.
+header sets, the status matrix and the probe-log template, and
+[reference/patchright-session.md](reference/patchright-session.md) for the full
+warm-session recipes.
