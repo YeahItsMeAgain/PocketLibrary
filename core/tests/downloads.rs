@@ -11,7 +11,8 @@ use std::thread;
 use std::time::Duration;
 
 use pocketlibrary_core::{
-    Api, BookFormat, Download, DownloadRequest, DownloadSink, DownloadState, LibgenProvider,
+    Api, BookFormat, Download, DownloadPhase, DownloadRequest, DownloadSink, DownloadState,
+    LibgenProvider,
 };
 use tempfile::TempDir;
 
@@ -39,6 +40,9 @@ struct Reply {
     body: Vec<u8>,
     declared_length: Option<usize>,
     omit_length: bool,
+    /// Pause after the headers are flushed, before the body, so a test can
+    /// observe the connecting/downloading phases.
+    body_delay_ms: u64,
 }
 
 impl Reply {
@@ -50,6 +54,7 @@ impl Reply {
             body: body.as_bytes().to_vec(),
             declared_length: None,
             omit_length: false,
+            body_delay_ms: 0,
         }
     }
 
@@ -61,6 +66,14 @@ impl Reply {
             body: body.to_vec(),
             declared_length: None,
             omit_length: false,
+            body_delay_ms: 0,
+        }
+    }
+
+    fn file_delayed(content_type: &str, body: &[u8], body_delay_ms: u64) -> Self {
+        Self {
+            body_delay_ms,
+            ..Self::file(content_type, body)
         }
     }
 
@@ -72,6 +85,7 @@ impl Reply {
             body: body.to_vec(),
             declared_length: None,
             omit_length: true,
+            body_delay_ms: 0,
         }
     }
 
@@ -83,6 +97,7 @@ impl Reply {
             body: Vec::new(),
             declared_length: None,
             omit_length: false,
+            body_delay_ms: 0,
         }
     }
 
@@ -94,6 +109,7 @@ impl Reply {
             body: Vec::new(),
             declared_length: None,
             omit_length: false,
+            body_delay_ms: 0,
         }
     }
 
@@ -112,6 +128,7 @@ impl Reply {
             body: body.to_vec(),
             declared_length: None,
             omit_length: false,
+            body_delay_ms: 0,
         }
     }
 
@@ -123,6 +140,7 @@ impl Reply {
             body: body.to_vec(),
             declared_length: Some(declared),
             omit_length: false,
+            body_delay_ms: 0,
         }
     }
 }
@@ -214,6 +232,10 @@ fn handle(
     }
     response.push_str("\r\n");
     let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
+    if reply.body_delay_ms > 0 {
+        thread::sleep(Duration::from_millis(reply.body_delay_ms));
+    }
     let _ = stream.write_all(&reply.body);
     let _ = stream.flush();
 }
@@ -403,6 +425,112 @@ fn a_result_downloads_through_the_307_chain_and_lands_on_the_lowest_shelf() {
 }
 
 #[test]
+fn phases_are_visible_before_and_after_the_body() {
+    let server = TestServer::start(|request| {
+        if request.path.starts_with("/ads.php") {
+            thread::sleep(Duration::from_millis(80));
+            Reply::html("<a href=\"/get.php?md5=abc&key=k1\">GET</a>")
+        } else if request.path.starts_with("/get.php") {
+            thread::sleep(Duration::from_millis(80));
+            Reply::redirect("/cdn/book.epub")
+        } else {
+            // Headers first, body later: the connecting→downloading switch and
+            // the first-byte progress update must happen in that gap.
+            thread::sleep(Duration::from_millis(150));
+            Reply::file_delayed("application/epub+zip", EPUB, 300)
+        }
+    });
+    let (_dir, path) = database();
+    let api = Arc::new(api(&path));
+    let sink = Arc::new(FakeSink::default());
+    sink.slow(200);
+    let _download = api
+        .enqueue_download(request(&server, "abc", BookFormat::Epub))
+        .expect("enqueue");
+
+    let worker_api = Arc::clone(&api);
+    let worker_sink = Arc::clone(&sink);
+    let worker = thread::spawn(move || {
+        tokio::runtime::Runtime::new()
+            .expect("runtime")
+            .block_on(worker_api.process_downloads(&*worker_sink))
+            .expect("process queue");
+    });
+
+    let mut samples: Vec<(DownloadState, Option<DownloadPhase>, u64, Option<u64>)> = Vec::new();
+    loop {
+        let row = only_download(&api);
+        let terminal = matches!(
+            row.state,
+            DownloadState::Completed | DownloadState::Failed | DownloadState::Cancelled
+        );
+        samples.push((row.state, row.phase, row.bytes, row.total_bytes));
+        if terminal {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    worker.join().expect("worker");
+
+    let phase_seen =
+        |phase: DownloadPhase| samples.iter().any(|(_, seen, _, _)| *seen == Some(phase));
+    assert!(phase_seen(DownloadPhase::Resolving), "samples: {samples:?}");
+    assert!(
+        phase_seen(DownloadPhase::Connecting),
+        "samples: {samples:?}"
+    );
+    assert!(
+        phase_seen(DownloadPhase::Downloading),
+        "samples: {samples:?}"
+    );
+    assert!(phase_seen(DownloadPhase::Landing), "samples: {samples:?}");
+
+    let order = |phase: DownloadPhase| {
+        samples
+            .iter()
+            .position(|(_, seen, _, _)| *seen == Some(phase))
+            .expect("phase present")
+    };
+    assert!(order(DownloadPhase::Resolving) < order(DownloadPhase::Connecting));
+    assert!(order(DownloadPhase::Connecting) < order(DownloadPhase::Downloading));
+    assert!(order(DownloadPhase::Downloading) < order(DownloadPhase::Landing));
+
+    let first_streaming = samples
+        .iter()
+        .find(|(_, phase, _, _)| *phase == Some(DownloadPhase::Downloading))
+        .expect("downloading sample");
+    assert_eq!(
+        first_streaming.3,
+        Some(EPUB.len() as u64),
+        "the total is known before the body starts"
+    );
+    assert_eq!(
+        first_streaming.2, 0,
+        "progress is emitted before first byte"
+    );
+
+    let connecting = samples
+        .iter()
+        .find(|(_, phase, _, _)| *phase == Some(DownloadPhase::Connecting))
+        .expect("connecting sample");
+    assert_eq!(
+        connecting.3, None,
+        "the unknown-total window is visible as indeterminate progress"
+    );
+
+    let landing = samples
+        .iter()
+        .find(|(_, phase, _, _)| *phase == Some(DownloadPhase::Landing))
+        .expect("landing sample");
+    assert_eq!(landing.0, DownloadState::Running);
+    assert_eq!(landing.2, EPUB.len() as u64);
+
+    let final_row = only_download(&api);
+    assert_eq!(final_row.state, DownloadState::Completed);
+    assert_eq!(final_row.phase, None, "terminal rows carry no phase");
+}
+
+#[test]
 fn a_truncated_download_fails_then_resumes_with_range() {
     let server = TestServer::start(|request| {
         if request.path.starts_with("/ads.php") {
@@ -432,6 +560,7 @@ fn a_truncated_download_fails_then_resumes_with_range() {
     assert_eq!(failed.state, DownloadState::Failed);
     assert_eq!(failed.error_code.as_deref(), Some("truncated_file"));
     assert_eq!(failed.bytes, 100);
+    assert_eq!(failed.phase, None, "a failed row carries no phase");
     assert!(sink.writes() == 0);
 
     api.retry_download(download.id).expect("retry");
@@ -510,6 +639,7 @@ fn cancel_keeps_the_partial_and_retry_resumes_with_range() {
     worker.join().expect("worker");
 
     assert_eq!(only_download(&api).state, DownloadState::Cancelled);
+    assert_eq!(only_download(&api).phase, None);
     assert_eq!(
         fs::metadata(&part).expect("partial survives cancel").len(),
         100

@@ -7,13 +7,13 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, shelf_capacity, unix_timestamp};
 use crate::error::{Error, Result};
-use crate::models::{BookFormat, CoverSource, Download, DownloadRequest, Landing};
+use crate::models::{BookFormat, CoverSource, Download, DownloadPhase, DownloadRequest, Landing};
 use crate::source::ScannedBook;
 use crate::{cover, identity, metadata};
 
 const DOWNLOAD_COLUMNS: &str =
-    "id, md5, title, authors, year, format, source, mirror_urls, state, mirror, bytes,
-     total_bytes, error, error_code, book_id, filename, created_at, finished_at";
+    "id, md5, title, authors, year, format, source, mirror_urls, state, mirror, phase,
+     bytes, total_bytes, error, error_code, book_id, filename, created_at, finished_at";
 
 impl Service {
     /// Put interrupted rows back in the queue. A row that was running when the
@@ -21,7 +21,8 @@ impl Service {
     pub fn recover_downloads(&self) -> Result<()> {
         let conn = self.connection()?;
         conn.execute(
-            "UPDATE downloads SET state = 'queued', updated_at = ?1 WHERE state = 'running'",
+            "UPDATE downloads SET state = 'queued', phase = 'queued', updated_at = ?1
+             WHERE state = 'running'",
             [unix_timestamp()],
         )?;
         Ok(())
@@ -40,9 +41,9 @@ impl Service {
         let now = unix_timestamp();
         conn.execute(
             "INSERT INTO downloads (
-                 md5, title, authors, year, format, source, mirror_urls, state,
+                 md5, title, authors, year, format, source, mirror_urls, state, phase,
                  bytes, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', 0, ?8, ?8)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', 'queued', 0, ?8, ?8)",
             params![
                 request.md5.trim().to_ascii_lowercase(),
                 request.title,
@@ -142,7 +143,8 @@ impl Service {
         let now = unix_timestamp();
         for id in &ids {
             conn.execute(
-                "UPDATE downloads SET state = 'running', updated_at = ?1 WHERE id = ?2",
+                "UPDATE downloads SET state = 'running', phase = 'resolving',
+                                        updated_at = ?1 WHERE id = ?2",
                 params![now, id],
             )?;
         }
@@ -151,15 +153,22 @@ impl Service {
             .collect()
     }
 
-    pub fn update_download_progress(&self, id: i64, bytes: u64, total: Option<u64>) -> Result<()> {
+    pub fn update_download_progress(
+        &self,
+        id: i64,
+        bytes: u64,
+        total: Option<u64>,
+        phase: DownloadPhase,
+    ) -> Result<()> {
         let conn = self.connection()?;
         conn.execute(
             "UPDATE downloads SET bytes = ?1, total_bytes = COALESCE(?2, total_bytes),
-                                  updated_at = ?3
-             WHERE id = ?4 AND state = 'running'",
+                                  phase = ?3, updated_at = ?4
+             WHERE id = ?5 AND state = 'running'",
             params![
                 bytes as i64,
                 total.map(|value| value as i64),
+                phase,
                 unix_timestamp(),
                 id
             ],
@@ -167,12 +176,25 @@ impl Service {
         Ok(())
     }
 
+    /// Move a running row to another phase without changing its byte counters.
+    pub fn update_download_phase(&self, id: i64, phase: DownloadPhase) -> Result<()> {
+        let conn = self.connection()?;
+        conn.execute(
+            "UPDATE downloads SET phase = ?1, updated_at = ?2
+             WHERE id = ?3 AND state = 'running'",
+            params![phase, unix_timestamp(), id],
+        )?;
+        Ok(())
+    }
+
     /// Record which mirror a running row is using, and optionally a transient
-    /// note that the UI can show while failover is in progress.
+    /// note that the UI can show while failover is in progress. Looking for a
+    /// mirror is the `resolving` phase.
     pub fn update_download_attempt(&self, id: i64, mirror: &str, note: Option<&str>) -> Result<()> {
         let conn = self.connection()?;
         conn.execute(
-            "UPDATE downloads SET mirror = ?1, error = ?2, updated_at = ?3
+            "UPDATE downloads SET mirror = ?1, error = ?2, phase = 'resolving',
+                                  updated_at = ?3
              WHERE id = ?4 AND state = 'running'",
             params![mirror, note, unix_timestamp(), id],
         )?;
@@ -198,7 +220,8 @@ impl Service {
         let filename = download_basename(filename);
         conn.execute(
             "UPDATE downloads SET state = 'completed', book_id = ?1, filename = ?2,
-                                  error = ?3, error_code = ?4, finished_at = ?5, updated_at = ?5
+                                  error = ?3, error_code = ?4, phase = NULL,
+                                  finished_at = ?5, updated_at = ?5
              WHERE id = ?6 AND state <> 'cancelled'",
             params![book_id, filename, error, code, now, id],
         )?;
@@ -210,7 +233,7 @@ impl Service {
         let now = unix_timestamp();
         conn.execute(
             "UPDATE downloads SET state = 'failed', error = ?1, error_code = ?2,
-                                  finished_at = ?3, updated_at = ?3
+                                  phase = NULL, finished_at = ?3, updated_at = ?3
              WHERE id = ?4 AND state <> 'cancelled'",
             params![message, code, now, id],
         )?;
@@ -222,7 +245,7 @@ impl Service {
         let now = unix_timestamp();
         conn.execute(
             "UPDATE downloads SET state = 'cancelled', error = NULL, error_code = NULL,
-                                  finished_at = ?1, updated_at = ?1
+                                  phase = NULL, finished_at = ?1, updated_at = ?1
              WHERE id = ?2 AND state IN ('queued', 'running', 'failed')",
             params![now, id],
         )?;
@@ -233,7 +256,8 @@ impl Service {
         let conn = self.connection()?;
         let changed = conn.execute(
             "UPDATE downloads SET state = 'queued', error = NULL, error_code = NULL,
-                                  mirror = NULL, finished_at = NULL, updated_at = ?1
+                                  mirror = NULL, phase = 'queued', finished_at = NULL,
+                                  updated_at = ?1
              WHERE id = ?2 AND state IN ('failed', 'cancelled')",
             params![unix_timestamp(), id],
         )?;
@@ -364,19 +388,20 @@ fn download_from_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         mirror_urls: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
         state: row.get(8)?,
         mirror: row.get(9)?,
-        bytes: row.get::<_, i64>(10)? as u64,
-        total_bytes: row.get::<_, Option<i64>>(11)?.map(|value| value as u64),
-        error: row.get(12)?,
-        error_code: row.get(13)?,
-        book_id: row.get(14)?,
+        phase: row.get(10)?,
+        bytes: row.get::<_, i64>(11)? as u64,
+        total_bytes: row.get::<_, Option<i64>>(12)?.map(|value| value as u64),
+        error: row.get(13)?,
+        error_code: row.get(14)?,
+        book_id: row.get(15)?,
         // Legacy rows may hold a library path; the wire never sees one.
         filename: row
-            .get::<_, Option<String>>(15)?
+            .get::<_, Option<String>>(16)?
             .as_deref()
             .and_then(download_basename)
             .map(str::to_owned),
-        created_at: row.get(16)?,
-        finished_at: row.get(17)?,
+        created_at: row.get(17)?,
+        finished_at: row.get(18)?,
     })
 }
 

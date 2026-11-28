@@ -41,16 +41,17 @@ pub use identity::{QUICK_SPAN, content_hash, quick_key, quick_key_from_parts};
 pub use models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, BookEnrichmentState,
     BookFormat, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption, CoverSource,
-    DeviceCoverPreview, Download, DownloadRequest, DownloadState, EnrichmentAttribution,
-    EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage,
-    Landing, LibraryState, LibraryStatus, MAX_BOOK_TITLE_LENGTH, Placement, ReadingState,
-    ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf, SpineStyle,
+    DeviceCoverPreview, Download, DownloadPhase, DownloadRequest, DownloadState,
+    EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
+    EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
+    MAX_BOOK_TITLE_LENGTH, Placement, ReadingState, ReadingStatus, ScanIssue, ScanIssueReason,
+    ScanReport, Shelf, SpineStyle,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";

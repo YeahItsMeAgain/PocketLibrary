@@ -23,7 +23,7 @@ use wreq_util::Emulation;
 
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
-use crate::models::{BookFormat, Download, DownloadRequest, Landing};
+use crate::models::{BookFormat, Download, DownloadPhase, DownloadRequest, Landing};
 use crate::service::Service;
 
 /// How many times the whole mirror list is walked for a transient failure:
@@ -278,6 +278,9 @@ impl DownloadManager {
                     if cancel.load(Ordering::SeqCst) {
                         return Ok(());
                     }
+                    let _ = self
+                        .service
+                        .update_download_phase(download.id, DownloadPhase::Resolving);
                     let result = async {
                         let url = self.resolve(mirror).await?;
                         self.fetch_to_part(download, &url, &part, cancel).await
@@ -315,6 +318,9 @@ impl DownloadManager {
             return Ok(());
         }
 
+        let _ = self
+            .service
+            .update_download_phase(download.id, DownloadPhase::Verifying);
         let bytes = fs::read(&part).map_err(|error| Error::DownloadDisk {
             message: error.to_string(),
         })?;
@@ -337,6 +343,9 @@ impl DownloadManager {
         }
 
         let pattern = self.service.download_naming()?;
+        let _ = self
+            .service
+            .update_download_phase(download.id, DownloadPhase::Landing);
         let filename = {
             // Hold the lock across the write so two concurrent downloads
             // cannot both choose the same free name.
@@ -482,6 +491,8 @@ impl DownloadManager {
         if existing > 0 {
             request = request.header(RANGE, format!("bytes={existing}-"));
         }
+        self.service
+            .update_download_phase(download.id, DownloadPhase::Connecting)?;
         let response = request.send().await.map_err(|_| Error::Offline)?;
         let status = response.status();
         if matches!(status.as_u16(), 401 | 403 | 404 | 410 | 416) {
@@ -524,8 +535,12 @@ impl DownloadManager {
             total = length;
         }
 
-        self.service
-            .update_download_progress(download.id, existing, Some(total))?;
+        self.service.update_download_progress(
+            download.id,
+            existing,
+            Some(total),
+            DownloadPhase::Downloading,
+        )?;
         if existing > 0 && existing == total {
             return Ok(());
         }
@@ -552,8 +567,12 @@ impl DownloadManager {
                     message: error.to_string(),
                 })?;
             written += chunk.len() as u64;
-            self.service
-                .update_download_progress(download.id, written, Some(total))?;
+            self.service.update_download_progress(
+                download.id,
+                written,
+                Some(total),
+                DownloadPhase::Downloading,
+            )?;
             if written > total {
                 return Err(Error::DownloadTruncated);
             }
@@ -843,6 +862,7 @@ mod tests {
             mirror_urls: vec!["https://libgen.li/ads.php?md5=x".into()],
             state: DownloadState::Queued,
             mirror: None,
+            phase: None,
             bytes: 0,
             total_bytes: None,
             error: None,
