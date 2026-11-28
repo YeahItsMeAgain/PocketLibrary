@@ -267,6 +267,22 @@ function fitSpineTitle(
         maxFont * TRACKING_CAP,
         Math.max(0, (runTarget - naturalMax) / chars),
       );
+      if (fillRun && naturalMax + tracking * chars < minRun) {
+        // The cap cannot reach the shelf rhythm at this spine width/fallback
+        // face. Grow the glyphs just enough; Art only, so Cloth/Typography
+        // keep their centred title block.
+        const k = Math.min(
+          1.2,
+          minRun / Math.max(1, naturalMax + tracking * chars),
+        );
+        const size = maxFont * k;
+        return {
+          size,
+          tracking: size * TRACKING_CAP,
+          columns: null,
+          short: false,
+        };
+      }
       return { size: maxFont, tracking, columns: null, short: false };
     }
 
