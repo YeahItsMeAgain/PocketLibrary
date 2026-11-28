@@ -67,18 +67,25 @@ const SKIP_FILE = /(?:^|[._-])(?:test|spec)\.[^.]+$|\.d\.ts$/;
 const GROWTH_SLACK = 25;
 const ALLOWLIST = [
   {
-    path: "src/platform/mock.ts",
-    // Refreshed 2026-11-28 after the 0.1.15-0.1.17 command growth; the split
-    // follow-up below is unchanged and still the next step.
-    baseline: 2600,
+    path: "src/platform/mock/platform.ts",
+    // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
+    // took the module from 2,665 to 1,899 lines. What is left is the closure.
+    baseline: 1899,
     reason:
-      "Mock platform implements every command in one module so tests can switch behaviour at one seam.",
+      "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:
-      "Extract mock spine/enrichment/updates handlers into src/platform/mock/*.ts.",
+      "Thread a context object through createMockPlatform and extract the spine, enrichment and update command groups into src/platform/mock/*.ts.",
+  },
+  {
+    path: "spine/src/engine.rs",
+    baseline: 1189,
+    reason:
+      "The engine owns model setup, the seven-file pipeline and the chroma-ring pre-ranker that decides crop repairs, all in one module.",
+    followUp:
+      "Extract the pre-ranker into spine/src/prerank.rs with the decisive-spread constants it shares (RANK_CANDIDATES, RANK_BODY_DILATE), rank_windows and its tests; it needs crop::CropCand and crop_gray, so the seam has to carry those.",
   },
   {
     path: "src-tauri/src/lib.rs",
-    // Refreshed 2026-11-28; command wiring grew with the release work.
     baseline: 1888,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",

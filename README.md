@@ -80,9 +80,8 @@ source scripts/android-env.sh
 npm run tauri android build -- --apk --target aarch64 --ci
 ```
 
-CI runs the fast gate (`./scripts/check.sh`): type check, web build, Rust
-format/clippy/tests, the smoke/spine/reader Playwright specs and the Android
-patch check. The full suite and APK build are opt-in (`./scripts/check.sh full`,
+CI runs the fast gate (`./scripts/check.sh`); `./scripts/check.sh --help` lists
+its stages. The full suite and APK build are opt-in (`./scripts/check.sh full`,
 `./scripts/check.sh android`); the manual Android workflow builds an unsigned
 debug APK when no release keystore is configured.
 
@@ -93,8 +92,11 @@ debug APK when no release keystore is configured.
 - **Headless Rust core** (`core/`) holds SQLite, scanning, metadata, covers,
   backup, downloads, diagnostics and update verification. It is testable without
   Tauri.
-- **One platform seam.** `src/platform.ts` is the only native boundary and is
-  mocked for Playwright.
+- **Spine engine** (`spine/`) renders shelf spine art on device and depends on
+  neither the core nor the shell; see [`spine/README.md`](spine/README.md).
+- **One platform seam.** `src/platform/` is the only native boundary: `types.ts`
+  owns the wire contract, `tauri.ts` the real adapter and `mock/` the browser
+  mock that Playwright and Vite dev run against.
 - **Readers.** [foliate-js](src/vendor/foliate/) for EPUB, PDF.js for PDF.
 - **Storage.** Books stay in the user-granted folder through the Android Storage
   Access Framework; BLAKE3 hashes identify them across rescans.

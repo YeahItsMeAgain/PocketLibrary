@@ -1,0 +1,12 @@
+{
+  "generated": "2026-11-28T18:00:00Z",
+  "check_window": 300,
+  "monitors": [
+    {
+      "service": "libgen",
+      "nodes": [
+        { "address": "https://libgen.bz", "state": "UP" }
+      ]
+    }
+  ]
+}

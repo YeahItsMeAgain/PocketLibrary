@@ -24,7 +24,7 @@ pub mod updates;
 
 pub use acquisition::{
     CoverCache, CoverSize, LibgenProvider, LibgenResult, MirrorHealth, MirrorLink, PAGE_SIZE,
-    ResultCover, SearchPage, SearchQuery,
+    ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceState, SourceStatus,
 };
 pub use api::Api;
 pub use backup::{

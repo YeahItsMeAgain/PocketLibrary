@@ -5,6 +5,7 @@
  */
 
 import { clamp, luminance } from "./geometry";
+import type { TitlePlan, TypeMeasure } from "./layout";
 
 export const SERIF = '"Iowan Old Style", Palatino, "Book Antiqua", Georgia, serif';
 export const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -226,19 +227,12 @@ export function metrics(
   };
 }
 
-function bestSplit(text: string): { lines: [string, string]; score: number } | null {
-  const words = String(text).split(/\s+/).filter(Boolean);
-  if (words.length < 2) return null;
-  let best: { lines: [string, string]; score: number } | null = null;
-  for (let index = 1; index < words.length; index += 1) {
-    const first = words.slice(0, index).join(" ");
-    const second = words.slice(index).join(" ");
-    const a = metrics(first, SERIF, 400, 0);
-    const b = metrics(second, SERIF, 400, 0);
-    const score = Math.max(a.adv, b.adv) + Math.abs(a.adv - b.adv) * 0.15;
-    if (!best || score < best.score) best = { lines: [first, second], score };
-  }
-  return best;
+/**
+ * The canvas face's `TypeMeasure` adapter. The policy asks only for the run
+ * length in em at zero tracking; the canvas's own font metrics supply it.
+ */
+export function canvasMeasure(family: string, weight: number): TypeMeasure {
+  return { advance: (text) => metrics(text, family, weight, 0).adv };
 }
 
 interface VerticalFit {
@@ -250,6 +244,36 @@ interface VerticalFit {
   length: number;
   /** The run's thickness across the spine. */
   thickness: number;
+  /** Per-line letter tracking in em, when the plan tracks each column. */
+  tracks?: number[];
+}
+
+/** Turn a shared title plan into a canvas vertical run. */
+export function planToVertical(
+  plan: TitlePlan,
+  title: string,
+  family: string,
+  weight: number,
+): VerticalFit {
+  const lines = plan.columns?.map((column) => column.text.replace(/\s+$/, "")) ?? [
+    title,
+  ];
+  const tracks =
+    plan.columns?.map((column) => column.tracking) ?? [plan.tracking];
+  const measured = lines.map((line, index) =>
+    metrics(line, family, weight, tracks[index]),
+  );
+  const ink = Math.max(...measured.map((entry) => entry.ink));
+  const lineGap = 1.08;
+  return {
+    fs: plan.size,
+    lines,
+    stacked: lines.length > 1,
+    limiting: 1,
+    length: Math.max(...measured.map((entry) => entry.adv)) * plan.size,
+    thickness: (lines.length > 1 ? 2 * lineGap : 1) * ink * plan.size,
+    tracks,
+  };
 }
 
 export function fitVertical(
@@ -262,57 +286,25 @@ export function fitVertical(
     length: number;
     maxSize: number;
     minSize: number;
-    stack?: boolean;
   },
 ): VerticalFit {
   const one = metrics(text, options.family, options.weight, options.track);
   const byThickness = (options.thick * 0.965) / Math.max(0.05, one.ink);
   const byLength = (options.length * 0.968) / Math.max(0.05, one.adv);
   let fs = Math.min(options.maxSize, byThickness, byLength);
-  let lines = [text];
-  let stacked = false;
-  if (fs < Math.max(6.2, options.minSize + 2) && options.stack !== false) {
-    const split = bestSplit(text);
-    if (split) {
-      const measured = split.lines.map((line) =>
-        metrics(line, options.family, options.weight, options.track),
-      );
-      const adv = Math.max(...measured.map((entry) => entry.adv));
-      const ink = Math.max(...measured.map((entry) => entry.ink));
-      const next = Math.min(
-        options.maxSize,
-        (options.thick * 0.965) / (2 * 1.08 * ink),
-        (options.length * 0.968) / adv,
-      );
-      if (next > fs * 1.06) {
-        fs = next;
-        lines = split.lines;
-        stacked = true;
-      }
-    }
-  }
   fs = Math.max(options.minSize, Math.floor(fs * 40) / 40);
-  let measured = lines.map((line) =>
-    metrics(line, options.family, options.weight, options.track),
-  );
-  let adv = Math.max(...measured.map((entry) => entry.adv)) * fs;
+  let adv = one.adv * fs;
   // The floor is a legibility goal, not a licence to clip: if a single long
   // word still overflows at the minimum, shrink it until the run fits.
   for (let attempt = 0; attempt < 24 && adv > options.length * 0.999; attempt += 1) {
     fs *= 0.96;
-    measured = lines.map((line) =>
-      metrics(line, options.family, options.weight, options.track),
-    );
-    adv = Math.max(...measured.map((entry) => entry.adv)) * fs;
+    adv = one.adv * fs;
   }
-  const thickNeed =
-    (stacked ? 2 * 1.08 : 1) *
-    Math.max(...measured.map((entry) => entry.ink)) *
-    fs;
+  const thickNeed = one.ink * fs;
   return {
     fs,
-    lines,
-    stacked,
+    lines: [text],
+    stacked: false,
     limiting: Math.max(adv / options.length, thickNeed / options.thick),
     length: adv,
     thickness: thickNeed,
@@ -345,15 +337,12 @@ export function drawVertical(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `${options.weight} ${fit.fs}px ${options.family}`;
-  setTracking(ctx, `${(options.track * fit.fs).toFixed(2)}px`);
   const lineHeight = fit.fs * lineGap;
-  fit.lines.forEach((line, index) =>
-    ctx.fillText(
-      line,
-      0,
-      (index - (fit.lines.length - 1) / 2) * lineHeight,
-    ),
-  );
+  fit.lines.forEach((line, index) => {
+    const track = fit.tracks?.[index] ?? options.track;
+    setTracking(ctx, `${(track * fit.fs).toFixed(2)}px`);
+    ctx.fillText(line, 0, (index - (fit.lines.length - 1) / 2) * lineHeight);
+  });
   ctx.restore();
 }
 
@@ -389,13 +378,11 @@ export function drawVerticalRun(
   ctx.direction = options.direction;
   ctx.fillStyle = color;
   ctx.font = `${options.weight} ${fit.fs}px ${options.family}`;
-  setTracking(ctx, `${(options.track * fit.fs).toFixed(2)}px`);
   ctx.textAlign = rtl ? "right" : "left";
   ctx.textBaseline = "middle";
   fit.lines.forEach((line, index) => {
-    const length =
-      metrics(line, options.family, options.weight, options.track).adv *
-      fit.fs;
+    const track = fit.tracks?.[index] ?? options.track;
+    const length = metrics(line, options.family, options.weight, track).adv * fit.fs;
     // vertical-rl stacks lines right-to-left, so the first line is the right
     // column for both LTR and RTL. Direction changes the inline run, not the
     // column order.
@@ -403,6 +390,7 @@ export function drawVerticalRun(
     ctx.save();
     ctx.translate(cx - offset, centerY - length / 2);
     ctx.rotate(rtl ? -Math.PI / 2 : Math.PI / 2);
+    setTracking(ctx, `${(track * fit.fs).toFixed(2)}px`);
     if (options.halo) {
       ctx.save();
       ctx.lineJoin = "round";
@@ -424,56 +412,6 @@ interface HorizontalFit {
   family: string;
   weight: number;
   track: number;
-}
-
-export function fitHorizontal(
-  text: string,
-  options: {
-    width: number;
-    maxSize: number;
-    minSize: number;
-    maxLines?: number;
-    family: string;
-    weight: number;
-    track?: number;
-    /** Split to two lines when the one-line fit lands below this size. */
-    splitBelow?: number;
-    /** Split a multi-word run even when the one-line fit already succeeds. */
-    forceSplit?: boolean;
-  },
-): HorizontalFit {
-  const track = options.track ?? 0.01;
-  const one = metrics(text, options.family, options.weight, track);
-  let fs = Math.min(
-    options.maxSize,
-    (options.width * 0.96) / Math.max(0.05, one.adv),
-  );
-  let lines = [text];
-  if (
-    (options.forceSplit || fs < (options.splitBelow ?? 13)) &&
-    (options.maxLines ?? 2) > 1
-  ) {
-    const split = bestSplit(text);
-    if (split) {
-      const measured = split.lines.map((line) =>
-        metrics(line, options.family, options.weight, track),
-      );
-      const adv = Math.max(...measured.map((entry) => entry.adv));
-      const next = Math.min(options.maxSize, (options.width * 0.96) / adv);
-      if (options.forceSplit || next > fs * 1.05) {
-        fs = next;
-        lines = split.lines;
-      }
-    }
-  }
-  fs = Math.max(options.minSize, Math.round(fs * 10) / 10);
-  return {
-    fs,
-    lines,
-    family: options.family,
-    weight: options.weight,
-    track,
-  };
 }
 
 export function drawHorizontal(

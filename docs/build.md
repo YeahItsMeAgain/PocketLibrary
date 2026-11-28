@@ -360,9 +360,16 @@ Do not commit them.
 ## 8. Per-merge checks
 
 ```bash
-cargo test --manifest-path core/Cargo.toml   # headless catalog tests
-npm run build              # tsc && vite build
-npm run test:e2e           # Playwright smoke
+./scripts/check.sh            # fast gate; --help lists the stages
+```
+
+The full Playwright suite and the Android cross-check are
+`./scripts/check.sh full`; the APK build is `./scripts/check.sh android`. Keep
+this list in the script, not here: a hand-written copy drifts from it.
+
+When you need the Android-target clippy or a signed APK on its own:
+
+```bash
 source scripts/android-env.sh
 cargo clippy --release --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
 ./scripts/android-build.sh # patches + assets + signed arm64 APK + checks

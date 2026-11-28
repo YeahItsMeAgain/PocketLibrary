@@ -38,35 +38,6 @@ export interface PdfPageSize {
   height: number;
 }
 
-export type PdfLocator = {
-  v: 1;
-  page: number;
-  progress?: number;
-  quote?: string;
-};
-
-export function parsePdfLocator(raw: string | null | undefined): PdfLocator | null {
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as Partial<PdfLocator>;
-    if (value && value.v === 1 && typeof value.page === "number") {
-      const page = Math.floor(value.page);
-      if (page >= 1) {
-        return {
-          v: 1,
-          page,
-          progress:
-            typeof value.progress === "number" ? value.progress : undefined,
-          quote: typeof value.quote === "string" ? value.quote : undefined,
-        };
-      }
-    }
-  } catch {
-    // A locator from another engine is ignored; the PDF opens at page one.
-  }
-  return null;
-}
-
 export interface OpenedPdf {
   doc: PDFDocumentProxy;
   /** Tear down the worker and every page canvas held by PDF.js. */

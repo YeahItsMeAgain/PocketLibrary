@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::acquisition::{
-    CoverCache, CoverSize, LibgenProvider, ResultCover, SearchPage, SearchQuery,
+    CoverCache, CoverSize, LibgenProvider, ResultCover, SearchPage, SearchQuery, SourceStatus,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
@@ -36,7 +36,16 @@ impl Api {
     /// Open (creating if needed) the catalog database at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, LibgenProvider::new()?, None)
+        let cache = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .join("source-discovery.json");
+        Self::build(
+            path,
+            LibgenProvider::new()?.with_discovery_cache(cache),
+            None,
+        )
     }
 
     /// Open with an explicit search provider. Integration tests use this to
@@ -232,6 +241,17 @@ impl Api {
             .search(&query)
             .await
             .map_err(ApiError::from)
+    }
+
+    /// The cached domain-discovery view. Read-only and never waits on network.
+    pub fn source_status(&self) -> SourceStatus {
+        self.acquisition.source_status()
+    }
+
+    /// Refresh discovery now, whether or not the cached snapshot is fresh.
+    /// A failure is reported in `lastError`, not as an error.
+    pub async fn refresh_sources(&self) -> SourceStatus {
+        self.acquisition.refresh_sources().await
     }
 
     /// The jacket preview for one search result, as a data URL.
