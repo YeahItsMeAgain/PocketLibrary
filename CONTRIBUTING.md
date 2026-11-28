@@ -59,8 +59,9 @@ Build and sign a release APK locally with the commands in
 - TypeScript is strict and `noUnusedLocals`/`noUnusedParameters` are on. Run
   `npx tsc --noEmit` before pushing.
 - Follow the existing structure and naming. The UI talks to the native side only
-  through the typed adapter in `src/platform/`; do not call Tauri commands
-  directly from components.
+  through the typed adapter in `src/platform/`; a direct `@tauri-apps` import
+  elsewhere fails `npm run check:guards`, because it works on device and breaks
+  the browser mock.
 - Keep the Rust core free of Tauri dependencies so it stays testable on a
   headless host. Run `cargo fmt` and keep `cargo clippy` clean.
 - Keep modules within the size budgets checked by
@@ -89,6 +90,7 @@ Build and sign a release APK locally with the commands in
 
 - Use Conventional Commit-style subjects, matching the history:
   `feat(reader): ...`, `fix(ui): ...`, `docs: ...`, `test: ...`, `chore: ...`.
+  `npm run check:pr <base>` checks them for a pull request.
 - Keep commits focused and the tree green (build, type check, Rust tests, e2e).
 - In a pull request, describe the problem, the approach, and how you verified it.
   Note any device-only checks that still need a real phone.
@@ -99,8 +101,9 @@ Build and sign a release APK locally with the commands in
 Never commit signing keys, `keystore.properties`, passwords, tokens or `.env`
 files. Keystores belong outside the repo (the documented path is
 `$HOME/.android-keys/`); `.gitignore` already excludes common key and secret
-formats. If you suspect a secret was committed, say so in the issue rather than
-rewriting history silently.
+formats, and `npm run check:guards` scans tracked files for key blocks, token
+shapes and those file names. If you suspect a secret was committed, say so in
+the issue rather than rewriting history silently.
 
 ## Device testing
 

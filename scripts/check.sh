@@ -20,6 +20,9 @@ case "$MODE" in
   fast | full | android) ;;
   -h | --help | help)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+    printf '\nStages, in the order the script declares them:\n'
+    grep -E '^[[:space:]]*run_stage "' "$0" | grep -v 'grep -' \
+      | sed 's/^[[:space:]]*run_stage "/  - /; s/".*$//'
     exit 0
     ;;
   *)
@@ -101,6 +104,7 @@ web_group() {
   run_stage "Docs" node scripts/check-docs.mjs
   run_stage "Contract" node scripts/check-contract.mjs
   run_stage "Structure" node scripts/check-structure.mjs
+  run_stage "Guards" node scripts/check-guards.mjs
   run_stage "Web build" npm run build
   run_stage "Playwright (fast)" playwright_fast
   run_stage "Android patch check" "$ROOT/scripts/android-patch.sh" check
