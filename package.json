@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "test:unit": "node --test tests/unit/*.test.ts",
     "check": "./scripts/check.sh",
     "check:full": "./scripts/check.sh full",
     "check:android": "./scripts/check.sh android",

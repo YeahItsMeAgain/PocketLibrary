@@ -4,6 +4,7 @@
  * behaviour is the app's behaviour in tests. Fixtures live in ./fixtures.
  */
 import { SPINE_BUNDLE_ID } from "../../spineSpec";
+import { FINISHED_PROGRESS } from "../../reader/session";
 import { errorText, shareOrSaveDiagnostics, traced } from "../shared";
 import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
@@ -1507,7 +1508,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       const nextStatus: ReadingStatus =
         current?.statusSource === "manual"
           ? current.status
-          : clamped >= 0.98 || current?.status === "finished"
+          : clamped >= FINISHED_PROGRESS || current?.status === "finished"
             ? "finished"
             : "reading";
       saveReading(bookId, {
