@@ -23,7 +23,10 @@ export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/spine  # spine/
 ```
 
 `scripts/check.sh` sets this itself (`POCKETLIBRARY_TARGET_DIR` overrides it).
-Android output stays in the checkout: the Gradle/Tauri build expects
+Cargo serialises concurrent builds on `<root>/<crate>/debug/.cargo-lock`, so two
+agents' builds queue rather than collide, and a shared cache is safe to
+reclaim with `./scripts/clean.sh --shared` (it holds that lock while
+deleting). Android output stays in the checkout: the Gradle/Tauri build expects
 `src-tauri/target` and `src-tauri/gen/android/app/build`. See
 [`docs/build.md`](../build.md#0-build-policy-release-only). Reading the main
 checkout is fine; writing to another agent's worktree is not.
@@ -99,6 +102,9 @@ A worker's report should name the worktree/branch, the files changed, the
 commands run and their results, any known failures, and the ports it used. That
 is enough for the integrator to finish without guessing.
 
-Before handoff (or after merging a branch), run `./scripts/clean.sh --worktrees`
-to drop debug output and retire merged worktrees whose branch is already in
-`master`. `--dry-run` prints the plan first; branches are kept.
+Before handoff (or after merging a branch), run `./scripts/clean.sh --all` to
+drop per-checkout debug output, the shared target's debug dirs and merged
+worktrees whose branch is already in `master`, and old temp APKs. `--dry-run`
+prints the plan first; branches are kept, release profiles are never touched,
+and a worktree with a running process, a dirty tree or an unmerged branch is
+reported and skipped.

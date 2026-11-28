@@ -20,9 +20,11 @@ provisioning, what the script patches, and how to verify the APK.
 
 Compile once, in release. There is no debug artifact worth keeping on this box:
 
-- **Android** — `./scripts/android-build.sh` (always release; `--debug` only when
-  you specifically need a debuggable APK). The release APK is 65-68 MB; the
-  debug APK is ~290 MB and its Rust `target/` is several GB larger.
+- **Android** — `./scripts/android-build.sh` builds a signed release APK when a
+  keystore is configured and falls back to a debug APK, with a notice, when
+  there is none (CI); pass `--debug` only when you specifically need a
+  debuggable APK. The release APK is 65-68 MB; the debug APK is ~286 MiB and its
+  Rust `target/` is several GB larger.
 - **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
   measure. `npm run dev` is for looking at the UI, not for producing artifacts.
 - **Rust host builds** — use one shared target root, not one `target/` per
@@ -36,10 +38,14 @@ Compile once, in release. There is no debug artifact worth keeping on this box:
   `scripts/check.sh` already does this (`POCKETLIBRARY_TARGET_DIR` overrides the
   root); the per-crate subdirectory keeps the core and spine groups parallel.
   Worktrees share the cache, so a new worktree compiles incrementally instead of
-  from zero. Two builds of the same crate in parallel serialize on the cargo
-  lock rather than duplicating gigabytes; alternating branches may recompile the
-  crate you are editing, but the dependency graph (most of the time and space)
-  is reused.
+  from zero. Two cargo runs for the same crate and profile take cargo's own
+  exclusive build lock (`<target>/debug/.cargo-lock`), so they queue instead of
+  writing at once — the second prints `Blocking waiting for file lock`.
+  Alternating branches recompile the crate you are editing (cargo fingerprints
+  the worktree's source paths) but reuse the dependency graph, which is most of
+  the time and space. The lock is also what makes removal safe: `scripts/clean.sh
+  --shared` holds it while deleting the debug dir. On a machine without the
+  shared root (CI), the script warns and falls back to per-checkout `target/`.
 
 **Tests stay in the dev profile on purpose.** `cargo test --release` disables
 `debug_assert!` and overflow checks, so a release-only test policy would hide
@@ -49,9 +55,12 @@ backtraces still name `file:line`, but target/debug loses most of its DWARF.
 Use `POCKETLIBRARY_TEST_RELEASE=1 ./scripts/check.sh` only when you want the
 optimised behaviour deliberately.
 
-Run `./scripts/clean.sh` before handing a worktree back. It prints what it frees
-(`--dry-run` to look first), never touches a release profile or `.scratch/`, and
-skips anything a running process holds.
+Run `./scripts/clean.sh --all` before handing a worktree back: it frees
+per-checkout debug output, the shared target's debug dirs, merged worktrees and
+old temp APKs, and prints what it frees (`--dry-run` looks first). It never
+touches a release profile, a release APK, `.scratch/` or the shared
+`target/release` / `aarch64-linux-android/release` trees, and it skips anything
+a running cargo build holds.
 
 | Component | Version / path |
 |---|---|

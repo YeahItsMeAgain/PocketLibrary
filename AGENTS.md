@@ -35,4 +35,4 @@ Release notes are written for the person using the app, not for developers: a pl
 
 Multiple agents need one worktree each and a file-ownership table; see [`docs/agents/parallel-work.md`](docs/agents/parallel-work.md).
 
-Builds are release-only and host Rust builds share `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target`; run `./scripts/clean.sh` before handing off. See [`docs/build.md`](docs/build.md#0-build-policy-release-only).
+Builds are release-only and host Rust builds share `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target` (`<root>/core`, `<root>/spine`); run `./scripts/clean.sh --all` before handing off. See [`docs/build.md`](docs/build.md#0-build-policy-release-only).

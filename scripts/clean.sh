@@ -4,14 +4,19 @@
 # Usage:
 #   ./scripts/clean.sh                 # debug build output in the main checkout
 #   ./scripts/clean.sh --dry-run       # print the plan and the total, delete nothing
+#   ./scripts/clean.sh --shared        # also the shared host cargo target's debug dirs
 #   ./scripts/clean.sh --worktrees     # also retire merged, clean, idle worktrees
 #   ./scripts/clean.sh --tmp           # also old APK copies / cargo caches in $TMPDIR
-#   ./scripts/clean.sh --all           # default + --worktrees + --tmp
+#   ./scripts/clean.sh --all           # default + --shared + --worktrees + --tmp
 #
 # What it removes:
 #   default      core/target/debug, spine/target/debug, src-tauri/target/debug,
 #                src-tauri/target/aarch64-linux-android/debug, test-results/,
 #                playwright-report/. Release profiles are never touched.
+#   --shared     <target root>/core/debug and <target root>/spine/debug, the
+#                cache every worktree builds into (docs/build.md section 0).
+#                Skipped while a cargo process holds the build lock, so a
+#                concurrent build is never removed under another agent.
 #   --worktrees  build output (target/, node_modules/, dist/, test-results/,
 #                Android app/build and .gradle) inside a linked worktree whose
 #                branch is merged into master and whose tree is clean, then the
@@ -24,7 +29,11 @@
 # Safety rules:
 #   - release build output, .scratch/, docs/, .git, tracked files and every
 #     release APK are never deleted;
+#   - only paths inside this checkout, a linked worktree, the shared target
+#     root or the temp root are deleted; anything else is refused;
 #   - a directory is skipped when a process holds it open or has its cwd in it;
+#   - the shared target's debug dirs are removed while holding cargo's own
+#     build lock, so a build cannot start in the directory being removed;
 #   - no --dry-run: everything is printed as it goes, with the bytes freed;
 #   - re-running is a no-op once the output is gone (idempotent).
 #
@@ -37,17 +46,21 @@ cd "$ROOT"
 DRY_RUN=0
 DO_WORKTREES=0
 DO_TMP=0
+DO_SHARED=0
 BASE_BRANCH="${POCKETLIBRARY_CLEAN_BASE:-master}"
 TMP_ROOT="${POCKETLIBRARY_TMP_CLEAN:-${TMPDIR:-/tmp}/opencode}"
 APK_AGE_DAYS="${POCKETLIBRARY_TMP_APK_AGE_DAYS:-7}"
 IDLE_HOURS="${POCKETLIBRARY_CLEAN_IDLE_HOURS:-6}"
+# Keep in sync with the default in scripts/check.sh.
+SHARED_TARGET_ROOT="${POCKETLIBRARY_TARGET_DIR:-/mnt/ssd2/Projects/cargo-target}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --worktrees) DO_WORKTREES=1 ;;
     --tmp) DO_TMP=1 ;;
-    --all) DO_WORKTREES=1; DO_TMP=1 ;;
+    --shared) DO_SHARED=1 ;;
+    --all) DO_WORKTREES=1; DO_TMP=1; DO_SHARED=1 ;;
     -h | --help)
       sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
       exit 0
@@ -77,24 +90,62 @@ bytes_of() {
   du -sb --apparent-size "$1" 2>/dev/null | cut -f1 || echo 0
 }
 
-# True when any process holds a file under $1 or has its cwd there.
-path_in_use() {
-  local path="$1" real d target
-  real="$(realpath -m "$path" 2>/dev/null || printf '%s' "$path")"
+# The only trees this script may delete from: this checkout, every linked
+# worktree, the shared host target root and the temp root.
+ALLOWED_ROOTS=("$ROOT" "$TMP_ROOT")
+while IFS= read -r wt; do
+  [[ -n "$wt" ]] && ALLOWED_ROOTS+=("$wt")
+done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+if [[ -n "$SHARED_TARGET_ROOT" ]] &&
+  [[ "$(realpath -m "$SHARED_TARGET_ROOT")" != "$(realpath -m "$ROOT")" &&
+    "$(realpath -m "$SHARED_TARGET_ROOT")" != "$(realpath -m "$ROOT")"/* ]]; then
+  ALLOWED_ROOTS+=("$SHARED_TARGET_ROOT")
+else
+  # Inside the checkout: the default scope already covers it.
+  SHARED_TARGET_ROOT=""
+fi
+
+# True when a process has its cwd at $1 or below it.
+cwd_in_use() {
+  local real d target
+  real="$(realpath -m "$1" 2>/dev/null || printf '%s' "$1")"
   for d in /proc/[0-9]*/cwd; do
     target="$(readlink -f "$d" 2>/dev/null || true)"
     [[ -n "$target" && ( "$target" == "$real" || "$target" == "$real"/* ) ]] && return 0
   done
+  return 1
+}
+
+# True when any process holds a file under $1 or has its cwd there.
+path_in_use() {
+  local real
+  real="$(realpath -m "$1" 2>/dev/null || printf '%s' "$1")"
+  cwd_in_use "$real" && return 0
   if command -v lsof >/dev/null 2>&1; then
     [[ -n "$(lsof +D "$real" 2>/dev/null | sed -n '2p')" ]] && return 0
   fi
   return 1
 }
 
-# Only delete paths we can name; refuse anything outside the checkout or $TMPDIR.
+path_allowed() {
+  local real root
+  real="$(realpath -m "$1" 2>/dev/null || printf '%s' "$1")"
+  for root in "${ALLOWED_ROOTS[@]}"; do
+    root="$(realpath -m "$root")"
+    [[ "$real" == "$root" || "$real" == "$root"/* ]] && return 0
+  done
+  return 1
+}
+
+# Only delete paths we can name and that live in an allowed tree.
 remove_path() {
   local path="$1" label="${2:-$1}" bytes
   [[ -e "$path" ]] || return 0
+  if ! path_allowed "$path"; then
+    printf '  refuse %-58s outside the checkout, worktrees and temp root\n' "$label"
+    SKIPPED+=("$label (refused: outside allowed roots)")
+    return 0
+  fi
   if path_in_use "$path"; then
     printf '  skip   %-58s in use by a running process\n' "$label"
     SKIPPED+=("$label (in use)")
@@ -124,6 +175,64 @@ for rel in \
   playwright-report; do
   [[ -d "$rel" && ! -L "$rel" ]] && remove_path "$ROOT/$rel" "$rel"
 done
+
+# ---- shared host cargo target ----------------------------------------------
+# Cargo serialises builds per profile dir with an flock on <dir>/.cargo-lock.
+# Hold that lock while deleting, so a build cannot start in the directory we
+# are removing, and skip when another build already holds it.
+remove_shared_debug() {
+  local dir="$1" label="$2" before after freed lockfd=""
+  [[ -d "$dir" && ! -L "$dir" ]] || return 0
+  if cwd_in_use "$dir"; then
+    printf '  skip   %-58s in use by a running process\n' "$label"
+    SKIPPED+=("$label (in use)")
+    return 0
+  fi
+  if command -v flock >/dev/null 2>&1; then
+    [[ -f "$dir/.cargo-lock" ]] || : >"$dir/.cargo-lock"
+    exec {lockfd}>"$dir/.cargo-lock"
+    if ! flock -n "$lockfd"; then
+      printf '  skip   %-58s cargo is building there (lock held)\n' "$label"
+      SKIPPED+=("$label (cargo lock held)")
+      exec {lockfd}>&-
+      return 0
+    fi
+  elif path_in_use "$dir"; then
+    printf '  skip   %-58s in use by a running process\n' "$label"
+    SKIPPED+=("$label (in use)")
+    return 0
+  fi
+
+  before="$(bytes_of "$dir")"
+  if (( DRY_RUN )); then
+    printf '  would  %-58s %s\n' "$label" "$(human "$before")"
+    TOTAL=$((TOTAL + before))
+  else
+    find "$dir" -mindepth 1 -maxdepth 1 \
+      ! -name '.cargo-lock' ! -name '.cargo-build-lock' \
+      -exec rm -rf -- {} + 2>/dev/null || true
+    after="$(bytes_of "$dir")"
+    freed=$((before - after))
+    printf '  freed  %-58s %s\n' "$label" "$(human "$freed")"
+    REMOVED+=("$label $(human "$freed")")
+    TOTAL=$((TOTAL + freed))
+  fi
+  [[ -n "$lockfd" ]] && exec {lockfd}>&-
+  return 0
+}
+
+if (( DO_SHARED )); then
+  if [[ -z "$SHARED_TARGET_ROOT" ]]; then
+    printf '\n== shared host cargo target: not configured outside the checkout\n'
+  elif [[ ! -d "$SHARED_TARGET_ROOT" ]]; then
+    printf '\n== shared host cargo target (%s): absent\n' "$SHARED_TARGET_ROOT"
+  else
+    printf '\n== shared host cargo target (%s)\n' "$SHARED_TARGET_ROOT"
+    for crate in core spine; do
+      remove_shared_debug "$SHARED_TARGET_ROOT/$crate/debug" "shared/$crate/debug"
+    done
+  fi
+fi
 
 # ---- worktrees -------------------------------------------------------------
 if (( DO_WORKTREES )); then
@@ -194,6 +303,7 @@ if (( DO_WORKTREES )); then
         done
 
         if (( DRY_RUN )); then
+          printf '  would  remove worktree %-36s after the output above, branch %s kept\n' "$name" "$branch"
           continue
         fi
         # Whatever is left is the checkout itself (tracked .scratch, prototype);
