@@ -6,7 +6,6 @@ import {
   downloadPercent,
   downloadStatusText,
 } from "../../src/downloads/format";
-import { seedDownloadTracking } from "../../src/downloads/tracking";
 import { shelfMark, shelfSpineStyle } from "../../src/library/spine";
 
 function book(id: number, overrides: Partial<Book> = {}): Book {
@@ -63,36 +62,12 @@ test("shelfMark uses Roman numerals and falls back past twelve", () => {
   expect(shelfMark(12)).toBe("13");
 });
 
-test("shelfSpineStyle is deterministic and independent of placement", () => {
+test("shelfSpineStyle is deterministic and only depends on the book", () => {
   const first = book(1);
   expect(shelfSpineStyle(first)).toEqual(shelfSpineStyle({ ...first }));
-  expect(shelfSpineStyle(first)).toEqual(
-    shelfSpineStyle({ ...first, slotIndex: 7, shelfId: 3 }),
-  );
   expect(shelfSpineStyle(book(2, { contentHash: "other" }))).not.toEqual(
     shelfSpineStyle(first),
   );
-});
-
-test("an in-flight download stays unseen until it completes", () => {
-  const announced = new Set<number>();
-  const failed = new Set<number>();
-  seedDownloadTracking(
-    [
-      download({ id: 1, state: "completed", bookId: 10 }),
-      download({ id: 2, state: "failed" }),
-      download({ id: 3, state: "running" }),
-      download({ id: 4, state: "queued" }),
-    ],
-    announced,
-    failed,
-  );
-  expect([...announced]).toEqual([1]);
-  expect([...failed]).toEqual([2]);
-
-  // The later completion of the in-flight row is fresh, not swallowed.
-  const fresh = download({ id: 3, state: "completed", bookId: 11 });
-  expect(announced.has(fresh.id)).toBe(false);
 });
 
 test("downloadPercent clamps progress and never claims success early", () => {

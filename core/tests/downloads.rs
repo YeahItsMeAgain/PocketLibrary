@@ -245,7 +245,6 @@ struct FakeSink {
     files: Mutex<HashMap<String, Vec<u8>>>,
     writes: AtomicUsize,
     write_delay_ms: AtomicUsize,
-    completed: Mutex<Vec<i64>>,
 }
 
 impl FakeSink {
@@ -273,10 +272,6 @@ impl FakeSink {
     fn writes(&self) -> usize {
         self.writes.load(Ordering::SeqCst)
     }
-
-    fn completed_ids(&self) -> Vec<i64> {
-        self.completed.lock().expect("completed").clone()
-    }
 }
 
 impl DownloadSink for FakeSink {
@@ -295,10 +290,6 @@ impl DownloadSink for FakeSink {
             .expect("files")
             .insert(name.to_owned(), bytes.to_vec());
         Ok(())
-    }
-
-    fn completed(&self, book_id: i64) {
-        self.completed.lock().expect("completed").push(book_id);
     }
 }
 
@@ -395,13 +386,8 @@ fn a_result_downloads_through_the_307_chain_and_lands_on_the_lowest_shelf() {
         download.filename.as_deref(),
         Some("Alice Feeney - Rock Paper Scissors (2021).epub")
     );
-    let book_id = download.book_id.expect("landed book id");
+    assert!(download.book_id.is_some());
     assert_eq!(download.bytes, EPUB.len() as u64);
-    assert_eq!(
-        sink.completed_ids(),
-        vec![book_id],
-        "a landing tells the shell exactly once, so it can queue the spine"
-    );
 
     let file = sink
         .file("Alice Feeney - Rock Paper Scissors (2021).epub")

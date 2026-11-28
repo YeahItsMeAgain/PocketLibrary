@@ -202,17 +202,6 @@ impl DownloadSink for AppDownloadSink {
             })
         }
     }
-
-    fn completed(&self, book_id: i64) {
-        let title = self
-            .app
-            .state::<Api>()
-            .book(book_id)
-            .map(|book| book.title)
-            .unwrap_or_default();
-        let queue = self.app.state::<spine_queue::SpineQueue>();
-        queue.enqueue(vec![(book_id, title)]);
-    }
 }
 
 /// Start the queue worker if it is not already running. The worker drains the
