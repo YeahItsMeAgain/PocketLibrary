@@ -161,7 +161,7 @@ impl LibgenProvider {
         for mirror in ordered {
             attempts += 1;
             match self.fetch_page(&mirror, query).await {
-                Ok(html) => match parse_search_page(&html, &mirror.base) {
+                Ok(html) => match parse_search_page(&html, &mirror.base, &candidates) {
                     ParseOutcome::Page(parsed) => {
                         self.record_success(&mirror)?;
                         let on_page_before_filters = parsed.results.len();

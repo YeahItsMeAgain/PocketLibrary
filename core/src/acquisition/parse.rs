@@ -7,7 +7,7 @@
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 
-use super::mirror::BOOTSTRAP_MIRRORS;
+use super::mirror::Mirror;
 use crate::error::{Error, Result};
 
 /// One mirror link attached to a search result.
@@ -337,8 +337,10 @@ fn looks_empty(body: &str) -> bool {
 }
 
 /// Parse a search response. `base` is used to make relative mirror links
-/// absolute and to label the source host.
-pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
+/// absolute and to label the source host. `active_mirrors` is the compiled
+/// list plus any discovered hosts, in the order the acquisition layer tries
+/// them; only a host in that list may be expanded into per-mirror links.
+pub(crate) fn parse_search_page(body: &str, base: &str, active_mirrors: &[Mirror]) -> ParseOutcome {
     if challenge_markers(body) {
         return ParseOutcome::Challenge;
     }
@@ -447,7 +449,7 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
         let Some(md5) = md5 else {
             continue;
         };
-        expand_libgen_mirrors(&mut links, base, &md5);
+        expand_libgen_mirrors(&mut links, base, &md5, active_mirrors);
         // Prefer the mirror's own cover reference; fall back to the badge path
         // when the cover cell is empty (the row may still have a jacket whose
         // record simply was not rendered with one).
@@ -494,25 +496,42 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
 }
 
 /// A live LG+ result only prints the ads link for the host that answered. The
-/// md5 is portable, so expand it to every compiled mirror in failover order and
+/// md5 is portable, so expand it to every active mirror in failover order and
 /// let the download queue retry the file on each one.
-fn expand_libgen_mirrors(links: &mut Vec<MirrorLink>, base: &str, md5: &str) {
-    if !BOOTSTRAP_MIRRORS
+///
+/// Only a host in `active_mirrors` may be expanded: an unrecognised host keeps
+/// the single link the page printed rather than inventing candidates. The list
+/// is compiled bootstrap first, then discovered hosts, and is deduped by
+/// [`host_label`] so an alias of a compiled host never adds a second link.
+fn expand_libgen_mirrors(
+    links: &mut Vec<MirrorLink>,
+    base: &str,
+    md5: &str,
+    active_mirrors: &[Mirror],
+) {
+    let answering = host_label(base);
+    if !active_mirrors
         .iter()
-        .any(|mirror| host_label(mirror) == host_label(base))
+        .any(|mirror| host_label(&mirror.base).eq_ignore_ascii_case(&answering))
     {
         return;
     }
-    let mut ordered = Vec::with_capacity(BOOTSTRAP_MIRRORS.len());
-    for mirror in BOOTSTRAP_MIRRORS {
-        let label = host_label(mirror);
+    let mut ordered: Vec<MirrorLink> = Vec::with_capacity(active_mirrors.len());
+    for mirror in active_mirrors {
+        let label = host_label(&mirror.base);
+        if ordered
+            .iter()
+            .any(|link| link.label.eq_ignore_ascii_case(&label))
+        {
+            continue;
+        }
         let link = links
             .iter()
-            .find(|link| host_label(&link.url) == label)
+            .find(|link| host_label(&link.url).eq_ignore_ascii_case(&label))
             .cloned()
             .unwrap_or_else(|| MirrorLink {
                 label: label.clone(),
-                url: format!("{}/ads.php?md5={md5}", mirror.trim_end_matches('/')),
+                url: format!("{}/ads.php?md5={md5}", mirror.base.trim_end_matches('/')),
             });
         ordered.push(link);
     }
@@ -688,7 +707,15 @@ fn host_label(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::mirror::BOOTSTRAP_MIRRORS;
     use super::*;
+
+    fn compiled_mirrors() -> Vec<Mirror> {
+        BOOTSTRAP_MIRRORS
+            .iter()
+            .map(|base| Mirror::new(*base))
+            .collect()
+    }
 
     #[test]
     fn encodes_spaces_and_brackets() {
@@ -776,7 +803,7 @@ mod tests {
     #[test]
     fn counts_rows_dropped_for_unsupported_formats() {
         let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
-        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li", &[]) else {
             panic!("expected a search page");
         };
         assert_eq!(page.rows_returned, 25);
@@ -794,7 +821,7 @@ mod tests {
     #[test]
     fn a_covers_on_page_keeps_every_column_aligned() {
         let body = include_str!("../../tests/fixtures/libgen-cover-column.html");
-        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li", &[]) else {
             panic!("expected a search page");
         };
         assert_eq!(
@@ -833,7 +860,7 @@ mod tests {
     #[test]
     fn derives_a_cover_url_from_the_topic_badge() {
         let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
-        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li", &[]) else {
             panic!("expected a search page");
         };
         let flatiron = page
@@ -879,7 +906,7 @@ mod tests {
             article = "1".repeat(32),
             russian = "2".repeat(32),
         );
-        let ParseOutcome::Page(page) = parse_search_page(&body, "https://libgen.bz") else {
+        let ParseOutcome::Page(page) = parse_search_page(&body, "https://libgen.bz", &[]) else {
             panic!("expected a search page");
         };
         assert_eq!(page.results.len(), 3);
@@ -892,9 +919,11 @@ mod tests {
     }
 
     #[test]
-    fn a_live_result_expands_to_every_compiled_download_mirror() {
+    fn a_search_from_a_compiled_host_expands_across_the_compiled_order() {
         let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
-        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+        let ParseOutcome::Page(page) =
+            parse_search_page(body, "https://libgen.li", &compiled_mirrors())
+        else {
             panic!("expected a search page");
         };
         let result = page
@@ -923,5 +952,106 @@ mod tests {
                 .url
                 .contains("ads.php?md5=a1423442916f2f3def9517a3bf4dee48")
         }));
+    }
+
+    #[test]
+    fn a_search_from_a_discovered_only_host_expands_across_compiled_then_discovered() {
+        let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
+        let mut mirrors = compiled_mirrors();
+        mirrors.push(Mirror::new("https://libgen.example"));
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.example", &mirrors)
+        else {
+            panic!("expected a search page");
+        };
+        let result = page
+            .results
+            .iter()
+            .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+            .expect("the Flatiron EPUB");
+        let hosts: Vec<&str> = result
+            .mirrors
+            .iter()
+            .map(|mirror| mirror.label.as_str())
+            .collect();
+        assert_eq!(
+            hosts,
+            vec![
+                "libgen.li",
+                "libgen.bz",
+                "libgen.vg",
+                "libgen.la",
+                "libgen.gl",
+                "libgen.example"
+            ],
+            "the compiled fallback order comes first, the discovered host after it"
+        );
+        let discovered = result
+            .mirrors
+            .iter()
+            .find(|mirror| mirror.label == "libgen.example")
+            .expect("the answering discovered host keeps its link");
+        assert_eq!(
+            discovered.url,
+            "https://libgen.example/ads.php?md5=a1423442916f2f3def9517a3bf4dee48"
+        );
+    }
+
+    #[test]
+    fn an_unknown_host_never_invents_links() {
+        let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
+        let ParseOutcome::Page(page) =
+            parse_search_page(body, "https://libgen.mystery", &compiled_mirrors())
+        else {
+            panic!("expected a search page");
+        };
+        let result = page
+            .results
+            .iter()
+            .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+            .expect("the Flatiron EPUB");
+        assert_eq!(
+            result.mirrors.len(),
+            1,
+            "a host outside the active list must not be expanded"
+        );
+        assert_eq!(result.mirrors[0].label, "libgen.mystery");
+        assert_eq!(
+            result.mirrors[0].url,
+            "https://libgen.mystery/ads.php?md5=a1423442916f2f3def9517a3bf4dee48"
+        );
+    }
+
+    #[test]
+    fn a_discovered_host_that_duplicates_a_compiled_one_adds_no_second_link() {
+        let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
+        let mut mirrors = compiled_mirrors();
+        // Both are the same host_label as the compiled libgen.li.
+        mirrors.push(Mirror::new("https://libgen.li/"));
+        mirrors.push(Mirror::new("https://www.libgen.li"));
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li", &mirrors)
+        else {
+            panic!("expected a search page");
+        };
+        let result = page
+            .results
+            .iter()
+            .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+            .expect("the Flatiron EPUB");
+        let hosts: Vec<&str> = result
+            .mirrors
+            .iter()
+            .map(|mirror| mirror.label.as_str())
+            .collect();
+        assert_eq!(
+            hosts,
+            vec![
+                "libgen.li",
+                "libgen.bz",
+                "libgen.vg",
+                "libgen.la",
+                "libgen.gl"
+            ],
+            "a discovered alias must not add a second link for the same host"
+        );
     }
 }

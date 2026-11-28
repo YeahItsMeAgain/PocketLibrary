@@ -175,6 +175,40 @@ fn parses_the_live_fixture_and_extracts_every_field() {
 }
 
 #[test]
+fn a_search_from_a_non_bootstrap_mirror_expands_to_every_active_mirror() {
+    // `with_mirrors` stands in for the compiled-plus-discovered active list, so
+    // a host that is not in BOOTSTRAP_MIRRORS must still expand: that is the
+    // discovered-only case (a live Libgen domain the build never heard of).
+    let answering = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let spare = FakeServer::start(vec![]);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider(vec![&answering, &spare]).search(&rock_paper_scissors()))
+        .expect("search");
+
+    let flatiron = page
+        .results
+        .iter()
+        .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+        .expect("the Flatiron EPUB");
+    let labels: Vec<&str> = flatiron
+        .mirrors
+        .iter()
+        .map(|mirror| mirror.label.as_str())
+        .collect();
+    assert_eq!(labels, vec![answering.host.as_str(), spare.host.as_str()]);
+    assert!(flatiron.mirrors.iter().all(|mirror| {
+        mirror
+            .url
+            .contains("ads.php?md5=a1423442916f2f3def9517a3bf4dee48")
+    }));
+    assert!(
+        spare.requests().is_empty(),
+        "only the answering host was tried"
+    );
+}
+
+#[test]
 fn a_cover_preview_is_fetched_with_a_referer_cached_and_shaped_as_a_data_url() {
     let image = jpeg(324, 500);
     let server = FakeServer::start(vec![
