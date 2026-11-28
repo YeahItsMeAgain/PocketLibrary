@@ -13,7 +13,7 @@ test("fresh install opens on folder onboarding", async ({ page }) => {
   const appInfo = page.getByTestId("app-info");
   await expect(appInfo).toContainText("PocketLibrary");
   await expect(appInfo).toContainText("v0.1.20");
-  await expect(appInfo).toContainText("schema 7");
+  await expect(appInfo).toContainText("schema 8");
 });
 
 test("the brass drawer navigates between Library, Search and Settings", async ({

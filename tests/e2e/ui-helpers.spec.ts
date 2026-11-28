@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 import type { Book, Download } from "../../src/platform";
-import { downloadPercent, downloadStatusText } from "../../src/downloads/format";
+import {
+  downloadIsIndeterminate,
+  downloadPercent,
+  downloadStatusText,
+} from "../../src/downloads/format";
 import { shelfMark, shelfSpineStyle } from "../../src/library/spine";
 
 function book(id: number, overrides: Partial<Book> = {}): Book {
@@ -39,6 +43,7 @@ function download(overrides: Partial<Download> = {}): Download {
     mirrorUrls: [],
     state: "queued",
     mirror: null,
+    phase: null,
     bytes: 0,
     totalBytes: null,
     error: null,
@@ -65,18 +70,58 @@ test("shelfSpineStyle is deterministic and only depends on the book", () => {
   );
 });
 
-test("downloadPercent clamps progress and completes at 100", () => {
+test("downloadPercent clamps progress and never claims success early", () => {
   expect(downloadPercent(download({ state: "completed" }))).toBe(100);
   expect(downloadPercent(download({ state: "running", bytes: 50, totalBytes: 200 }))).toBe(25);
-  expect(downloadPercent(download({ state: "running", bytes: 300, totalBytes: 200 }))).toBe(100);
+  expect(
+    downloadPercent(download({ state: "running", bytes: 300, totalBytes: 200 })),
+  ).toBe(99);
   expect(downloadPercent(download({ state: "running", bytes: 1, totalBytes: null }))).toBe(0);
+  expect(
+    downloadIsIndeterminate(
+      download({ state: "running", bytes: 1, totalBytes: null }),
+    ),
+  ).toBe(true);
+  expect(
+    downloadIsIndeterminate(
+      download({ state: "running", bytes: 1, totalBytes: 4 }),
+    ),
+  ).toBe(false);
 });
 
-test("downloadStatusText names each state without inventing success", () => {
+test("downloadStatusText names each state and phase without inventing success", () => {
   expect(downloadStatusText(download({ state: "queued" }))).toBe("Queued");
   expect(downloadStatusText(download({ state: "running", bytes: 1, totalBytes: 4 }))).toBe(
-    "Downloading 25%",
+    "Downloading 1 B of 4 B",
   );
+  expect(
+    downloadStatusText(
+      download({ state: "running", bytes: 1024, totalBytes: null }),
+    ),
+  ).toBe("Downloading 1.0 KB");
+  expect(
+    downloadStatusText(
+      download({ state: "running", bytes: 1, totalBytes: 4, phase: "resolving" }),
+    ),
+  ).toBe("Finding a mirror");
+  expect(
+    downloadStatusText(
+      download({ state: "running", bytes: 1, totalBytes: 4, phase: "connecting" }),
+    ),
+  ).toBe("Connecting");
+  expect(
+    downloadStatusText(
+      download({ state: "running", bytes: 4, totalBytes: 4, phase: "verifying" }),
+    ),
+  ).toBe("Checking the file");
+  expect(
+    downloadStatusText(
+      download({ state: "running", bytes: 4, totalBytes: 4, phase: "landing" }),
+    ),
+  ).toBe("Adding to your library");
+  expect(
+    downloadStatusText(download({ state: "completed" }), { preparing: true }),
+  ).toBe("Preparing the spine");
   expect(downloadStatusText(download({ state: "completed" }))).toBe(
     "Added to library",
   );
@@ -87,4 +132,11 @@ test("downloadStatusText names each state without inventing success", () => {
     "Truncated",
   );
   expect(downloadStatusText(download({ state: "cancelled" }))).toBe("Cancelled");
+});
+
+test("a running download with no total never reads as 0%", () => {
+  const running = download({ state: "running", bytes: 12_400, totalBytes: null });
+  const text = downloadStatusText(running);
+  expect(text).not.toContain("0%");
+  expect(text).toBe("Downloading 12.1 KB");
 });

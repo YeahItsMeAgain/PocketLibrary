@@ -1,8 +1,12 @@
 import type { Download, LibgenResult } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { useLayerExit } from "../navigation";
+import { useSpineActivity } from "../library/spineActivity";
 import { DownloadProgress } from "../downloads/DownloadQueue";
-import { downloadStatusText } from "../downloads/format";
+import {
+  downloadShowsProgress,
+  downloadStatusText,
+} from "../downloads/format";
 import { supportedBookFormat } from "./query";
 
 export function ResultDetail({
@@ -23,6 +27,14 @@ export function ResultDetail({
   const active =
     download?.state === "queued" || download?.state === "running";
   const supported = supportedBookFormat(result.extension) !== null;
+  const { jobs } = useSpineActivity();
+  const spineJob =
+    download?.bookId === null || download?.bookId === undefined
+      ? null
+      : jobs[download.bookId];
+  const preparing =
+    download?.state === "completed" &&
+    (spineJob?.state === "waiting" || spineJob?.state === "working");
   const close = useLayerExit(true, onClose);
   return (
     <div className="search-sheet-backdrop" onClick={close}>
@@ -117,8 +129,8 @@ export function ResultDetail({
             className={`result-download-state is-${download.state}`}
             data-testid="result-download-state"
           >
-            <p>{downloadStatusText(download)}</p>
-            {download.state === "running" || download.state === "queued" ? (
+            <p>{downloadStatusText(download, { preparing })}</p>
+            {download.state === "running" && downloadShowsProgress(download) ? (
               <DownloadProgress download={download} />
             ) : null}
             {download.errorCode === "duplicate" ? (

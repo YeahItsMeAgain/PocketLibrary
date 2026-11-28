@@ -68,7 +68,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.1.20",
-  schemaVersion: 7,
+  schemaVersion: 8,
 };
 
 const MOCK_COVER =
@@ -285,6 +285,10 @@ export interface MockConfig {
   searchMode?: "ok" | "offline" | "allFailed" | "formatChanged" | "empty";
   /** Milliseconds between mock download progress ticks. */
   downloadStepMs?: number;
+  /** Hold each synthetic phase (resolving, connecting, verifying, landing) for this long. */
+  downloadPhaseMs?: number;
+  /** Leave totalBytes unknown while bytes stream, to exercise the indeterminate bar. */
+  downloadUnknownTotal?: boolean;
   /** Make the next mock download fail so the retry affordance is visible. */
   downloadFail?: boolean;
   /** Show the transient failover note while a mock download runs. */
@@ -844,7 +848,6 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   let nextDownloadId = 1;
   const downloadTimers = new Map<number, number>();
   const downloadFailedOnce = new Set<number>();
-  const downloadStepMs = config.downloadStepMs ?? 45;
   const libraryDelay = () =>
     config.libraryDelayMs
       ? new Promise<void>((resolve) =>
@@ -1443,6 +1446,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         state: "failed",
         error: message,
         errorCode: code,
+        phase: null,
         finishedAt: Math.floor(Date.now() / 1000),
       };
       return;
@@ -1451,60 +1455,101 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     downloads[index] = {
       ...current,
       state: "completed",
-      bytes: current.totalBytes ?? current.bytes,
+      bytes: current.bytes,
       error: null,
       errorCode: null,
+      phase: null,
       bookId,
       filename: `${current.authors[0] ?? "Unknown author"} - ${current.title} (${current.year ?? "n.d."}).${current.format}`,
       finishedAt: Math.floor(Date.now() / 1000),
     };
   }
 
+  /**
+   * A deterministic phase walk: resolving → connecting → downloading (byte
+   * ticks) → verifying → landing → completed. `downloadPhaseMs` holds the
+   * short phases open long enough to observe; the default keeps one tick per
+   * phase so existing timing stays close.
+   */
   function scheduleMockDownload(id: number) {
-    const timer = window.setTimeout(() => {
-      const index = downloads.findIndex((download) => download.id === id);
-      if (index < 0) return;
-      if (downloads[index].state !== "queued") return;
+    const step = config.downloadStepMs ?? 45;
+    const phaseMs = config.downloadPhaseMs ?? step;
+    const syntheticTotal = 48_332_800; // about 46.1 MB
+
+    const later = (delay: number, run: (index: number) => void) => {
+      const timer = window.setTimeout(() => {
+        const index = downloads.findIndex((download) => download.id === id);
+        if (index < 0) return;
+        const row = downloads[index];
+        if (row.state !== "running" && row.state !== "queued") return;
+        run(index);
+      }, delay);
+      downloadTimers.set(id, timer);
+    };
+
+    const setPhase = (index: number, phase: Download["phase"], extra = {}) => {
+      downloads[index] = { ...downloads[index], ...extra, phase };
+    };
+
+    later(step, (index) => {
+      const row = downloads[index];
       downloads[index] = {
-        ...downloads[index],
+        ...row,
         state: "running",
-        totalBytes: downloads[index].totalBytes ?? 1_000_000,
-        mirror:
-          mirrorHostOf(downloads[index].mirrorUrls[0] ?? "") ??
-          downloads[index].source,
+        phase: "resolving",
+        totalBytes: null,
+        mirror: mirrorHostOf(row.mirrorUrls[0] ?? "") ?? row.source,
       };
-      const tick = window.setInterval(() => {
-        const current = downloads.findIndex((download) => download.id === id);
-        if (current < 0) {
-          window.clearInterval(tick);
-          return;
-        }
-        const row = downloads[current];
-        if (row.state !== "running") {
-          window.clearInterval(tick);
-          downloadTimers.delete(id);
-          return;
-        }
-        const total = row.totalBytes ?? 1_000_000;
-        const next = Math.min(total, row.bytes + Math.ceil(total / 4));
-        const failover = config.downloadFailover === true && next < total;
-        downloads[current] = {
-          ...row,
-          bytes: next,
-          error: failover ? "Trying another mirror…" : null,
-          mirror: failover
-            ? mirrorHostOf(row.mirrorUrls[1] ?? row.mirrorUrls[0] ?? "") ??
-              row.mirror
-            : row.mirror,
-        };
-        if (next >= total) {
-          window.clearInterval(tick);
-          finishMockDownload(id);
-        }
-      }, downloadStepMs);
-      downloadTimers.set(id, tick);
-    }, downloadStepMs);
-    downloadTimers.set(id, timer);
+      later(phaseMs, (connecting) => {
+        setPhase(connecting, "connecting");
+        later(phaseMs, (downloading) => {
+          setPhase(downloading, "downloading", {
+            totalBytes: config.downloadUnknownTotal ? null : syntheticTotal,
+            bytes: 0,
+          });
+          const tick = () => {
+            const current = downloads.findIndex(
+              (download) => download.id === id,
+            );
+            if (current < 0) {
+              downloadTimers.delete(id);
+              return;
+            }
+            const row = downloads[current];
+            if (row.state !== "running") {
+              downloadTimers.delete(id);
+              return;
+            }
+            const next = Math.min(
+              syntheticTotal,
+              row.bytes + Math.ceil(syntheticTotal / 6),
+            );
+            const failover =
+              config.downloadFailover === true && next < syntheticTotal;
+            downloads[current] = {
+              ...row,
+              bytes: next,
+              error: failover ? "Trying another mirror…" : null,
+              mirror: failover
+                ? mirrorHostOf(
+                    row.mirrorUrls[1] ?? row.mirrorUrls[0] ?? "",
+                  ) ?? row.mirror
+                : row.mirror,
+            };
+            if (next >= syntheticTotal) {
+              setPhase(current, "verifying");
+              later(phaseMs, (landing) => {
+                setPhase(landing, "landing");
+                later(phaseMs, () => finishMockDownload(id));
+              });
+              return;
+            }
+            later(step, tick);
+          };
+          later(step, tick);
+        });
+      });
+    });
   }
 
   const status = (): LibraryStatus => ({ state, folderName });
@@ -1618,6 +1663,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           ...request,
           state: "completed",
           mirror: null,
+          phase: null,
           bytes: 0,
           totalBytes: null,
           error: "Already in your library",
@@ -1641,6 +1687,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         ...request,
         state: "queued",
         mirror: null,
+        phase: "queued",
         bytes: 0,
         totalBytes: null,
         error: null,
@@ -1669,6 +1716,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
               state: "cancelled",
               error: null,
               errorCode: null,
+              phase: null,
               finishedAt: Math.floor(Date.now() / 1000),
             }
           : download,
@@ -1685,6 +1733,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
               ...download,
               state: "queued",
               mirror: null,
+              phase: "queued",
               bytes: 0,
               totalBytes: null,
               error: null,

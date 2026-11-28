@@ -532,6 +532,20 @@
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.65);
 }
 
+.download-progress.is-indeterminate .download-progress-fill {
+  width: 38%;
+  animation: download-sweep 1.3s ease-in-out infinite;
+}
+
+@keyframes download-sweep {
+  from {
+    left: -38%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
 .result-download-state {
   display: flex;
   flex-direction: column;
@@ -559,5 +573,10 @@
 @media (prefers-reduced-motion: reduce) {
   .download-progress-fill {
     transition: none;
+  }
+  .download-progress.is-indeterminate .download-progress-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.35;
   }
 }

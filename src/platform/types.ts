@@ -569,6 +569,16 @@ export interface MirrorHealth {
   lastSuccess: boolean;
 }
 
+/** Mirrors `pocketlibrary_core::DownloadPhase`. */
+export type DownloadPhase =
+  | "queued"
+  | "resolving"
+  | "connecting"
+  | "downloading"
+  | "verifying"
+  | "landing"
+  | "preparing";
+
 /** Mirrors `pocketlibrary_core::DownloadState`. */
 export type DownloadState = "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -585,6 +595,8 @@ export interface Download {
   state: DownloadState;
   /** Host currently serving, or last tried by, this download. */
   mirror: string | null;
+  /** What the worker is doing right now; null on a terminal row. */
+  phase: DownloadPhase | null;
   bytes: number;
   totalBytes: number | null;
   error: string | null;
