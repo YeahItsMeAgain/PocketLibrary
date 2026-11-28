@@ -15,6 +15,7 @@ import {
   type SharedDiagnostics,
 } from "./shared";
 import { editMockBook } from "./mockEdit";
+import { mockResultCover, type MockCoverConfig } from "./mockCover";
 import {
   DEFAULT_DOWNLOAD_NAMING,
   LABEL_PALETTE,
@@ -251,7 +252,7 @@ async function buildMockSpineArtifact(
   };
 }
 
-export interface MockConfig {
+export interface MockConfig extends MockCoverConfig {
   state?: LibraryState;
   folderName?: string | null;
   books?: Book[];
@@ -508,6 +509,8 @@ const MOCK_SEARCH_RESULTS: LibgenResult[] = [
     sizeBytes: 3_000_000,
     extension: "epub",
     fileId: 98756682,
+    coverUrl:
+      "https://libgen.li/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg",
     source: "libgen.li",
     mirrors: [
       {
@@ -536,6 +539,8 @@ const MOCK_SEARCH_RESULTS: LibgenResult[] = [
     sizeBytes: 4_000_000,
     extension: "epub",
     fileId: 98777542,
+    coverUrl:
+      "https://libgen.li/fictioncovers/3913000/8af476ee50480eaa5eb7db40f9edb742.jpg",
     source: "libgen.li",
     mirrors: [
       {
@@ -556,6 +561,8 @@ const MOCK_SEARCH_RESULTS: LibgenResult[] = [
     sizeBytes: 2_941_616,
     extension: "pdf",
     fileId: 101939413,
+    coverUrl:
+      "https://libgen.bz/covers/2365000/0541b9335749ea12eca941ff535aff53.jpg",
     source: "libgen.bz",
     mirrors: [
       {
@@ -576,6 +583,7 @@ const MOCK_SEARCH_RESULTS: LibgenResult[] = [
     sizeBytes: 783_000,
     extension: "epub",
     fileId: 98946090,
+    coverUrl: null,
     source: "libgen.li",
     mirrors: [
       {
@@ -1606,6 +1614,14 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   const base: Platform = {
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
+    resultCover: async (md5, coverUrl, size = "thumb") =>
+      mockResultCover(
+        config,
+        md5,
+        coverUrl,
+        size,
+        config.searchResults ?? MOCK_SEARCH_RESULTS,
+      ),
     enqueueDownload: async (request) => {
       const completed = downloads.find(
         (download) =>

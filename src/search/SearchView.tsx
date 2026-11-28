@@ -24,6 +24,8 @@ import {
   supportedBookFormat,
 } from "./query";
 import { ResultDetail } from "./ResultDetail";
+import { ResultThumbnail } from "./ResultCover";
+import { useInView } from "./useResultCover";
 
 function SearchResultRow({
   result,
@@ -33,6 +35,7 @@ function SearchResultRow({
   onOpen: () => void;
 }) {
   const author = result.authors.join("; ") || "Author unknown";
+  const { ref, inView } = useInView<HTMLSpanElement>();
   return (
     <li>
       <button
@@ -41,13 +44,16 @@ function SearchResultRow({
         data-testid="search-result"
         onClick={onOpen}
       >
-        <span className="search-result-title">{result.title}</span>
-        <span className="search-result-meta">
-          <span>{author}</span>
-          <span>{result.year ?? "Year unknown"}</span>
-          <span>{result.extension.toUpperCase()}</span>
-          <span>{result.sizeText || "Size unknown"}</span>
-          <span className="search-result-source">{result.source}</span>
+        <ResultThumbnail result={result} enabled={inView} innerRef={ref} />
+        <span className="search-result-body">
+          <span className="search-result-title">{result.title}</span>
+          <span className="search-result-meta">
+            <span>{author}</span>
+            <span>{result.year ?? "Year unknown"}</span>
+            <span>{result.extension.toUpperCase()}</span>
+            <span>{result.sizeText || "Size unknown"}</span>
+            <span className="search-result-source">{result.source}</span>
+          </span>
         </span>
       </button>
     </li>

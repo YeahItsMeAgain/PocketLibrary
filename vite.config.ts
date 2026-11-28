@@ -49,8 +49,16 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. tell Vite to ignore watching `src-tauri`, Rust build trees and
+      // generated test output. Four agents share this host's inotify budget.
+      ignored: [
+        "**/src-tauri/**",
+        "**/core/target/**",
+        "**/.scratch/**",
+        "**/test-results/**",
+        "**/playwright-report/**",
+        "**/public/pdfjs/**",
+      ],
     },
   },
 }));

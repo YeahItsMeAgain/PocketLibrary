@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-const PORT = 1420;
+const PORT = 1470;
+const PREVIEW_PORT = 1471;
 const baseURL = `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -25,18 +26,18 @@ export default defineConfig({
   projects: [{ name: "chromium" }],
   webServer: [
     {
-      command: "npm run dev",
+      command: "npm run dev -- --port 1470",
       url: baseURL,
-      reuseExistingServer: !process.env.CI,
+      // Never attach to another worktree's server on a shared port.
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
       // The built app carries the production CSP meta tag; the dev server
       // needs 'unsafe-inline' for React refresh. The CSP spec runs here.
-      command:
-        "npm run build && npm run preview -- --port 1421 --strictPort",
-      url: "http://localhost:1421",
-      reuseExistingServer: !process.env.CI,
+      command: `npm run build && npm run preview -- --port ${PREVIEW_PORT} --strictPort`,
+      url: `http://localhost:${PREVIEW_PORT}`,
+      reuseExistingServer: false,
       timeout: 180_000,
     },
   ],

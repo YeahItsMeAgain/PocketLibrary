@@ -4,6 +4,7 @@ import { useLayerExit } from "../navigation";
 import { DownloadProgress } from "../downloads/DownloadQueue";
 import { downloadStatusText } from "../downloads/format";
 import { supportedBookFormat } from "./query";
+import { ResultCoverPreview } from "./ResultCover";
 
 export function ResultDetail({
   result,
@@ -24,6 +25,68 @@ export function ResultDetail({
     download?.state === "queued" || download?.state === "running";
   const supported = supportedBookFormat(result.extension) !== null;
   const close = useLayerExit(true, onClose);
+
+  // One control only: the button, or the live download state. It sits in a
+  // sticky bar between the jacket and the metadata, so the decision is never
+  // below the fold. MD5, source and raw mirrors are diagnostics, below it.
+  const action = !supported ? (
+    <p
+      className="settings-note result-unsupported"
+      data-testid="result-unsupported"
+    >
+      Pocket Library reads EPUB and PDF only. This edition is a{" "}
+      {result.extension.toUpperCase()} file, so it cannot be added here.
+    </p>
+  ) : download ? (
+    <div
+      className={`result-download-state is-${download.state}`}
+      data-testid="result-download-state"
+    >
+      <p>{downloadStatusText(download)}</p>
+      {download.state === "running" || download.state === "queued" ? (
+        <DownloadProgress download={download} />
+      ) : null}
+      {download.errorCode === "duplicate" ? (
+        <p className="settings-note">
+          The existing copy stays on your shelf; nothing new was added.
+        </p>
+      ) : null}
+      {active ? (
+        <button
+          type="button"
+          className="secondary-action"
+          data-testid="result-download-cancel"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      ) : download.state === "failed" || download.state === "cancelled" ? (
+        <>
+          <button
+            type="button"
+            className="secondary-action"
+            data-testid="result-download-retry"
+            onClick={onRetry}
+          >
+            Retry
+          </button>
+          {download.state === "failed" ? (
+            <ReportAction testId="download-report" label="Report" />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  ) : (
+    <button
+      type="button"
+      className="primary-action search-download"
+      data-testid="result-download"
+      onClick={onDownload}
+    >
+      Download to library
+    </button>
+  );
+
   return (
     <div className="search-sheet-backdrop" onClick={close}>
       <section
@@ -53,6 +116,12 @@ export function ResultDetail({
           </button>
         </header>
 
+        <ResultCoverPreview result={result} />
+
+        <div className="search-sheet-action" data-testid="result-action">
+          {action}
+        </div>
+
         <dl className="search-detail-list">
           <div>
             <dt>Year</dt>
@@ -78,18 +147,23 @@ export function ResultDetail({
             <dt>Size</dt>
             <dd>{result.sizeText || "Unknown"}</dd>
           </div>
+        </dl>
+
+        <dl className="search-detail-diagnostics">
           <div>
             <dt>Source</dt>
             <dd>{result.source}</dd>
           </div>
-          <div className="search-detail-md5">
+          <div>
             <dt>MD5</dt>
             <dd>{result.md5}</dd>
           </div>
         </dl>
 
-        <section className="search-mirrors" aria-labelledby="mirror-heading">
-          <h3 id="mirror-heading">Mirrors</h3>
+        <details className="search-mirrors" data-testid="result-mirrors">
+          <summary>
+            Mirrors <span aria-hidden="true">·</span> {result.mirrors.length}
+          </summary>
           {result.mirrors.length === 0 ? (
             <p className="settings-note">No mirror links were listed.</p>
           ) : (
@@ -102,68 +176,8 @@ export function ResultDetail({
               ))}
             </ul>
           )}
-        </section>
+        </details>
 
-        {!supported ? (
-          <p
-            className="settings-note result-unsupported"
-            data-testid="result-unsupported"
-          >
-            Pocket Library reads EPUB and PDF only. This edition is a{" "}
-            {result.extension.toUpperCase()} file, so it cannot be added here.
-          </p>
-        ) : download ? (
-          <div
-            className={`result-download-state is-${download.state}`}
-            data-testid="result-download-state"
-          >
-            <p>{downloadStatusText(download)}</p>
-            {download.state === "running" || download.state === "queued" ? (
-              <DownloadProgress download={download} />
-            ) : null}
-            {download.errorCode === "duplicate" ? (
-              <p className="settings-note">
-                The existing copy stays on your shelf; nothing new was added.
-              </p>
-            ) : null}
-            {active ? (
-              <button
-                type="button"
-                className="secondary-action"
-                data-testid="result-download-cancel"
-                onClick={onCancel}
-              >
-                Cancel
-              </button>
-            ) : download.state === "failed" || download.state === "cancelled" ? (
-              <>
-                <button
-                  type="button"
-                  className="secondary-action"
-                  data-testid="result-download-retry"
-                  onClick={onRetry}
-                >
-                  Retry
-                </button>
-                {download.state === "failed" ? (
-                  <ReportAction
-                    testId="download-report"
-                    label="Report"
-                  />
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="primary-action search-download"
-            data-testid="result-download"
-            onClick={onDownload}
-          >
-            Download to library
-          </button>
-        )}
         <p className="settings-note">
           The file is fetched inside the app, checked for duplicates, named
           “Author - Title (Year)” and placed on the lowest shelf with room.
@@ -172,4 +186,3 @@ export function ResultDetail({
     </div>
   );
 }
-

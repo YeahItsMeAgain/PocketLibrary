@@ -23,7 +23,7 @@ use pocketlibrary_core::{
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
-    ScanReport, SearchPage, SearchQuery, Shelf,
+    ResultCover, ScanReport, SearchPage, SearchQuery, Shelf,
 };
 
 #[cfg(target_os = "android")]
@@ -1463,6 +1463,18 @@ async fn search_libgen(
     api.search_libgen(query).await
 }
 
+/// Resolve one result's jacket to a data URL. The WebView never fetches a
+/// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
+#[tauri::command]
+async fn result_cover(
+    api: tauri::State<'_, Api>,
+    md5: String,
+    cover_url: Option<String>,
+    size: String,
+) -> Result<ResultCover, ApiError> {
+    api.result_cover(&md5, cover_url.as_deref(), &size).await
+}
+
 /// The list payload behind the wall: the catalogue plus the cached strip for
 /// every book, projected once from disk. Generation and inference are never
 /// part of this path, and a failed projection only leaves strips absent.
@@ -1799,6 +1811,7 @@ pub fn run() {
             updates::updates_download,
             updates::updates_install,
             search_libgen,
+            result_cover,
             enqueue_download,
             list_downloads,
             cancel_download,
