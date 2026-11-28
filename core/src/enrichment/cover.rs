@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use base64::Engine as _;
 use rusqlite::params;
 
 use super::cache::{cached_enrichment, write_provenance};
@@ -12,7 +11,7 @@ use super::{
     SOURCE_INTERNET_ARCHIVE, SOURCE_LABEL, SOURCE_OPEN_LIBRARY, attribution_for, provider_to_error,
     snapshot, unavailable,
 };
-use crate::cover::{self, CoverRejection};
+use crate::cover::{self, CoverRejection, gate};
 use crate::error::{Error, Result};
 use crate::models::{
     CoverChoices, CoverLookupOutcome, CoverOption, CoverSource, DeviceCoverPreview,
@@ -48,15 +47,6 @@ fn cover_candidate_keys(candidate: &ProviderCandidate) -> Vec<(String, bool)> {
     keys
 }
 
-#[derive(Debug, Clone, Copy)]
-enum CoverCheck {
-    /// Automatic enrichment: a cover must pass the strict online gate.
-    Automatic,
-    /// Manual chooser: low-resolution and off-ratio covers are accepted with a
-    /// warning the reader must acknowledge.
-    Manual,
-}
-
 struct FetchedCover {
     key: String,
     from_supplement: bool,
@@ -74,44 +64,27 @@ enum CoverFetchError {
 }
 
 impl EnrichmentService {
-    /// Fetch one key and run it through the validation gate for `check`.
+    /// Fetch one key and ask the gate whether it is a Jacket under `policy`.
     async fn fetch_cover(
         &self,
         key: String,
         from_supplement: bool,
-        check: CoverCheck,
+        policy: gate::Policy,
     ) -> std::result::Result<FetchedCover, CoverFetchError> {
         let bytes = self
             .provider
             .fetch_cover(key.clone())
             .await
             .map_err(|_| CoverFetchError::Unavailable)?;
-        match check {
-            CoverCheck::Automatic => {
-                let cover =
-                    cover::validate_online(&bytes, None).map_err(|_| CoverFetchError::Rejected)?;
-                Ok(FetchedCover {
-                    key,
-                    from_supplement,
-                    cover,
-                    width: 0,
-                    height: 0,
-                    warning: None,
-                })
-            }
-            CoverCheck::Manual => {
-                let (cover, width, height, warning) =
-                    cover::prepare_manual(&bytes).map_err(|_| CoverFetchError::Rejected)?;
-                Ok(FetchedCover {
-                    key,
-                    from_supplement,
-                    cover,
-                    width,
-                    height,
-                    warning,
-                })
-            }
-        }
+        let jacket = gate::admit(&bytes, policy, None).map_err(|_| CoverFetchError::Rejected)?;
+        Ok(FetchedCover {
+            key,
+            from_supplement,
+            cover: jacket.bytes.into_owned(),
+            width: jacket.width,
+            height: jacket.height,
+            warning: jacket.warning,
+        })
     }
 
     /// Walk the candidate's keys in order and return the first usable cover.
@@ -123,13 +96,13 @@ impl EnrichmentService {
         candidate: &ProviderCandidate,
         strict: bool,
     ) -> Option<(Vec<u8>, String, bool)> {
-        let check = if strict {
-            CoverCheck::Automatic
+        let policy = if strict {
+            gate::Policy::Automatic
         } else {
-            CoverCheck::Manual
+            gate::Policy::Manual
         };
         for (key, from_supplement) in cover_candidate_keys(candidate) {
-            match self.fetch_cover(key, from_supplement, check).await {
+            match self.fetch_cover(key, from_supplement, policy).await {
                 Ok(fetched) => {
                     return Some((fetched.cover, fetched.key, fetched.from_supplement));
                 }
@@ -242,7 +215,7 @@ impl EnrichmentService {
                 }
                 keys_tried += 1;
                 let fetched = match self
-                    .fetch_cover(key, from_supplement, CoverCheck::Manual)
+                    .fetch_cover(key, from_supplement, gate::Policy::Manual)
                     .await
                 {
                     Ok(fetched) => fetched,
@@ -292,7 +265,7 @@ impl EnrichmentService {
                         candidate.title.clone()
                     },
                     detail: (!detail.is_empty()).then_some(detail),
-                    preview_data_url: Some(data_url(&fetched.cover)),
+                    preview_data_url: Some(gate::data_url(&fetched.cover)),
                     is_current: false,
                     is_original: false,
                     candidate_key: Some(candidate.key.clone()),
@@ -407,14 +380,14 @@ impl EnrichmentService {
                     .fetch_cover(key)
                     .await
                     .map_err(provider_to_error)?;
-                let (cover, _width, _height, warning) =
-                    cover::prepare_manual(&bytes).map_err(cover_error)?;
-                if warning.is_some() && !acknowledged {
+                let jacket =
+                    gate::admit(&bytes, gate::Policy::Manual, None).map_err(cover_error)?;
+                if jacket.warning.is_some() && !acknowledged {
                     return Err(Error::CoverNeedsAcknowledgement {
-                        message: warning.unwrap_or_default(),
+                        message: jacket.warning.clone().unwrap_or_default(),
                     });
                 }
-                let Some(path) = cover::store(self.service.cover_dir(), &cover) else {
+                let Some(path) = cover::store(self.service.cover_dir(), &jacket.bytes) else {
                     return Err(Error::CoverWriteFailed);
                 };
                 new_path = Some(path.to_string_lossy().into_owned());
@@ -450,7 +423,9 @@ impl EnrichmentService {
     }
 
     pub fn prepare_device_cover(&self, book_id: i64, bytes: &[u8]) -> Result<DeviceCoverPreview> {
-        let (cover, width, height, warning) = cover::prepare_manual(bytes).map_err(cover_error)?;
+        let jacket = gate::admit(bytes, gate::Policy::Manual, None).map_err(cover_error)?;
+        let cover = jacket.bytes.into_owned();
+        let (width, height, warning) = (jacket.width, jacket.height, jacket.warning);
         let mut counter = self
             .next_device_token
             .lock()
@@ -473,7 +448,7 @@ impl EnrichmentService {
         }
         Ok(DeviceCoverPreview {
             token,
-            preview_data_url: data_url(&cover),
+            preview_data_url: gate::data_url(&cover),
             width,
             height,
             warning,
@@ -512,7 +487,7 @@ fn cover_option_for_path(
 ) -> Option<CoverOption> {
     let path = path?;
     let bytes = std::fs::read(path).ok()?;
-    let preview = data_url(&bytes);
+    let preview = gate::data_url(&bytes);
     Some(CoverOption {
         key: "current".to_owned(),
         source: source.map(source_name).unwrap_or("generated").to_owned(),
@@ -558,7 +533,7 @@ fn original_option(
                 "Cover from this book".to_owned()
             },
             detail: Some(source_description(source).to_owned()),
-            preview_data_url: Some(data_url(&bytes)),
+            preview_data_url: Some(gate::data_url(&bytes)),
             is_current: false,
             is_original: true,
             candidate_key: None,
@@ -575,7 +550,7 @@ fn original_option(
         source: "generated".to_owned(),
         label: "Generated jacket plate".to_owned(),
         detail: Some("The plain jacket used when no cover exists.".to_owned()),
-        preview_data_url: Some(data_url(&bytes)),
+        preview_data_url: Some(gate::data_url(&bytes)),
         is_current: false,
         is_original: true,
         candidate_key: None,
@@ -658,11 +633,4 @@ fn source_description(source: CoverSource) -> &'static str {
         CoverSource::InternetArchive => "A cover chosen from a linked Internet Archive scan.",
         CoverSource::Device => "A cover chosen from this device.",
     }
-}
-
-pub(super) fn data_url(bytes: &[u8]) -> String {
-    format!(
-        "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
 }

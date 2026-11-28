@@ -34,7 +34,7 @@ use cache::{
     cached_enrichment, cached_outcome, enrichment_state, provenance_for, store_enrichment,
     unix_now, write_provenance,
 };
-use cover::{PendingDevice, data_url, restore_file_cover, source_to_cover};
+use cover::{PendingDevice, restore_file_cover, source_to_cover};
 use matching::{Confidence, clean_blurb, confidence, publication_year};
 
 pub const SOURCE_OPEN_LIBRARY: &str = "open_library";
@@ -365,7 +365,7 @@ impl EnrichmentService {
 
     async fn cover_preview(&self, candidate: &ProviderCandidate) -> Option<String> {
         let (bytes, _, _) = self.first_usable_cover(candidate, false).await?;
-        Some(data_url(&bytes))
+        Some(crate::cover::gate::data_url(&bytes))
     }
 
     #[allow(clippy::too_many_arguments)]
