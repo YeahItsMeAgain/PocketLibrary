@@ -250,8 +250,10 @@ function fitSpineTitle(
       // Always stretch toward the run, but never past 0.12em. If the capped
       // run is still short of the shelf rhythm, keep the glyphs together with
       // the canvas's hairline track and centre the run instead of spreading.
-      const naturalFill = naturalMax / boxHeight;
-      if (naturalFill < 0.5) {
+      const short = fillRun
+        ? naturalMax / boxHeight < 0.5
+        : naturalMax < target * 0.75;
+      if (short) {
         // A genuinely short title: keep the glyphs together.
         return {
           size: maxFont,
@@ -354,7 +356,10 @@ function fitSpineTitle(
     const columnTracking = (length: number, text: string) =>
       Math.min(
         size * TRACKING_CAP,
-        Math.max(0, (columnTarget - length) / titleChars(text)),
+        Math.max(
+          0,
+          ((fillRun ? minRun : columnTarget) - length) / titleChars(text),
+        ),
       );
     return {
       size,
