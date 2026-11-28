@@ -14,9 +14,19 @@ import {
   STATUS_LABELS,
   shelfMark,
   shelfSpineStyle,
-  spineLabelAbbr,
   surname,
 } from "./spine";
+import {
+  LABEL_CHIP,
+  artScrimCss,
+  labelChipReserve,
+  planAuthorFoot,
+  planLabelChips,
+  planTitle,
+  type AuthorPlan,
+  type TitlePlan,
+  type TypeMeasure,
+} from "./spine/layout";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
 
@@ -58,21 +68,8 @@ export function spineFurnitureClass(book: Book): string {
 }
 
 export function spineFurnitureVars(book: Book): CSSProperties {
-  const chips =
-    Math.min(book.labels.length, 2) + (book.labels.length > 2 ? 1 : 0);
+  const chips = planLabelChips(book.labels).length;
   return { "--label-count": chips } as CSSProperties;
-}
-
-/**
- * Split an author into two balanced lines for the Art foot. A one-word name
- * stays on one line; otherwise the split mirrors the reading order, with the
- * first line taking the extra word when the count is odd.
- */
-export function authorLines(author: string): string[] {
-  const words = author.trim().split(/\s+/).filter(Boolean);
-  if (words.length < 2) return [author.trim()];
-  const mid = Math.ceil(words.length / 2);
-  return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
 }
 
 /** Reserved layout space; a missing author/labels collapses the foot. */
@@ -80,14 +77,20 @@ export function spineReserveVars(book: Book): CSSProperties {
   // Cloth and Typography reserve the space actually occupied by their chips,
   // so the title+author group can centre in what is left instead of a guessed
   // 50px. Art's foot is the scrim's darkest 30%, so it needs no reserve.
-  const chips =
-    Math.min(book.labels.length, 2) + (book.labels.length > 2 ? 1 : 0);
-  const labelReserve = chips
-    ? 8 + chips * 13 + (chips - 1) * 2 + 2
-    : 0;
-  const lowerReserve = labelReserve > 0 ? labelReserve : 26;
+  const chips = planLabelChips(book.labels).length;
+  const chipRow =
+    chips > LABEL_CHIP.maxRows
+      ? LABEL_CHIP.compactRowHeight
+      : LABEL_CHIP.rowHeight;
   return {
-    "--lower-reserve": `${lowerReserve}px`,
+    "--lower-reserve": `${labelChipReserve(chips)}px`,
+    // The band and chip row sizes have one home in the layout module; the
+    // stylesheet reads them from here.
+    "--band-row": `${LABEL_CHIP.bandRowHeight}px`,
+    "--band-gap": `${LABEL_CHIP.bandGap}px`,
+    "--band-inset": `${LABEL_CHIP.bandInset}px`,
+    "--chip-row": `${chipRow}px`,
+    "--chip-gap": `${LABEL_CHIP.gap}px`,
   } as CSSProperties;
 }
 
@@ -110,44 +113,14 @@ export function spinePaletteVars(book: Book): CSSProperties {
     "--spine-ink": ink,
     "--spine-ink-dim": inkDim,
     "--foil": foil,
+    // The scrim's stops have one home in the layout module; the canvas and
+    // this gradient both read them.
+    "--scrim-gradient": artScrimCss(),
   } as CSSProperties;
 }
 
-const MIN_TITLE_FONT = 2.8;
-// Below this the type stops reading as a title. A single column is preferred
-// all the way down to the floor; only a title that cannot fit one column at
-// this size is split across two.
-const READABLE_FONT = 6.4;
-// A short column tracked to the full run spreads "Man" into "M a n". The lab
-// caps tracking at 0.12em for a column, single or split.
-const TRACKING_CAP = 0.12;
-// A single column is stretched toward the run, but the cap above is the hard
-// limit. If even the capped run still covers less than this share of the box
-// ("D U N E"), the title keeps the canvas's hairline tracking and centres
-// instead of spreading. Medium titles (Rock Paper Scissors, ~0.68 natural)
-// still reach ~0.86 with the cap, so they keep the shelf rhythm.
-const MIN_FILL_AFTER_CAP = 0.8;
-// Matches the Art canvas's 0.012em track, so a short title looks the same on
-// the shelf and in the Studio. Expressed in em: at the widest title size this
-// is a fraction of a pixel per glyph.
-const SHORT_TITLE_TRACKING = 0.012;
-
-interface TitleColumn {
-  text: string;
-  tracking: number;
-}
-
-interface TitleLayout {
-  size: number;
-  tracking: number;
-  columns: TitleColumn[] | null;
-  /** A short title keeps its run together and is not tracked to fill. */
-  short?: boolean;
-}
-
-function titleChars(title: string): number {
-  return Math.max(1, Array.from(title.replace(/\s+/g, " ").trim()).length);
-}
+/** The layout module returns a TitlePlan; the shelf only needs to compare it. */
+type TitleLayout = TitlePlan;
 
 function sameLayout(left: TitleLayout | null, right: TitleLayout): boolean {
   if (!left) return false;
@@ -164,51 +137,30 @@ function sameLayout(left: TitleLayout | null, right: TitleLayout): boolean {
   );
 }
 
-/** Split at a word boundary so both columns carry the same amount of type. */
-function splitBalanced(
-  title: string,
-  measure: (text: string) => number,
-): { left: string; right: string } | null {
-  const words = title.trim().split(/\s+/);
-  if (words.length < 2) return null;
-  let best: { left: string; right: string; difference: number } | null = null;
-  for (let index = 1; index < words.length; index += 1) {
-    const left = words.slice(0, index).join(" ");
-    const right = words.slice(index).join(" ");
-    const difference = Math.abs(measure(left) - measure(right));
-    if (!best || difference < best.difference) {
-      best = { left, right, difference };
-    }
-  }
-  return best ? { left: best.left, right: best.right } : null;
+function sameAuthorPlan(
+  left: AuthorPlan | null,
+  right: AuthorPlan | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.size === right.size &&
+    left.lines.length === right.lines.length &&
+    left.lines.every((line, index) => line === right.lines[index])
+  );
 }
 
 /**
- * Prefer one column. A title that fits the run at the readable floor keeps the
- * full glyph size and is tracked out to fill it, up to the same 0.12em ceiling
- * a column uses. A title too short to fill most of the run is not stretched:
- * it keeps a hairline track so its letters stay together. Only when one column
- * would need unreadably small type does the title split into two balanced
- * columns, each tracked to the same run so neither ends halfway down the spine.
+ * The DOM face's `TypeMeasure` adapter: a detached, unwrapped probe at 100px
+ * in the node's own font, measured on the axis the run is painted on. The
+ * space itself (clientHeight/clientWidth) is measured by the caller; the
+ * policy is the layout module's.
  */
-function fitSpineTitle(
-  element: HTMLSpanElement,
-  title: string,
-): TitleLayout | null {
-  const spine = element.closest<HTMLElement>(".spine");
-  if (!spine) return null;
-  const available = element.clientHeight;
-  if (available < 24) return null;
-  const width = spine.clientWidth || 30;
-  const maxFont = Math.min(11.8, Math.max(7, width * 0.34));
-  // Leave a little more room in one-column mode so a final word does not
-  // spill into an unbalanced second column; two-column mode keeps the fuller
-  // run.
-  const target = available * 0.92;
-  const columnTarget = available * 0.94;
-  const chars = titleChars(title);
+function domTypeMeasure(
+  element: HTMLElement,
+  axis: "vertical" | "horizontal",
+): { measure: TypeMeasure; dispose: () => void } {
   const style = getComputedStyle(element);
-
   // A detached probe measures the unwrapped run at any candidate size without
   // disturbing the rendered title (and works before the columns exist).
   const probe = document.createElement("span");
@@ -218,149 +170,51 @@ function fitSpineTitle(
   probe.style.left = "-9999px";
   probe.style.visibility = "hidden";
   probe.style.pointerEvents = "none";
-  probe.style.writingMode = "vertical-rl";
+  probe.style.writingMode =
+    axis === "vertical" ? "vertical-rl" : "horizontal-tb";
   probe.style.textOrientation = "mixed";
   probe.style.whiteSpace = "nowrap";
   probe.style.fontFamily = style.fontFamily;
+  probe.style.fontSize = "100px";
   probe.style.fontWeight = style.fontWeight;
   probe.style.fontStyle = style.fontStyle;
+  probe.style.fontVariantCaps = style.fontVariantCaps;
   probe.style.direction = style.direction === "rtl" ? "rtl" : "ltr";
   probe.style.unicodeBidi = "isolate";
   probe.style.letterSpacing = "0px";
   document.body.appendChild(probe);
-  const measure = (text: string, size: number) => {
-    probe.style.fontSize = `${size}px`;
-    probe.textContent = text;
-    const range = document.createRange();
-    range.selectNodeContents(probe);
-    return range.getBoundingClientRect().height;
+  return {
+    measure: {
+      advance(text: string): number {
+        probe.textContent = text;
+        const range = document.createRange();
+        range.selectNodeContents(probe);
+        const rect = range.getBoundingClientRect();
+        return (axis === "vertical" ? rect.height : rect.width) / 100;
+      },
+    },
+    dispose: () => probe.remove(),
   };
+}
 
+/**
+ * Measure the rendered title box, then let the shared policy decide the run.
+ * The DOM face still measures real space; the rule is not duplicated here.
+ */
+function fitSpineTitle(
+  element: HTMLSpanElement,
+  title: string,
+): TitleLayout | null {
+  const spine = element.closest<HTMLElement>(".spine");
+  if (!spine) return null;
+  const run = element.clientHeight;
+  if (run < 24) return null;
+  const width = spine.clientWidth || 30;
+  const { measure, dispose } = domTypeMeasure(element, "vertical");
   try {
-    const naturalMax = measure(title, maxFont);
-    if (naturalMax <= target) {
-      // Always stretch toward the run, but never past 0.12em. If the capped
-      // run is still short of the shelf rhythm, keep the glyphs together with
-      // the canvas's hairline track and centre the run instead of spreading.
-      const cap = maxFont * TRACKING_CAP;
-      const needed = Math.max(0, (target - naturalMax) / chars);
-      const tracking = Math.min(cap, needed);
-      const cappedFill = (naturalMax + tracking * chars) / target;
-      const short = cappedFill < MIN_FILL_AFTER_CAP;
-      return {
-        size: maxFont,
-        tracking: short ? maxFont * SHORT_TITLE_TRACKING : tracking,
-        columns: null,
-        short,
-      };
-    }
-
-    // One column, shrunk just enough for the run to fit at the readable floor.
-    const needed = maxFont * (target / naturalMax);
-    if (needed >= READABLE_FONT) {
-      let size = Math.min(maxFont, needed);
-      let natural = measure(title, size);
-      for (let attempt = 0; attempt < 3 && natural > target; attempt += 1) {
-        size *= target / natural;
-        natural = measure(title, size);
-      }
-      return {
-        size,
-        tracking: Math.min(
-          size * TRACKING_CAP,
-          Math.max(0, (target - natural) / chars),
-        ),
-        columns: null,
-      };
-    }
-
-    // Two columns: shrink until the whole run is two columns long, then split
-    // at the word boundary that balances the two halves.
-    let size = maxFont;
-    let natural = naturalMax;
-    const twoColumnLimit = columnTarget * 2;
-    for (let attempt = 0; attempt < 4 && natural > twoColumnLimit; attempt += 1) {
-      size = Math.max(
-        MIN_TITLE_FONT,
-        size * (twoColumnLimit / natural) * 0.98,
-      );
-      natural = measure(title, size);
-    }
-    let parts = splitBalanced(title, (text) => measure(text, size));
-    if (!parts) {
-      // A single long word cannot become two columns. Shrink one column until
-      // it fits rather than returning a run that overflows the title box.
-      let single = size;
-      for (let attempt = 0; attempt < 12 && measure(title, single) > target; attempt += 1) {
-        single *= 0.97;
-      }
-      // The floor is a legibility goal, not a licence to clip: if the word
-      // still overflows at 2.8px, the last resort is smaller type.
-      for (let attempt = 0; attempt < 40 && measure(title, single) > target; attempt += 1) {
-        single *= 0.94;
-      }
-      return {
-        size: single,
-        tracking: Math.min(
-          single * TRACKING_CAP,
-          Math.max(0, (target - measure(title, single)) / chars),
-        ),
-        columns: null,
-      };
-    }
-    // A short word at the split can make one half longer than the run; shrink
-    // and rebalance until both halves fit.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const longest = Math.max(
-        measure(parts.left, size),
-        measure(parts.right, size),
-      );
-      if (longest <= target) break;
-      size = Math.max(MIN_TITLE_FONT, size * (target / longest) * 0.99);
-      const next = splitBalanced(title, (text) => measure(text, size));
-      if (!next) break;
-      parts = next;
-    }
-    // Whatever the rebalance did, each column must fit the box.
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const longest = Math.max(
-        measure(parts.left, size),
-        measure(parts.right, size),
-      );
-      if (longest <= target) break;
-      size *= (target / longest) * 0.99;
-      const next = splitBalanced(title, (text) => measure(text, size));
-      if (!next) break;
-      parts = next;
-    }
-    const leftLength = measure(`${parts.left} `, size);
-    const rightLength = measure(parts.right, size);
-    const columnTracking = (length: number, text: string) =>
-      Math.min(
-        size * TRACKING_CAP,
-        Math.max(0, (columnTarget - length) / titleChars(text)),
-      );
-    return {
-      size,
-      tracking: 0,
-      columns: [
-        {
-          // The trailing space keeps the title's text content intact across
-          // the column break; it is invisible in the rendered run.
-          text: `${parts.left} `,
-          // Each column is tracked independently towards the same run, so the
-          // shorter half does not leave a dark gap below its words. The cap
-          // stops a short half being spread into "M a n".
-          tracking: columnTracking(leftLength, `${parts.left} `),
-        },
-        {
-          text: parts.right,
-          tracking: columnTracking(rightLength, parts.right),
-        },
-      ],
-    };
+    return planTitle(title, { run, width }, measure);
   } finally {
-    probe.remove();
+    dispose();
   }
 }
 
@@ -373,12 +227,12 @@ export function SpineFace({
   spineStyle?: SpineStyleName;
   generatedSpine?: string;
 }) {
-  const bands = book.labels.slice(0, 2);
-  const hiddenLabels = book.labels.length - bands.length;
+  const chips = planLabelChips(book.labels);
   const author = book.authors[0];
   const titleRef = useRef<HTMLSpanElement>(null);
   const authorRef = useRef<HTMLSpanElement>(null);
   const [layout, setLayout] = useState<TitleLayout | null>(null);
+  const [authorPlan, setAuthorPlan] = useState<AuthorPlan | null>(null);
   const strip = generatedSpine || book.spineDataUrl || undefined;
   const showGenerated = Boolean(strip) && paintsArt(spineStyle);
 
@@ -410,24 +264,44 @@ export function SpineFace({
 
   const isArt = spineStyle === "art";
 
-  // The Art author gets the full two-line name at a fixed starting size. Shrink
-  // only when a long name would spill out of the scrim's foot; the floor keeps
-  // it legible on the narrowest spine.
+  // The Art author gets the full two-line name at a fixed starting size. The
+  // shared policy shrinks it in 0.2px steps only when a line would spill out
+  // of the scrim's foot; the floor keeps it legible on the narrowest spine.
   useLayoutEffect(() => {
-    if (!isArt || !author) return;
+    if (!isArt || !author) {
+      setAuthorPlan(null);
+      return;
+    }
     const node = authorRef.current;
     const foot = node?.closest<HTMLElement>(".spine-foot");
     if (!node || !foot) return;
+    const chipRows = chips.length;
+    const chipRow =
+      chipRows > LABEL_CHIP.maxRows
+        ? LABEL_CHIP.compactRowHeight
+        : LABEL_CHIP.rowHeight;
+    const chipsHeight = chipRows
+      ? chipRows * chipRow + (chipRows - 1) * LABEL_CHIP.gap
+      : 0;
     const fit = () => {
-      let size = 6.2;
-      node.style.fontSize = `${size}px`;
-      while (
-        size > 4.2 &&
-        (foot.scrollHeight > foot.clientHeight ||
-          node.scrollWidth > node.clientWidth)
-      ) {
-        size = Math.round((size - 0.2) * 10) / 10;
-        node.style.fontSize = `${size}px`;
+      const { measure, dispose } = domTypeMeasure(node, "horizontal");
+      try {
+        const next = planAuthorFoot(
+          author,
+          {
+            width: foot.clientWidth,
+            // The foot's 4/7px padding and 2px gap are CSS: give the policy
+            // only the height the author can actually occupy.
+            height:
+              foot.clientHeight - 11 - (chipsHeight ? chipsHeight + 2 : 0),
+          },
+          measure,
+        );
+        setAuthorPlan((current) =>
+          sameAuthorPlan(current, next) ? current : next,
+        );
+      } finally {
+        dispose();
       }
     };
     fit();
@@ -442,34 +316,39 @@ export function SpineFace({
       alive = false;
       observer?.disconnect();
     };
-  }, [author, book.spineStyle, book.labels.length, isArt]);
+  }, [author, book.spineStyle, book.labels, chips.length, isArt]);
 
   const labelBands =
     book.labels.length > 0 ? (
       <span className="bands">
-        {bands.map((label) => (
-          <span
-            key={label.id}
-            className="lb"
-            data-testid="spine-label-band"
-            data-short={spineLabelAbbr(label.name)}
-            style={
-              {
-                "--lc": label.colour,
-                "--li": "#f8edd6",
-                backgroundColor: label.colour,
-              } as CSSProperties
-            }
-            title={label.name}
-          >
-            <span className="lb-name">{label.name}</span>
-          </span>
-        ))}
-        {hiddenLabels > 0 ? (
-          <span className="lb more" data-testid="spine-label-more">
-            +{hiddenLabels}
-          </span>
-        ) : null}
+        {chips.map((chip, index) =>
+          chip.more ? (
+            <span
+              key={`more-${index}`}
+              className="lb more"
+              data-testid="spine-label-more"
+            >
+              {chip.code}
+            </span>
+          ) : (
+            <span
+              key={`${chip.code}-${index}`}
+              className="lb"
+              data-testid="spine-label-band"
+              data-short={chip.code}
+              style={
+                {
+                  "--lc": chip.colour,
+                  "--li": "#f8edd6",
+                  backgroundColor: chip.colour,
+                } as CSSProperties
+              }
+              title={chip.name}
+            >
+              <span className="lb-name">{chip.name}</span>
+            </span>
+          ),
+        )}
       </span>
     ) : null;
 
@@ -490,8 +369,14 @@ export function SpineFace({
       {isArt && hasFootContent(book) ? (
         <span className="spine-foot" data-testid="spine-foot">
           {author ? (
-            <span className="sa" ref={authorRef}>
-              {authorLines(author).map((line, index, lines) => (
+            <span
+              className="sa"
+              ref={authorRef}
+              style={
+                authorPlan ? { fontSize: `${authorPlan.size}px` } : undefined
+              }
+            >
+              {(authorPlan?.lines ?? [author]).map((line, index, lines) => (
                 // The trailing space keeps the full name intact for assistive
                 // technology across the two visual lines.
                 <span key={index}>
@@ -514,7 +399,9 @@ export function SpineFace({
               ...(layout
                 ? {
                     fontSize: `${Math.round(layout.size * 100) / 100}px`,
-                    letterSpacing: `${Math.round(layout.tracking * 100) / 100}px`,
+                    letterSpacing: `${Math.round(
+                      layout.size * layout.tracking * 100,
+                    ) / 100}px`,
                   }
                 : null),
             } as CSSProperties
@@ -526,7 +413,9 @@ export function SpineFace({
                   key={index}
                   className="st-col"
                   style={{
-                    letterSpacing: `${Math.round(column.tracking * 100) / 100}px`,
+                    letterSpacing: `${
+                      Math.round(layout.size * column.tracking * 100) / 100
+                    }px`,
                   }}
                 >
                   {column.text}

@@ -7,7 +7,7 @@
 
 import type { Book } from "../../platform";
 import type { RenderBook } from "./geometry";
-import { shelfSpineStyle, spineLabelAbbr } from "../spine";
+import { shelfSpineStyle } from "../spine";
 import {
   ART_FOOT_TOP,
   ART_HEAD_RESERVE_RIBBON,
@@ -22,14 +22,23 @@ import {
   SPINE_H,
   SPINE_W,
 } from "./geometry";
+import {
+  ART_SCRIM_STOPS,
+  AUTHOR,
+  LABEL_CHIP,
+  planAuthorFoot,
+  planLabelChips,
+  planTitle,
+} from "./layout";
 import { drawArt, drawProvenance, grain, spineEdges } from "./draw";
 import {
+  canvasMeasure,
   drawHorizontal,
   drawVertical,
   drawVerticalRun,
-  fitHorizontal,
   fitVertical,
   metrics,
+  planToVertical,
   SANS,
   samplePixels,
   SERIF,
@@ -217,7 +226,6 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
         length: SPINE_H * 0.28,
         maxSize: 4.6,
         minSize: 2.8,
-        stack: false,
       })
     : null;
   const authorLength = authorFit
@@ -231,15 +239,16 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
     20,
     SPINE_H - margin * 2 - authorLength - (authorLength ? gap : 0),
   );
-  const title = fitVertical(String(book.title || ""), {
-    family: SERIF,
-    weight: 400,
-    track: 0.01,
-    thick: look.thick,
-    length: titleArea,
-    maxSize: 11.2,
-    minSize: 2.8,
-  });
+  const title = planToVertical(
+    planTitle(
+      String(book.title || ""),
+      { run: titleArea, width: SPINE_W, maxSize: 11.2 },
+      canvasMeasure(SERIF, 400),
+    ),
+    String(book.title || ""),
+    SERIF,
+    400,
+  );
   const blockHeight = title.length + (authorLength ? gap + authorLength : 0);
   const blockTop = (SPINE_H - blockHeight) / 2;
   const titleCenter = blockTop + title.length / 2;
@@ -294,7 +303,7 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
-      track: 0.01,
+      track: title.tracks?.[0] ?? 0.01,
     },
     author: authorFit
       ? {
@@ -376,7 +385,6 @@ export function drawTypography(
         length: SPINE_H * 0.28,
         maxSize: 4.6,
         minSize: 2.8,
-        stack: false,
       })
     : null;
   const authorLength = authorFit
@@ -390,15 +398,16 @@ export function drawTypography(
     20,
     SPINE_H - margin * 2 - authorLength - (authorLength ? gap : 0),
   );
-  const title = fitVertical(String(book.title || ""), {
-    family: SERIF,
-    weight: 400,
-    track: 0.01,
-    thick: look.thick,
-    length: titleArea,
-    maxSize: 11.2,
-    minSize: 2.8,
-  });
+  const title = planToVertical(
+    planTitle(
+      String(book.title || ""),
+      { run: titleArea, width: SPINE_W, maxSize: 11.2 },
+      canvasMeasure(SERIF, 400),
+    ),
+    String(book.title || ""),
+    SERIF,
+    400,
+  );
   const blockHeight = title.length + (authorLength ? gap + authorLength : 0);
   const blockTop = (SPINE_H - blockHeight) / 2;
   const titleCenter = blockTop + title.length / 2;
@@ -454,7 +463,7 @@ export function drawTypography(
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
-      track: 0.01,
+      track: title.tracks?.[0] ?? 0.01,
     },
     author: authorFit
       ? {
@@ -479,8 +488,6 @@ export function drawTypography(
   };
 }
 
-const WRAP_GOLD = "#d8b976";
-
 function drawLabelChip(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -496,7 +503,7 @@ function drawLabelChip(
   ctx.beginPath();
   ctx.rect(x, y, width, height);
   ctx.clip();
-  ctx.fillStyle = more ? WRAP_GOLD : colour;
+  ctx.fillStyle = more ? LABEL_CHIP.moreColour : colour;
   ctx.fillRect(x, y, width, height);
   ctx.strokeStyle = "rgba(201,168,106,0.55)";
   ctx.lineWidth = 0.5;
@@ -512,71 +519,30 @@ function drawLabelChip(
   ctx.restore();
 }
 
-const CHIP_FONT_MAX = 5;
-const CHIP_FONT_MIN = 3.2;
-const CHIP_TRACK = 0.02;
-const CHIP_PADDING = 3;
-
 /** Fit a 4-5 letter code, shrinking before ever truncating. */
 function fitChipText(
   text: string,
   width: number,
 ): { text: string; fs: number; truncated: boolean } {
-  for (let fs = CHIP_FONT_MAX; fs >= CHIP_FONT_MIN - 0.001; fs -= 0.2) {
-    if (metrics(text, SANS, 700, CHIP_TRACK).adv * fs <= width - CHIP_PADDING) {
+  for (
+    let fs = LABEL_CHIP.fontMax;
+    fs >= LABEL_CHIP.fontMin - 0.001;
+    fs -= LABEL_CHIP.fontStep
+  ) {
+    if (metrics(text, SANS, 700, LABEL_CHIP.track).adv * fs <= width - LABEL_CHIP.padding) {
       return { text, fs, truncated: false };
     }
   }
-  const fs = CHIP_FONT_MIN;
+  const fs = LABEL_CHIP.fontMin;
   let clipped = text;
   while (
     clipped.length > 1 &&
-    metrics(`${clipped}…`, SANS, 700, CHIP_TRACK).adv * fs > width - CHIP_PADDING
+    metrics(`${clipped}…`, SANS, 700, LABEL_CHIP.track).adv * fs >
+      width - LABEL_CHIP.padding
   ) {
     clipped = clipped.slice(0, -1);
   }
   return { text: `${clipped}…`, fs, truncated: true };
-}
-
-interface ChipEntry {
-  name: string;
-  colour: string;
-  more: boolean;
-}
-interface ChipPlan {
-  x: number;
-  width: number;
-  entry: ChipEntry;
-  fit: { text: string; fs: number; truncated: boolean };
-}
-
-/**
- * Every chip is a full-width row, as on the shelf: up to two 4-5 letter codes
- * and a gold `+N` overflow row. Ellipsis is the last resort.
- */
-function planLabelChips(
-  labels: ReadonlyArray<{ name: string; colour: string }>,
-  rowWidth: number,
-): ChipPlan[][] {
-  const entries: ChipEntry[] = labels
-    .slice(0, 2)
-    .map((label) => ({
-      name: spineLabelAbbr(label.name),
-      colour: label.colour,
-      more: false,
-    }));
-  const hidden = labels.length - entries.length;
-  if (hidden > 0) {
-    entries.push({ name: `+${hidden}`, colour: WRAP_GOLD, more: true });
-  }
-  return entries.map((entry) => [
-    {
-      x: 0,
-      width: rowWidth,
-      entry,
-      fit: fitChipText(entry.name, rowWidth),
-    },
-  ]);
 }
 
 /**
@@ -601,9 +567,7 @@ export function drawArtSpine(
   // Full-height art, unchanged, then the warm scrim over all of it.
   drawArt(ctx, book, 0, 0, SPINE_W, SPINE_H);
   const scrim = ctx.createLinearGradient(0, 0, 0, SPINE_H);
-  scrim.addColorStop(0, `rgba(22,13,8,${ART_SCRIM.head})`);
-  scrim.addColorStop(0.45, `rgba(20,12,7,${ART_SCRIM.mid})`);
-  scrim.addColorStop(1, `rgba(14,8,4,${ART_SCRIM.tail})`);
+  for (const stop of ART_SCRIM_STOPS) scrim.addColorStop(stop.at, stop.colour);
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, SPINE_W, SPINE_H);
 
@@ -621,15 +585,16 @@ export function drawArtSpine(
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, SPINE_W, SPINE_H);
 
-  const title = fitVertical(String(book.title || "Untitled"), {
-    family: SERIF,
-    weight: 600,
-    track: 0.012,
-    thick: SPINE_W - 4,
-    length: titleArea,
-    maxSize: 11.8,
-    minSize: 2.8,
-  });
+  const title = planToVertical(
+    planTitle(
+      String(book.title || "Untitled"),
+      { run: titleArea, width: SPINE_W },
+      canvasMeasure(SERIF, 600),
+    ),
+    String(book.title || "Untitled"),
+    SERIF,
+    600,
+  );
   const titleCenter = head + titleArea / 2;
 
   // Contrast is measured against the real composited pixels behind the title,
@@ -663,29 +628,29 @@ export function drawArtSpine(
   let author: SpineBlock | null = null;
   const chipTexts: string[] = [];
   const footHeight = SPINE_H - ART_FOOT_TOP;
-  const chipH = 9;
-  const chipGap = 1;
-  const chipWidth = SPINE_W - 8;
-  const chipRows = planLabelChips(labels, chipWidth);
+  const chips = planLabelChips(labels);
   const chipsHeight =
-    chipRows.length > 0
-      ? chipRows.length * chipH + (chipRows.length - 1) * chipGap
+    chips.length > 0
+      ? chips.length * LABEL_CHIP.rowHeight + (chips.length - 1) * LABEL_CHIP.gap
       : 0;
-  const authorFit = hasAuthor
-    ? fitHorizontal(authorText.toUpperCase(), {
-        width: SPINE_W - 6,
-        maxSize: 6.2,
-        minSize: 3.4,
-        maxLines: 2,
-        // The shelf always balances a multi-word author over two lines.
-        forceSplit: true,
+  const authorPlan = hasAuthor
+    ? planAuthorFoot(
+        authorText.toUpperCase(),
+        { width: SPINE_W - 6 },
+        canvasMeasure(SERIF, 500),
+      )
+    : null;
+  const authorFit = authorPlan
+    ? {
+        fs: authorPlan.size,
+        lines: authorPlan.lines,
         family: SERIF,
         weight: 500,
         track: 0.02,
-      })
+      }
     : null;
   const authorHeight = authorFit
-    ? authorFit.lines.length * authorFit.fs * 1.02
+    ? authorFit.lines.length * authorFit.fs * AUTHOR.lineHeight
     : 0;
   const groupGap = authorHeight && chipsHeight ? 2 : 0;
   const groupHeight = authorHeight + groupGap + chipsHeight;
@@ -694,7 +659,7 @@ export function drawArtSpine(
     ctx.save();
     drawHorizontal(ctx, authorFit, SPINE_W / 2, y, "#e8d4a6", {
       align: "center",
-      gap: 1.02,
+      gap: AUTHOR.lineHeight,
     });
     ctx.restore();
     const measured = Math.max(
@@ -712,22 +677,21 @@ export function drawArtSpine(
     };
     y += authorHeight + groupGap;
   }
-  for (const row of chipRows) {
-    for (const chip of row) {
-      drawLabelChip(
-        ctx,
-        4 + chip.x,
-        y,
-        chip.width,
-        chipH,
-        chip.entry.colour,
-        chip.fit.text,
-        chip.fit.fs,
-        chip.entry.more,
-      );
-      chipTexts.push(chip.fit.text);
-    }
-    y += chipH + chipGap;
+  for (const chip of chips) {
+    const fit = fitChipText(chip.code, LABEL_CHIP.width);
+    drawLabelChip(
+      ctx,
+      LABEL_CHIP.inset,
+      y,
+      LABEL_CHIP.width,
+      LABEL_CHIP.rowHeight,
+      chip.colour,
+      fit.text,
+      fit.fs,
+      chip.more,
+    );
+    chipTexts.push(fit.text);
+    y += LABEL_CHIP.rowHeight + LABEL_CHIP.gap;
   }
 
   drawStatusMark(ctx, book);
@@ -759,7 +723,7 @@ export function drawArtSpine(
       height: title.length,
       fs: title.fs,
       lines: title.lines.length,
-      track: 0.012,
+      track: title.tracks?.[0] ?? 0.012,
     },
     author,
     // Art has no cap band, so there is no colophon mark.
