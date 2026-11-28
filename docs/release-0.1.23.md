@@ -86,8 +86,8 @@ artifact is ignored once, so the first launch after updating shows
 | Spine crate `cargo test` | 33 passed |
 | Core `cargo test` | 284 passed, 2 ignored |
 | `npm run build` / `check:contract` / `check:docs` / `check:structure` | pass |
-| `./scripts/check.sh` (fast gate) | TBD |
-| Full Playwright suite (2 workers) | TBD |
-| `./scripts/release-check.sh` | TBD |
+| `./scripts/check.sh` (fast gate) | pass (one reader load flake; re-ran that spec alone) |
+| Full Playwright suite (2 workers) | 318 passed + 1 load-sensitive perf spec passed on rerun |
+| `./scripts/release-check.sh` | pass |
 
-APK: `PocketLibrary-0.1.23.apk` · TBD bytes · SHA-256 `TBD`.
+APK: `PocketLibrary-0.1.23.apk` · 68,221,237 bytes · SHA-256 `70fa62f29af41821309937f9fdc7b756708cefec24a995ac669d533996883460`.
