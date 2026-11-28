@@ -105,19 +105,15 @@
   box-shadow: none;
 }
 
-/* A plain warm scrim, no filter and no blend mode: rgba(22,13,8,.64) at the
-   head through rgba(20,12,7,.72) mid to rgba(14,8,4,.84) at the tail. */
+/* A plain warm scrim, no filter and no blend mode. The stops live once, in
+   src/library/spine/layout.ts, and reach the shelf as --scrim-gradient; the
+   canvas paints the same stops. */
 .spine-smoke {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(22, 13, 8, 0.64) 0%,
-    rgba(20, 12, 7, 0.72) 45%,
-    rgba(14, 8, 4, 0.84) 100%
-  );
+  background: var(--scrim-gradient);
 }
 
 /* Gold hairlines at the head and tail sit above the scrim, alongside a narrow
@@ -200,18 +196,17 @@
   left: auto;
   z-index: auto;
   width: 100%;
-  gap: 1px;
+  gap: var(--chip-gap, 1px);
 }
 
 .spine .spine-foot .lb {
-  height: 9px;
+  height: var(--chip-row, 9px);
   font-size: 5px;
   line-height: 7px;
   letter-spacing: -0.02em;
 }
 
 .spine.many-labels .spine-foot .lb {
-  height: 8px;
   font-size: 4.6px;
   line-height: 6px;
 }
@@ -433,17 +428,17 @@
 .spine .bands {
   position: absolute;
   right: 0;
-  bottom: 8px;
+  bottom: var(--band-inset, 8px);
   left: 0;
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--band-gap, 2px);
 }
 
 .spine .lb {
   position: relative;
-  height: 13px;
+  height: var(--band-row, 13px);
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(18, 8, 20, 0.6);

@@ -74,6 +74,7 @@ PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/smoke.spec.ts
   tests/e2e/spine-queue.spec.ts
   tests/e2e/spine-renderer.spec.ts
+  tests/e2e/spine-layout.spec.ts
   tests/e2e/spine-presentation.spec.ts
   tests/e2e/spine-studio.spec.ts
   tests/e2e/pdf-reader.spec.ts
@@ -101,6 +102,7 @@ android_cross_check() {
 
 web_group() {
   run_stage "TypeScript" npx tsc --noEmit
+  run_stage "Unit" node --test tests/unit/*.test.ts
   run_stage "Docs" node scripts/check-docs.mjs
   run_stage "Contract" node scripts/check-contract.mjs
   run_stage "Structure" node scripts/check-structure.mjs
