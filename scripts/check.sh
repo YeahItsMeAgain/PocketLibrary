@@ -6,6 +6,13 @@
 #   ./scripts/check.sh full       # fast + full Playwright suite + Android cross-check
 #   ./scripts/check.sh android    # build the arm64 APK via scripts/android-build.sh
 #
+# Build policy: artifacts are release-only (the Android build, the APK and the
+# web bundle), and host Rust builds share one target root outside the checkout
+# (POCKETLIBRARY_TARGET_DIR, default /mnt/ssd2/Projects/cargo-target) so worktrees stop
+# multiplying target/. Tests still run in the dev profile on purpose: release
+# tests disable debug_assert! and overflow checks, which would hide failures.
+# Set POCKETLIBRARY_TEST_RELEASE=1 to opt into `cargo test --release`.
+#
 # Formatting is checked first, then the independent web, core and spine groups
 # run in parallel. A failing stage prints its name and the tail of its log and
 # fails its group; the gate exits non-zero when any group fails. Logs are kept
@@ -33,6 +40,40 @@ esac
 
 LOG_DIR="${CHECK_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/pocketlibrary-check.XXXXXX")}"
 mkdir -p "$LOG_DIR"
+
+# Host Rust builds (core, spine) share one target root outside the checkout, so
+# a worktree does not grow a private 7-8G target/. Each crate gets its own
+# subdirectory so the core and spine groups still compile in parallel. Falls
+# back to the per-checkout target/ when the shared root is not writable.
+TARGET_ROOT="${POCKETLIBRARY_TARGET_DIR:-/mnt/ssd2/Projects/cargo-target}"
+if [[ -n "$TARGET_ROOT" ]] && mkdir -p "$TARGET_ROOT" 2>/dev/null; then
+  :
+else
+  printf 'warning: %s is not writable; host builds use per-checkout target/\n' "$TARGET_ROOT" >&2
+  TARGET_ROOT=""
+fi
+
+# Debug builds keep line tables (test backtraces still name file:line) but drop
+# full DWARF, which is most of target/debug. debug_assertions and overflow
+# checks are untouched: the tests run exactly as before.
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
+
+host_cargo() {
+  local crate="$1"
+  shift
+  if [[ -n "$TARGET_ROOT" ]]; then
+    CARGO_TARGET_DIR="$TARGET_ROOT/$crate" "$@"
+  else
+    "$@"
+  fi
+}
+
+# Opt-in: run the heavy Rust tests against the release profile. Off by default
+# because release disables debug_assert! and overflow checks.
+TEST_PROFILE_ARGS=()
+if [[ "${POCKETLIBRARY_TEST_RELEASE:-0}" == "1" ]]; then
+  TEST_PROFILE_ARGS=(--release)
+fi
 
 cleanup() {
   local status=$?
@@ -96,7 +137,10 @@ android_cross_check() {
   source "$ROOT/scripts/android-env.sh"
   (
     cd "$ROOT/src-tauri"
-    cargo check --target aarch64-linux-android -p pocketlibrary
+    # Release profile: writes into the release output the APK build already
+    # owns, instead of keeping a second ~5G aarch64 debug tree that ships
+    # nowhere. Dependencies are still checked (rmeta), not rebuilt as rlibs.
+    cargo check --release --target aarch64-linux-android -p pocketlibrary
   )
 }
 
@@ -114,14 +158,16 @@ web_group() {
 
 core_group() {
   run_stage "Rust clippy (core)" \
-    cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
-  run_stage "Rust test (core)" cargo test --manifest-path core/Cargo.toml
+    host_cargo core cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
+  run_stage "Rust test (core)" \
+    host_cargo core cargo test --manifest-path core/Cargo.toml "${TEST_PROFILE_ARGS[@]}"
 }
 
 spine_group() {
   run_stage "Rust clippy (spine)" \
-    cargo clippy --manifest-path spine/Cargo.toml --all-targets -- -D warnings
-  run_stage "Rust test (spine)" cargo test --manifest-path spine/Cargo.toml
+    host_cargo spine cargo clippy --manifest-path spine/Cargo.toml --all-targets -- -D warnings
+  run_stage "Rust test (spine)" \
+    host_cargo spine cargo test --manifest-path spine/Cargo.toml "${TEST_PROFILE_ARGS[@]}"
 }
 
 if [[ "$MODE" == "android" ]]; then

@@ -16,6 +16,55 @@ npm install
 `init` because `src-tauri/gen/android` is tracked. Sections below explain the
 provisioning, what the script patches, and how to verify the APK.
 
+## 0. Build policy: release-only
+
+Compile once, in release. There is no debug artifact worth keeping on this box:
+
+- **Android** — `./scripts/android-build.sh` builds a signed release APK when a
+  keystore is configured and falls back to a debug APK, with a notice, when
+  there is none (CI); pass `--debug` only when you specifically need a
+  debuggable APK. The release APK is 65-68 MB; the debug APK is ~286 MiB and its
+  Rust `target/` is several GB larger.
+- **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
+  measure. `npm run dev` is for looking at the UI, not for producing artifacts.
+- **Rust host builds** — use one shared target root, not one `target/` per
+  worktree:
+
+  ```bash
+  export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/core    # core/
+  export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/spine   # spine/
+  ```
+
+  `scripts/check.sh` already does this (`POCKETLIBRARY_TARGET_DIR` overrides the
+  root); the per-crate subdirectory keeps the core and spine groups parallel.
+  Worktrees share the cache, so a new worktree compiles incrementally instead of
+  from zero. Two cargo runs for the same crate and profile take cargo's own
+  exclusive build lock (`<target>/debug/.cargo-lock`), so they queue instead of
+  writing at once — the second prints `Blocking waiting for file lock`.
+  Alternating branches recompile the crate you are editing (cargo fingerprints
+  the worktree's source paths) but reuse the dependency graph, which is most of
+  the time and space. The lock is also what makes removal safe: `scripts/clean.sh
+  --shared` holds it while deleting the debug dir. On a machine without the
+  shared root (CI), the script warns and falls back to per-checkout `target/`.
+
+**Tests stay in the dev profile on purpose.** `cargo test --release` disables
+`debug_assert!` and overflow checks, so a release-only test policy would hide
+exactly the failures those catch. `scripts/check.sh` compiles tests with
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only`: same profile, same assertions, test
+backtraces still name `file:line`, but target/debug loses most of its DWARF.
+Use `POCKETLIBRARY_TEST_RELEASE=1 ./scripts/check.sh` only when you want the
+optimised behaviour deliberately.
+
+Run `./scripts/clean.sh --all` before handing a worktree back: it frees
+per-checkout debug output, the shared target's debug dirs, merged worktrees and
+old temp APKs, and prints what it frees (`--dry-run` looks first). In the
+checkout and the shared target it removes only debug profiles: `target/release`
+and `aarch64-linux-android/release` are never touched. It never deletes a
+release APK, `.scratch/` or tracked files, and it skips anything a running cargo
+build holds. Retiring a merged worktree does take that worktree's own ignored
+build output with it, release target included — the branch is already in
+`master` and the published APK does not live in the worktree.
+
 | Component | Version / path |
 |---|---|
 | JDK | Temurin 21.0.9+10 (`$HOME/tools/jdk-21`) |
@@ -325,9 +374,13 @@ When you need the Android-target clippy or a signed APK on its own:
 
 ```bash
 source scripts/android-env.sh
-cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
+cargo clippy --release --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
 ./scripts/android-build.sh # patches + assets + signed arm64 APK + checks
 ```
+
+`./scripts/check.sh` runs the formatters, the web/Unit/Contract/Docs/Structure/
+Guards checks, the Playwright subset and the core and spine groups in one go; use
+`./scripts/check.sh full` before a release.
 
 `source scripts/android-env.sh` first (the build script does it for you): it
 exports the NDK C compiler for `aarch64-linux-android`, which the bundled SQLite
