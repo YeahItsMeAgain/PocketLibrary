@@ -14,7 +14,6 @@ import {
   type Annotation,
   type Book,
   type Bookmark,
-  type ReadingStatus,
 } from "../platform";
 import { useLayerExit } from "../navigation";
 import { ReportAction } from "../Diagnostics";
@@ -54,13 +53,8 @@ import {
   themeName,
   useReaderExit,
 } from "./ReaderControls";
-
-interface ReaderLocator {
-  v: 1;
-  cfi?: string;
-  quote?: string;
-  progress?: number;
-}
+import { createReadingSession } from "./session";
+import { epubLocator, type EpubLocator } from "./session/epub";
 
 interface EpubReaderProps {
   book: Book;
@@ -101,25 +95,6 @@ const DESK_TABS = [
   { id: "marks", label: "Marks" },
 ] as const;
 
-function parseLocator(raw: string | null | undefined): ReaderLocator | null {
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as Partial<ReaderLocator>;
-    if (value && value.v === 1) {
-      return {
-        v: 1,
-        cfi: typeof value.cfi === "string" ? value.cfi : undefined,
-        quote: typeof value.quote === "string" ? value.quote : undefined,
-        progress:
-          typeof value.progress === "number" ? value.progress : undefined,
-      };
-    }
-  } catch {
-    // A stale or non-reader locator is ignored; the book opens at its start.
-  }
-  return null;
-}
-
 /**
  * Collapse a relocated range to its start point.
  *
@@ -158,7 +133,7 @@ function quoteFromRange(range: Range | undefined): string | undefined {
 
 async function resolveStart(
   view: FoliateView,
-  locator: ReaderLocator | null,
+  locator: EpubLocator | null,
 ): Promise<string | null> {
   if (!locator) return null;
   if (locator.cfi) {
@@ -190,9 +165,10 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pullRef = useRef<HTMLButtonElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
-  const persistTimer = useRef(0);
-  const latestLocator = useRef<ReaderLocator | null>(null);
-  const readerStatus = useRef<ReadingStatus | null>(null);
+  const session = useMemo(
+    () => createReadingSession(book.id, epubLocator, { store: platform }),
+    [book.id],
+  );
   const currentChapterRef = useRef<string | undefined>(undefined);
   const [settings, setSettings] = useState<ReaderSettings>(() =>
     loadReaderSettings(),
@@ -201,8 +177,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   settingsRef.current = settings;
   const restoreTimer = useRef(0);
   const restoreFrame = useRef(0);
-  const resumeLocator = useRef<ReaderLocator | null>(null);
-  const openedLocator = useRef<ReaderLocator | null>(null);
+  const resumeLocator = useRef<EpubLocator | null>(null);
+  const openedLocator = useRef<EpubLocator | null>(null);
   const appliedSettings = useRef<ReaderSettings | null>(null);
   const firstReady = useRef(true);
   const [ready, setReady] = useState(false);
@@ -219,7 +195,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     percent: number;
     meta: string;
   } | null>(null);
-  const [currentLocator, setCurrentLocator] = useState<ReaderLocator | null>(
+  const [currentLocator, setCurrentLocator] = useState<EpubLocator | null>(
     null,
   );
   const [currentHref, setCurrentHref] = useState<string | null>(null);
@@ -319,12 +295,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   );
 
   const refreshBookmarks = useCallback(async () => {
-    try {
-      setBookmarks(await platform.listBookmarks(book.id));
-    } catch {
-      setBookmarks([]);
-    }
-  }, [book.id]);
+    setBookmarks(await session.marks());
+  }, [session]);
 
   useEffect(() => {
     void refreshBookmarks();
@@ -365,7 +337,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     // The first pass after opening must use the locator we initialised with:
     // foliate's mount-time resize has already discarded the visible range.
     const opened = openedLocator.current;
-    const locator = opened ?? latestLocator.current;
+    const locator = opened ?? session.current();
     openedLocator.current = null;
     const first = firstReady.current;
     firstReady.current = false;
@@ -412,23 +384,6 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     viewRef.current = view;
     container.appendChild(view);
     let lastDoc: Document | null = null;
-
-    const persist = (locator: ReaderLocator | null, nextProgress: number) => {
-      latestLocator.current = locator;
-      window.clearTimeout(persistTimer.current);
-      persistTimer.current = window.setTimeout(() => {
-        void platform
-          .recordProgress(
-            book.id,
-            nextProgress,
-            locator ? JSON.stringify(locator) : null,
-          )
-          .then((status) => {
-            readerStatus.current = status;
-          })
-          .catch(() => {});
-      }, 650);
-    };
 
     const readFraction = (detail: FoliateRelocate): number => {
       const renderer = view.renderer;
@@ -479,7 +434,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       const fraction = readFraction(detail);
       const cfi = pointCfiFromRelocate(view, detail);
       const quote = quoteFromRange(detail.range);
-      const locator: ReaderLocator = { v: 1, cfi, quote, progress: fraction };
+      const locator: EpubLocator = { v: 1, cfi, quote, progress: fraction };
       setProgress(fraction);
       setCurrentLocator(locator);
       setCurrentHref(detail.tocItem?.href ?? null);
@@ -496,15 +451,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       } else if (settingsRef.current.mode !== "paginated") {
         setPageInfo(null);
       }
-      persist(locator, fraction);
-      if (fraction >= 0.98) {
-        void platform
-          .recordProgress(book.id, fraction, JSON.stringify(locator))
-          .then((status) => {
-            readerStatus.current = status;
-          })
-          .catch(() => {});
-      }
+      session.goTo(locator);
     };
 
     const turn = (direction: "prev" | "next") => {
@@ -545,7 +492,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           index,
           quote,
           title: currentChapterRef.current,
-          progress: latestLocator.current?.progress ?? 0,
+          progress: session.current()?.progress ?? 0,
           left: Math.min(width - 126, Math.max(126, frameRect.left + rect.left + rect.width / 2)),
           top: Math.max(142, frameRect.top + rect.top - 8),
         });
@@ -627,9 +574,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         setToc(flattenToc(view.book?.toc));
         applyReaderSettings(view, settingsRef.current);
         appliedSettings.current = settingsRef.current;
-        const state = await platform.readingState(book.id);
-        const locator = parseLocator(state.locator);
-        await platform.recordOpen(book.id);
+        const locator = await session.open();
         if (cancelled) return;
         const start = await resolveStart(view, locator);
         await view.init({ lastLocation: start, showTextStart: !start });
@@ -697,14 +642,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
 
     return () => {
       cancelled = true;
-      window.clearTimeout(persistTimer.current);
       window.clearTimeout(selectionTimer.current);
-      const locator = latestLocator.current;
-      if (locator) {
-        void platform
-          .recordProgress(book.id, locator.progress ?? 0, JSON.stringify(locator))
-          .catch(() => {});
-      }
+      session.close();
       view.removeEventListener("relocate", onRelocate);
       view.removeEventListener("load", onLoad);
       view.removeEventListener("draw-annotation", onDrawAnnotation);
@@ -717,12 +656,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   }, [book.id, book.title]);
 
   const currentBookmark = useMemo(
-    () =>
-      bookmarks.find(
-        (bookmark) =>
-          parseLocator(bookmark.locator)?.cfi === currentLocator?.cfi,
-      ) ?? null,
-    [bookmarks, currentLocator],
+    () => (currentLocator ? session.markAt(currentLocator) : null),
+    [bookmarks, currentLocator, session],
   );
 
   const update = useCallback((patch: Partial<ReaderSettings>) => {
@@ -730,15 +665,10 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   }, []);
 
   const toggleBookmark = useCallback(async () => {
-    if (!currentLocator?.cfi) return;
+    if (!currentLocator) return;
     setBookmarkNotice(null);
     try {
-      if (currentBookmark) {
-        await platform.deleteBookmark(book.id, currentBookmark.id);
-      } else {
-        await platform.addBookmark(book.id, JSON.stringify(currentLocator));
-      }
-      await refreshBookmarks();
+      setBookmarks(await session.toggleMark(currentLocator));
     } catch (error) {
       setBookmarkNotice(
         isApiError(error)
@@ -746,7 +676,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           : "That bookmark could not be saved.",
       );
     }
-  }, [book.id, currentBookmark, currentLocator, refreshBookmarks]);
+  }, [currentLocator, session]);
 
   const createHighlight = useCallback(
     async (colour: string) => {
@@ -907,7 +837,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       } catch {
         // Keep the list usable even when this rendering cannot jump.
       }
-      resumeLocator.current = latestLocator.current;
+      resumeLocator.current = session.current();
       closeSheet();
     },
     [closeSheet],
@@ -929,7 +859,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
 
   const jumpBookmark = useCallback(
     async (bookmark: Bookmark) => {
-      const locator = parseLocator(bookmark.locator);
+      const locator = epubLocator.parse(bookmark.locator);
       if (!locator?.cfi) return;
       await jumpAndClose(locator.cfi);
     },
@@ -960,7 +890,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
 
   const openDesk = useCallback(
     (tab: Exclude<Sheet, null>) => {
-      resumeLocator.current = latestLocator.current;
+      resumeLocator.current = session.current();
       // Hold the closed-state readout; the reflow behind the sheet is not a
       // change of place.
       setFrozenReadout({ progress, percent, meta: deskMeta });
@@ -1225,7 +1155,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           onClose={closeSheet}
           onShelf={() => {
             if (resumeLocator.current) {
-              latestLocator.current = resumeLocator.current;
+              session.goTo(resumeLocator.current);
             }
             close();
           }}
@@ -1297,7 +1227,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
                   </li>
                 ) : (
                   bookmarks.map((bookmark) => {
-                    const locator = parseLocator(bookmark.locator);
+                    const locator = epubLocator.parse(bookmark.locator);
                     return (
                       <li key={bookmark.id} data-testid="reader-bookmark-row">
                         <button
