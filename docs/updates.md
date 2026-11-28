@@ -186,6 +186,29 @@ Useful flags:
 | `--allow-dirty` | allow tracked changes; prints a warning |
 | `--dry-run` | validate the version, notes and remote state, then stop |
 
+### Never rebuild a published version
+
+`latest.json` carries a version, and the app offers an update only when that
+version is newer than the installed one (`core/src/updates.rs`,
+`is_newer_than`). A rebuild of the same version is therefore **invisible** to
+everyone who already installed it: the newer APK on the release page reaches
+only fresh installs, while existing users keep the build that was replaced.
+
+0.1.23 was rebuilt twice after publishing (68,221,237 → 68,222,685 →
+68,222,757 bytes), so the tracking fixes in those rebuilds never reached the
+people who installed the first 0.1.23.
+
+If a published build is wrong:
+
+1. fix it on `master` and let CI go green;
+2. bump the patch version in every copy (see above) — a rebuild is a release,
+   not a re-upload;
+3. cut it with `./scripts/release.sh`.
+
+`--reupload` exists only to repair a broken upload of the *same* bytes (a
+missing asset, a bad `latest.json`), never to ship different code under a
+version someone already has.
+
 ### Credentials
 
 - **GitHub:** `GH_TOKEN`/`GITHUB_TOKEN`, or the token file at
