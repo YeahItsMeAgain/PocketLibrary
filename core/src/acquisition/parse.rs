@@ -36,6 +36,15 @@ pub struct LibgenResult {
     pub size_bytes: Option<u64>,
     pub extension: String,
     pub file_id: Option<u64>,
+    /// Absolute URL of the jacket on the answering mirror.
+    ///
+    /// LG+ search results carry no cover by default, but `covers=on` adds a
+    /// leading cover cell with the mirror's own reference (94.8% of rows in the
+    /// 498-row audit). When that cell is empty the parser derives the path from
+    /// the row's topic badge (`l`, `f`, `r`, `m`, `c`) and md5. Rows with
+    /// neither leave this `None`, which is a normal result, not an error.
+    #[serde(default)]
+    pub cover_url: Option<String>,
     /// Mirror host that produced this row, e.g. `libgen.li`.
     pub source: String,
     pub mirrors: Vec<MirrorLink>,
@@ -271,6 +280,11 @@ pub fn search_url(base: &str, query: &SearchQuery) -> String {
     if query.page > 1 {
         params.push(("page".into(), query.page.to_string()));
     }
+    // LG+'s "Show Covers" switch. It adds a leading cover cell to every row
+    // (making 10 cells instead of 9) and ~4.8 KB of `<img>` markup per page.
+    // The parser tolerates both shapes; leaving the flag off would also lose
+    // the mirror's own cover URL and force a badge-derived guess.
+    params.push(("covers".into(), "on".into()));
 
     let encoded = params
         .iter()
@@ -342,6 +356,8 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
     let row_selector = Selector::parse("tr").expect("static selector");
     let cell_selector = Selector::parse("td").expect("static selector");
     let anchor_selector = Selector::parse("a").expect("static selector");
+    let badge_selector = Selector::parse("span.badge-secondary").expect("static selector");
+    let image_selector = Selector::parse("img").expect("static selector");
 
     let rows: Vec<_> = {
         let body_rows: Vec<_> = table.select(&tbody_selector).collect();
@@ -364,33 +380,39 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
         if cells.len() < 9 {
             continue;
         }
+        // `covers=on` prepends one cover cell, so the same nine fields shift to
+        // 1..=9. Both shapes must parse: a flag that silently empties every
+        // result is the worst possible regression here.
+        let offset = usize::from(cells.len() >= 10);
         rows_returned += 1;
 
-        let title = cells[0]
+        let title_cell = &cells[offset];
+        let title = title_cell
             .select(&anchor_selector)
             .next()
             .map(|anchor| normalize(&anchor.text().collect::<String>()))
             .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| normalize(&cells[0].text().collect::<String>()));
+            .unwrap_or_else(|| normalize(&title_cell.text().collect::<String>()));
 
-        let authors = normalize(&cells[1].text().collect::<String>())
+        let authors = normalize(&cells[offset + 1].text().collect::<String>())
             .split(';')
             .map(|author| author.trim().to_owned())
             .filter(|author| !author.is_empty())
             .collect::<Vec<_>>();
 
-        let publisher = text_of(&cells[2]);
-        let year = parse_year(text_of(&cells[3]).as_deref().unwrap_or(""));
-        let language = text_of(&cells[4]);
-        let pages = parse_pages(text_of(&cells[5]).as_deref().unwrap_or(""));
-        let size_cell = &cells[6];
+        let publisher = text_of(&cells[offset + 2]);
+        let year = parse_year(text_of(&cells[offset + 3]).as_deref().unwrap_or(""));
+        let language = text_of(&cells[offset + 4]);
+        let pages = parse_pages(text_of(&cells[offset + 5]).as_deref().unwrap_or(""));
+        let size_cell = &cells[offset + 6];
         let size_text = normalize(&size_cell.text().collect::<String>());
         let file_id = size_cell
             .select(&anchor_selector)
             .next()
             .and_then(|anchor| anchor.value().attr("href"))
             .and_then(parse_file_id);
-        let extension = normalize(&cells[7].text().collect::<String>()).to_ascii_lowercase();
+        let extension =
+            normalize(&cells[offset + 7].text().collect::<String>()).to_ascii_lowercase();
 
         if title.is_empty() {
             continue;
@@ -402,7 +424,7 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
 
         let mut md5 = None;
         let mut links = Vec::new();
-        for anchor in cells[8].select(&anchor_selector) {
+        for anchor in cells[offset + 8].select(&anchor_selector) {
             let Some(href) = anchor.value().attr("href") else {
                 continue;
             };
@@ -426,6 +448,15 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
             continue;
         };
         expand_libgen_mirrors(&mut links, base, &md5);
+        // Prefer the mirror's own cover reference; fall back to the badge path
+        // when the cover cell is empty (the row may still have a jacket whose
+        // record simply was not rendered with one).
+        let cover_url = if offset == 1 {
+            inline_cover_url(&cells[0], &image_selector, base)
+        } else {
+            None
+        }
+        .or_else(|| row_cover_url(title_cell, &badge_selector, base, &md5));
 
         results.push(LibgenResult {
             md5,
@@ -439,6 +470,7 @@ pub(crate) fn parse_search_page(body: &str, base: &str) -> ParseOutcome {
             size_bytes: parse_size(&size_text),
             extension,
             file_id,
+            cover_url,
             source: host.clone(),
             mirrors: links,
         });
@@ -490,6 +522,72 @@ fn expand_libgen_mirrors(links: &mut Vec<MirrorLink>, base: &str, md5: &str) {
 fn text_of(cell: &scraper::ElementRef<'_>) -> Option<String> {
     let text = normalize(&cell.text().collect::<String>());
     (!text.is_empty()).then_some(text)
+}
+
+/// The cover directory for an LG+ topic badge.
+///
+/// `l` is the book collection, `f` fiction, `r` Russian fiction, `m` magazines
+/// and `c` comics. Only `l`, `f` and `r` normally survive the app's format
+/// filter, but `m`/`c` are mapped too so a stray PDF row still previews.
+fn cover_prefix(topic: char) -> Option<&'static str> {
+    match topic {
+        'l' => Some("covers"),
+        'f' => Some("fictioncovers"),
+        'r' => Some("fictionruscovers"),
+        'm' => Some("magzcovers"),
+        'c' => Some("comiccovers"),
+        _ => None,
+    }
+}
+
+/// Derive the jacket URL from the topic badge in the title cell.
+///
+/// The badge is `<span class="badge badge-secondary">f 2848661</span>`, where
+/// the letter is the topic and the number is the record id. Covers live at
+/// `/<prefix>/<id rounded down to 1000>/<md5>.jpg` on every LG+ mirror. A row
+/// without a recognised badge simply has no cover URL.
+fn row_cover_url(
+    cell: &scraper::ElementRef<'_>,
+    badge_selector: &Selector,
+    base: &str,
+    md5: &str,
+) -> Option<String> {
+    let badge = cell.select(badge_selector).next()?;
+    let text = normalize(&badge.text().collect::<String>());
+    let mut parts = text.split_whitespace();
+    let topic = parts.next()?.chars().next()?.to_ascii_lowercase();
+    let id = parts.next()?.parse::<u64>().ok()?;
+    let prefix = cover_prefix(topic)?;
+    let folder = (id / 1000) * 1000;
+    Some(format!(
+        "{}/{}/{}/{}.jpg",
+        base.trim_end_matches('/'),
+        prefix,
+        folder,
+        md5
+    ))
+}
+
+/// Read the mirror's own cover reference from the leading `covers=on` cell.
+///
+/// The table points at the thumbnail (`<md5>_small.jpg`); strip the suffix so
+/// `cover_url` names the jacket and the preview command can ask for either
+/// size.
+fn inline_cover_url(
+    cell: &scraper::ElementRef<'_>,
+    image_selector: &Selector,
+    base: &str,
+) -> Option<String> {
+    let src = cell.select(image_selector).next()?.value().attr("src")?;
+    let src = src.trim();
+    if src.is_empty() {
+        return None;
+    }
+    let url = absolute(base, src);
+    Some(match url.strip_suffix("_small.jpg") {
+        Some(prefix) => format!("{prefix}.jpg"),
+        None => url,
+    })
 }
 
 fn normalize(value: &str) -> String {
@@ -607,7 +705,7 @@ mod tests {
         let url = search_url("https://libgen.li/", &query);
         assert_eq!(
             url,
-            "https://libgen.li/index.php?req=md5%3Aa1423442916f2f3def9517a3bf4dee48&gmode=1&res=25"
+            "https://libgen.li/index.php?req=md5%3Aa1423442916f2f3def9517a3bf4dee48&gmode=1&res=25&covers=on"
         );
     }
 
@@ -625,7 +723,7 @@ mod tests {
         assert!(url.contains("topics%5B%5D=l"));
         assert!(url.contains("topics%5B%5D=f"));
         assert!(url.contains("topics%5B%5D=r"));
-        assert!(url.ends_with("res=25&page=2"));
+        assert!(url.ends_with("res=25&page=2&covers=on"));
     }
 
     #[test]
@@ -637,7 +735,7 @@ mod tests {
         let url = search_url("https://libgen.li/", &query);
         assert_eq!(
             url,
-            "https://libgen.li/index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25"
+            "https://libgen.li/index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&covers=on"
         );
     }
 
@@ -667,7 +765,9 @@ mod tests {
             let url = search_url("https://libgen.li", &query);
             assert_eq!(
                 url,
-                format!("https://libgen.li/index.php?req={expected}&columns%5B%5D=i&res=25"),
+                format!(
+                    "https://libgen.li/index.php?req={expected}&columns%5B%5D=i&res=25&covers=on"
+                ),
                 "{input} should normalise to {expected}"
             );
         }
@@ -689,6 +789,106 @@ mod tests {
         assert_eq!(parse_size("3 MB"), Some(3_000_000));
         assert_eq!(parse_size("783 kB"), Some(783_000));
         assert_eq!(parse_size("1.2 GB"), Some(1_200_000_000));
+    }
+
+    #[test]
+    fn a_covers_on_page_keeps_every_column_aligned() {
+        let body = include_str!("../../tests/fixtures/libgen-cover-column.html");
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+            panic!("expected a search page");
+        };
+        assert_eq!(
+            page.results.len(),
+            3,
+            "the cover cell must not empty search"
+        );
+        assert_eq!(page.rows_returned, 3);
+
+        let first = &page.results[0];
+        assert_eq!(first.title, "Rock Paper Scissors");
+        assert_eq!(first.authors, vec!["Alice Feeney"]);
+        assert_eq!(first.publisher.as_deref(), Some("HarperCollins Publishers"));
+        assert_eq!(first.year, Some(2021));
+        assert_eq!(first.extension, "epub");
+        assert!(
+            first.mirrors.iter().any(|m| m.url.contains("ads.php")),
+            "the tenth cell is still the mirrors column"
+        );
+        assert_eq!(
+            first.cover_url.as_deref(),
+            Some("https://libgen.li/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg"),
+            "the inline _small reference is normalised to the full jacket"
+        );
+
+        // An empty cover cell still uses the badge's predictable path.
+        assert_eq!(
+            page.results[1].cover_url.as_deref(),
+            Some("https://libgen.li/covers/2365000/521021a784b4928c241fbf1b99dc8d5e.jpg")
+        );
+        // No badge and no cover cell = no cover URL, not a parse failure.
+        assert_eq!(page.results[2].cover_url, None);
+        assert_eq!(page.results[2].title, "A Row With No Badge");
+    }
+
+    #[test]
+    fn derives_a_cover_url_from_the_topic_badge() {
+        let body = include_str!("../../tests/fixtures/libgen-rock-paper-scissors.html");
+        let ParseOutcome::Page(page) = parse_search_page(body, "https://libgen.li") else {
+            panic!("expected a search page");
+        };
+        let flatiron = page
+            .results
+            .iter()
+            .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+            .expect("the Flatiron EPUB");
+        assert_eq!(
+            flatiron.cover_url.as_deref(),
+            Some("https://libgen.li/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg")
+        );
+        let json = serde_json::to_value(flatiron).expect("serialise result");
+        assert_eq!(
+            json["coverUrl"],
+            "https://libgen.li/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg"
+        );
+    }
+
+    #[test]
+    fn rows_without_a_usable_badge_have_no_cover_url() {
+        let body = format!(
+            r#"<html><body><table id="tablelibgen"><tbody>
+            <tr>
+              <td>The Book Without A Badge</td><td>Ada Author</td><td>Brass &amp; Co.</td>
+              <td>2021</td><td>English</td><td>200</td>
+              <td><a href="/file.php?id=1">3 MB</a></td><td>epub</td>
+              <td><a href="/ads.php?md5={no_badge}">1</a></td>
+            </tr>
+            <tr>
+              <td>The Article <span class="badge badge-secondary">a 1999</span></td>
+              <td>Ada Author</td><td>Brass &amp; Co.</td><td>2021</td><td>English</td>
+              <td>200</td><td><a href="/file.php?id=2">3 MB</a></td><td>epub</td>
+              <td><a href="/ads.php?md5={article}">1</a></td>
+            </tr>
+            <tr>
+              <td>Русская проза <span class="badge badge-secondary">r 528073</span></td>
+              <td>Автор</td><td>Издательство</td><td>2021</td><td>Russian</td>
+              <td>200</td><td><a href="/file.php?id=3">3 MB</a></td><td>pdf</td>
+              <td><a href="/ads.php?md5={russian}">1</a></td>
+            </tr>
+            </tbody></table></body></html>"#,
+            no_badge = "0".repeat(32),
+            article = "1".repeat(32),
+            russian = "2".repeat(32),
+        );
+        let ParseOutcome::Page(page) = parse_search_page(&body, "https://libgen.bz") else {
+            panic!("expected a search page");
+        };
+        assert_eq!(page.results.len(), 3);
+        assert_eq!(page.results[0].cover_url, None);
+        assert_eq!(page.results[1].cover_url, None);
+        assert_eq!(
+            page.results[2].cover_url.as_deref(),
+            Some("https://libgen.bz/fictionruscovers/528000/22222222222222222222222222222222.jpg")
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use pocketlibrary_core::{Api, Error, LibgenProvider, SearchQuery};
+use pocketlibrary_core::{Api, Error, LibgenProvider, ResultCover, SearchQuery};
 use tempfile::TempDir;
 
 const PAGE_ONE: &str = include_str!("fixtures/libgen-rock-paper-scissors.html");
@@ -15,6 +15,7 @@ const PAGE_TWO: &str = include_str!("fixtures/libgen-rock-paper-scissors-p2.html
 #[derive(Clone)]
 enum Reply {
     Html(String),
+    Image(Vec<u8>),
     Status(u16),
 }
 
@@ -64,23 +65,35 @@ fn handle(mut stream: TcpStream, reply: Reply, seen: &Arc<Mutex<Vec<String>>>) {
     let request = String::from_utf8_lossy(&buffer).into_owned();
     seen.lock().expect("requests").push(request);
 
-    let (status, body) = match reply {
-        Reply::Html(body) => ("200 OK", body),
+    let (status, content_type, body) = match reply {
+        Reply::Html(body) => ("200 OK", "text/html; charset=UTF-8", body.into_bytes()),
+        Reply::Image(body) => ("200 OK", "image/jpeg", body),
         Reply::Status(code) => (
             match code {
                 503 => "503 Service Unavailable",
                 403 => "403 Forbidden",
                 _ => "500 Internal Server Error",
             },
-            "unavailable".to_owned(),
+            "text/html; charset=UTF-8",
+            b"unavailable".to_vec(),
         ),
     };
     let _ = write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
+    let _ = stream.write_all(&body);
     let _ = stream.flush();
+}
+
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let pixels = image::RgbImage::from_pixel(width, height, image::Rgb([120, 60, 40]));
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+        .encode_image(&image::DynamicImage::ImageRgb8(pixels))
+        .expect("encode jpeg");
+    bytes
 }
 
 fn provider(mirrors: Vec<&FakeServer>) -> LibgenProvider {
@@ -141,6 +154,11 @@ fn parses_the_live_fixture_and_extracts_every_field() {
     assert_eq!(flatiron.size_text, "3 MB");
     assert_eq!(flatiron.size_bytes, Some(3_000_000));
     assert_eq!(flatiron.file_id, Some(98756682));
+    let expected_cover = format!(
+        "{}/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg",
+        server.base
+    );
+    assert_eq!(flatiron.cover_url.as_deref(), Some(expected_cover.as_str()));
     assert!(flatiron.mirrors.iter().any(|mirror| {
         mirror
             .url
@@ -152,6 +170,160 @@ fn parses_the_live_fixture_and_extracts_every_field() {
             .iter()
             .all(|mirror| !mirror.url.contains("annas")),
         "Anna's Archive must never be an acquisition path"
+    );
+}
+
+#[test]
+fn a_cover_preview_is_fetched_with_a_referer_cached_and_shaped_as_a_data_url() {
+    let image = jpeg(324, 500);
+    let server = FakeServer::start(vec![
+        Reply::Html(PAGE_ONE.to_owned()),
+        Reply::Image(image.clone()),
+    ]);
+    let (_dir, path) = database();
+    let api = Api::open_with_search(&path, provider(vec![&server])).expect("api");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("search");
+    let row = page
+        .results
+        .iter()
+        .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+        .expect("the Flatiron EPUB");
+
+    let first = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "thumb"))
+        .expect("cover");
+
+    match &first {
+        ResultCover::Found {
+            data_url,
+            source,
+            width,
+            height,
+        } => {
+            assert!(data_url.starts_with("data:image/jpeg;base64,"));
+            assert_eq!(source, &server.host);
+            assert_eq!((*width, *height), (324, 500));
+        }
+        other => panic!("expected a found cover, got {other:?}"),
+    }
+
+    // The second request is a cache hit: the fake server has no reply left.
+    let second = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "thumb"))
+        .expect("cached cover");
+    assert_eq!(first, second);
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "one search and exactly one cover fetch"
+    );
+
+    let request = server.requests()[1].to_ascii_lowercase();
+    assert!(
+        request
+            .starts_with("get /fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48_small.jpg"),
+        "thumbnail request: {request}"
+    );
+    assert!(
+        request.contains("referer: http://"),
+        "the mirror needs a Referer: {request}"
+    );
+}
+
+#[test]
+fn a_row_without_a_cover_url_never_touches_the_network() {
+    let server = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let (_dir, path) = database();
+    let api = Api::open_with_search(&path, provider(vec![&server])).expect("api");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("search");
+    let row = &page.results[0];
+
+    let outcome = runtime
+        .block_on(api.result_cover(&row.md5, None, "full"))
+        .expect("no cover");
+    assert_eq!(outcome, ResultCover::None);
+    assert_eq!(server.requests().len(), 1, "no cover request was sent");
+}
+
+#[test]
+fn an_unreachable_cover_mirror_is_unavailable_not_an_error() {
+    let server = FakeServer::start(vec![
+        Reply::Html(PAGE_ONE.to_owned()),
+        Reply::Status(503),
+        Reply::Status(503),
+    ]);
+    let (_dir, path) = database();
+    let api = Api::open_with_search(&path, provider(vec![&server])).expect("api");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("search");
+    let row = page
+        .results
+        .iter()
+        .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+        .expect("the Flatiron EPUB");
+
+    let outcome = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "full"))
+        .expect("unavailable is not an error");
+    match outcome {
+        ResultCover::Unavailable { message } => {
+            assert!(message.to_lowercase().contains("mirror"));
+            assert!(message.to_lowercase().contains("try"));
+        }
+        other => panic!("expected unavailable, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_cover_failure_never_cools_the_search_mirror() {
+    let first = FakeServer::start(vec![
+        Reply::Html(PAGE_ONE.to_owned()),
+        Reply::Status(503),
+        Reply::Status(503),
+        Reply::Html(PAGE_ONE.to_owned()),
+    ]);
+    let second = FakeServer::start(vec![Reply::Status(503), Reply::Html(PAGE_TWO.to_owned())]);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let provider = provider(vec![&first, &second]);
+    let (_dir, path) = database();
+    let api = Api::open_with_search(&path, provider).expect("api");
+
+    let page = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("first search");
+    let row = page
+        .results
+        .iter()
+        .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+        .expect("the Flatiron EPUB");
+    let cover = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "full"))
+        .expect("cover");
+    assert!(matches!(cover, ResultCover::Unavailable { .. }));
+
+    // The next search must still prefer the first mirror: the cover failures
+    // were not recorded in the health registry.
+    let again = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("second search");
+    assert_eq!(again.results.len(), 18, "the first mirror answered again");
+    assert_eq!(
+        first.requests().len(),
+        4,
+        "search, cover, cover retry, search"
+    );
+    assert_eq!(
+        second.requests().len(),
+        1,
+        "only the cover failover reached the second mirror"
     );
 }
 
@@ -207,7 +379,7 @@ fn page_two_has_8_supported_rows_and_no_overlap() {
     assert_eq!(
         second.requests()[0].lines().next(),
         Some(
-            "GET /index.php?req=Rock+Paper+Scissors+Alice+Feeney&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&page=2 HTTP/1.1"
+            "GET /index.php?req=Rock+Paper+Scissors+Alice+Feeney&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&page=2&covers=on HTTP/1.1"
         )
     );
 }
@@ -227,7 +399,7 @@ fn the_basic_box_sends_title_author_and_book_topic_columns() {
     assert_eq!(
         server.requests()[0].lines().next(),
         Some(
-            "GET /index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25 HTTP/1.1"
+            "GET /index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&covers=on HTTP/1.1"
         )
     );
 }
@@ -407,4 +579,67 @@ fn live_search_returns_the_acceptance_epub() {
             .any(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48"),
         "expected the Flatiron EPUB in the first page"
     );
+}
+
+/// Manual smoke test for the live jacket path. Ignored so CI stays offline.
+/// Run with:
+/// `cargo test --test acquisition live_cover -- --ignored --nocapture`
+#[test]
+#[ignore = "network: run manually before a release"]
+fn live_cover_preview_returns_the_flatiron_jacket() {
+    let (_dir, path) = database();
+    let api = Api::open(&path).expect("api");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(api.search_libgen(rock_paper_scissors()))
+        .expect("live search");
+    let row = page
+        .results
+        .iter()
+        .find(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48")
+        .expect("the Flatiron EPUB");
+    println!("cover url: {:?}", row.cover_url);
+    let outcome = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "full"))
+        .expect("cover");
+    match outcome {
+        ResultCover::Found {
+            data_url,
+            source,
+            width,
+            height,
+        } => {
+            println!(
+                "found {}x{} from {source}, data url {} bytes",
+                width,
+                height,
+                data_url.len()
+            );
+            assert!(data_url.starts_with("data:image/jpeg;base64,"));
+            assert!(width >= 200 && height >= 300);
+        }
+        other => panic!("expected the live jacket, got {other:?}"),
+    }
+
+    let thumb = runtime
+        .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "thumb"))
+        .expect("thumb");
+    match thumb {
+        ResultCover::Found {
+            data_url,
+            width,
+            height,
+            ..
+        } => {
+            println!(
+                "thumb {}x{}, data url {} bytes",
+                width,
+                height,
+                data_url.len()
+            );
+            assert!(data_url.starts_with("data:image/jpeg;base64,"));
+            assert!(width >= 50 && height >= 80);
+        }
+        other => panic!("expected the live thumbnail, got {other:?}"),
+    }
 }

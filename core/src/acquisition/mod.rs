@@ -5,17 +5,20 @@
 //! else. The download queue lives in `crate::download`; this module only
 //! resolves search results.
 
+mod cover;
 mod mirror;
 mod parse;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use wreq::header::ETAG;
 use wreq_util::Emulation;
 
 use crate::error::{Error, Result};
+pub use cover::{CoverCache, CoverSize, ResultCover};
 pub use mirror::MirrorHealth;
 use mirror::{
     BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, SLUM_STATUS_URL, SlumState, order_mirrors,
@@ -60,6 +63,11 @@ pub struct LibgenProvider {
     slum: Arc<Mutex<SlumState>>,
     slum_url: String,
     use_slum: bool,
+    /// Recently absent jackets, so a reopen does not cycle every mirror.
+    /// Deliberately separate from `registry`: cover failures never affect
+    /// search ordering.
+    cover_misses: Mutex<HashMap<String, Instant>>,
+    cover_miss_ttl: Duration,
 }
 
 impl LibgenProvider {
@@ -101,6 +109,8 @@ impl LibgenProvider {
             slum: Arc::new(Mutex::new(SlumState::default())),
             slum_url: SLUM_STATUS_URL.to_owned(),
             use_slum,
+            cover_misses: Mutex::new(HashMap::new()),
+            cover_miss_ttl: cover::MISSING_TTL,
         })
     }
 
