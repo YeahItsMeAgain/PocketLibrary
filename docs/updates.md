@@ -191,8 +191,8 @@ Useful flags:
 `latest.json` carries a version, and the app offers an update only when that
 version is newer than the installed one (`core/src/updates.rs`,
 `is_newer_than`). A rebuild of the same version is therefore **invisible** to
-everyone who already installed it: the newer APK on the release page reaches
-only fresh installs, while existing users keep the build that was replaced.
+everyone who already installed it: the newer APK on the release page only
+reaches fresh installs, while existing users keep the build that was replaced.
 
 0.1.23 was rebuilt twice after publishing (68,221,237 → 68,222,685 →
 68,222,757 bytes), so the tracking fixes in those rebuilds never reached the
