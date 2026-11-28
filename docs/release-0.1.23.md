@@ -38,6 +38,6 @@ stays.
 ## Numbers
 
 - Version 0.1.23 (versionCode 1023), Android 8.0+, arm64-v8a
-- APK: `PocketLibrary-0.1.23.apk` · 68,221,237 bytes
-- SHA-256 `70fa62f29af41821309937f9fdc7b756708cefec24a995ac669d533996883460`
+- APK: `PocketLibrary-0.1.23.apk` · 68,222,685 bytes
+- SHA-256 `c35eb424346d92d20ced5a145026c9a7fa4af82f3b3712a7ac8ebc48a061178b`
 - Spine pipeline version 5, so every cached spine is rebuilt once
