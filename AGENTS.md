@@ -5,8 +5,9 @@
 Run `./scripts/check.sh` (`--help` for the stages); it is the one gate.
 Where things live: `src/platform/` is the only UI↔native seam (wire contract in
 `types.ts`, browser mock in `mock/`), `core/` is the headless Rust catalog,
-`spine/` is the engine and `src-tauri/` the shell; tests live in `core/tests/`
-and `tests/e2e/`. Domain terms are in [`GLOSSARY.md`](GLOSSARY.md), decisions in
+`spine/` is the engine and `src-tauri/` the shell; tests live in `tests/e2e/`,
+in `core/tests/` and in `#[cfg(test)]` modules beside the Rust code. Domain terms
+are in [`GLOSSARY.md`](GLOSSARY.md), decisions in
 [`docs/adr/`](docs/adr/), and build plus style rules in
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 

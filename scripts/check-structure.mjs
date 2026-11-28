@@ -82,7 +82,7 @@ const ALLOWLIST = [
     reason:
       "The engine owns model setup, the seven-file pipeline and the chroma-ring pre-ranker that decides crop repairs, all in one module.",
     followUp:
-      "Extract the pre-ranker (ring scoring, WindowRank, the decisive-spread constants) into spine/src/prerank.rs; it is pure and already separable.",
+      "Extract the pre-ranker into spine/src/prerank.rs with the decisive-spread constants it shares (RANK_CANDIDATES, RANK_BODY_DILATE), rank_windows and its tests; it needs crop::CropCand and crop_gray, so the seam has to carry those.",
   },
   {
     path: "src-tauri/src/lib.rs",

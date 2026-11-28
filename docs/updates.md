@@ -132,6 +132,10 @@ Write `docs/release-<version>.md`, then run `npm run check:docs`. It fails if
 the version copies disagree, the release notes do not match `latest.json`, or a
 doc still claims the old release. The docs check is also part of the fast gate.
 
+Run the [device checklist](device-checklist.md) on a physical phone before
+calling the release done; it is the release's definition of done, and the only
+coverage for storage, sharing and reader gestures.
+
 The one release command is:
 
 ```bash

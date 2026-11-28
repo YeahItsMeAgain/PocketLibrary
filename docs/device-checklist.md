@@ -23,5 +23,6 @@ storage, sharing and reader gestures are only covered here.
       install over the previous build without losing data. Cancel the installer
       once and retry.
 - [ ] Check Android back unwinds sheets, then the reader, then the app.
-- [ ] Scroll a large library, drag a book, filter by label and status, and check
-      the first-paint and memory numbers from `docs/perf-shelf-benchmark.md`.
+- [ ] Scroll a large library, drag a book, filter by label and status, and record
+      the first-paint and memory numbers on this phone for `docs/perf-shelf-benchmark.md`
+      (its numbers are a Chromium proxy; the device run is still outstanding).

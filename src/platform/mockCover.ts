@@ -1,9 +1,9 @@
 /**
  * Deterministic mock jackets for the acquisition preview.
  *
- * Kept out of `mock.ts` so the single mock platform seam stays under its
- * structure budget. The real path returns mirror JPEGs through Rust; this
- * only gives Playwright and `vite dev` a jacket to look at.
+ * Kept out of `mock/platform.ts` so the mock adapter stays under its structure
+ * budget. The real path returns mirror JPEGs through Rust; this only gives
+ * Playwright and `vite dev` a jacket to look at.
  */
 import type { LibgenResult, ResultCover } from "./types";
 
