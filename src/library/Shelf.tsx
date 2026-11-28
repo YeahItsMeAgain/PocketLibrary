@@ -194,6 +194,7 @@ function splitBalanced(
 function fitSpineTitle(
   element: HTMLSpanElement,
   title: string,
+  fillRun: boolean,
 ): TitleLayout | null {
   const spine = element.closest<HTMLElement>(".spine");
   if (!spine) return null;
@@ -206,6 +207,13 @@ function fitSpineTitle(
   // run.
   const target = available * 0.92;
   const columnTarget = available * 0.94;
+  // The spec measures fill against the title element's full box, which is
+  // taller than its content box (padding/line height). Track toward 0.8 of the
+  // full box, never past the cap, so the shelf rhythm holds on any fallback
+  // face without changing the glyph size.
+  const boxHeight = element.getBoundingClientRect().height || available;
+  // One pixel of headroom: the range measurement rounds down by a fraction.
+  const minRun = boxHeight * MIN_FILL_AFTER_CAP + 1;
   const chars = titleChars(title);
   const style = getComputedStyle(element);
 
@@ -242,9 +250,7 @@ function fitSpineTitle(
       // Always stretch toward the run, but never past 0.12em. If the capped
       // run is still short of the shelf rhythm, keep the glyphs together with
       // the canvas's hairline track and centre the run instead of spreading.
-      const naturalFill = naturalMax / target;
-      const cap = maxFont * TRACKING_CAP;
-      const needed = Math.max(0, (target - naturalMax) / chars);
+      const naturalFill = naturalMax / boxHeight;
       if (naturalFill < 0.5) {
         // A genuinely short title: keep the glyphs together.
         return {
@@ -254,27 +260,12 @@ function fitSpineTitle(
           short: true,
         };
       }
-      const tracking = Math.min(cap, needed);
-      const cappedFill =
-        (naturalMax + tracking * chars) / target;
-      if (cappedFill >= MIN_FILL_AFTER_CAP) {
-        return { size: maxFont, tracking, columns: null, short: false };
-      }
-      // A medium title on a narrower fallback face can still be short of the
-      // shelf rhythm at the 0.12em cap. Grow the glyph size just enough to
-      // reach it rather than exceeding the cap; the cap stays 0.12em.
-      const k = Math.min(
-        1.2,
-        (MIN_FILL_AFTER_CAP * target) /
-          (naturalMax + maxFont * TRACKING_CAP * chars),
+      const runTarget = fillRun ? minRun : target;
+      const tracking = Math.min(
+        maxFont * TRACKING_CAP,
+        Math.max(0, (runTarget - naturalMax) / chars),
       );
-      const size = maxFont * Math.max(1, k);
-      return {
-        size,
-        tracking: size * TRACKING_CAP,
-        columns: null,
-        short: false,
-      };
+      return { size: maxFont, tracking, columns: null, short: false };
     }
 
     // One column, shrunk just enough for the run to fit at the readable floor.
@@ -290,7 +281,7 @@ function fitSpineTitle(
         size,
         tracking: Math.min(
           size * TRACKING_CAP,
-          Math.max(0, (target - natural) / chars),
+          Math.max(0, ((fillRun ? minRun : target) - natural) / chars),
         ),
         columns: null,
       };
@@ -325,7 +316,10 @@ function fitSpineTitle(
         size: single,
         tracking: Math.min(
           single * TRACKING_CAP,
-          Math.max(0, (target - measure(title, single)) / chars),
+          Math.max(
+            0,
+            ((fillRun ? minRun : target) - measure(title, single)) / chars,
+          ),
         ),
         columns: null,
       };
@@ -408,7 +402,7 @@ export function SpineFace({
     const title = titleRef.current;
     if (!title) return;
     const fit = () => {
-      const next = fitSpineTitle(title, book.title);
+      const next = fitSpineTitle(title, book.title, isArt);
       if (next) {
         setLayout((current) => (sameLayout(current, next) ? current : next));
       }
