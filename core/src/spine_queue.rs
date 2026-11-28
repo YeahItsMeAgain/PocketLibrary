@@ -96,7 +96,7 @@ pub struct QueueProgress {
 /// A persisted attention row carries the attempts it already spent. Without
 /// this, a book rejected by an older, stricter gate would wait forever after
 /// an upgrade even though the new gate would accept it.
-pub const SPINE_POLICY_VERSION: u32 = 4;
+pub const SPINE_POLICY_VERSION: u32 = 5;
 
 /// The queue payload written across process restarts.
 #[derive(Debug, Default, Serialize, Deserialize)]

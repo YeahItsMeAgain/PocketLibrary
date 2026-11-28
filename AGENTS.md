@@ -18,9 +18,18 @@ The five canonical defaults are used: `needs-triage`, `needs-info`, `ready-for-a
 
 Single-context: one `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agents/domain.md`.
 
+### Source research
+
+`docs/sources/` records what each site tracked by open-slum.org exposes over
+HTTP and how it could extend acquisition. Start at `docs/sources/README.md`; the
+engineering seam is `docs/sources/extending-acquisition.md`. For new API
+research, use the `api-research` skill.
+
 ## Releasing
 
 Follow [`docs/updates.md`](docs/updates.md). Cut the APK, updater manifest and GitHub release with `./scripts/release.sh`; do not assemble a release by hand.
+
+Release notes are written for the person using the app, not for developers: a plain opening, `## What you'll see`, and the mechanism only below `## Why it happened` / `## Numbers`. `npm run check:docs` enforces this for the published version — see the notes style in [`docs/updates.md`](docs/updates.md).
 
 ## Parallel work
 

@@ -300,6 +300,12 @@ impl Inner {
 
         if !crop_ok {
             progress(Stage::Text);
+            // Coloured-outline type the luminance detector missed (the US
+            // Ready Player One paperback's hollow orange "ONE"). This pass is
+            // used for the repair window only: it never enters the cover mask
+            // or the window ranking, so window choice and the accepted control
+            // jackets are unchanged.
+            let chroma_mask = mask::chroma_mask(&src_work, &mut self.det)?;
             let all: Vec<crop::CropCand> = crop::find_crops(&src_work, Some(&work_mask), 0.55);
             let mut candidates: Vec<crop::CropCand> = all
                 .iter()
@@ -344,6 +350,11 @@ impl Inner {
                         migan_available: false,
                         ground: Some(board),
                         rank: rank.clone(),
+                        grew_flat: false,
+                        flat_failed: false,
+                        chroma_pct: 0.0,
+                        chroma_border: false,
+                        grow_pct: 0.0,
                     });
                     break;
                 }
@@ -366,11 +377,17 @@ impl Inner {
                         migan_available: false,
                         ground: None,
                         rank: rank.clone(),
+                        grew_flat: false,
+                        flat_failed: false,
+                        chroma_pct: 0.0,
+                        chroma_border: false,
+                        grow_pct: 0.0,
                     }
                 } else {
                     repair_crop(
                         &src_work,
                         &work_mask,
+                        &chroma_mask,
                         cand,
                         &mut self.det,
                         &mut self.ocr,
@@ -446,10 +463,11 @@ impl Inner {
             }
             if rep.attempts > 1 {
                 dec.reasons.push(format!(
-                    "text mask strengthened across {} attempts",
+                    "text mask retried across {} attempts",
                     rep.attempts
                 ));
             }
+            escalate_pale_fill(&mut dec, rep.grew_flat, rep.flat_failed);
             if rep.strip_text.text_like && usable_art && rep.ground.is_none() {
                 // The bounded retries did not completely clear the strip. Keep
                 // the cleaned art, but do not claim it passed.
@@ -479,6 +497,9 @@ impl Inner {
                 visual: None,
                 ground: None,
                 rank: None,
+                chroma_pct: 0.0,
+                chroma_border: false,
+                grow_pct: 0.0,
             }
         } else {
             let rep = repaired_opt
@@ -507,6 +528,9 @@ impl Inner {
                 visual: Some(visual),
                 ground,
                 rank: rep.rank,
+                chroma_pct: rep.chroma_pct,
+                chroma_border: rep.chroma_border,
+                grow_pct: rep.grow_pct,
             }
         };
 
@@ -622,6 +646,9 @@ impl Inner {
                 "strip_text": chosen.strip_text,
                 "paper_board": chosen.ground,
                 "window_rank": chosen.rank,
+                "chroma_window_pct": chosen.chroma_pct,
+                "chroma_touches_border": chosen.chroma_border,
+                "grow_flat_pct": chosen.grow_pct,
             },
         });
         let qa = json!({
@@ -708,6 +735,9 @@ struct Chosen {
     visual: Option<crop::CropCand>,
     ground: Option<qa::PaperBoard>,
     rank: Option<WindowRank>,
+    chroma_pct: f32,
+    chroma_border: bool,
+    grow_pct: f32,
 }
 
 /// A crop whose own window has been repaired, plus the final strip metrics.
@@ -724,6 +754,14 @@ struct RepairedCrop {
     /// Set when the strip is a printed-paper board rather than repaired art.
     ground: Option<qa::PaperBoard>,
     rank: Option<WindowRank>,
+    /// The pale-fill retry grew the window mask.
+    grew_flat: bool,
+    /// The pale-fill flood exceeded its bound, so the retry could not run.
+    flat_failed: bool,
+    /// Cr-pass coverage of the window, for diagnostics.
+    chroma_pct: f32,
+    chroma_border: bool,
+    grow_pct: f32,
 }
 
 /// Score the repair windows by the colour variation in a 5 px ring around the
@@ -842,9 +880,32 @@ fn rank_windows(
 /// Inpaint only the glyphs inside one spine-aspect window. The window carries
 /// its own context, so MI-GAN is not asked to invent the whole jacket. Retries
 /// widen the same mask; the cloth face is never a retry outcome.
+/// The pale-fill class is a reconstruction, not a clean pass. The 52x236
+/// DBNet/PP-OCR gate cannot see a cut hollow glyph (it measured 6e-8 max
+/// probability on a strip a human reads as a giant letter), so the verdict
+/// escalation lives here rather than in `qa::decide`.
+fn escalate_pale_fill(dec: &mut qa::Decision, grew_flat: bool, flat_failed: bool) {
+    if !grew_flat && !flat_failed {
+        return;
+    }
+    if dec.verdict == "pass" {
+        dec.verdict = "review".into();
+    }
+    if grew_flat {
+        dec.reasons.push(
+            "pale-fill glyph recovered with a bounded grow_flat retry; reviewed, not passed".into(),
+        );
+    }
+    if flat_failed {
+        dec.reasons
+            .push("pale-fill flood exceeded its bound; reviewed, not passed".into());
+    }
+}
+
 fn repair_crop(
     src_work: &RgbImage,
     work_mask: &GrayImage,
+    chroma_mask: &GrayImage,
     cand: crop::CropCand,
     det: &mut Detector,
     ocr: &mut Ocr,
@@ -857,7 +918,51 @@ fn repair_crop(
     // still leave a few pixels of white/red outline at the cut, and any fill
     // then smears that letter colour across the window. Start the local repair
     // mask a little wider than the cover mask.
-    let body = mask::strengthen(&crop_gray(work_mask, [x, y, w, h]), 6);
+    //
+    // The Cr mask is unioned here, in the window only. It recovers coloured
+    // outlines that the luminance detector misses; it is deliberately not
+    // unioned into the cover mask or the ranking.
+    let chroma_local = crop_gray(chroma_mask, [x, y, w, h]);
+    let chroma_pct = chroma_local.as_raw().iter().filter(|v| **v > 0).count() as f32
+        / (w * h).max(1) as f32
+        * 100.0;
+    let chroma_border = (0..w)
+        .any(|xx| chroma_local.get_pixel(xx, 0)[0] > 0 || chroma_local.get_pixel(xx, h - 1)[0] > 0)
+        || (0..h).any(|yy| {
+            chroma_local.get_pixel(0, yy)[0] > 0 || chroma_local.get_pixel(w - 1, yy)[0] > 0
+        });
+    let local = mask::union(&crop_gray(work_mask, [x, y, w, h]), &chroma_local);
+    // A cut hollow glyph leaves a large pale component connected to the mask
+    // but not enclosed by it. Detect that before the first repair: if the
+    // bounded flood grows the mask by more than 2% of the window, use the
+    // grown mask. A sky/pale background floods past the bound and returns
+    // None; that is not a glyph, so the chroma-only mask is kept.
+    let mut grew_flat = false;
+    let mut flat_failed = false;
+    let mut grow_pct = 0.0f32;
+    let local = if chroma_pct > 15.0 {
+        match mask::grow_flat(&local, &raw) {
+            Some(grown) => {
+                let before = local.as_raw().iter().filter(|v| **v > 0).count();
+                let after = grown.as_raw().iter().filter(|v| **v > 0).count();
+                let threshold = (w * h) as usize / 50;
+                grow_pct = after.saturating_sub(before) as f32 / (w * h).max(1) as f32 * 100.0;
+                if after.saturating_sub(before) > threshold {
+                    grew_flat = true;
+                    grown
+                } else {
+                    local
+                }
+            }
+            None => {
+                // A pale background, not a glyph fill. Keep the chroma-only mask.
+                local
+            }
+        }
+    } else {
+        local
+    };
+    let body = mask::strengthen(&local, 6);
     let coverage = body.as_raw().iter().filter(|v| **v > 0).count() as f32 / (w * h).max(1) as f32;
     let attempts_allowed = if coverage < 0.005 {
         1
@@ -876,7 +981,26 @@ fn repair_crop(
         } else if attempt == 0 {
             body.clone()
         } else {
-            mask::strengthen(&body, attempt * 5)
+            // The pale-fill retry: a glyph cut by the window keeps a flat,
+            // pale fill that `fill_holes` cannot close. Flood it, bounded to
+            // the window and to half the window's pixels. If the flood would
+            // escape into a sky/background, do not claim a clean pass.
+            match mask::grow_flat(&local, &raw) {
+                Some(grown) => {
+                    let before = local.as_raw().iter().filter(|v| **v > 0).count();
+                    let after = grown.as_raw().iter().filter(|v| **v > 0).count();
+                    grew_flat = after > before;
+                    if grew_flat {
+                        mask::strengthen(&grown, 6)
+                    } else {
+                        mask::strengthen(&body, 5)
+                    }
+                }
+                None => {
+                    flat_failed = true;
+                    mask::strengthen(&body, 5)
+                }
+            }
         };
         let (cleaned, fs, ms, fp, ma) = if mask_try.as_raw().iter().all(|v| *v == 0) {
             (raw.clone(), 0.0, 0.0, 0.0, false)
@@ -914,6 +1038,11 @@ fn repair_crop(
             migan_available,
             ground: None,
             rank: None,
+            grew_flat,
+            flat_failed,
+            chroma_pct,
+            chroma_border,
+            grow_pct,
         };
         let stats = qa::image_stats(&rep.strip);
         let usable = stats.luma_std >= 10.0 && stats.edge_density >= 0.006;
@@ -999,7 +1128,8 @@ pub fn save_png(path: &Path, img: &GrayImage) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::rank_is_decisive;
+    use super::{escalate_pale_fill, rank_is_decisive};
+    use crate::qa;
 
     #[test]
     fn rpo_uk_switches_on_a_decisive_margin() {
@@ -1023,5 +1153,37 @@ mod tests {
     fn an_incumbent_already_in_the_low_tail_is_left_alone() {
         // Shadow Friend: inc 13.7, median 13.7, min 13.67, spread 0.04.
         assert!(!rank_is_decisive(13.7, 13.7, 13.67, 0.04));
+    }
+
+    #[test]
+    fn a_clean_grow_flat_retry_is_review_not_pass() {
+        let mut dec = qa::Decision {
+            verdict: "pass".into(),
+            reasons: Vec::new(),
+        };
+        escalate_pale_fill(&mut dec, true, false);
+        assert_eq!(dec.verdict, "review");
+        assert!(dec.reasons.iter().any(|r| r.contains("grow_flat")));
+    }
+
+    #[test]
+    fn a_failed_pale_fill_flood_is_review() {
+        let mut dec = qa::Decision {
+            verdict: "pass".into(),
+            reasons: Vec::new(),
+        };
+        escalate_pale_fill(&mut dec, false, true);
+        assert_eq!(dec.verdict, "review");
+        assert!(dec.reasons.iter().any(|r| r.contains("exceeded its bound")));
+    }
+
+    #[test]
+    fn a_normal_clean_repair_stays_pass() {
+        let mut dec = qa::Decision {
+            verdict: "pass".into(),
+            reasons: Vec::new(),
+        };
+        escalate_pale_fill(&mut dec, false, false);
+        assert_eq!(dec.verdict, "pass");
     }
 }

@@ -1,0 +1,3 @@
+interface:
+  display_name: "API research"
+  short_description: "Map and document a private HTTP API"
