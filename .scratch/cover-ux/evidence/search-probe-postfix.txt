@@ -1,0 +1,70 @@
+# Production provider through the real service path — POST-FIX (2026-11-28)
+# api.lookup_cover_candidates() on a synthetic EPUB; include_edition_covers = true (chooser).
+
+=== Everyone in My Family Has Killed Someone / Benjamin Stevenson / urn:uuid:1234
+FOUND 4 candidates
+  key=online:open_library:id:13260574 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+  key=online:open_library:id:15105195 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:14652554 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:13260309 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+
+=== Everyone in My Family Has Killed Someone: The most gripping, twisty murder mystery thriller of the year / Benjamin Stevenson / urn:uuid:1234
+FOUND 4 candidates
+  key=online:open_library:id:13260574 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+  key=online:open_library:id:15105195 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:14652554 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:13260309 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+
+=== Everyone in My Family Has Killed Someone (Everyone in My Family Has Killed Someone, #1) / Benjamin Stevenson / urn:uuid:1234
+FOUND 4 candidates
+  key=online:open_library:id:13260574 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+  key=online:open_library:id:15105195 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:14652554 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:13260309 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+
+=== Everyone in My Family Has Killed Someone / Benjamin Stevenson / urn:isbn:9780063307735
+FOUND 4 candidates
+  key=online:open_library:id:13260574 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+  key=online:open_library:id:15105195 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:14652554 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=false
+  key=online:open_library:id:13260309 label="Everyone in My Family Has Killed Someone" detail=Some("2022 · Mariner Books · Benjamin Stevenson") warn=true
+
+=== The Collector / John Fowles / urn:uuid:1
+FOUND 4 candidates
+  key=online:open_library:id:15173234 label="The Collector" detail=Some("1963 · El Aleph · John Fowles") warn=false
+  key=online:open_library:id:14915154 label="The Collector" detail=Some("1963 · El Aleph · John Fowles") warn=false
+  key=online:open_library:id:14902456 label="The Collector" detail=Some("1963 · El Aleph · John Fowles") warn=true
+  key=online:open_library:id:12853632 label="The Collector" detail=Some("1963 · El Aleph · John Fowles") warn=true
+
+=== The Whisper Man / Alex North / urn:uuid:1
+FOUND 4 candidates
+  key=online:open_library:id:8758647 label="The Whisper Man" detail=Some("2019 · Harper Bolsillo · Steve Mosby") warn=false
+  key=online:open_library:id:13784395 label="The Whisper Man" detail=Some("2019 · Harper Bolsillo · Steve Mosby") warn=true
+  key=online:open_library:id:9443683 label="The Whisper Man" detail=Some("2019 · Harper Bolsillo · Steve Mosby") warn=false
+  key=online:open_library:id:14667853 label="The Whisper Man" detail=Some("2019 · Harper Bolsillo · Steve Mosby") warn=true
+
+=== Needful Things / Stephen King / urn:uuid:1
+FOUND 4 candidates
+  key=online:open_library:id:8404327 label="Needful Things" detail=Some("1991 · HighBridge Audio · Stephen King") warn=false
+  key=online:open_library:id:15137542 label="Needful Things" detail=Some("1991 · HighBridge Audio · Stephen King") warn=false
+  key=online:open_library:id:12370595 label="Needful Things" detail=Some("1991 · HighBridge Audio · Stephen King") warn=false
+  key=online:open_library:id:13496184 label="Needful Things" detail=Some("1991 · HighBridge Audio · Stephen King") warn=false
+
+=== I Am Pilgrim / Terry Hayes / urn:uuid:1
+FOUND 4 candidates
+  key=online:open_library:id:9128395 label="I am Pilgrim" detail=Some("2013 · Bantam Press · Terry Hayes") warn=false
+  key=online:open_library:id:15161589 label="I am Pilgrim" detail=Some("2013 · Bantam Press · Terry Hayes") warn=false
+  key=online:open_library:id:15161587 label="I am Pilgrim" detail=Some("2013 · Bantam Press · Terry Hayes") warn=false
+  key=online:open_library:id:10846984 label="I am Pilgrim" detail=Some("2013 · Bantam Press · Terry Hayes") warn=true
+
+=== The Shadow Friend / Alex North / urn:uuid:1
+FOUND 1 candidates
+  key=online:open_library:id:15179414 label="Shadow Friend" detail=Some("2020 · Penguin Books, Limited · Steve Mosby") warn=false
+
+=== Ready Player One / Ernest Cline / urn:uuid:1
+FOUND 4 candidates
+  key=online:open_library:id:8737626 label="Ready Player One" detail=Some("2008 · Broadway · Ernest Cline") warn=false
+  key=online:open_library:id:14845234 label="Ready Player One" detail=Some("2008 · Broadway · Ernest Cline") warn=false
+  key=online:open_library:id:14573382 label="Ready Player One" detail=Some("2008 · Broadway · Ernest Cline") warn=false
+  key=online:open_library:id:9367521 label="Ready Player One" detail=Some("2008 · Broadway · Ernest Cline") warn=false
+

@@ -319,3 +319,17 @@ embedded or PDF-rendered cover.
 - **Delivery.** Ship this chooser with or immediately after automatic enrichment. Without it, a
   high-confidence wrong edition has no safe recovery path, and the automatic feature would encourage
   exactly the blind cover carousel the product wants to avoid.
+
+## Comments
+
+- **2026-11-28 — the sheet was revamped (`feat/cover-ux`).** The group layout
+  described above (Current / From this book / From Open Library / From this
+  device, each a horizontal scroller) is replaced by one hero jacket, three
+  actions and a result grid; the duplicate "Current" tile is gone, and the jacket
+  on the Flip is now an entry point alongside Edit. The rules here are unchanged:
+  an explicit `Use this jacket` is still the only write, manual covers are still
+  protected, reset still restores the file cover or generated plate, and a
+  low-resolution or landscape jacket still needs acknowledgement. The lookup was
+  also fixed (title normalisation, ISBN and author fallbacks, edition jackets,
+  honest empty states). See `.scratch/cover-ux/spec.md` and
+  `docs/adr/0006-cover-chooser-lookup.md`.
