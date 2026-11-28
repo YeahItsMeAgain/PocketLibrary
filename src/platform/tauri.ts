@@ -40,6 +40,7 @@ import type {
   Platform,
   ReadingState,
   ReadingStatus,
+  ResultCover,
   ScanReport,
   SearchPage,
   Shelf,
@@ -63,6 +64,8 @@ export function createTauriPlatform(call: Invoke): Platform {
   const base: Platform = {
     appInfo: () => call<AppInfo>("app_info"),
     searchLibgen: (query) => call<SearchPage>("search_libgen", { query }),
+    resultCover: (md5, coverUrl, size = "thumb") =>
+      call<ResultCover>("result_cover", { md5, coverUrl, size }),
     enqueueDownload: (request) =>
       call<Download>("enqueue_download", { request }),
     listDownloads: () => call<Download[]>("list_downloads"),

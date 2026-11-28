@@ -1,0 +1,290 @@
+import { expect, test } from "@playwright/test";
+
+import type { LibgenResult } from "../../src/platform";
+
+/**
+ * Acquisition cover previews: the row thumbnail, the single sheet jacket, the
+ * honest empty/unavailable/loading states and the 390/320 DPR-2 evidence.
+ */
+
+test.use({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+});
+
+const EVIDENCE = ".scratch/acq-cover/evidence";
+
+function result(index: number, overrides: Partial<LibgenResult> = {}): LibgenResult {
+  return {
+    md5: `md5${String(index).padStart(29, "0")}`,
+    title: `A Victorian Book ${index}`,
+    authors: ["Ada Author"],
+    publisher: "Brass & Co.",
+    year: 2021,
+    language: "English",
+    pages: 200,
+    sizeText: "3 MB",
+    sizeBytes: 3_000_000,
+    extension: "epub",
+    fileId: 1000 + index,
+    coverUrl: `https://libgen.li/covers/1000/md5${String(index).padStart(29, "0")}.jpg`,
+    source: "libgen.li",
+    mirrors: [{ label: "libgen.li", url: `https://libgen.li/ads.php?md5=${index}` }],
+    ...overrides,
+  };
+}
+
+async function boot(
+  page: import("@playwright/test").Page,
+  config: Record<string, unknown> = {},
+) {
+  await page.addInitScript((mock) => {
+    (
+      window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
+    ).__POCKETLIBRARY_MOCK__ = {
+      state: "ready",
+      folderName: "PocketLibrary",
+      books: [],
+      ...mock,
+    };
+  }, config);
+  await page.goto("/");
+  await expect(page.getByTestId("library-wall")).toBeVisible();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page
+    .getByRole("dialog", { name: "Navigation" })
+    .getByRole("button", { name: "Search" })
+    .click();
+  await expect(page.getByTestId("search-view")).toBeVisible();
+  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-submit").click();
+  await expect(page.getByTestId("search-result").first()).toBeVisible();
+}
+
+async function openFirst(page: import("@playwright/test").Page) {
+  await page.getByTestId("search-result").first().click();
+  await expect(page.getByTestId("result-detail")).toBeVisible();
+}
+
+async function expectNoHorizontalScroll(page: import("@playwright/test").Page) {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+test("rows show jackets lazily, some present and some honestly missing", async ({
+  page,
+}) => {
+  const clean = Array.from({ length: 8 }, (_, index) => {
+    const missing = index === 1 || index === 5;
+    return result(index, {
+      title: missing
+        ? `A Book Without A Jacket ${index}`
+        : `A Victorian Book ${index}`,
+      coverUrl: missing
+        ? null
+        : `https://libgen.li/covers/1000/md5${String(index).padStart(29, "0")}.jpg`,
+    });
+  });
+  await boot(page, { searchResults: clean, searchTotal: clean.length });
+
+  await expect(page.getByTestId("search-result-cover").first()).toHaveAttribute(
+    "data-state",
+    "found",
+  );
+  await expect(page.getByTestId("search-result-cover").nth(1)).toHaveAttribute(
+    "data-state",
+    "none",
+  );
+  // The fifth row is below the fold: no image is requested until it is near.
+  await expect(page.getByTestId("search-result-cover").nth(5)).toHaveAttribute(
+    "data-state",
+    "loading",
+  );
+  await page.getByTestId("search-result").nth(5).scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("search-result-cover").nth(5)).toHaveAttribute(
+    "data-state",
+    "none",
+  );
+
+  // The thumbnail is decorative: the title is adjacent and is the only name.
+  await expect(page.getByTestId("search-result-cover").first()).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  await expect(page.getByTestId("search-result").first()).toContainText(
+    "A Victorian Book 0",
+  );
+
+  await page.getByTestId("search-result").nth(1).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${EVIDENCE}/results-390.png` });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({ path: `${EVIDENCE}/results-320.png` });
+});
+
+test("only visible rows ask for a thumbnail", async ({ page }) => {
+  const rows = Array.from({ length: 25 }, (_, index) => result(index));
+  await boot(page, { searchResults: rows, searchTotal: 25 });
+
+  const calls = () =>
+    page.evaluate(
+      () =>
+        (
+          window as unknown as { __POCKETLIBRARY_COVER_CALLS__?: string[] }
+        ).__POCKETLIBRARY_COVER_CALLS__?.length ?? 0,
+    );
+
+  await expect.poll(calls).toBeGreaterThan(0);
+  const before = await calls();
+  expect(before).toBeLessThan(25);
+
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  await expect.poll(calls).toBeGreaterThan(before);
+});
+
+test("the sheet shows exactly one jacket, named for the book", async ({ page }) => {
+  await boot(page);
+  await openFirst(page);
+
+  const preview = page.getByTestId("result-cover-preview");
+  await expect(preview).toHaveAttribute("data-state", "found");
+  await expect(preview.locator("img")).toHaveCount(1);
+  await expect(preview.locator("img")).toHaveAttribute(
+    "alt",
+    "Cover of Rock Paper Scissors by Alice Feeney",
+  );
+  await expect(preview).toContainText("Jacket from libgen.li");
+  // The sheet repeats no second image.
+  await expect(page.getByTestId("result-detail").locator("img")).toHaveCount(1);
+  // Download is in the sticky action above the metadata, not below the fold.
+  await expect(page.getByTestId("result-download")).toBeInViewport();
+
+  await page.screenshot({ path: `${EVIDENCE}/detail-390.png` });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expectNoHorizontalScroll(page);
+  await expect(page.getByTestId("result-download")).toBeInViewport();
+  await page.screenshot({ path: `${EVIDENCE}/detail-320.png` });
+});
+
+test("the action stays visible while the sheet scrolls to the diagnostics", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 620 });
+  await boot(page);
+  await openFirst(page);
+  // Collapsed mirrors keep the diagnostic block short; scrolling the sheet
+  // must not carry the Download action out of view.
+  await page.locator(".search-sheet").evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(page.getByTestId("result-action")).toBeInViewport();
+  await expect(page.getByTestId("result-download")).toBeInViewport();
+  await expect(page.getByTestId("result-mirrors")).toBeInViewport();
+  await page.screenshot({ path: `${EVIDENCE}/scrolled-320.png` });
+});
+
+test("a running download replaces the button with its progress", async ({
+  page,
+}) => {
+  await boot(page, { downloadStepMs: 5000 });
+  await openFirst(page);
+  await page.getByTestId("result-download").click();
+
+  const state = page.getByTestId("result-download-state");
+  await expect(state).toContainText(/Queued|Downloading/);
+  await expect(page.getByTestId("result-download-cancel")).toBeVisible();
+  await expect(page.getByTestId("result-download")).toHaveCount(0);
+  await page.locator(".search-sheet").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(state).toBeInViewport();
+  await page.screenshot({ path: `${EVIDENCE}/downloading-390.png` });
+});
+
+test("a failed download shows Retry in the same action area", async ({ page }) => {
+  await boot(page, { downloadFail: true, downloadFailCode: "mirror_failed" });
+  await openFirst(page);
+  await page.getByTestId("result-download").click();
+
+  const state = page.getByTestId("result-download-state");
+  await expect(state).toContainText("mirror refused", { timeout: 5000 });
+  const retry = page.getByTestId("result-download-retry");
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeInViewport();
+  await expect(page.getByTestId("result-download")).toHaveCount(0);
+  await page.locator(".search-sheet").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(retry).toBeInViewport();
+  await page.screenshot({ path: `${EVIDENCE}/failed-390.png` });
+});
+
+test("a row without a jacket reads as empty, not broken", async ({ page }) => {
+  await boot(page);
+
+  await page.getByTestId("search-result").last().click();
+  const preview = page.getByTestId("result-cover-preview");
+  await expect(preview).toHaveAttribute("data-state", "none");
+  await expect(preview).toContainText("No jacket for this edition");
+  await expect(preview.locator("img")).toHaveCount(0);
+  await expect(page.getByTestId("result-cover-retry")).toHaveCount(0);
+
+  await page.locator(".search-sheet").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${EVIDENCE}/no-cover-390.png` });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({ path: `${EVIDENCE}/no-cover-320.png` });
+});
+
+test("the sheet opens on a skeleton while the jacket loads", async ({ page }) => {
+  await boot(page, { resultCoverMode: "loading" });
+  await openFirst(page);
+
+  const preview = page.getByTestId("result-cover-preview");
+  await expect(preview).toHaveAttribute("data-state", "loading");
+  await expect(preview).toContainText("Looking for a jacket…");
+  await expect(preview.locator("img")).toHaveCount(0);
+
+  await page.screenshot({ path: `${EVIDENCE}/loading-390.png` });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({ path: `${EVIDENCE}/loading-320.png` });
+});
+
+test("an unreachable mirror offers a 44px retry, not an error banner", async ({
+  page,
+}) => {
+  await boot(page, { resultCoverMode: "unavailable" });
+  await openFirst(page);
+
+  const preview = page.getByTestId("result-cover-preview");
+  await expect(preview).toHaveAttribute("data-state", "unavailable");
+  await expect(preview).toContainText("Jacket unavailable");
+  await expect(page.getByTestId("search-error")).toHaveCount(0);
+
+  const retry = page.getByTestId("result-cover-retry");
+  await expect(retry).toBeVisible();
+  const box = await retry.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  await page.screenshot({ path: `${EVIDENCE}/unavailable-390.png` });
+});
+
+test("the row and the sheet stay inside 360px without sideways scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await boot(page);
+  await expectNoHorizontalScroll(page);
+  await openFirst(page);
+  await expectNoHorizontalScroll(page);
+});

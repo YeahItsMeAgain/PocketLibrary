@@ -49,15 +49,16 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
+      // 3. tell Vite to ignore watching `src-tauri`, Rust build trees and
+      // generated test output. Several agents share this host's inotify budget.
       ignored: [
         "**/src-tauri/**",
-        // Rust build output and test artifacts are not app sources; watching
-        // them exhausts the inotify budget when several worktrees build.
         "**/core/target/**",
         "**/target/**",
+        "**/.scratch/**",
         "**/test-results/**",
         "**/playwright-report/**",
+        "**/public/pdfjs/**",
       ],
     },
   },

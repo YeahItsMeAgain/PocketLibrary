@@ -7,7 +7,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::acquisition::{LibgenProvider, SearchPage, SearchQuery};
+use crate::acquisition::{
+    CoverCache, CoverSize, LibgenProvider, ResultCover, SearchPage, SearchQuery,
+};
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
 use crate::enrichment::{EnrichmentService, MetadataProvider};
@@ -27,6 +29,7 @@ pub struct Api {
     acquisition: LibgenProvider,
     downloads: DownloadManager,
     enrichment: Arc<EnrichmentService>,
+    cover_cache: CoverCache,
 }
 
 impl Api {
@@ -79,11 +82,18 @@ impl Api {
             Some(provider) => EnrichmentService::new(Arc::clone(&service), provider),
             None => EnrichmentService::production(Arc::clone(&service))?,
         };
+        let cover_cache = CoverCache::new(
+            path.parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .join("acquisition-covers"),
+        );
         Ok(Self {
             service,
             acquisition,
             downloads,
             enrichment: Arc::new(enrichment),
+            cover_cache,
         })
     }
 
@@ -222,6 +232,23 @@ impl Api {
             .search(&query)
             .await
             .map_err(ApiError::from)
+    }
+
+    /// The jacket preview for one search result, as a data URL.
+    ///
+    /// `size` is `thumb` (row) or `full` (sheet). A row with no cover answers
+    /// `none`; an unreachable mirror answers `unavailable` and is retryable.
+    /// Neither is an error, and neither changes search health.
+    pub async fn result_cover(
+        &self,
+        md5: &str,
+        cover_url: Option<&str>,
+        size: &str,
+    ) -> ApiResult<ResultCover> {
+        Ok(self
+            .acquisition
+            .result_cover(md5, cover_url, CoverSize::parse(size), &self.cover_cache)
+            .await)
     }
 
     /// Queue a search result for download.

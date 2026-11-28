@@ -37,6 +37,7 @@ function result(index: number, overrides: Partial<LibgenResult> = {}): LibgenRes
     sizeBytes: 3_000_000,
     extension: "epub",
     fileId: 1000 + index,
+    coverUrl: null,
     source: "libgen.li",
     mirrors: [{ label: "libgen.li", url: `https://libgen.li/ads.php?md5=md5${index}` }],
     ...overrides,
@@ -92,6 +93,14 @@ test("basic search lists results with honest counts and a read-only detail", asy
   const download = page.getByTestId("result-download");
   await expect(download).toBeEnabled();
   await expect(download).toContainText("Download to library");
+  // The decision is above the metadata and visible without scrolling.
+  await expect(download).toBeInViewport();
+  // Mirrors and MD5 are diagnostics: closed by default, below the action.
+  const mirrors = page.getByTestId("result-mirrors");
+  await expect(mirrors).not.toHaveAttribute("open", "");
+  await expect(page.getByTestId("mirror-row").first()).toBeHidden();
+  await mirrors.locator("summary").click();
+  await expect(page.getByTestId("mirror-row").first()).toBeVisible();
 
   await page.getByTestId("result-detail-close").click();
   await expect(sheet).toHaveCount(0);
