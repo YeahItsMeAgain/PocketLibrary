@@ -41,7 +41,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.1.27",
-  schemaVersion: 12,
+  schemaVersion: 13,
 };
 
 export const MOCK_COVER =
@@ -266,6 +266,8 @@ export interface MockConfig extends MockCoverConfig {
   downloadPhaseMs?: number;
   /** Leave totalBytes unknown while bytes stream, to exercise the indeterminate bar. */
   downloadUnknownTotal?: boolean;
+  /** Make a mock download look like a multi-file set with this many parts. */
+  downloadParts?: number;
   /** Make the next mock download fail so the retry affordance is visible. */
   downloadFail?: boolean;
   /** Show the transient failover note while a mock download runs. */

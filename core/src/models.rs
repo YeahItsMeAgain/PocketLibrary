@@ -844,6 +844,10 @@ pub struct Download {
     pub phase: Option<DownloadPhase>,
     pub bytes: u64,
     pub total_bytes: Option<u64>,
+    /// 1-based part being fetched in a multi-file set; null for one file.
+    pub part_number: Option<u32>,
+    /// How many parts the set has; null for one file or a torrent.
+    pub part_count: Option<u32>,
     /// Terminal failure text, or a transient note such as
     /// "Trying another mirror…" while a row is still running.
     pub error: Option<String>,

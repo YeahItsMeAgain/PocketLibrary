@@ -732,6 +732,10 @@ export interface Download {
   phase: DownloadPhase | null;
   bytes: number;
   totalBytes: number | null;
+  /** 1-based part in a multi-file set; null for a single file. */
+  partNumber: number | null;
+  /** How many parts the set has; null for a single file or a torrent. */
+  partCount: number | null;
   error: string | null;
   errorCode: string | null;
   bookId: number | null;

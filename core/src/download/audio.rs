@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::error::{Error, Result};
 
-use super::Download;
+use super::{Download, parse_content_total};
 
 /// At most this many parts for one narration. A 200-chapter LibriVox item is
 /// fine; a hostile item cannot make the queue allocate forever.
@@ -106,12 +106,33 @@ async fn archive_plan(
         })?;
     let mut metadata = raw.metadata.unwrap_or_default();
     metadata.files = raw.files;
+    metadata.server = metadata.server.or(raw.server);
+    metadata.dir = metadata.dir.or(raw.dir);
+    metadata.d1 = metadata.d1.or(raw.d1);
+    metadata.d2 = metadata.d2.or(raw.d2);
 
     let origin = Url::parse(metadata_url)
         .ok()
         .map(|url| url.origin().ascii_serialization())
         .unwrap_or_else(|| "https://archive.org".to_owned());
     let origin = origin.trim_end_matches('/').to_owned();
+    let scheme = Url::parse(metadata_url)
+        .ok()
+        .map(|url| url.scheme().to_owned())
+        .unwrap_or_else(|| "https".to_owned());
+    // The item's own node servers are a second copy of every file. Keeping them
+    // per part is what lets one bad part fail over without refetching the rest.
+    let servers: Vec<&str> = [
+        metadata.server.as_deref(),
+        metadata.d1.as_deref(),
+        metadata.d2.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|server| !server.is_empty() && !server.contains('/'))
+    .collect();
+    let dir = metadata.dir.as_deref().unwrap_or_default();
 
     // A single container wins over a folder of chapters; that is the shape with
     // chapters inside it and the least work to land.
@@ -121,14 +142,16 @@ async fn archive_plan(
             && matches!(extension(&file.name), Some("m4b" | "m4a"))
     });
     if let Some(file) = container {
+        let (url, mirrors) =
+            part_location(&origin, &scheme, &servers, dir, identifier, &file.name)?;
         let bytes = file.size();
         let duration_ms = file.length_ms();
         return Ok(NarrationPlan {
             extension: extension(&file.name).unwrap_or("m4b").to_owned(),
             is_set: false,
             parts: vec![PlannedPart {
-                url: download_url(&origin, identifier, &file.name)?,
-                mirrors: Vec::new(),
+                url,
+                mirrors,
                 bytes,
                 duration_ms,
                 title: Some(file.name.clone()),
@@ -177,9 +200,11 @@ async fn archive_plan(
 
     let mut parts = Vec::with_capacity(chapters.len());
     for file in chapters {
+        let (url, mirrors) =
+            part_location(&origin, &scheme, &servers, dir, identifier, &file.name)?;
         parts.push(PlannedPart {
-            url: download_url(&origin, identifier, &file.name)?,
-            mirrors: Vec::new(),
+            url,
+            mirrors,
             bytes: file.size(),
             duration_ms: file.length_ms(),
             title: Some(file.name.clone()),
@@ -265,14 +290,45 @@ pub async fn probe_part(client: &wreq::Client, url: &str) -> (Option<u64>, Optio
     (None, None)
 }
 
-fn parse_content_total(value: &str) -> Option<u64> {
-    let rest = value.trim().strip_prefix("bytes")?.trim();
-    let (_, total) = rest.split_once('/')?;
-    let total = total.trim();
-    if total == "*" {
-        return None;
+/// The primary `/download/<id>/<name>` URL plus the item's node-server copies
+/// of the same file, deduplicated and in failover order.
+fn part_location(
+    origin: &str,
+    scheme: &str,
+    servers: &[&str],
+    dir: &str,
+    identifier: &str,
+    name: &str,
+) -> Result<(String, Vec<String>)> {
+    let url = download_url(origin, identifier, name)?;
+    let mut mirrors = Vec::new();
+    if !dir.trim_matches('/').is_empty() {
+        for server in servers {
+            let Some(candidate) = node_url(scheme, server, dir, name) else {
+                continue;
+            };
+            if candidate != url && !mirrors.contains(&candidate) {
+                mirrors.push(candidate);
+            }
+        }
     }
-    total.parse().ok()
+    Ok((url, mirrors))
+}
+
+/// `https://ia801234.us.archive.org/<dir>/<name>` for one item server.
+fn node_url(scheme: &str, server: &str, dir: &str, name: &str) -> Option<String> {
+    let mut url = Url::parse(&format!("{scheme}://{server}/")).ok()?;
+    {
+        let mut segments = url.path_segments_mut().ok()?;
+        for segment in dir
+            .split('/')
+            .chain(name.split('/'))
+            .filter(|segment| !segment.is_empty())
+        {
+            segments.push(segment);
+        }
+    }
+    Some(url.to_string())
 }
 
 fn download_url(origin: &str, identifier: &str, name: &str) -> Result<String> {
@@ -349,12 +405,29 @@ struct RawMetadata {
     files: Vec<RawFile>,
     #[serde(default)]
     metadata: Option<RawItem>,
+    /// The item server and its directory, for the node-server mirror.
+    #[serde(default)]
+    server: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
+    #[serde(default)]
+    d1: Option<String>,
+    #[serde(default)]
+    d2: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct RawItem {
     #[serde(default)]
     files: Vec<RawFile>,
+    #[serde(default)]
+    server: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
+    #[serde(default)]
+    d1: Option<String>,
+    #[serde(default)]
+    d2: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]

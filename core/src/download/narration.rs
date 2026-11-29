@@ -62,11 +62,14 @@ impl DownloadManager {
                 return Ok(());
             }
             let path = parts_dir.join(format!("{index:04}.part"));
-            let _ = self.service.update_download_attempt(
+            let _ = self.service.update_download_part(
                 download.id,
-                &mirror_host(&part.url),
-                Some(&format!("Part {} of {part_count}", index + 1)),
+                (index + 1) as u32,
+                part_count as u32,
             );
+            let _ =
+                self.service
+                    .update_download_attempt(download.id, &mirror_host(&part.url), None);
             let mut urls = Vec::with_capacity(1 + part.mirrors.len());
             urls.push(part.url.clone());
             urls.extend(part.mirrors.iter().cloned());
@@ -88,6 +91,7 @@ impl DownloadManager {
                             &path,
                             cancel,
                             ProgressCursor { completed, total },
+                            part.bytes,
                         )
                         .await
                     {
@@ -99,8 +103,7 @@ impl DownloadManager {
                             done = true;
                             break;
                         }
-                        Err(error @ Error::DownloadDisk { .. })
-                        | Err(error @ Error::DownloadWrongMagic { .. }) => return Err(error),
+                        Err(error @ Error::DownloadDisk { .. }) => return Err(error),
                         Err(error) => last_error = Some(error),
                     }
                 }
@@ -109,11 +112,18 @@ impl DownloadManager {
                 }
             }
             if !done {
-                return Err(Error::AudioPartUnavailable {
-                    part: index + 1,
-                    message: last_error
-                        .map(|error| error.to_string())
-                        .unwrap_or_else(|| "every mirror refused".to_owned()),
+                // A mirror that served HTML or another book is a bad mirror, not
+                // a bad set: the loop above already tried the next URL with a
+                // clean part file. Only when every mirror is wrong do we report
+                // the wrong-magic reason itself.
+                return Err(match last_error {
+                    Some(error @ Error::DownloadWrongMagic { .. }) => error,
+                    other => Error::AudioPartUnavailable {
+                        part: index + 1,
+                        message: other
+                            .map(|error| error.to_string())
+                            .unwrap_or_else(|| "every mirror refused".to_owned()),
+                    },
                 });
             }
             completed =

@@ -4,6 +4,7 @@ import type { Book, Download } from "../../src/platform";
 import {
   downloadIsIndeterminate,
   downloadPercent,
+  downloadProgressLabel,
   downloadStatusText,
 } from "../../src/downloads/format";
 import { shelfMark, shelfSpineStyle } from "../../src/library/spine";
@@ -46,6 +47,8 @@ function download(overrides: Partial<Download> = {}): Download {
     phase: null,
     bytes: 0,
     totalBytes: null,
+    partNumber: null,
+    partCount: null,
     error: null,
     errorCode: null,
     bookId: null,
@@ -142,4 +145,32 @@ test("a running download with no total never reads as 0%", () => {
   const text = downloadStatusText(running);
   expect(text).not.toContain("0%");
   expect(text).toBe("Downloading 12.1 KB");
+});
+
+test("a multi-file set reports progress by part, not just bytes", () => {
+  const running = download({
+    state: "running",
+    phase: "downloading",
+    bytes: 50,
+    totalBytes: 200,
+    partNumber: 4,
+    partCount: 87,
+  });
+  expect(downloadStatusText(running)).toBe(
+    "Part 4 of 87 · Downloading 50 B of 200 B",
+  );
+  expect(downloadProgressLabel(running, null)).toBe("Part 4 of 87 · 25%");
+
+  const connecting = download({
+    state: "running",
+    phase: "connecting",
+    bytes: 0,
+    totalBytes: 800,
+    partNumber: 1,
+    partCount: 2,
+  });
+  expect(downloadStatusText(connecting)).toBe("Part 1 of 2 · Connecting");
+
+  const single = download({ state: "running", bytes: 1, totalBytes: 4 });
+  expect(downloadStatusText(single)).toBe("Downloading 1 B of 4 B");
 });

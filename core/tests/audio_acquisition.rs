@@ -285,6 +285,23 @@ fn host_of(request: &Request) -> String {
         .unwrap_or_else(|| "127.0.0.1".to_owned())
 }
 
+/// Rebuild the library folder the sink just wrote, so a landed set can be
+/// scanned exactly as the next app launch would scan it.
+fn sink_as_dir(sink: &FakeSink) -> FakeDir {
+    let mut source = FakeDir::new();
+    let mut folders: Vec<String> = Vec::new();
+    for name in sink.names() {
+        if let Some((folder, _)) = name.split_once('/')
+            && !folders.iter().any(|seen| seen == folder)
+        {
+            folders.push(folder.to_owned());
+            source = source.dir(folder);
+        }
+        source = source.file_with(&name, sink.file(&name).expect("landed file"));
+    }
+    source
+}
+
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
@@ -578,6 +595,93 @@ fn an_archive_set_lands_as_one_narration_in_track_order() {
                 ]
             );
             assert!(sink.names()[0].contains("/02.mp3"));
+
+            // The folder the queue wrote must scan as the same one narration,
+            // with the chapters in the order they landed, not a second Book.
+            let scanned = api
+                .scan(&sink_as_dir(&sink))
+                .expect("scan the landed folder");
+            assert_eq!(scanned.added, 0, "the landed set is already catalogued");
+            let after = api.list_books().expect("books after scan");
+            assert_eq!(after.len(), 1);
+            assert_eq!(after[0].id, books[0].id);
+            let narration = api
+                .narration(books[0].id)
+                .expect("narration after scan")
+                .expect("still one narration");
+            assert_eq!(
+                narration
+                    .chapters
+                    .iter()
+                    .map(|chapter| chapter.title.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["02", "10"],
+                "the scan keeps the parts in listening order"
+            );
+            assert_eq!(
+                narration.duration_ms,
+                Some(mp3_duration_ms(3) + mp3_duration_ms(4))
+            );
+        },
+    );
+}
+
+#[test]
+fn an_ipaudio_set_uses_the_same_part_queue_and_lands_in_order() {
+    let one = minimal_mp3("one", 3);
+    let two = minimal_mp3("two", 4);
+    let (fixture_one, fixture_two) = (one.clone(), two.clone());
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/parts/01.mp3") {
+                range_or_full(&fixture_one, request, "audio/mpeg")
+            } else if request.path.starts_with("/parts/02.mp3") {
+                range_or_full(&fixture_two, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let api = api(&path);
+            let sink = FakeSink::default();
+            api.enqueue_download(DownloadRequest {
+                md5: "ipaudio:goldenaudiobooks.com:1947".to_owned(),
+                title: "Ready Player One".to_owned(),
+                authors: Vec::new(),
+                year: None,
+                format: BookFormat::Audio,
+                source: "goldenaudiobooks.com".to_owned(),
+                mirror_urls: vec![
+                    format!("{}/parts/01.mp3", stub.base),
+                    format!("{}/parts/02.mp3", stub.base),
+                ],
+            })
+            .expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .next()
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed);
+            assert_eq!(row.part_number, Some(2));
+            assert_eq!(row.part_count, Some(2));
+            let books = api.list_books().expect("books");
+            assert_eq!(books.len(), 1);
+            assert_eq!(books[0].title, "Ready Player One");
+            let narration = api
+                .narration(books[0].id)
+                .expect("narration")
+                .expect("one narration");
+            assert_eq!(narration.shape, NarrationShape::Mp3Set);
+            assert_eq!(narration.chapters.len(), 2);
+            assert_eq!(
+                narration.duration_ms,
+                Some(mp3_duration_ms(3) + mp3_duration_ms(4))
+            );
         },
     );
 }
@@ -767,6 +871,307 @@ fn a_failed_part_keeps_the_completed_parts_for_a_retry() {
 }
 
 #[test]
+fn a_set_reports_progress_by_part_while_it_downloads() {
+    let one = minimal_mp3("one", 3);
+    let two = minimal_mp3("two", 4);
+    let three = minimal_mp3("three", 2);
+    let (fixture_one, fixture_two, fixture_three) = (one.clone(), two.clone(), three.clone());
+    let total = (one.len() + two.len() + three.len()) as u64;
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/metadata/progress") {
+                Reply::json(format!(
+                    r#"{{"files":[
+                      {{"name":"01.mp3","format":"VBR MP3","size":"{}","length":"0.216","track":"1"}},
+                      {{"name":"02.mp3","format":"VBR MP3","size":"{}","length":"0.288","track":"2"}},
+                      {{"name":"03.mp3","format":"VBR MP3","size":"{}","length":"0.144","track":"3"}}
+                    ]}}"#,
+                    fixture_one.len(),
+                    fixture_two.len(),
+                    fixture_three.len()
+                ))
+            } else if request.path.starts_with("/download/progress/01.mp3") {
+                range_or_full(&fixture_one, request, "audio/mpeg")
+            } else if request.path.starts_with("/download/progress/02.mp3") {
+                range_or_full(&fixture_two, request, "audio/mpeg").delayed(400)
+            } else if request.path.starts_with("/download/progress/03.mp3") {
+                range_or_full(&fixture_three, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let api = Arc::new(api(&path));
+            let sink = Arc::new(FakeSink::default());
+            let id = api
+                .enqueue_download(audio_request(
+                    "ia:progress",
+                    "Progress",
+                    vec![format!("{}/metadata/progress", stub.base)],
+                ))
+                .expect("enqueue")
+                .id;
+
+            let runner = Arc::clone(&api);
+            let runner_sink = Arc::clone(&sink);
+            let handle = thread::spawn(move || run(&runner, &*runner_sink));
+
+            let mut midflight = None;
+            for _ in 0..500 {
+                let row = api
+                    .list_downloads()
+                    .expect("list")
+                    .into_iter()
+                    .find(|row| row.id == id)
+                    .expect("row");
+                if row.part_number == Some(2) {
+                    midflight = Some(row);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            handle.join().expect("download thread");
+
+            let row = midflight.expect("part 2 must be visible while it is in flight");
+            assert_eq!(row.state, DownloadState::Running);
+            assert_eq!(row.part_count, Some(3), "the row knows the set size");
+            assert_eq!(row.part_number, Some(2));
+            assert_eq!(row.error, None, "part truth lives in its own fields");
+            assert_eq!(row.total_bytes, Some(total));
+            assert_eq!(
+                row.bytes,
+                one.len() as u64,
+                "the bar carries part 1's bytes into part 2"
+            );
+
+            let done = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == id)
+                .expect("row");
+            assert_eq!(done.state, DownloadState::Completed);
+            assert_eq!(done.part_number, Some(3));
+            assert_eq!(done.part_count, Some(3));
+            assert_eq!(done.bytes, total);
+        },
+    );
+}
+
+#[test]
+fn a_failed_part_fails_over_to_the_item_server_without_restarting_completed_parts() {
+    let one = minimal_mp3("one", 3);
+    let two = minimal_mp3("two", 4);
+    let three = minimal_mp3("three", 2);
+    let expected_two = two.clone();
+
+    let alt_two = two.clone();
+    let alternate = start(move |request| {
+        if request.path.starts_with("/items/big/02.mp3") {
+            range_or_full(&alt_two, request, "audio/mpeg")
+        } else {
+            Reply::status(404, "Not Found")
+        }
+    });
+    let server = alternate
+        .base
+        .strip_prefix("http://")
+        .expect("local http base")
+        .to_owned();
+
+    let (fixture_one, fixture_three) = (one.clone(), three.clone());
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/metadata/big") {
+                Reply::json(format!(
+                    r#"{{"server":"{server}","dir":"items/big","files":[
+                      {{"name":"01.mp3","format":"VBR MP3","size":"{}","length":"0.216","track":"1"}},
+                      {{"name":"02.mp3","format":"VBR MP3","size":"{}","length":"0.288","track":"2"}},
+                      {{"name":"03.mp3","format":"VBR MP3","size":"{}","length":"0.144","track":"3"}}
+                    ]}}"#,
+                    one.len(),
+                    two.len(),
+                    three.len()
+                ))
+            } else if request.path.starts_with("/download/big/01.mp3") {
+                range_or_full(&fixture_one, request, "audio/mpeg")
+            } else if request.path.starts_with("/download/big/02.mp3") {
+                Reply::status(500, "Internal Server Error")
+            } else if request.path.starts_with("/download/big/03.mp3") {
+                range_or_full(&fixture_three, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let api = api(&path);
+            let sink = FakeSink::default();
+            api.enqueue_download(audio_request(
+                "ia:big",
+                "Big Book",
+                vec![format!("{}/metadata/big", stub.base)],
+            ))
+            .expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .next()
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed);
+            assert_eq!(
+                sink.names(),
+                vec![
+                    "Alice Feeney - Big Book (2021)/01.mp3",
+                    "Alice Feeney - Big Book (2021)/02.mp3",
+                    "Alice Feeney - Big Book (2021)/03.mp3",
+                ]
+            );
+            assert_eq!(
+                sink.file("Alice Feeney - Big Book (2021)/02.mp3")
+                    .expect("part 2 landed"),
+                expected_two
+            );
+
+            let primary: Vec<String> = stub
+                .requests
+                .lock()
+                .expect("requests")
+                .iter()
+                .map(|request| request.path.clone())
+                .collect();
+            assert_eq!(
+                primary
+                    .iter()
+                    .filter(|path| path.starts_with("/download/big/01.mp3"))
+                    .count(),
+                1,
+                "part 1 is fetched once and never restarted"
+            );
+            assert_eq!(
+                primary
+                    .iter()
+                    .filter(|path| path.starts_with("/download/big/02.mp3"))
+                    .count(),
+                1,
+                "the bad part is tried on the primary before the failover"
+            );
+            assert!(
+                primary
+                    .iter()
+                    .all(|path| !path.starts_with("/items/big/02.mp3")),
+                "the item server is a mirror, not the primary"
+            );
+
+            let fallback: Vec<String> = alternate
+                .requests
+                .lock()
+                .expect("alternate requests")
+                .iter()
+                .map(|request| request.path.clone())
+                .collect();
+            assert_eq!(
+                fallback,
+                vec!["/items/big/02.mp3"],
+                "only the failed part goes to the item server"
+            );
+        },
+    );
+}
+
+#[test]
+fn resuming_a_set_continues_partial_parts_and_accepts_a_complete_one() {
+    let one = minimal_mp3("one", 3);
+    let two = minimal_mp3("two", 4);
+    let half = two.len() / 2;
+    let (fixture_one, fixture_two) = (one.clone(), two.clone());
+    let seen = Arc::new(Mutex::new(Vec::<(String, Option<String>)>::new()));
+    let seen_in_handler = Arc::clone(&seen);
+
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/metadata/resume-set") {
+                // Part 1 has no declared size: the queue must learn it from the
+                // 416's Content-Range when the seeded file is already whole.
+                Reply::json(format!(
+                    r#"{{"files":[
+                      {{"name":"01.mp3","format":"VBR MP3","length":"0.216","track":"1"}},
+                      {{"name":"02.mp3","format":"VBR MP3","size":"{}","length":"0.288","track":"2"}}
+                    ]}}"#,
+                    fixture_two.len()
+                ))
+            } else if request.path.starts_with("/download/resume-set/") {
+                let name = request
+                    .path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                seen_in_handler
+                    .lock()
+                    .expect("seen")
+                    .push((name, request.header("range").map(str::to_owned)));
+                if request.path.ends_with("/01.mp3") {
+                    range_or_full(&fixture_one, request, "audio/mpeg")
+                } else {
+                    range_or_full(&fixture_two, request, "audio/mpeg")
+                }
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let api = api(&path);
+            let sink = FakeSink::default();
+            let download = api
+                .enqueue_download(audio_request(
+                    "ia:resume-set",
+                    "Resume Set",
+                    vec![format!("{}/metadata/resume-set", stub.base)],
+                ))
+                .expect("enqueue");
+            let parts_dir = path
+                .parent()
+                .expect("parent")
+                .join("downloads")
+                .join(format!("{}.parts", download.id));
+            fs::create_dir_all(&parts_dir).expect("parts dir");
+            fs::write(parts_dir.join("0000.part"), &one).expect("complete part");
+            fs::write(parts_dir.join("0001.part"), &two[..half]).expect("partial part");
+
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == download.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed);
+            assert_eq!(row.bytes, (one.len() + two.len()) as u64);
+            assert_eq!(
+                seen.lock().expect("seen").clone(),
+                vec![
+                    ("01.mp3".to_owned(), Some(format!("bytes={}-", one.len()))),
+                    ("02.mp3".to_owned(), Some(format!("bytes={half}-"))),
+                ],
+                "the complete part is confirmed by the 416 total and the partial by a range"
+            );
+            assert_eq!(
+                sink.file("Alice Feeney - Resume Set (2021)/02.mp3")
+                    .expect("part 2 landed"),
+                two
+            );
+        },
+    );
+}
+
+#[test]
 fn cancelling_a_set_removes_its_partial_files() {
     let one = minimal_mp3("one", 3);
     with_handler(
@@ -822,6 +1227,10 @@ fn cancelling_a_set_removes_its_partial_files() {
                 .find(|row| row.id == download.id)
                 .expect("row");
             assert_eq!(row.state, DownloadState::Cancelled);
+            assert!(
+                sink.names().is_empty(),
+                "nothing is written to the library for a cancelled set"
+            );
             assert!(
                 !path
                     .parent()

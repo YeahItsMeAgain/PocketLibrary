@@ -776,6 +776,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           setPhase(downloading, "downloading", {
             totalBytes: config.downloadUnknownTotal ? null : syntheticTotal,
             bytes: 0,
+            partNumber: config.downloadParts ? 1 : null,
+            partCount: config.downloadParts ?? null,
           });
           const tick = () => {
             const current = downloads.findIndex(
@@ -799,6 +801,13 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
             downloads[current] = {
               ...row,
               bytes: next,
+              partNumber:
+                config.downloadParts && config.downloadParts > 1
+                  ? Math.min(
+                      config.downloadParts,
+                      1 + Math.floor((next / syntheticTotal) * config.downloadParts),
+                    )
+                  : null,
               error: failover ? "Trying another mirror…" : null,
               mirror: failover
                 ? mirrorHostOf(
@@ -951,6 +960,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           phase: null,
           bytes: 0,
           totalBytes: null,
+          partNumber: null,
+          partCount: null,
           error: "Already in your library",
           errorCode: "duplicate",
           bookId: completed.bookId,
@@ -975,6 +986,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         phase: "queued",
         bytes: 0,
         totalBytes: null,
+        partNumber: null,
+        partCount: null,
         error: null,
         errorCode: null,
         bookId: null,
@@ -1021,6 +1034,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
               phase: "queued",
               bytes: 0,
               totalBytes: null,
+              partNumber: null,
+              partCount: null,
               error: null,
               errorCode: null,
               finishedAt: null,

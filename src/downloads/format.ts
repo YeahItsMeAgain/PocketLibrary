@@ -25,6 +25,13 @@ export function formatRate(bytesPerSecond: number | null | undefined): string {
   return `${formatBytes(bytesPerSecond)}/s`;
 }
 
+/** One part's place in a set, or null when the download is a single file. */
+function partLabel(download: Download): string | null {
+  if (download.partNumber == null || download.partCount == null) return null;
+  if (download.partCount < 2) return null;
+  return `Part ${download.partNumber} of ${download.partCount}`;
+}
+
 /**
  * Percentage for a determinate row. A running row never reports 100: the
  * book is not in the library until the landing phase completes.
@@ -99,15 +106,20 @@ export function downloadStatusText(
       // A transient failover note is more urgent than the phase label.
       if (download.error) return download.error;
       const phaseLabel = downloadPhaseLabel(download.phase);
-      if (phaseLabel && download.phase !== "downloading") return phaseLabel;
+      if (phaseLabel && download.phase !== "downloading") {
+        const part = partLabel(download);
+        return part ? `${part} · ${phaseLabel}` : phaseLabel;
+      }
+      const part = partLabel(download);
+      const prefix = part ? `${part} · ` : "";
       if (download.totalBytes && download.totalBytes > 0) {
-        return `Downloading ${formatBytes(download.bytes)} of ${formatBytes(
+        return `${prefix}Downloading ${formatBytes(download.bytes)} of ${formatBytes(
           download.totalBytes,
         )}`;
       }
       return download.bytes > 0
-        ? `Downloading ${formatBytes(download.bytes)}`
-        : "Downloading";
+        ? `${prefix}Downloading ${formatBytes(download.bytes)}`
+        : part ?? "Downloading";
     }
     case "completed":
       if (download.errorCode === "duplicate") return "Already in your library";
@@ -124,10 +136,12 @@ export function downloadProgressLabel(
   download: Download,
   rate: number | null,
 ): string {
+  const part = partLabel(download);
+  const prefix = part ? `${part} · ` : "";
   if (downloadIsIndeterminate(download)) {
     const bytes = formatBytes(download.bytes);
     const speed = formatRate(rate);
-    return speed ? `${bytes} · ${speed}` : bytes;
+    return `${prefix}${speed ? `${bytes} · ${speed}` : bytes}`;
   }
-  return `${downloadPercent(download)}%`;
+  return `${prefix}${downloadPercent(download)}%`;
 }

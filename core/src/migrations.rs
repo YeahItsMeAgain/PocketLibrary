@@ -480,6 +480,14 @@ CREATE INDEX idx_downloads_state ON downloads (state, created_at);
 CREATE INDEX idx_downloads_md5 ON downloads (md5);
 "#;
 
+/// M13 lets a multi-file narration report progress by part. A set row carries
+/// which part is in flight and how many the narration has; a single file or a
+/// torrent leaves both null, so the queue can keep saying "bytes" for them.
+const MIGRATE_V12_TO_V13: &str = r#"
+ALTER TABLE downloads ADD COLUMN part_number INTEGER;
+ALTER TABLE downloads ADD COLUMN part_count INTEGER;
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -560,6 +568,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 12 {
         tx.execute_batch(MIGRATE_V11_TO_V12)?;
+    }
+    if version < 13 {
+        tx.execute_batch(MIGRATE_V12_TO_V13)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

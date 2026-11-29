@@ -17,7 +17,8 @@ use crate::{cover, identity, metadata};
 
 const DOWNLOAD_COLUMNS: &str =
     "id, md5, title, authors, year, format, source, mirror_urls, state, mirror, phase,
-     bytes, total_bytes, error, error_code, book_id, filename, created_at, finished_at";
+     bytes, total_bytes, error, error_code, book_id, filename, created_at, finished_at,
+     part_number, part_count";
 
 impl Service {
     /// Put interrupted rows back in the queue. A row that was running when the
@@ -191,6 +192,18 @@ impl Service {
         Ok(())
     }
 
+    /// Record which part of a multi-file set is in flight. Single files and
+    /// torrents never call this, so their rows keep both columns null.
+    pub fn update_download_part(&self, id: i64, part_number: u32, part_count: u32) -> Result<()> {
+        let conn = self.connection()?;
+        conn.execute(
+            "UPDATE downloads SET part_number = ?1, part_count = ?2, updated_at = ?3
+             WHERE id = ?4 AND state = 'running'",
+            params![part_number, part_count, unix_timestamp(), id],
+        )?;
+        Ok(())
+    }
+
     /// Record which mirror a running row is using, and optionally a transient
     /// note that the UI can show while failover is in progress. Looking for a
     /// mirror is the `resolving` phase.
@@ -261,6 +274,7 @@ impl Service {
         let changed = conn.execute(
             "UPDATE downloads SET state = 'queued', error = NULL, error_code = NULL,
                                   mirror = NULL, phase = 'queued', finished_at = NULL,
+                                  part_number = NULL, part_count = NULL,
                                   updated_at = ?1
              WHERE id = ?2 AND state IN ('failed', 'cancelled')",
             params![unix_timestamp(), id],
@@ -671,6 +685,8 @@ fn download_from_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         phase: row.get(10)?,
         bytes: row.get::<_, i64>(11)? as u64,
         total_bytes: row.get::<_, Option<i64>>(12)?.map(|value| value as u64),
+        part_number: row.get::<_, Option<i64>>(19)?.map(|value| value as u32),
+        part_count: row.get::<_, Option<i64>>(20)?.map(|value| value as u32),
         error: row.get(13)?,
         error_code: row.get(14)?,
         book_id: row.get(15)?,

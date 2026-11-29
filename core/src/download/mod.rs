@@ -544,13 +544,16 @@ impl DownloadManager {
                 completed: 0,
                 total: None,
             },
+            None,
         )
         .await
     }
 
     /// Fetch one URL into `part`, resuming from its current length. The cursor
     /// carries the bytes already complete in a set and the whole narration's
-    /// size, so a set's bar moves across parts.
+    /// size, so a set's bar moves across parts. `expected` is the part's planned
+    /// size: when the file already holds it, the part is complete and no range
+    /// request is made (a request from the end would answer 416).
     async fn fetch_to_path(
         &self,
         download: &Download,
@@ -558,8 +561,29 @@ impl DownloadManager {
         part: &Path,
         cancel: &AtomicBool,
         cursor: ProgressCursor,
+        expected: Option<u64>,
     ) -> Result<()> {
         let mut existing = fs::metadata(part).map(|meta| meta.len()).unwrap_or(0);
+        if let Some(expected) = expected {
+            if existing > expected {
+                // A stale or oversized partial is not this part's resume point.
+                let _ = fs::remove_file(part);
+                existing = 0;
+            } else if existing > 0 && existing == expected {
+                if resume_is_playable(download.format, part) {
+                    self.service.update_download_progress(
+                        download.id,
+                        cursor.completed + existing,
+                        cursor.total.or(Some(cursor.completed + existing)),
+                        DownloadPhase::Downloading,
+                    )?;
+                    return Ok(());
+                }
+                // Whole in size, but not the audio we expected: refetch it.
+                let _ = fs::remove_file(part);
+                existing = 0;
+            }
+        }
         let mut request = self
             .file_client
             .get(url)
@@ -582,7 +606,40 @@ impl DownloadManager {
             }
         };
         let status = response.status();
-        if matches!(status.as_u16(), 401 | 403 | 404 | 410 | 416) {
+        if status.as_u16() == 416 {
+            // The resume point is at or past the end. A `Content-Range: bytes
+            // */total` that matches the local file means the part is complete;
+            // anything else is a changed file, so drop the partial and let the
+            // next attempt start clean instead of appending to bad bytes.
+            let full = response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_content_total);
+            if existing > 0 && full == Some(existing) {
+                if resume_is_playable(download.format, part) {
+                    self.service.update_download_progress(
+                        download.id,
+                        cursor.completed + existing,
+                        cursor.total.or(Some(cursor.completed + existing)),
+                        DownloadPhase::Downloading,
+                    )?;
+                    return Ok(());
+                }
+                let _ = fs::remove_file(part);
+                return Err(Error::DownloadMirrorFailed {
+                    message: "the complete file at the resume point is not this book".to_owned(),
+                });
+            }
+            let _ = fs::remove_file(part);
+            if existing == 0 {
+                return Err(Error::DownloadExpiredKey);
+            }
+            return Err(Error::DownloadMirrorFailed {
+                message: "the mirror rejected the resume point; the part will restart".to_owned(),
+            });
+        }
+        if matches!(status.as_u16(), 401 | 403 | 404 | 410) {
             return Err(Error::DownloadExpiredKey);
         }
         if !(status.is_success() || status.as_u16() == 206) {
@@ -755,6 +812,17 @@ async fn sleep_unless_cancelled(cancel: &AtomicBool, delay: Duration) -> bool {
     !cancel.load(Ordering::SeqCst)
 }
 
+/// True when an already-complete part file starts like the format we asked for.
+/// The full check still runs in the landing phase; this only keeps a resumed
+/// set from trusting a truncated HTML page that happened to fill the size.
+fn resume_is_playable(format: BookFormat, part: &Path) -> bool {
+    let mut head = [0u8; 8];
+    let read = fs::File::open(part)
+        .and_then(|mut file| file.read(&mut head))
+        .unwrap_or(0);
+    validate_magic(format, &head[..read]).is_ok()
+}
+
 fn validate_magic(format: BookFormat, bytes: &[u8]) -> Result<()> {
     let matches = match format {
         BookFormat::Epub => bytes.starts_with(b"PK\x03\x04"),
@@ -834,6 +902,17 @@ fn extract_get_url(html: &str, base: &str) -> Option<String> {
     None
 }
 
+/// Parse `bytes */500` into `500`; `*` means the total is unknown.
+fn parse_content_total(value: &str) -> Option<u64> {
+    let rest = value.trim().strip_prefix("bytes")?.trim();
+    let (_, total) = rest.split_once('/')?;
+    let total = total.trim();
+    if total == "*" {
+        return None;
+    }
+    total.parse().ok()
+}
+
 /// Parse `bytes 100-199/500` into `(start, length, total)`.
 fn parse_content_range(value: &str) -> Option<(u64, u64, Option<u64>)> {
     let rest = value.trim().strip_prefix("bytes")?.trim();
@@ -869,6 +948,8 @@ mod tests {
             phase: None,
             bytes: 0,
             total_bytes: None,
+            part_number: None,
+            part_count: None,
             error: None,
             error_code: None,
             book_id: None,
