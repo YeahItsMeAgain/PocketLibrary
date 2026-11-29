@@ -33,7 +33,7 @@ pub const STRIP_H: u32 = 236;
 /// wrong on screen (for example the cover-edge crop fix). Artifacts written by
 /// an older pipeline stay on disk but are ignored, so the launch backfill
 /// queues the book again and regenerates it once.
-pub const SPINE_PIPELINE_VERSION: u32 = 5;
+pub const SPINE_PIPELINE_VERSION: u32 = 6;
 
 /// The wire shape shared with the frontend. Kept camelCase by serde.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

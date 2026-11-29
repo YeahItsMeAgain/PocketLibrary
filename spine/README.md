@@ -21,8 +21,9 @@ is chosen with a cheap chroma-ring pre-ranker: score the 24 candidates by the
 CIELAB chroma std in a 5 px ring around the removal mask and switch only on a
 decisive margin (see the rule in `engine.rs`). The final
 52 × 236 strip is gated by DBNet probability plus PP-OCR; a failed window is
-reviewed, never switched to Cloth. An all-lettering or heavy-type jacket becomes
-a printed-paper board in its own dominant colour instead of an MI-GAN blob.
+reviewed, never switched to Cloth. The repaired window keeps the jacket's own
+art; the printed-paper board in `qa.rs` is no longer selected, because it
+flattened covers whose type sits over a field but whose window still had art.
 
 ## Public API
 
