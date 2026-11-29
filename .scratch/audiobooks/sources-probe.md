@@ -305,6 +305,16 @@ different activity from the Libgen route, not a bigger version of it.
 | cratetorrent | 0.1.0, **2020-12-22** | MIT OR Apache-2.0 | no release in six years | reject — no magnet-metadata (BEP-9) work, no DHT maintenance |
 | `rqbit` | 9.1.0 | Apache-2.0 | the CLI/desktop app, not a library | reference implementation, not a dependency |
 
+> **Corrected later on 2026-11-29, from the crate source rather than its docs.** Two
+> claims in §3.1 and §3.5 do not hold: `disable-upload` is an **empty cargo feature**
+> that only unlocks `SessionOptions::disable_upload` (it is configuration, not a
+> compile-time removal), and `default-tls` resolves to **rustls**, not OpenSSL — as do
+> `rust-tls`, so both features carry `aws-lc-rs` and `rustls-platform-verifier`. That
+> verifier *panics* on Android (upstream PR `ikatson/rqbit#722`). Details:
+> [`torrent-research.md`](torrent-research.md) §1; the decision as it now stands:
+> [`docs/adr/0010`](../../docs/adr/0010-torrent-acquisition.md). The verdict — keep
+> `librqbit` — survives.
+
 `librqbit` gives what this feature needs, per its own docs:
 
 - `Session::new(path)` then `session.add_torrent(AddTorrent::from_url("magnet:?xt=urn:btih:…"), None)`
@@ -397,7 +407,8 @@ Costs, from Android's own docs:
 
 BitTorrent is tit-for-tat: a client that never uploads is a leech, and most
 clients still upload pieces they already have while downloading. `librqbit`'s
-`disable-upload` feature removes the upload path at compile time, and
+`disable-upload` feature unlocks the engine's upload switch
+(`SessionOptions::disable_upload`, see the correction in §3.1) and
 `SessionOptions::ratelimits` can throttle it; neither changes the fact that the
 client **joins a public swarm**: it announces the info hash to DHT and to the
 trackers baked into the `.torrent` (`tracker.opentrackr.org`,
@@ -579,3 +590,51 @@ developer.android.com/…/services/fgs/service-types → dataSync type + FOREGRO
 developer.android.com/…/shared/documents-files → ContentResolver.openFileDescriptor(uri, "rw")
 law.cornell.edu/uscode/text/17/106 → §106(3) distribution
 ```
+
+---
+
+## 6. Live re-probe, evening of 2026-11-29 (this host, mobile UA)
+
+A second pass from the development host, to answer "which of these actually work
+right now". Metadata and ranges only for anything in copyright: search pages,
+detail pages, `.torrent` bytes (a few KB), and `Range: bytes=0-2047` or `HEAD` on
+parts. Full files were fetched only for public-domain LibriVox titles, to prove
+the download path end to end. Nothing logged in, no account, no cookie stored.
+
+### 6.1 Verdict per source
+
+| Source | Live? | What proved it | Friction |
+|---|---|---|---|
+| **Internet Archive** (`ia:`) | **yes** | search → metadata → full MP3 downloads, 325–356 KB/s | none; a 900 MB book is ~45 min at that rate |
+| **ipaudio** (`goldenaudiobooks.com`) | **yes** | `wp/v2/search` hit, post content carries the parts, `Range` → `206 … audio/mpeg` | 13/14 and 11/12 parts answered `HEAD`; one part per set did not. No first-book *Dune*, only the sequels |
+| **ipaudio** (`hdaudiobooks.com`) | no | — | SEO copy only, as the first pass found |
+| **AudiobookBay** (page → hash) | **yes** | `?s=` search, detail page hash + 9–14 trackers, no login | search must be lowercase; 5–6 s pacing |
+| **AudiobookBay** (`.torrent` by hash) | **yes** | `itorrents.net/torrent/<HASH>.torrent` → `200`, 35–55 KB, `application/x-bittorrent`, SHA-1 of the info dict **equals the page hash** for all three | `itorrents.org` is Cloudflare-403 from here; only `.net` works |
+| **AudioAZ v1** | n/a | — | redirects to archive.org; duplicates what `ia:` already gives |
+| **Torrent transfer** | **not yet** | — | no engine linked on this branch (`torrent_engine_unavailable`) |
+
+### 6.2 Three popular titles, by source
+
+| Title | AudiobookBay | ipaudio | Internet Archive |
+|---|---|---|---|
+| **Project Hail Mary** (Weir) | M4B 128 kbps, 881.82 MiB page / 924.6 MB torrent, 1 audio file, hash `ad5fae5f…` | 14 parts, ~433 MB over 13 parts | **no audiobook** — only podcasts and interviews (14 hits) |
+| **The Hobbit** (Tolkien) | MP3 192 kbps, 917.89 MiB page / 0.96 GB torrent, 19 chapter files, hash `24b2327d…` | 12 parts, ~950 MB over 11 parts | **no audiobook** in the top 229 audio hits (reviews, radio shows) |
+| **Dune** (Herbert) | M4B 128 kbps, 1.26 GB page / 1.35 GB torrent, 1 audio file, hash `0a573877…` | no first book in search; only *Heretics*/*Chapterhouse*/*God Emperor* | in-copyright user upload `Dune__20240327` ("read by George Guidall") |
+
+All three `.torrent` files were fetched and validated locally (bencode parsed,
+file list and sizes read, info-dict SHA-1 recomputed and matched). They are
+genuine, complete torrents, not stubs.
+
+### 6.3 Public-domain downloads actually completed
+
+Three LibriVox titles from Internet Archive, one file each, `200 audio/mpeg`,
+verified with `file`/`ffprobe`:
+
+| Title | Item | File | Bytes | Duration | Bitrate |
+|---|---|---|---|---|---|
+| Pride and Prejudice | `pride_and_prejudice_librivox` | `prideandprejudice_01-03_austen_64kb.mp3` | 9 064 064 | 18:53 | 64 kbps |
+| The Adventures of Sherlock Holmes | `adventures_holmes` | `adventureholmes_01_doyle_64kb.mp3` | 31 254 215 | 65:06 | 64 kbps |
+| Alice in Wonderland (drama) | `aliceinwonderland_drama_1310_librivox` | `aliceinwonderland_00_gerstenberg_128kb.mp3` | 2 005 457 | 2:05 | 128 kbps |
+
+Stored under `/tmp/opencode/booktest/` (disposable). These are the sizes the queue
+must expect and the throughput the copy-out step will see on this network.
