@@ -6,12 +6,51 @@
 //! never used as the identity because equal-length files with identical front
 //! and back matter can collide.
 
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
 /// Bytes taken from the head and from the tail when building a quick key.
 pub const QUICK_SPAN: usize = 64 * 1024;
 
 /// The full, canonical content hash of a file, as lowercase hex.
 pub fn content_hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
+}
+
+/// The same hash as [`content_hash`], streamed from a file.
+///
+/// A narration can be a gigabyte, so the landing path hashes a staged file in
+/// bounded chunks instead of holding it in memory. Feeding every chunk to one
+/// hasher is byte-for-byte the whole-slice hash.
+pub fn content_hash_path(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buffer = vec![0u8; QUICK_SPAN];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(hasher.finalize().to_hex().to_string());
+        }
+        hasher.update(&buffer[..read]);
+    }
+}
+
+/// The same key as [`quick_key`], read from a file's head and tail.
+pub fn quick_key_path(path: &Path) -> std::io::Result<String> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    if length <= (QUICK_SPAN * 2) as u64 {
+        let mut bytes = Vec::with_capacity(length as usize);
+        file.read_to_end(&mut bytes)?;
+        return Ok(quick_key(&bytes));
+    }
+    let mut head = vec![0u8; QUICK_SPAN];
+    file.read_exact(&mut head)?;
+    file.seek(SeekFrom::End(-(QUICK_SPAN as i64)))?;
+    let mut tail = vec![0u8; QUICK_SPAN];
+    file.read_exact(&mut tail)?;
+    Ok(quick_key_from_parts(length, &head, &tail))
 }
 
 /// A cheap fingerprint of a file's length plus its head and tail.
@@ -109,6 +148,28 @@ mod tests {
                 &bytes[bytes.len() - QUICK_SPAN..],
             )
         );
+    }
+
+    #[test]
+    fn a_staged_file_hashes_like_its_bytes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("book.m4b");
+
+        let large: Vec<u8> = (0..QUICK_SPAN * 3).map(|index| index as u8).collect();
+        std::fs::write(&path, &large).expect("write");
+        assert_eq!(
+            content_hash_path(&path).expect("hash"),
+            content_hash(&large)
+        );
+        assert_eq!(quick_key_path(&path).expect("key"), quick_key(&large));
+
+        let small = b"ID3 a short file".to_vec();
+        std::fs::write(&path, &small).expect("write");
+        assert_eq!(
+            content_hash_path(&path).expect("hash"),
+            content_hash(&small)
+        );
+        assert_eq!(quick_key_path(&path).expect("key"), quick_key(&small));
     }
 
     #[test]

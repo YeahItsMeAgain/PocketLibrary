@@ -45,6 +45,52 @@ impl TorrentOptions {
     }
 }
 
+/// Where a plan's metadata came from.
+///
+/// The `.torrent` bytes are the normal case: the app's own HTTPS client fetched
+/// and hashed them, so the engine never speaks HTTPS (ADR 0010). A magnet is the
+/// fallback when the `.torrent` cache refused; it always comes from a row the
+/// page parser built, so the hash and trackers were read from the page and this
+/// module never invents one.
+#[derive(Debug, Clone)]
+pub enum TorrentSource {
+    /// Validated `.torrent` bytes, handed over with `AddTorrent::from_bytes`.
+    Bytes(Vec<u8>),
+    /// A page's magnet, handed over with `AddTorrent::from_url`, which is the
+    /// only thing that call is ever used for.
+    Magnet(String),
+}
+
+impl TorrentSource {
+    /// Take a magnet for `info_hash`, refusing anything that is not one.
+    ///
+    /// The hash check is what keeps the fallback honest: a magnet for another
+    /// torrent, or an HTTP URL, can never become the plan's source.
+    pub fn magnet(link: &str, info_hash: &str) -> Result<Self> {
+        let link = link.trim();
+        if !crate::acquisition::torrent::is_magnet(link) {
+            return Err(Error::TorrentInvalidHash {
+                message: "only a magnet link can be resolved from the swarm".to_owned(),
+            });
+        }
+        let magnet_hash = crate::acquisition::torrent::parse_infohash(link)?;
+        if magnet_hash != info_hash.to_ascii_lowercase() {
+            return Err(Error::TorrentFormatChanged {
+                message: "the magnet describes a different info hash".to_owned(),
+            });
+        }
+        Ok(Self::Magnet(link.to_owned()))
+    }
+
+    /// The magnet a swarm may be asked for, if this is one.
+    pub fn magnet_link(&self) -> Option<&str> {
+        match self {
+            Self::Magnet(link) => Some(link),
+            Self::Bytes(_) => None,
+        }
+    }
+}
+
 /// Everything an engine needs to start one download.
 #[derive(Debug, Clone)]
 pub struct TorrentPlan {
@@ -56,10 +102,10 @@ pub struct TorrentPlan {
     pub trackers: Vec<String>,
     pub files: Vec<TorrentFile>,
     pub total_bytes: u64,
-    /// The validated `.torrent` bytes. The metadata half already fetched and
-    /// hashed them through the app's own HTTPS client, so the engine never has
-    /// to speak HTTPS itself (ADR 0010) and never resolves a magnet.
-    pub torrent_bytes: Vec<u8>,
+    /// The `.torrent` bytes, or the page's magnet when the cache refused. A
+    /// magnet leaves `files` and `total_bytes` empty until the engine resolves
+    /// them from the swarm.
+    pub source: TorrentSource,
     pub options: TorrentOptions,
 }
 
@@ -74,7 +120,9 @@ pub trait TorrentTransfer: Send + Sync {
     fn progress(&self) -> TorrentProgress;
     /// Stop the transfer and leave the staged pieces for a retry.
     fn cancel(&self);
-    /// The files that finished, in staged form.
+    /// The files that finished, in staged form, in torrent order. This is the
+    /// one answer the queue lands; it never rebuilds the list from the
+    /// `.torrent` on its own.
     fn finished_files(&self) -> Vec<PathBuf>;
 }
 
@@ -188,7 +236,7 @@ mod tests {
             trackers: vec!["udp://tracker.example:1337/announce".into()],
             files: Vec::new(),
             total_bytes: 10,
-            torrent_bytes: Vec::new(),
+            source: TorrentSource::Bytes(Vec::new()),
             options: TorrentOptions::new(),
         };
         assert!(!plan.upload_enabled());
@@ -196,6 +244,28 @@ mod tests {
         assert!(matches!(
             plan.options.start_upload(),
             Err(Error::TorrentUploadDisabled)
+        ));
+    }
+
+    #[test]
+    fn only_a_magnet_for_the_plans_hash_becomes_a_magnet_source() {
+        let hash = "fb282158d46a03cbca83e3fe655f1f3159928f2e";
+        let magnet = format!("magnet:?xt=urn:btih:{hash}&dn=A+Book&tr=udp%3A%2F%2Ft.example");
+        let source = TorrentSource::magnet(&magnet, hash).expect("magnet");
+        assert_eq!(source.magnet_link(), Some(magnet.as_str()));
+        assert!(TorrentSource::Bytes(vec![1, 2, 3]).magnet_link().is_none());
+
+        // The cache URL is the normal source and must never reach
+        // `AddTorrent::from_url`, which would make the engine fetch it itself.
+        let url = format!("https://itorrents.net/torrent/{hash}.torrent");
+        assert!(matches!(
+            TorrentSource::magnet(&url, hash),
+            Err(Error::TorrentInvalidHash { .. })
+        ));
+        let other = "magnet:?xt=urn:btih:0000000000000000000000000000000000000000";
+        assert!(matches!(
+            TorrentSource::magnet(other, hash),
+            Err(Error::TorrentFormatChanged { .. })
         ));
     }
 
@@ -208,7 +278,7 @@ mod tests {
             trackers: Vec::new(),
             files: Vec::new(),
             total_bytes: 0,
-            torrent_bytes: Vec::new(),
+            source: TorrentSource::Bytes(Vec::new()),
             options: TorrentOptions::new(),
         };
         let error = match NoTorrentEngine.start(&plan) {

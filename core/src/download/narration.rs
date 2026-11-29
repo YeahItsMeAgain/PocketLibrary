@@ -6,9 +6,11 @@
 
 use std::fs;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use crate::acquisition::torrent::TorrentFile;
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::identity;
@@ -18,7 +20,7 @@ use crate::service::LandedAudioFile;
 
 use super::audio;
 use super::filename::{audio_filename, audio_folder, part_filename, unique_filename};
-use super::torrent::{TorrentOptions, TorrentPlan, assert_no_upload};
+use super::torrent::{TorrentOptions, TorrentPlan, TorrentSource, assert_no_upload};
 use super::{
     DownloadManager, DownloadSink, FIRST_BYTE_TIMEOUT, MIRROR_BACKOFF, MIRROR_PASSES,
     ProgressCursor, mirror_host, sleep_unless_cancelled, validate_magic,
@@ -233,6 +235,10 @@ impl DownloadManager {
     /// Resolve a torrent's metadata, stage its directory and hand it to the
     /// engine seam. A build without the engine fails the row with a plain
     /// reason after the `.torrent` has been fetched, parsed and recorded.
+    ///
+    /// The `.torrent` cache is best effort: when it refuses, a row that carries
+    /// a magnet built from the page's hash and trackers still downloads, and the
+    /// engine resolves the file list from the swarm (ADR 0010).
     pub(super) async fn fetch_torrent_and_land(
         &self,
         download: &Download,
@@ -247,51 +253,76 @@ impl DownloadManager {
         let _ = self
             .service
             .update_download_phase(download.id, DownloadPhase::Resolving);
-        let url = download.mirror_urls.first().cloned().unwrap_or_else(|| {
-            format!(
-                "{}/torrent/{hash}.torrent",
-                crate::acquisition::torrent::TORRENT_BASE
-            )
-        });
-        let response = self
-            .page_client
-            .get(&url)
-            .timeout(FIRST_BYTE_TIMEOUT)
-            .send()
-            .await
-            .map_err(|error| Error::TorrentUnavailable {
-                message: error.to_string(),
-            })?;
-        if !response.status().is_success() {
-            return Err(Error::TorrentUnavailable {
-                message: format!("the cache answered HTTP {}", response.status().as_u16()),
+        // The row carries what the page knew: the cache URL, and a magnet the
+        // page parser built from the hash and trackers it printed.
+        let cache_url = download
+            .mirror_urls
+            .iter()
+            .find(|url| !crate::acquisition::torrent::is_magnet(url))
+            .cloned()
+            .unwrap_or_else(|| {
+                format!(
+                    "{}/torrent/{hash}.torrent",
+                    crate::acquisition::torrent::TORRENT_BASE
+                )
             });
-        }
-        let bytes = response
-            .bytes()
+        let magnet = download
+            .mirror_urls
+            .iter()
+            .find(|url| crate::acquisition::torrent::is_magnet(url))
+            .cloned();
+
+        let (source, name, files, total_bytes, trackers) = match self
+            .fetch_cached_torrent(&cache_url, &hash)
             .await
-            .map_err(|error| Error::TorrentUnavailable {
-                message: error.to_string(),
-            })?;
-        let meta = crate::acquisition::torrent::parse_torrent(&bytes)?;
-        if meta.info_hash != hash {
-            return Err(Error::TorrentFormatChanged {
-                message: "the .torrent describes a different info hash".to_owned(),
-            });
-        }
+        {
+            Ok((bytes, meta)) => (
+                TorrentSource::Bytes(bytes),
+                meta.name,
+                meta.files,
+                meta.total_bytes,
+                meta.trackers,
+            ),
+            Err(error) => {
+                // No magnet means the cache was the only route; keep the
+                // failure up front, exactly as before.
+                let Some(link) = magnet else {
+                    return Err(error);
+                };
+                log_event(
+                    Level::Warn,
+                    "torrent.cache",
+                    &format!(
+                        "torrent {hash}: the .torrent cache refused ({error}); resolving the file list from the swarm through the page's magnet"
+                    ),
+                );
+                let _ = self.service.update_download_attempt(
+                    download.id,
+                    "magnet",
+                    Some("The .torrent cache refused; asking the swarm for the file list."),
+                );
+                (
+                    TorrentSource::magnet(&link, &hash)?,
+                    download.title.clone(),
+                    Vec::new(),
+                    0,
+                    crate::acquisition::torrent::magnet_trackers(&link),
+                )
+            }
+        };
 
         let staging = self.temp_dir.join("torrents").join(download.id.to_string());
         fs::create_dir_all(&staging).map_err(|error| Error::DownloadDisk {
             message: error.to_string(),
         })?;
         let plan = TorrentPlan {
-            info_hash: meta.info_hash.clone(),
-            name: meta.name.clone(),
+            info_hash: hash.clone(),
+            name,
             save_dir: staging.clone(),
-            trackers: meta.trackers.clone(),
-            files: meta.files.clone(),
-            total_bytes: meta.total_bytes,
-            torrent_bytes: bytes.to_vec(),
+            trackers,
+            files,
+            total_bytes,
+            source,
             options: TorrentOptions::new(),
         };
         assert_no_upload(&plan)?;
@@ -303,11 +334,16 @@ impl DownloadManager {
                 DownloadPhase::Downloading,
             );
         }
+        let origin = if plan.source.magnet_link().is_some() {
+            "the page's magnet (the file list comes from the swarm)"
+        } else {
+            "the cached .torrent"
+        };
         log_event(
             Level::Info,
             "torrent.announce",
             &format!(
-                "torrent {}: {} files, {} bytes, {} trackers; upload disabled, no seeding{}",
+                "torrent {}: {} files, {} bytes, {} trackers from {origin}; upload disabled, no seeding{}",
                 plan.info_hash,
                 plan.files.len(),
                 plan.total_bytes,
@@ -323,7 +359,7 @@ impl DownloadManager {
         let Some(engine) = &self.torrent_engine else {
             return Err(Error::TorrentEngineUnavailable {
                 message: format!(
-                    "the .torrent for {} was fetched and staging is ready at {}; the BitTorrent engine is not included in this build",
+                    "the torrent for {} was resolved and staging is ready at {}; the BitTorrent engine is not included in this build",
                     plan.info_hash,
                     staging.display()
                 ),
@@ -357,55 +393,65 @@ impl DownloadManager {
         let _ = self
             .service
             .update_download_phase(download.id, DownloadPhase::Landing);
-        let audio_files: Vec<_> = meta
-            .files
-            .iter()
-            .filter(|file| {
-                matches!(
-                    file.path
-                        .rsplit_once('.')
-                        .map(|(_, extension)| extension.to_ascii_lowercase())
-                        .as_deref(),
-                    Some("m4b" | "m4a" | "mp3")
-                )
-            })
-            .collect();
-        if audio_files.is_empty() {
+        // The transfer is the only thing that knows what finished, so its list
+        // is the set the queue lands. Only an engine that reports no list at
+        // all falls back to the `.torrent`'s own audio extension rule, and then
+        // still only to files that exist in staging.
+        let mut finished = transfer.finished_files();
+        if finished.is_empty() {
+            finished = staged_audio_files(&staging, &plan.files);
+        }
+        if finished.is_empty() {
             return Err(Error::DownloadInvalidBook);
         }
         let pattern = self.service.download_naming()?;
-        let mut landed = Vec::with_capacity(audio_files.len());
+        let mut landed = Vec::with_capacity(finished.len());
         let folder_name;
         {
             let _guard = self.write_lock.lock().map_err(|_| Error::LockPoisoned)?;
             let root = sink.list_root()?;
             let folder = audio_folder(root, download, &pattern);
             let mut taken: Vec<String> = Vec::new();
-            for (index, file) in audio_files.iter().enumerate() {
-                let staged = staging.join(&file.path);
-                let bytes = fs::read(&staged).map_err(|error| Error::DownloadDisk {
-                    message: error.to_string(),
-                })?;
-                let extension = file
-                    .path
+            for (index, staged) in finished.iter().enumerate() {
+                let relative = staged
+                    .strip_prefix(&staging)
+                    .unwrap_or(staged)
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                let extension = relative
                     .rsplit_once('.')
                     .map(|(_, extension)| extension)
                     .unwrap_or("mp3");
-                let base = part_filename(Some(&file.path), index, extension);
+                let base = part_filename(Some(&relative), index, extension);
                 let name = unique_filename(taken.clone(), &base);
                 taken.push(name.clone());
                 let sink_name = format!("{folder}/{name}");
-                let parsed = metadata::extract(BookFormat::Audio, &bytes, &name)
-                    .map_err(|_| Error::DownloadInvalidBook)?;
-                sink.write_file(&sink_name, &bytes)?;
+                let bytes = fs::metadata(staged)
+                    .map(|meta| meta.len())
+                    .map_err(|error| Error::DownloadDisk {
+                        message: error.to_string(),
+                    })?;
+                let parsed = staged_audio_metadata(staged, &name, bytes)?;
+                // The narration itself never goes through a slice: the sink
+                // copies the staged file in bounded chunks, which is what lets
+                // a 900 MB M4B land on a phone.
+                sink.write_file_from_path(&sink_name, staged)?;
                 landed.push(LandedAudioFile {
                     name: sink_name.clone(),
                     path: sink_name,
-                    content_hash: identity::content_hash(&bytes),
-                    quick_key: identity::quick_key(&bytes),
-                    bytes: bytes.len() as u64,
-                    duration_ms: parsed.duration_ms,
-                    title: parsed.title,
+                    content_hash: identity::content_hash_path(staged).map_err(|error| {
+                        Error::DownloadDisk {
+                            message: error.to_string(),
+                        }
+                    })?,
+                    quick_key: identity::quick_key_path(staged).map_err(|error| {
+                        Error::DownloadDisk {
+                            message: error.to_string(),
+                        }
+                    })?,
+                    bytes,
+                    duration_ms: parsed.as_ref().and_then(|parsed| parsed.duration_ms),
+                    title: parsed.and_then(|parsed| parsed.title),
                 });
             }
             folder_name = folder;
@@ -424,9 +470,111 @@ impl DownloadManager {
             }
         }
         let _ = fs::remove_dir_all(&staging);
-        let _ = folder_name;
         Ok(())
     }
+
+    /// Fetch the `.torrent` from the row's cache and verify it describes
+    /// `hash`. Any failure — a refusal, an HTML challenge, unreadable bencode —
+    /// is what the magnet fallback is for, so the error is returned as-is.
+    async fn fetch_cached_torrent(
+        &self,
+        url: &str,
+        hash: &str,
+    ) -> Result<(Vec<u8>, crate::acquisition::torrent::TorrentMeta)> {
+        let response = self
+            .page_client
+            .get(url)
+            .timeout(FIRST_BYTE_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| Error::TorrentUnavailable {
+                message: error.to_string(),
+            })?;
+        if !response.status().is_success() {
+            return Err(Error::TorrentUnavailable {
+                message: format!("the cache answered HTTP {}", response.status().as_u16()),
+            });
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| Error::TorrentUnavailable {
+                message: error.to_string(),
+            })?;
+        let meta = crate::acquisition::torrent::parse_torrent(&bytes)?;
+        if meta.info_hash != hash {
+            return Err(Error::TorrentFormatChanged {
+                message: "the .torrent describes a different info hash".to_owned(),
+            });
+        }
+        Ok((bytes.to_vec(), meta))
+    }
+}
+
+/// Bytes of a staged narration read for the container check and its duration.
+///
+/// A faststart `.m4b` keeps `moov` in the front, so the head is enough. A file
+/// that keeps it at the end lands with an unknown duration instead of being
+/// refused: the swarm already verified every piece against the torrent's own
+/// hashes, so the only check that still matters here is that this is audio.
+const STAGED_HEAD: u64 = 8 * 1024 * 1024;
+
+/// Check a staged file is audio and read what its container says.
+///
+/// `length` is the file's complete size. When the head holds all of it, a
+/// metadata failure is still a wrong-book failure, exactly as for an HTTP
+/// download; when it does not, the head may simply be missing `moov`, so the
+/// book lands without a duration rather than being thrown away. An MP3 is the
+/// one format whose duration a head cannot describe, so its frames are counted
+/// from the file instead.
+fn staged_audio_metadata(
+    path: &Path,
+    name: &str,
+    length: u64,
+) -> Result<Option<metadata::ParsedMetadata>> {
+    let mut file = fs::File::open(path).map_err(|error| Error::DownloadDisk {
+        message: error.to_string(),
+    })?;
+    let mut head = Vec::new();
+    file.by_ref()
+        .take(STAGED_HEAD)
+        .read_to_end(&mut head)
+        .map_err(|error| Error::DownloadDisk {
+            message: error.to_string(),
+        })?;
+    validate_magic(BookFormat::Audio, &head)?;
+    let truncated = length > STAGED_HEAD;
+    let mut parsed = if truncated {
+        // A cut box chain is expected here, and an MP4's `moov` usually sits in
+        // front of the cut; the prefix reader uses the duration it can see.
+        metadata::extract_audio_prefix(&head, name)
+    } else {
+        metadata::extract(BookFormat::Audio, &head, name).map_err(|_| Error::DownloadInvalidBook)?
+    };
+    if truncated && metadata::is_mp3(&head) {
+        // A frame count from the head is short; the file's own count is exact.
+        parsed.duration_ms =
+            metadata::mp3_duration_path(path).map_err(|error| Error::DownloadDisk {
+                message: error.to_string(),
+            })?;
+    }
+    Ok(Some(parsed))
+}
+
+/// Staged files for an engine that reports no finished list.
+///
+/// The `.torrent` file list is the only remaining answer, filtered by the audio
+/// extension rule and by what actually exists: the engine creates every file it
+/// is told about, so a cover or a notes file must never be landed.
+fn staged_audio_files(staging: &Path, files: &[TorrentFile]) -> Vec<PathBuf> {
+    let mut staged: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| crate::acquisition::torrent::is_audio_path(&file.path))
+        .map(|file| staging.join(&file.path))
+        .filter(|path| path.is_file())
+        .collect();
+    staged.sort();
+    staged
 }
 
 pub(super) fn message_for(error: &Error) -> String {

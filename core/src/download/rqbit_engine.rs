@@ -34,8 +34,8 @@ use librqbit::dht::DhtPersistenceConfig;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ConnectionOptions, DhtSessionConfig,
-    ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
-    TorrentStats, TorrentStatsState,
+    ListOnlyResponse, ManagedTorrent, PeerConnectionOptions, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentStats, TorrentStatsState,
 };
 use tokio::sync::OnceCell;
 
@@ -43,14 +43,18 @@ use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 
 use super::torrent::{
-    TorrentEngine, TorrentFailure, TorrentPhase, TorrentPlan, TorrentProgress, TorrentTransfer,
-    assert_no_upload,
+    TorrentEngine, TorrentFailure, TorrentPhase, TorrentPlan, TorrentProgress, TorrentSource,
+    TorrentTransfer, assert_no_upload,
 };
 
 /// Mobile radios need longer than a wired peer for a TCP handshake, and a
 /// shorter bound than the engine's default keeps a dead swarm from parking the
 /// queue for minutes.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a magnet may spend asking the swarm for the torrent's file list.
+/// Metadata usually arrives in seconds; without a bound a magnet whose peers
+/// never answer would sit in `Initializing` until the app is killed.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(300);
 /// Enough peers to keep a slow audiobook swarm moving without opening hundreds
 /// of sockets on a phone.
 const PEER_LIMIT: usize = 50;
@@ -62,9 +66,6 @@ const DOWNLOAD_BPS: u32 = 1_500_000;
 const POLL: Duration = Duration::from_millis(250);
 /// Everything the session persists, and the fallback output folder, sit here.
 const ENGINE_DIR: &str = "torrent";
-/// Audio containers the landing path knows how to read. Matched on the
-/// torrent's own file list, never guessed from names we already had.
-const AUDIO_EXTENSIONS: [&str; 3] = ["m4b", "m4a", "mp3"];
 
 /// One `librqbit` session, created on the first torrent download and reused.
 pub struct RqbitEngine {
@@ -202,22 +203,8 @@ async fn drive(
         }
     };
 
-    let bytes = plan.torrent_bytes.clone();
-    let listed = match session
-        .add_torrent(
-            AddTorrent::from_bytes(bytes),
-            Some(AddTorrentOptions {
-                list_only: true,
-                ..Default::default()
-            }),
-        )
-        .await
-    {
-        Ok(AddTorrentResponse::ListOnly(listed)) => listed,
-        Ok(_) => {
-            transfer.fail(TorrentFailure::Metadata);
-            return;
-        }
+    let listed = match add_list_only(&session, &plan).await {
+        Ok(listed) => listed,
         Err(error) => {
             log_event(
                 Level::Error,
@@ -240,6 +227,21 @@ async fn drive(
         .map(|file| file.filename.to_pathbuf())
         .collect();
     let indices = audio_indices(&relative);
+    if plan.source.magnet_link().is_some() {
+        // A magnet had no file list when the plan was built, so this is the
+        // first moment the selection can be checked. The index rule is the
+        // same one a `.torrent` uses.
+        log_event(
+            Level::Info,
+            "torrent.resolved",
+            &format!(
+                "{}: the swarm delivered the file list; {} files, {} of them audio",
+                plan.info_hash,
+                relative.len(),
+                indices.len()
+            ),
+        );
+    }
     if indices.is_empty() {
         transfer.fail(TorrentFailure::NoAudio);
         return;
@@ -368,21 +370,59 @@ async fn drive(
     }
 }
 
-/// Audio indices in the torrent's own file order. Case-insensitive on the
-/// extension, so `.M4B` and `.Mp3` are not silently skipped.
+/// Ask the engine for a torrent's file list without transferring pieces.
+///
+/// A `.torrent` is read straight from its bytes. A magnet has no list yet, so
+/// this is the one place the engine meets the swarm without a torrent file, and
+/// the wait is bounded: metadata resolution parks until a peer answers or the
+/// peer stream closes, and neither is guaranteed. The error is a plain string
+/// so this stays the only module that knows about `librqbit`'s error type.
+async fn add_list_only(
+    session: &Arc<Session>,
+    plan: &TorrentPlan,
+) -> std::result::Result<ListOnlyResponse, String> {
+    let options = || {
+        Some(AddTorrentOptions {
+            list_only: true,
+            ..Default::default()
+        })
+    };
+    match &plan.source {
+        TorrentSource::Bytes(bytes) => match session
+            .add_torrent(AddTorrent::from_bytes(bytes.clone()), options())
+            .await
+            .map_err(|error| format!("{error:#}"))?
+        {
+            AddTorrentResponse::ListOnly(listed) => Ok(listed),
+            _ => Err("a list-only add returned a torrent handle".to_owned()),
+        },
+        TorrentSource::Magnet(link) => {
+            // `from_url` is only ever a magnet: `TorrentSource` has no other
+            // variant that holds a link, and the plan builder refuses anything
+            // that does not start with `magnet:?`.
+            let adding = session.add_torrent(AddTorrent::from_url(link.as_str()), options());
+            match tokio::time::timeout(METADATA_TIMEOUT, adding).await {
+                Ok(Ok(AddTorrentResponse::ListOnly(listed))) => Ok(listed),
+                Ok(Ok(_)) => Err("a list-only add returned a torrent handle".to_owned()),
+                Ok(Err(error)) => Err(format!("{error:#}")),
+                Err(_) => Err(format!(
+                    "no peer delivered the torrent metadata within {} seconds",
+                    METADATA_TIMEOUT.as_secs()
+                )),
+            }
+        }
+    }
+}
+
+/// Audio indices in the torrent's own file order, by the one extension rule in
+/// [`crate::acquisition::torrent::is_audio_path`]. The indices are what
+/// `only_files` expects, whether the list came from a `.torrent` or from a
+/// magnet the swarm resolved.
 fn audio_indices(files: &[PathBuf]) -> Vec<usize> {
     files
         .iter()
         .enumerate()
-        .filter(|(_, path)| {
-            path.extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    AUDIO_EXTENSIONS
-                        .iter()
-                        .any(|known| known.eq_ignore_ascii_case(extension))
-                })
-        })
+        .filter(|(_, path)| crate::acquisition::torrent::is_audio_path(&path.to_string_lossy()))
         .map(|(index, _)| index)
         .collect()
 }
@@ -391,11 +431,16 @@ fn audio_indices(files: &[PathBuf]) -> Vec<usize> {
 /// torrent, so the filter is what keeps the landing step from reading empty
 /// placeholders for unselected files.
 fn staged_files(save_dir: &Path, relative: &[PathBuf]) -> Vec<PathBuf> {
-    relative
+    let mut staged: Vec<PathBuf> = relative
         .iter()
         .map(|path| save_dir.join(path))
         .filter(|path| path.is_file())
-        .collect()
+        .collect();
+    // The queue lands the files in this order, so it is the set's listening
+    // order: a torrent usually lists chapters in order, but not always, and
+    // `01 - Chapter One` must not follow `02`.
+    staged.sort();
+    staged
 }
 
 struct Started {
@@ -544,7 +589,7 @@ mod tests {
             trackers: Vec::new(),
             files: Vec::new(),
             total_bytes: 10,
-            torrent_bytes: Vec::new(),
+            source: TorrentSource::Bytes(Vec::new()),
             options: TorrentOptions::new(),
         }
     }
