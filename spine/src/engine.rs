@@ -4,9 +4,9 @@
 //! The crop route is behaviourally identical to the proven v8 prototype. The
 //! inpaint route removes text only inside the spine-aspect window the shelf
 //! will paint, using MI-GAN when `Models::migan` is present and the flat-ring
-//! fill when it is not. An all-lettering jacket becomes a clean flat ground
-//! sampled from its own dominant colour instead of a hallucinated blob. Cloth
-//! is reserved for unreadable or broken input, never a QA retry outcome.
+//! fill when it is not. The repaired window always keeps the jacket's own art;
+//! a printed-paper board is never substituted for it. Cloth is reserved for
+//! unreadable or broken input, never a QA retry outcome.
 
 use anyhow::{Context, Result};
 use image::{imageops::FilterType, GrayImage, RgbImage};
@@ -327,37 +327,12 @@ impl Inner {
             let mut best_score = f32::MAX;
             for cand in shortlist {
                 let raw = crop::crop_box(&src_work, cand.box_);
-                let local_mask = crop_gray(&work_mask, cand.box_);
-                // The gate and the board use the same mask the repair uses:
-                // the local detection widened by 6 px, so antialiased glyph
-                // edges do not count as "art between the letters".
-                let board_mask = mask::strengthen(&local_mask, RANK_BODY_DILATE);
-                // All-lettering jacket: the window has no art to preserve, so
-                // MI-GAN would only invent a blob. Build a printed-paper board
-                // in the jacket's own colour instead.
-                if let Some((board, cleaned)) = qa::paper_board(&raw, &board_mask) {
-                    let strip = ops::resize_rgb(&cleaned, SPINE_W, SPINE_H, FilterType::Lanczos3);
-                    let strip_text = qa::strip_text_metrics(&mut self.det, &mut self.ocr, &strip)?;
-                    best = Some(RepairedCrop {
-                        cand,
-                        cleaned,
-                        strip,
-                        strip_text,
-                        attempts: 0,
-                        flat_s: 0.0,
-                        migan_s: 0.0,
-                        flat_pct: 0.0,
-                        migan_available: false,
-                        ground: Some(board),
-                        rank: rank.clone(),
-                        grew_flat: false,
-                        flat_failed: false,
-                        chroma_pct: 0.0,
-                        chroma_border: false,
-                        grow_pct: 0.0,
-                    });
-                    break;
-                }
+                // The printed-paper board is deliberately not selected. It
+                // replaced real art on jackets whose type sits over a flat
+                // field: the US Ready Player One and the black Rock Paper
+                // Scissors both became plain colour boards even though the
+                // repaired window still had cover art. Always repair the
+                // window; the final-strip QA and the Cloth fallback remain.
                 let mut rep = if cand.coverage < 0.02 {
                     // Less than 2% of the window touches the text mask: the
                     // strip is already art, and running MI-GAN over it would
