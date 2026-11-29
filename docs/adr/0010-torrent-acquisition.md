@@ -46,6 +46,18 @@ real title whose peers only come from an HTTPS tracker, and the fix is either
 initialising `rustls-platform-verifier` from the shell before the first session
 or carrying #722's bundled-roots patch.
 
+**One dependency detail is load-bearing, and the first implementation found it.**
+`disable-upload` alone does not compile: `librqbit`'s SHA-1 support is gated on a
+backend feature and `librqbit-sha1-wrapper` refuses to build without one, so the
+hash backend is enabled directly on `librqbit-core` with `sha1-ring` rather than
+through either TLS feature. That brings `aws-lc-rs` in for hashing — and still no
+TLS stack: the resolved tree carries no `rustls` crate and no
+`rustls-platform-verifier`, and no OpenSSL from `librqbit` at all. The obvious
+alternative, `sha1-crypto-hash`, links the system OpenSSL on any target that is
+not Windows, macOS or iOS, which is nothing an APK can rely on. A reader checking
+"does this still not speak HTTPS" should read `core/Cargo.toml` and `cargo tree`,
+not just the feature list.
+
 **Pieces are written to app-private storage, and the copy out is a separate,
 resumable step.** `librqbit`'s default filesystem storage does positioned
 vectored writes, which is what makes it work and also what rules out writing
