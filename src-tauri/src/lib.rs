@@ -26,6 +26,7 @@ use pocketlibrary_core::{
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
 };
 
+mod audio;
 #[cfg(target_os = "android")]
 mod saf;
 mod search;
@@ -1587,6 +1588,7 @@ fn move_book(
 
 #[tauri::command]
 async fn delete_book(app: AppHandle, book_id: i64, delete_file: bool) -> Result<(), ApiError> {
+    audio::stop_if_playing(&app, book_id).await;
     blocking(move || delete_book_response(&app, book_id, delete_file)).await
 }
 
@@ -1803,6 +1805,7 @@ pub fn run() {
             );
             let updates_state = updates::UpdatesState::from_config(app.config());
             app.manage(updates_state);
+            app.manage(audio::PlaybackBridge::default());
             app.manage(BackupExchange::default());
             app.manage(PendingExternal::default());
             spawn_download_worker(app.handle().clone());
@@ -1817,7 +1820,8 @@ pub fn run() {
     {
         builder = builder
             .plugin(tauri_plugin_android_fs::init())
-            .plugin(updates::android_plugin());
+            .plugin(updates::android_plugin())
+            .plugin(audio::android_plugin());
     }
 
     builder
@@ -1859,6 +1863,10 @@ pub fn run() {
             narration_candidates,
             pair_narration,
             unpair_narration,
+            audio::playback_play,
+            audio::playback_pause,
+            audio::playback_seek,
+            audio::playback_state,
             library_status,
             choose_library_folder,
             rescan_library,

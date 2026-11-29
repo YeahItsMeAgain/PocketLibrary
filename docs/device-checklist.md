@@ -26,3 +26,16 @@ storage, sharing and reader gestures are only covered here.
 - [ ] Scroll a large library, drag a book, filter by label and status, and record
       the first-paint and memory numbers on this phone for `docs/perf-shelf-benchmark.md`
       (its numbers are a Chromium proxy; the device run is still outstanding).
+- [ ] Listen to an Audiobook: press **Listen** in its Flip, then pause and resume;
+      both should answer immediately. Turn the screen off, background the app and
+      leave it playing for ten minutes. Emulators lie about background audio, so
+      this needs the phone.
+- [ ] With the screen locked, confirm the media notification and lock screen show
+      the jacket, title and author, and that play/pause and the ±30 s skip
+      buttons work from both surfaces.
+- [ ] Start another audio app while listening and confirm PocketLibrary pauses on
+      the focus loss, then resumes when focus comes back.
+- [ ] Force-stop PocketLibrary and confirm playback stops. Play again, then delete
+      the Audiobook from its Flip and confirm playback stops before the row goes.
+- [ ] Battery, half an hour: play with the screen off at the default volume and
+      record the starting and ending charge on this phone.

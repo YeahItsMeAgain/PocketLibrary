@@ -72,6 +72,7 @@ import {
   type MockLogEntry,
   type StoredReading,
 } from "./fixtures";
+import { createMockPlayback } from "./playback";
 
 export function createMockPlatform(config: MockConfig = {}): Platform {
   let state: LibraryState = config.state ?? "needsFolder";
@@ -91,6 +92,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       { ...narration },
     ]),
   );
+  const playback = createMockPlayback(() => narrations);
   const backupScanAdds = config.backupScanAdds
     ? [...config.backupScanAdds]
     : [];
@@ -1042,6 +1044,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       const narration = narrations.get(bookId);
       return narration ? { ...narration } : null;
     },
+    playbackPlay: async (bookId, positionMs) => playback.play(bookId, positionMs),
+    playbackPause: async () => playback.pause(),
+    playbackSeek: async (positionMs) => playback.seek(positionMs),
+    playbackState: async () => playback.state(),
+    onPlayback: async (handler) => playback.subscribe(handler),
     narrationCandidates: async (bookId) =>
       books
         .filter(

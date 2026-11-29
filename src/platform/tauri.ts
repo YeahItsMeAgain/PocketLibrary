@@ -40,6 +40,7 @@ import type {
   Narration,
   NarrationCandidate,
   PairNarrationOutcome,
+  PlaybackState,
   Platform,
   SourceStatus,
   ReadingState,
@@ -95,6 +96,16 @@ export function createTauriPlatform(call: Invoke): Platform {
       }),
     unpairNarration: (bookId) =>
       call<number>("unpair_narration", { bookId }),
+    playbackPlay: (bookId, positionMs) =>
+      call<PlaybackState>("playback_play", { bookId, positionMs }),
+    playbackPause: () => call<PlaybackState>("playback_pause"),
+    playbackSeek: (positionMs) =>
+      call<PlaybackState>("playback_seek", { positionMs }),
+    playbackState: () => call<PlaybackState>("playback_state"),
+    onPlayback: (handler) =>
+      listen<PlaybackState>("playback://state", (event) =>
+        handler(event.payload),
+      ),
     editBook: (bookId, changes) =>
       call<BookDetail>("edit_book", { bookId, changes }),
     enrichmentSettings: () =>

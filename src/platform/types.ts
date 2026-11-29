@@ -145,6 +145,33 @@ export type PairNarrationOutcome =
       hasPosition: boolean;
     };
 
+/** What the native player is doing. */
+export type PlaybackStatus =
+  | "idle"
+  | "buffering"
+  | "playing"
+  | "paused"
+  | "ended"
+  | "error";
+
+/**
+ * Mirrors the shell's `PlaybackState` (camelCase on the wire).
+ *
+ * The native service owns this state; the page only observes it. `positionMs`
+ * keeps moving while the WebView is suspended, and `bookId` names the Book the
+ * player is on even when the Flip that opened it is closed.
+ */
+export interface PlaybackState {
+  bookId: number | null;
+  status: PlaybackStatus;
+  positionMs: number;
+  durationMs: number;
+  error: string | null;
+}
+
+/** Register for playback state; resolves to an unsubscribe function. */
+export type PlaybackListener = (state: PlaybackState) => void;
+
 /**
  * Fields the Edit layer may change. Absent fields keep their current value;
  * `pageCount: null` clears the page count. Authors are trimmed and empty
@@ -783,6 +810,16 @@ export interface Platform {
   ): Promise<PairNarrationOutcome>;
   /** Return a paired Book's narration to an audio-only Book. */
   unpairNarration(bookId: number): Promise<number>;
+  /** Start a Book's narration, or resume the current one. */
+  playbackPlay(bookId: number, positionMs?: number): Promise<PlaybackState>;
+  /** Pause the native player, keeping its Book and position. */
+  playbackPause(): Promise<PlaybackState>;
+  /** Seek the native player to a position in the narration. */
+  playbackSeek(positionMs: number): Promise<PlaybackState>;
+  /** Read the service's state, not the page's belief about it. */
+  playbackState(): Promise<PlaybackState>;
+  /** Subscribe to `playback://state`; resolves to an unsubscribe function. */
+  onPlayback(handler: PlaybackListener): Promise<() => void>;
   editBook(bookId: number, changes: BookEdit): Promise<BookDetail>;
   enrichmentSettings(): Promise<EnrichmentSettings>;
   setEnrichmentMode(mode: EnrichmentMode): Promise<EnrichmentSettings>;

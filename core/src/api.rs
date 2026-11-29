@@ -719,6 +719,11 @@ impl Api {
         self.service.book_path(book_id).map_err(ApiError::from)
     }
 
+    /// The narration's library-relative path, used only by the player shell.
+    pub fn narration_path(&self, book_id: i64) -> ApiResult<Option<String>> {
+        self.service.narration_path(book_id).map_err(ApiError::from)
+    }
+
     /// Forget a book and compact its shelf. The shell deletes the file first.
     pub fn delete_book(&self, book_id: i64) -> ApiResult<()> {
         self.service.delete_book(book_id).map_err(ApiError::from)

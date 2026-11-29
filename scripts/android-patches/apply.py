@@ -81,6 +81,30 @@ INSTALL_PERMISSION = """    <!-- In-app updates: the user still confirms every i
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 """
 
+# Playback runs in a MediaSessionService (ADR 0008). All three are normal
+# permissions, so no runtime prompt: the media notification itself is exempt
+# from POST_NOTIFICATIONS.
+AUDIO_PERMISSIONS = """    <!-- Audio playback with the screen off (ADR 0008). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+"""
+
+AUDIO_SERVICE = """        <!-- The Media3 session service keeps playback alive with the screen off. -->
+        <service
+            android:name="app.pocketlibrary.AudioService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+"""
+
+MEDIA3_DEPENDENCIES = """    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.1")
+"""
+
 FILE_PROVIDER = """        <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"
@@ -163,10 +187,17 @@ def patch_build_gradle() -> None:
     if "useLegacyPackaging" not in text:
         text = insert_before(text, "    compileOptions {", PACKAGING)
 
+    if "androidx.media3:media3-exoplayer" not in text:
+        text = insert_before(
+            text,
+            '    testImplementation("junit:junit:4.13.2")',
+            MEDIA3_DEPENDENCIES,
+        )
+
     write_text(
         BUILD_GRADLE,
         text,
-        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging",
+        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging, Media3",
     )
 
 
@@ -182,10 +213,21 @@ def patch_manifest() -> None:
             1,
         )
 
+    if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in text:
+        text = text.replace(
+            '    <uses-permission android:name="android.permission.INTERNET" />\n',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n'
+            + AUDIO_PERMISSIONS,
+            1,
+        )
+
     if "androidx.core.content.FileProvider" not in text:
         text = insert_before(text, "    </application>", FILE_PROVIDER)
 
-    write_text(MANIFEST, text, "install permission + FileProvider")
+    if "app.pocketlibrary.AudioService" not in text:
+        text = insert_before(text, "    </application>", AUDIO_SERVICE)
+
+    write_text(MANIFEST, text, "install permission, FileProvider, playback service")
 
 
 def patch_file_paths() -> None:

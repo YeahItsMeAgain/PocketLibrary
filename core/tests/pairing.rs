@@ -254,6 +254,11 @@ fn pairing_moves_the_narration_and_removes_the_emptied_audio_row() {
         "the target keeps its labels and the source's are gone"
     );
     assert!(api.narration(book.id).expect("read narration").is_some());
+    assert_eq!(
+        api.narration_path(book.id).expect("narration path"),
+        Some("Elsewhere/Voice.m4b".to_owned()),
+        "the player resolves the recording, not the EPUB"
+    );
 }
 
 #[test]
@@ -283,6 +288,10 @@ fn unpair_reverses_a_pairing_and_the_next_scan_leaves_it_alone() {
         .expect("the narration has its own Book");
     assert_eq!(audio.format, BookFormat::Audio);
     assert!(api.narration(audio.id).expect("read narration").is_some());
+    assert_eq!(
+        api.narration_path(audio.id).expect("audio narration path"),
+        Some("Shelf/voice.m4b".to_owned())
+    );
     assert_eq!(
         api.book_path(audio.id).expect("audio path"),
         "Shelf/voice.m4b",

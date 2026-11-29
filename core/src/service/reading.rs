@@ -162,6 +162,23 @@ impl Service {
         Ok(path)
     }
 
+    /// The logical library-relative path of a Book's narration, if it has one.
+    ///
+    /// Like [`Self::book_path`], this never crosses the command wire: the
+    /// player shell resolves it to a SAF document and hands only that URI to
+    /// the native service.
+    pub fn narration_path(&self, book_id: i64) -> Result<Option<String>> {
+        let conn = self.connection()?;
+        ensure_book(&conn, book_id)?;
+        Ok(conn
+            .query_row(
+                "SELECT path FROM narrations WHERE book_id = ?1",
+                [book_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn list_bookmarks(&self, book_id: i64) -> Result<Vec<Bookmark>> {
         let conn = self.connection()?;
         ensure_book(&conn, book_id)?;
