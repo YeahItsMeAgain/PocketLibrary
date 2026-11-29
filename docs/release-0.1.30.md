@@ -13,7 +13,6 @@ same list, and there is no longer a switch to find or remember.
 - If Memory of the World is down, Libgen results still appear with a short
   note. ISBN and MD5 searches still go to Libgen only.
 - The library shelf stays upright when you turn the phone to landscape.
-- The shelf stays upright when you turn the phone to landscape.
 
 ## Before you update
 
