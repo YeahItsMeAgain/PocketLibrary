@@ -142,7 +142,7 @@ these edits back:
 | `compileSdk = 36`, `targetSdk = 36` (template pins 37, which this machine's `sdkmanager` does not offer) | `app/build.gradle.kts` |
 | Environment-driven release signing (`POCKETLIBRARY_KEYSTORE*`), failing loudly if a release build has no key | `app/build.gradle.kts` |
 | `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen` | `app/build.gradle.kts` |
-| `REQUEST_INSTALL_PACKAGES` permission and the `FileProvider` provider | `app/src/main/AndroidManifest.xml` |
+| `REQUEST_INSTALL_PACKAGES` permission, the `FileProvider` provider, and a portrait-only main activity (`android:screenOrientation="portrait"`) | `app/src/main/AndroidManifest.xml` |
 | `updates/` cache path exposed through the FileProvider | `app/src/main/res/xml/file_paths.xml` |
 | `UpdatesPlugin.kt` (the Kotlin side of the in-app updater) | `app/src/main/java/app/pocketlibrary/` |
 | Aubergine window/splash themes, launcher background color, and branded launcher mipmaps | `app/src/main/res/` |

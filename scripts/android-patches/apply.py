@@ -81,6 +81,9 @@ INSTALL_PERMISSION = """    <!-- In-app updates: the user still confirms every i
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 """
 
+PORTRAIT_ACTIVITY = """            android:screenOrientation="portrait"
+"""
+
 FILE_PROVIDER = """        <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"
@@ -182,10 +185,20 @@ def patch_manifest() -> None:
             1,
         )
 
+    if 'android:screenOrientation="portrait"' not in text:
+        anchor = "        <activity\n"
+        if anchor not in text:
+            sys.exit(f"error: patch anchor not found: {anchor!r}")
+        text = text.replace(anchor, anchor + PORTRAIT_ACTIVITY, 1)
+
     if "androidx.core.content.FileProvider" not in text:
         text = insert_before(text, "    </application>", FILE_PROVIDER)
 
-    write_text(MANIFEST, text, "install permission + FileProvider")
+    write_text(
+        MANIFEST,
+        text,
+        "install permission, FileProvider, portrait-only activity",
+    )
 
 
 def patch_file_paths() -> None:
