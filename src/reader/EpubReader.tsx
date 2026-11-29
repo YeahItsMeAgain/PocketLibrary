@@ -308,6 +308,16 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     return () => root.classList.remove("reader-open");
   }, []);
 
+  useEffect(() => {
+    // The global mini-bar steps aside for a reading desk; the page reclaims
+    // the space the reader.css rule had reserved for it.
+    const root = document.documentElement;
+    root.dataset.readerDesk = sheet ? "open" : "closed";
+    return () => {
+      delete root.dataset.readerDesk;
+    };
+  }, [sheet]);
+
   // `applyReaderSettings` re-renders the paginator in place. foliate rebuilds
   // its view while doing so, so the visible range is momentarily lost; put the
   // reader back where they were once the layout has settled.

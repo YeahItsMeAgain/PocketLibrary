@@ -137,6 +137,16 @@ export default function PdfReader({ book, onClose }: PdfReaderProps) {
   }, []);
 
   useEffect(() => {
+    // The global mini-bar steps aside for a reading desk; the page reclaims
+    // the space the reader.css rule had reserved for it.
+    const root = document.documentElement;
+    root.dataset.readerDesk = sheet ? "open" : "closed";
+    return () => {
+      delete root.dataset.readerDesk;
+    };
+  }, [sheet]);
+
+  useEffect(() => {
     saveReaderSettings(settings);
   }, [settings]);
 

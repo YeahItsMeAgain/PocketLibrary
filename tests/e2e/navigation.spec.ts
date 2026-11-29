@@ -426,7 +426,7 @@ test("the wall carries no debug version text and Settings carries About", async 
   await expect(page.getByTestId("settings-version")).toContainText(
     `v${APP_VERSION}`,
   );
-  await expect(page.getByTestId("settings-schema")).toContainText("8");
+  await expect(page.getByTestId("settings-schema")).toContainText("12");
   await expect(page.getByTestId("settings-view")).toContainText(
     "SIL Open Font License",
   );

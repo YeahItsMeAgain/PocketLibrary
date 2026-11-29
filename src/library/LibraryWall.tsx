@@ -23,6 +23,7 @@ import {
 import { ReportAction } from "../Diagnostics";
 import { Masthead } from "../shell/Masthead";
 import { FilterStrip } from "../labels/FilterStrip";
+import { usePlayback } from "../player/PlaybackProvider";
 import { matchingBookIds } from "./filter";
 import type { DetailPanelProps } from "./DetailPanel";
 import { LibrarySkeleton } from "./LibrarySkeleton";
@@ -121,6 +122,7 @@ export function LibraryWall({
     bulkHydrationFailed,
     hydrateVisible,
   } = useSpineActivity();
+  const { setReaderOpen, finished } = usePlayback();
   const [range, setRange] = useState<ShelfRange>({ start: 0, end: 0 });
   const rangeRef = useRef(range);
   rangeRef.current = range;
@@ -209,6 +211,27 @@ export function LibraryWall({
       // A failed refresh leaves the current wall in place.
     }
   }, [refreshLabels]);
+
+  useEffect(() => {
+    // The reader overlays the wall but the mini-bar still belongs to the
+    // shelf's document; the bar uses this to sit above the paper dock.
+    setReaderOpen(readerBook !== null);
+    return () => setReaderOpen(false);
+  }, [readerBook, setReaderOpen]);
+
+  useEffect(() => {
+    if (!finished) return;
+    // The service marked the Book finished while the page may have been away.
+    // Paint the gold ribbon now and let the reload settle the rest.
+    setBooks((current) =>
+      current.map((book) =>
+        book.id === finished.bookId
+          ? { ...book, readingStatus: "finished" as const }
+          : book,
+      ),
+    );
+    void refreshWallData();
+  }, [finished, refreshWallData]);
 
   const updateBook = useCallback(
     (patch: {

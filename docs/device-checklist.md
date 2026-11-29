@@ -30,6 +30,16 @@ storage, sharing and reader gestures are only covered here.
       both should answer immediately. Turn the screen off, background the app and
       leave it playing for ten minutes. Emulators lie about background audio, so
       this needs the phone.
+- [ ] In the Listen view, scrub to another chapter and skip ±30 s; the elapsed
+      and remaining clocks follow. Leave the room and confirm the mini-bar
+      returns over the Flip and the shelf, and over the reader without covering
+      a line of text.
+- [ ] Play for a minute, swipe PocketLibrary away from Recents, reopen it, and
+      resume: it should continue within a few seconds of the moment it stopped,
+      not from the start. Repeat after scrubbing immediately before the kill.
+- [ ] Let a chapter book reach its end while listening, then while the screen is
+      off: the Book turns Finished and wears the gold ribbon on the shelf after
+      the app returns; Listen again starts it over.
 - [ ] With the screen locked, confirm the media notification and lock screen show
       the jacket, title and author, and that play/pause and the ±30 s skip
       buttons work from both surfaces.

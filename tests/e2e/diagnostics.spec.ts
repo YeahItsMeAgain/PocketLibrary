@@ -309,7 +309,7 @@ test("command failures are written to the local log", async ({ page }) => {
     logged.some(
       (entry) =>
         entry.event === "command_failed" &&
-        entry.message.includes("searchLibgen"),
+        entry.message.includes("searchCatalog"),
     ),
   ).toBe(true);
 

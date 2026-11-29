@@ -55,8 +55,8 @@ async function boot(page: Page) {
 }
 
 // The browser mock replaces the native service, so this covers the seam and
-// the Flip's transport only. Screen-off playback is a device test.
-test("Listen starts the narration and toggles pause from the Flip", async ({
+// the room's transport only. Screen-off playback is a device test.
+test("Listen opens the room and its transport starts, pauses and resumes", async ({
   page,
 }) => {
   await boot(page);
@@ -65,14 +65,15 @@ test("Listen starts the narration and toggles pause from the Flip", async ({
   await expect(listen).toContainText("Listen");
   await listen.click();
 
-  await expect(listen).toContainText("Pause");
-  await expect(page.getByTestId("detail-playback")).toContainText("Playing");
+  const toggle = page.getByTestId("listen-toggle");
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await expect(page.getByTestId("listen-status")).toHaveText("Playing");
+  await expect(toggle).toHaveAttribute("aria-label", "Pause");
 
-  await listen.click();
-  await expect(listen).toContainText("Resume");
-  await expect(page.getByTestId("detail-playback")).toContainText("Paused");
+  await toggle.click();
+  await expect(page.getByTestId("listen-status")).toHaveText("Paused");
+  await expect(toggle).toHaveAttribute("aria-label", "Play");
 
-  await listen.click();
-  await expect(listen).toContainText("Pause");
-  await expect(page.getByTestId("detail-playback")).toContainText("Playing");
+  await toggle.click();
+  await expect(page.getByTestId("listen-status")).toHaveText("Playing");
 });

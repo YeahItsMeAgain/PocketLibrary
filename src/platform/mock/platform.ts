@@ -92,7 +92,18 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       { ...narration },
     ]),
   );
-  const playback = createMockPlayback(() => narrations);
+  const playback = createMockPlayback({
+    narrations: () => narrations,
+    onProgress: (bookId, _positionMs, finished) => {
+      if (!finished) return;
+      saveReading(bookId, {
+        status: "finished",
+        statusSource: "auto",
+        progress: 1,
+        locator: storedReading[bookId]?.locator ?? null,
+      });
+    },
+  });
   const backupScanAdds = config.backupScanAdds
     ? [...config.backupScanAdds]
     : [];

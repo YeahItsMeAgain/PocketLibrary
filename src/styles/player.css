@@ -1,0 +1,431 @@
+/* --------------------------------------------------------------- player */
+
+/* The ambient transport: one bar over the shelf, the Flip and the reader.
+   It never appears inside the listening room. */
+.mini-bar {
+  position: fixed;
+  z-index: 705;
+  left: 50%;
+  bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(362px, calc(100vw - 20px));
+  padding: 7px 8px 7px 7px;
+  border: 1px solid rgba(176, 141, 87, 0.35);
+  border-radius: 3px;
+  background: linear-gradient(180deg, #1d150f, #120c08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 198, 0.08),
+    0 10px 26px rgba(0, 0, 0, 0.6);
+  color: var(--cream);
+  transform: translateX(-50%);
+  animation: mini-bar-in 220ms var(--ease-out);
+}
+
+/* Above the reader's paper dock, not on top of it. */
+.mini-bar.is-over-reader {
+  bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+}
+
+/* The Flip scrolls; its last action clears the bar rather than hiding under
+   it. The reader reserves its own space in reader.css. */
+html[data-mini-bar="on"] .d3-wrap {
+  padding-bottom: calc(34px + 72px);
+}
+
+/* A reading desk is a sheet over the whole room; the bar steps aside. */
+html[data-reader-desk="open"] .mini-bar {
+  display: none;
+}
+
+@keyframes mini-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.mini-bar-open {
+  display: flex;
+  flex: 1;
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+  text-align: left;
+}
+
+.mini-bar-thumb {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #241a12;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.mini-bar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mini-bar-thumb-fallback {
+  color: var(--brass-dim);
+  font-size: 15px;
+}
+
+.mini-bar-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mini-bar-title {
+  overflow: hidden;
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 12px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-bar-line {
+  overflow: hidden;
+  color: var(--brass-dim);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mini-bar-dot {
+  padding: 0 3px;
+  opacity: 0.7;
+}
+
+.mini-bar-toggle {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--brass-bright);
+}
+
+.mini-bar-toggle:active {
+  background: rgba(201, 168, 106, 0.16);
+}
+
+.mini-bar-hair {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 0 0 3px 3px;
+  background: rgba(201, 168, 106, 0.18);
+}
+
+.mini-bar-hair i {
+  display: block;
+  height: 100%;
+  background: var(--brass);
+}
+
+/* ----------------------------------------------------------- listening room */
+
+.listen-room {
+  position: fixed;
+  z-index: 730;
+  inset: 0;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 18px
+    calc(28px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  background:
+    radial-gradient(120% 46% at 50% 0%, rgba(74, 53, 33, 0.5), transparent 62%),
+    linear-gradient(180deg, #1b120c, #0e0906);
+  color: var(--cream);
+  animation: listen-room-in 260ms var(--ease-out);
+}
+
+@keyframes listen-room-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.listen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.listen-back {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--brass);
+  font-size: 18px;
+}
+
+.listen-back:active {
+  background: rgba(201, 168, 106, 0.14);
+}
+
+.listen-kicker {
+  color: var(--brass-dim);
+  font-size: 8px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.listen-head-space {
+  width: 36px;
+}
+
+.listen-art {
+  display: grid;
+  place-items: center;
+  width: 230px;
+  height: 230px;
+  margin: 14px auto 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #241a12;
+  box-shadow:
+    0 22px 44px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(201, 168, 106, 0.2);
+}
+
+.listen-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.listen-art .cover {
+  width: 100%;
+  height: 100%;
+}
+
+.listen-title {
+  margin: 18px 0 0;
+  font-family: var(--display);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.listen-by {
+  margin: 4px 0 0;
+  color: var(--cream);
+  font-family: var(--display);
+  font-size: 12px;
+  font-style: italic;
+  opacity: 0.78;
+  text-align: center;
+}
+
+.listen-chapter {
+  margin: 10px 0 0;
+  color: var(--brass-dim);
+  font-size: 8px;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.listen-scrub {
+  position: relative;
+  margin: 18px 0 4px;
+  padding-top: 12px;
+}
+
+.listen-track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(231, 220, 198, 0.16);
+}
+
+.listen-track i {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--brass);
+}
+
+.listen-range {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.listen-range::-webkit-slider-runnable-track {
+  height: 3px;
+  margin-top: 11px;
+  background: transparent;
+}
+
+.listen-range::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f4e2b8, var(--brass) 60%, #8a6a3c);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.listen-range::-moz-range-track {
+  height: 3px;
+  background: transparent;
+}
+
+.listen-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--brass);
+}
+
+.listen-range:focus-visible {
+  outline: 2px solid var(--brass-bright);
+  outline-offset: 4px;
+}
+
+.listen-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--brass-dim);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.listen-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  margin-top: 14px;
+}
+
+.listen-skip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: var(--cream);
+  font-size: 17px;
+  opacity: 0.82;
+}
+
+.listen-skip small {
+  font-size: 7px;
+  letter-spacing: 0.14em;
+  opacity: 0.7;
+}
+
+.listen-skip:active {
+  background: rgba(201, 168, 106, 0.14);
+}
+
+.listen-toggle {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    var(--brass-bright),
+    var(--brass) 55%,
+    var(--brass-dim)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 216, 0.65),
+    0 8px 20px rgba(0, 0, 0, 0.5);
+  color: #1b120b;
+}
+
+.listen-toggle:active {
+  transform: translateY(1px);
+}
+
+.listen-state {
+  margin: 16px 0 0;
+  color: var(--brass-dim);
+  font-size: 8px;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.listen-notice {
+  margin: 10px 0 0;
+  color: var(--cream);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.listen-loading {
+  margin: 48px auto 0;
+  max-width: 320px;
+  text-align: center;
+}
+
+.listen-loading p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-bar,
+  .listen-room {
+    animation: none;
+  }
+}

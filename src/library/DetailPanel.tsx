@@ -19,10 +19,11 @@ import {
   type Label,
   type Narration,
   type NarrationCandidate,
-  type PlaybackState,
   type ReadingStatus,
 } from "../platform";
 import { useLayerExit } from "../navigation";
+import { usePlayback } from "../player/PlaybackProvider";
+import { playbackClock } from "../player/format";
 import { useSpineActivity } from "./spineActivity";
 import { STATUS_LABELS } from "./spine";
 
@@ -87,9 +88,6 @@ export function DetailPanel({
   const [reading, setReading] = useState<Awaited<
     ReturnType<typeof platform.readingState>
   > | null>(null);
-  const [playback, setPlayback] = useState<PlaybackState | null>(null);
-  const [listenBusy, setListenBusy] = useState(false);
-  const [listenNotice, setListenNotice] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<EnrichmentMode>("off");
   const [enrichmentNotice, setEnrichmentNotice] = useState<string | null>(null);
@@ -110,6 +108,11 @@ export function DetailPanel({
   const editRef = useRef<HTMLButtonElement>(null);
   const close = useLayerExit(true, onClose);
   const { enqueue: enqueueSpine } = useSpineActivity();
+  const {
+    state: playback,
+    openListen,
+    finished: finishedPlayback,
+  } = usePlayback();
 
   useEffect(() => {
     let alive = true;
@@ -130,7 +133,6 @@ export function DetailPanel({
     setPairConfirm(null);
     setPairBusy(false);
     setPairNotice(null);
-    setListenNotice(null);
     autoLookupDone.current = null;
     Promise.all([
       platform.getBookDetail(bookId),
@@ -162,24 +164,14 @@ export function DetailPanel({
     setBlurbExpanded(false);
   }, [detail?.description]);
 
-  // The Flip only observes the native player; the service keeps reporting
-  // while this panel, and even the WebView, is gone.
   useEffect(() => {
-    let alive = true;
-    const unsubscribe = platform.onPlayback((state) => {
-      if (alive) setPlayback(state);
-    });
-    platform
-      .playbackState()
-      .then((state) => {
-        if (alive) setPlayback(state);
-      })
+    if (!finishedPlayback || finishedPlayback.bookId !== bookId) return;
+    // The ribbon belongs to the shelf; the Flip's sticker follows too.
+    void platform
+      .getBookDetail(bookId)
+      .then(setDetail)
       .catch(() => {});
-    return () => {
-      alive = false;
-      void unsubscribe.then((off) => off());
-    };
-  }, []);
+  }, [finishedPlayback, bookId]);
 
   useLayoutEffect(() => {
     const el = blurbRef.current;
@@ -410,40 +402,15 @@ export function DetailPanel({
         ? "Read again"
         : "Read";
   const activePlayback = playback?.bookId === bookId ? playback : null;
-  const isListening =
+  const listenLabel =
     activePlayback?.status === "playing" ||
-    activePlayback?.status === "buffering";
-  const listenLabel = isListening
-    ? "Pause"
-    : activePlayback?.status === "paused"
-      ? "Resume"
-      : "Listen";
-
-  const toggleListen = async () => {
-    if (!detail) return;
-    setListenBusy(true);
-    setListenNotice(null);
-    try {
-      if (isListening) {
-        setPlayback(await platform.playbackPause());
-      } else {
-        setPlayback(
-          await platform.playbackPlay(
-            bookId,
-            activePlayback?.status === "paused"
-              ? activePlayback.positionMs
-              : undefined,
-          ),
-        );
-      }
-    } catch (error) {
-      setListenNotice(
-        isApiError(error) ? error.message : "Playback could not be started.",
-      );
-    } finally {
-      setListenBusy(false);
-    }
-  };
+    activePlayback?.status === "buffering"
+      ? "Listening"
+      : activePlayback?.status === "paused"
+        ? "Resume listening"
+        : activePlayback?.status === "ended"
+          ? "Listen again"
+          : "Listen";
   const sticker =
     detail?.readingStatus === "finished"
       ? { kind: "gold" as const, text: "✓" }
@@ -850,8 +817,8 @@ export function DetailPanel({
                     type="button"
                     className="btn-read btn-listen"
                     data-testid="detail-listen"
-                    disabled={listenBusy}
-                    onClick={() => void toggleListen()}
+                    disabled={narration.missing}
+                    onClick={() => openListen(bookId, true)}
                   >
                     <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                       <path d="M4 11a6 6 0 0 1 12 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
@@ -879,15 +846,6 @@ export function DetailPanel({
                     activePlayback.status === "paused"
                       ? ` · ${playbackClock(activePlayback.positionMs)}`
                       : ""}
-                  </p>
-                ) : null}
-                {listenNotice ? (
-                  <p
-                    className="detail-note"
-                    role="status"
-                    data-testid="detail-listen-notice"
-                  >
-                    {listenNotice}
                   </p>
                 ) : null}
                 <button
@@ -944,18 +902,6 @@ export function DetailPanel({
       </Suspense>
     </>
   );
-}
-
-/** `m:ss` (or `h:mm:ss`) from a narration's milliseconds. */
-function playbackClock(positionMs: number): string {
-  const total = Math.max(0, Math.floor(positionMs / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
-    : `${minutes}:${pad(seconds)}`;
 }
 
 /** A short human duration for the Flip; a container may declare none. */

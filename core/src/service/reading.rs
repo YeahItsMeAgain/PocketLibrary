@@ -108,6 +108,35 @@ impl Service {
         Ok(())
     }
 
+    /// The narration position most recently left by the listener.
+    ///
+    /// Narration positions live in the same single Position as the reader's,
+    /// tagged with an `audio:` locator. This is how a restart finds the Book
+    /// and the millisecond to reopen at; a reader locator is never mistaken
+    /// for one.
+    pub fn last_audio_position(&self) -> Result<Option<(i64, i64)>> {
+        let conn = self.connection()?;
+        let row = conn
+            .query_row(
+                "SELECT book_id, locator FROM reading_state
+                 WHERE locator LIKE 'audio:%'
+                 ORDER BY last_opened_at DESC, book_id DESC
+                 LIMIT 1",
+                [],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(book_id, locator)| {
+            parse_audio_locator(locator.as_deref()).map(|position| (book_id, position))
+        }))
+    }
+
+    /// A Book's stored narration position, when the listener left one.
+    pub fn audio_position(&self, book_id: i64) -> Result<Option<i64>> {
+        let state = self.reading_state(book_id)?;
+        Ok(parse_audio_locator(state.locator.as_deref()))
+    }
+
     /// Record reader progress; the last page or >=98% marks the book finished.
     ///
     /// Manual overrides still win. Reaching the end again does not clear
@@ -396,4 +425,12 @@ fn annotation_from_row(row: &Row<'_>) -> rusqlite::Result<Annotation> {
         created_at: row.get(6)?,
         updated_at: row.get(7)?,
     })
+}
+
+/// The millisecond inside an `audio:<ms>` locator; reader locators are not one.
+fn parse_audio_locator(locator: Option<&str>) -> Option<i64> {
+    locator?
+        .strip_prefix("audio:")
+        .and_then(|value| value.parse::<i64>().ok())
+        .map(|position| position.max(0))
 }

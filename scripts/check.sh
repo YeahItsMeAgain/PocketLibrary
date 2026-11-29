@@ -130,6 +130,7 @@ PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/smoke.spec.ts
   tests/e2e/pairing.spec.ts
   tests/e2e/playback.spec.ts
+  tests/e2e/listen.spec.ts
   tests/e2e/spine-queue.spec.ts
   tests/e2e/spine-renderer.spec.ts
   tests/e2e/spine-layout.spec.ts

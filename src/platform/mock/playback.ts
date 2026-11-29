@@ -2,11 +2,32 @@
  * The browser mock's playback state, kept apart from the adapter's single
  * closure so `createMockPlatform` stays within its size allowlist.
  *
- * There is no clock: the native service owns a moving position, but Playwright
- * only needs the seam's transitions (play, pause, seek). A device proves the
- * rest.
+ * There is no wall clock. Playwright drives the service's clock through the
+ * `__POCKETLIBRARY_PLAYBACK__` hook so a test can move the position, pause,
+ * seek or finish without waiting. The real service owns a moving position and
+ * a device proves it.
+ *
+ * The stored Position is the durable part: it is written to `localStorage` on
+ * every transition, like the native service writing through Rust, so a page
+ * reload (the browser's version of killing the app) reopens where it stopped.
+ * Each Book keeps its own Position.
  */
 import type { Narration, PlaybackListener, PlaybackState } from "../types";
+import { readStored, writeStored } from "./fixtures";
+
+export const MOCK_PLAYBACK_KEY = "pocketlibrary.mock.playback";
+
+interface StoredPlayback {
+  bookId: number | null;
+  positionMs: number;
+  positions: Record<string, number>;
+}
+
+export interface MockPlaybackOptions {
+  narrations: () => Map<number, Narration>;
+  /** Called once when the fake service reaches a Book's end. */
+  onProgress?: (bookId: number, positionMs: number, finished: boolean) => void;
+}
 
 export interface MockPlayback {
   play(bookId: number, positionMs?: number): PlaybackState;
@@ -14,11 +35,28 @@ export interface MockPlayback {
   seek(positionMs: number): PlaybackState;
   state(): PlaybackState;
   subscribe(handler: PlaybackListener): () => void;
+  /** Move the fake service's clock; `silent` models a suspended WebView. */
+  advance(ms: number, silent?: boolean): PlaybackState;
+  /** Jump to the current Book's last moment, as a real player would. */
+  finish(): PlaybackState;
 }
 
-export function createMockPlayback(
-  narrations: () => Map<number, Narration>,
-): MockPlayback {
+function clamp(value: number, durationMs: number): number {
+  const lower = Math.max(0, Math.round(value));
+  return durationMs > 0 ? Math.min(lower, durationMs) : lower;
+}
+
+export function createMockPlayback({
+  narrations,
+  onProgress,
+}: MockPlaybackOptions): MockPlayback {
+  const stored = readStored<StoredPlayback | null>(MOCK_PLAYBACK_KEY, null);
+  const positions = new Map<number, number>(
+    Object.entries(stored?.positions ?? {}).map(([id, value]) => [
+      Number(id),
+      value,
+    ]),
+  );
   let state: PlaybackState = {
     bookId: null,
     status: "idle",
@@ -26,15 +64,59 @@ export function createMockPlayback(
     durationMs: 0,
     error: null,
   };
+
+  // A page reload is the browser's app kill: the service is gone, but the
+  // Position it wrote is not. Reopen paused (or finished) at that Position.
+  if (stored?.bookId !== null && stored?.bookId !== undefined) {
+    const narration = narrations().get(stored.bookId);
+    if (narration) {
+      const durationMs = narration.durationMs ?? 0;
+      const positionMs = clamp(stored.positionMs, durationMs);
+      state = {
+        bookId: stored.bookId,
+        status:
+          durationMs > 0 && positionMs >= durationMs ? "ended" : "paused",
+        positionMs,
+        durationMs,
+        error: null,
+      };
+      positions.set(stored.bookId, positionMs);
+    }
+  }
+
   const listeners = new Set<PlaybackListener>();
 
-  const publish = (next: PlaybackState): PlaybackState => {
+  const persist = (next: PlaybackState) => {
+    if (next.bookId !== null) positions.set(next.bookId, next.positionMs);
+    writeStored(MOCK_PLAYBACK_KEY, {
+      bookId: next.bookId,
+      positionMs: next.positionMs,
+      positions: Object.fromEntries(positions),
+    });
+  };
+
+  const publish = (
+    next: PlaybackState,
+    silent = false,
+    finished = false,
+  ): PlaybackState => {
     state = next;
-    for (const listener of [...listeners]) listener({ ...next });
+    persist(next);
+    if (finished && next.bookId !== null) {
+      onProgress?.(next.bookId, next.positionMs, true);
+    }
+    if (!silent) {
+      for (const listener of [...listeners]) listener({ ...next });
+    }
     return { ...next };
   };
 
-  return {
+  const currentBook = (): Narration | null => {
+    const bookId = state.bookId;
+    return bookId === null ? null : (narrations().get(bookId) ?? null);
+  };
+
+  const mock: MockPlayback = {
     play: (bookId, positionMs) => {
       const narration = narrations().get(bookId);
       if (!narration) {
@@ -43,26 +125,43 @@ export function createMockPlayback(
           message: "That Book has no narration to play.",
         };
       }
+      const durationMs = narration.durationMs ?? 0;
       const sameBook = state.bookId === bookId;
+      const resume =
+        positionMs ??
+        (sameBook ? state.positionMs : (positions.get(bookId) ?? 0));
+      // A finished Book starts over when the listener presses Listen again.
+      const atEnd = durationMs > 0 && resume >= durationMs - 1000;
       return publish({
         bookId,
         status: "playing",
-        positionMs: positionMs ?? (sameBook ? state.positionMs : 0),
-        durationMs: narration.durationMs ?? 0,
+        positionMs: atEnd ? 0 : clamp(resume, durationMs),
+        durationMs,
         error: null,
       });
     },
     pause: () =>
-      state.bookId === null
+      state.bookId === null || state.status === "ended"
         ? { ...state }
         : publish({ ...state, status: "paused" }),
-    seek: (positionMs) =>
-      state.bookId === null
-        ? { ...state }
-        : publish({
-            ...state,
-            positionMs: Math.max(0, Math.round(positionMs)),
-          }),
+    seek: (positionMs) => {
+      if (state.bookId === null) return { ...state };
+      const next = clamp(positionMs, state.durationMs);
+      if (state.durationMs > 0 && next >= state.durationMs) {
+        return publish(
+          { ...state, positionMs: next, status: "ended" },
+          false,
+          true,
+        );
+      }
+      // Seeking back from the end arms the transport again, as a real player
+      // does; otherwise the service keeps doing what it was doing.
+      return publish({
+        ...state,
+        positionMs: next,
+        status: state.status === "ended" ? "paused" : state.status,
+      });
+    },
     state: () => ({ ...state }),
     subscribe: (handler) => {
       listeners.add(handler);
@@ -70,5 +169,48 @@ export function createMockPlayback(
         listeners.delete(handler);
       };
     },
+    advance: (ms, silent = false) => {
+      if (state.status !== "playing" && state.status !== "buffering") {
+        return { ...state };
+      }
+      const next = clamp(state.positionMs + Math.max(0, ms), state.durationMs);
+      if (state.durationMs > 0 && next >= state.durationMs) {
+        return publish(
+          { ...state, positionMs: next, status: "ended" },
+          silent,
+          true,
+        );
+      }
+      return publish({ ...state, positionMs: next }, silent);
+    },
+    finish: () => {
+      const narration = currentBook();
+      const durationMs = narration?.durationMs ?? state.durationMs;
+      if (state.bookId === null || durationMs <= 0) return { ...state };
+      return publish(
+        { ...state, positionMs: durationMs, status: "ended" },
+        false,
+        true,
+      );
+    },
+  };
+  installTestClock(mock);
+  return mock;
+}
+
+function installTestClock(mock: MockPlayback) {
+  if (typeof window === "undefined") return;
+  (
+    window as unknown as {
+      __POCKETLIBRARY_PLAYBACK__?: {
+        advance: (ms: number, silent?: boolean) => unknown;
+        finish: () => unknown;
+        state: () => unknown;
+      };
+    }
+  ).__POCKETLIBRARY_PLAYBACK__ = {
+    advance: (ms, silent) => mock.advance(ms, silent),
+    finish: () => mock.finish(),
+    state: () => mock.state(),
   };
 }

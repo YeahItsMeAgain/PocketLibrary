@@ -33,6 +33,11 @@ import {
   useSpineActivity,
 } from "./library/spineActivity";
 import { SpineActivityChip } from "./library/SpineActivityChip";
+import {
+  PlaybackProvider,
+  usePlayback,
+} from "./player/PlaybackProvider";
+import { MiniBar } from "./player/MiniBar";
 
 // Search and Settings are navigation destinations, not first-paint content.
 const SearchView = lazy(() =>
@@ -43,6 +48,12 @@ const SearchView = lazy(() =>
 const SettingsView = lazy(() =>
   import("./settings/SettingsView").then((module) => ({
     default: module.SettingsView,
+  })),
+);
+// The listening room is a destination, not first-paint content.
+const ListenView = lazy(() =>
+  import("./player/ListenView").then((module) => ({
+    default: module.ListenView,
   })),
 );
 
@@ -75,13 +86,16 @@ function ViewSkeleton() {
 export default function App() {
   return (
     <SpineActivityProvider>
-      <AppShell />
+      <PlaybackProvider>
+        <AppShell />
+      </PlaybackProvider>
     </SpineActivityProvider>
   );
 }
 
 function AppShell() {
   const spineActivity = useSpineActivity();
+  const { listen, closeListen } = usePlayback();
   const [view, setView] = useState<View>("library");
   const [status, setStatus] = useState<LibraryStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
@@ -844,6 +858,18 @@ function AppShell() {
           </div>
         </>
       )}
+
+      {listen !== null ? (
+        <Suspense fallback={null}>
+          <ListenView
+            bookId={listen.bookId}
+            autoplay={listen.autoplay}
+            onClose={closeListen}
+          />
+        </Suspense>
+      ) : null}
+
+      <MiniBar enabled={libraryReady && !drawerOpen} />
     </div>
   );
 }

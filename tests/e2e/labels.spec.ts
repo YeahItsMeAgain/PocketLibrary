@@ -383,6 +383,11 @@ test("filtering only touches data attributes; the wall and spines do not re-rend
 
   const spines = page.getByTestId("spine");
   await expect(spines).toHaveCount(4);
+  // The mock queue paints generated strips a beat after the first shelf. Let
+  // that settle first: this test is about filtering, not about hydration.
+  await expect(
+    page.locator('[data-testid="spine"][data-spine-state="waiting"]'),
+  ).toHaveCount(0);
   const before = await spines.evaluateAll((elements) =>
     elements.map((element) => ({
       left: element.getBoundingClientRect().left,
