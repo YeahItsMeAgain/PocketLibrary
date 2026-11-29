@@ -103,7 +103,14 @@ fn on_native_state(payload: &str) {
             return;
         };
         let next = app.state::<PlaybackBridge>().apply(next);
-        let _ = app.emit(PLAYBACK_STATE_EVENT, next);
+        let status = next.status;
+        let _ = app.emit(PLAYBACK_STATE_EVENT, next.clone());
+        if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
+            queue.on_playback(status);
+        }
+        // The listener's Position is written here, off the page: the WebView
+        // may already be suspended, and the service will be gone on a kill.
+        persist_position_soon(&app, &next);
     });
     if result.is_err() {
         eprintln!("pocketlibrary: playback state report could not be handled");
@@ -145,7 +152,11 @@ pub async fn playback_play(
 
     #[cfg(target_os = "android")]
     {
-        android_play(app, book_id, position_ms).await
+        let state = android_play(app.clone(), book_id, position_ms).await?;
+        // The start Position is durable before the command answers, so a kill
+        // immediately after pressing Listen still resumes here.
+        persist_position(&app, &state);
+        Ok(state)
     }
 
     #[cfg(not(target_os = "android"))]
@@ -160,7 +171,10 @@ pub async fn playback_play(
 pub async fn playback_pause(app: AppHandle) -> Result<PlaybackState, ApiError> {
     #[cfg(target_os = "android")]
     {
-        call_plugin(&app, "pause", serde_json::json!({})).await
+        let state = call_plugin(&app, "pause", serde_json::json!({})).await?;
+        // A pause is an explicit Position: it must survive a kill at once.
+        persist_position(&app, &state);
+        Ok(state)
     }
 
     #[cfg(not(target_os = "android"))]
@@ -181,12 +195,16 @@ pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackS
 
     #[cfg(target_os = "android")]
     {
-        call_plugin(
+        let state = call_plugin(
             &app,
             "seek",
             serde_json::json!({ "positionMs": position_ms }),
         )
-        .await
+        .await?;
+        // The requirement is a seek immediately before a kill; write it before
+        // answering rather than waiting for the next tick.
+        persist_position(&app, &state);
+        Ok(state)
     }
 
     #[cfg(not(target_os = "android"))]
@@ -203,10 +221,21 @@ pub async fn playback_state(app: AppHandle) -> Result<PlaybackState, ApiError> {
     {
         // A fresh read covers a change that happened while the WebView was
         // suspended, before the next JNI tick refreshed the mirror.
-        if app.try_state::<android::AndroidAudio>().is_some()
-            && let Ok(state) = call_plugin(&app, "state", serde_json::json!({})).await
-        {
-            return Ok(state);
+        if app.try_state::<android::AndroidAudio>().is_some() {
+            if let Ok(live) = invoke_plugin(&app, "state", serde_json::json!({})).await {
+                if live.book_id.is_some() || live.status != PlaybackStatus::Idle {
+                    let state = app.state::<PlaybackBridge>().apply(live);
+                    let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                    return Ok(state);
+                }
+            }
+            // The service died with the process, but the Position it wrote
+            // through Rust did not. Reopen paused at the last played moment.
+            if let Some(restored) = restored_state(&app) {
+                let state = app.state::<PlaybackBridge>().apply(restored);
+                let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                return Ok(state);
+            }
         }
     }
 
@@ -249,9 +278,15 @@ async fn android_play(
     position_ms: Option<i64>,
 ) -> Result<PlaybackState, ApiError> {
     let current = app.state::<PlaybackBridge>().snapshot();
-    let resuming = current.book_id == Some(book_id)
+    // The mirror can hold a Position restored from a previous process while
+    // the service itself has nothing loaded. Ask the service, not the mirror,
+    // whether it can resume this Book without a URI.
+    let live = invoke_plugin(&app, "state", serde_json::json!({}))
+        .await
+        .unwrap_or_else(|_| current.clone());
+    let resuming = live.book_id == Some(book_id)
         && matches!(
-            current.status,
+            live.status,
             PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Buffering
         );
 
@@ -260,7 +295,7 @@ async fn android_play(
         // would make the button feel slow on a large library.
         serde_json::json!({
             "bookId": book_id,
-            "positionMs": position_ms.unwrap_or(current.position_ms),
+            "positionMs": position_ms.unwrap_or(live.position_ms),
         })
     } else {
         let request = crate::blocking({
@@ -268,6 +303,13 @@ async fn android_play(
             move || play_request(&app, book_id)
         })
         .await?;
+        // A fresh service still owes the listener the Position they stopped at.
+        let start = position_ms
+            .or_else(|| {
+                let api = app.state::<Api>();
+                api.audio_position(book_id).ok().flatten()
+            })
+            .unwrap_or(0);
         serde_json::json!({
             "bookId": book_id,
             "uri": request.uri,
@@ -275,7 +317,7 @@ async fn android_play(
             "author": request.author,
             "artworkPath": request.artwork,
             "durationMs": request.duration_ms,
-            "positionMs": position_ms.unwrap_or(0),
+            "positionMs": start,
         })
     };
 
@@ -372,9 +414,12 @@ fn write_artwork(
     Some(path.to_string_lossy().into_owned())
 }
 
-/// Invoke one command on the Kotlin plugin and mirror the state it answers.
+/// Invoke one command on the Kotlin plugin without touching the mirror.
+///
+/// Reads use this so a query cannot overwrite a restored Position with the
+/// service's empty idle answer.
 #[cfg(target_os = "android")]
-async fn call_plugin(
+async fn invoke_plugin(
     app: &AppHandle,
     command: &str,
     payload: serde_json::Value,
@@ -388,7 +433,7 @@ async fn call_plugin(
             crate::api_error("playback_unavailable", "The Android player is unavailable.")
         })?;
 
-    let state = handle
+    handle
         .run_mobile_plugin_async::<PlaybackState>(command, payload)
         .await
         .map_err(|error| match error {
@@ -407,11 +452,119 @@ async fn call_plugin(
             other => {
                 crate::logged_error("playback_failed", "Playback could not be started.", other)
             }
-        })?;
+        })
+}
 
+/// Invoke one command on the Kotlin plugin and mirror the state it answers.
+#[cfg(target_os = "android")]
+async fn call_plugin(
+    app: &AppHandle,
+    command: &str,
+    payload: serde_json::Value,
+) -> Result<PlaybackState, ApiError> {
+    let state = invoke_plugin(app, command, payload).await?;
     let state = app.state::<PlaybackBridge>().apply(state);
     let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+    if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
+        queue.on_playback(state.status);
+    }
     Ok(state)
+}
+
+/// Keep the narration Position durable while the listener plays.
+///
+/// The locator's `audio:<ms>` tag is what lets a restart tell a listening
+/// position from a reader's, and it keeps one Position per Book: whichever
+/// side wrote last owns the row.
+#[cfg(target_os = "android")]
+fn persist_position(app: &AppHandle, state: &PlaybackState) {
+    use pocketlibrary_core::ReadingStatus;
+
+    let Some(book_id) = state.book_id else {
+        return;
+    };
+    let position = state.position_ms.max(0);
+    let locator = format!("audio:{position}");
+    let api = app.state::<Api>();
+    match state.status {
+        PlaybackStatus::Ended => {
+            // The end is the mark the shelf's gold ribbon reads. Setting it
+            // manually keeps a later tick from knocking it back to reading.
+            let _ = api.set_reading_state(book_id, ReadingStatus::Finished, 1.0, Some(&locator));
+        }
+        PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused => {
+            // Stop short of 98% so only a real end earns the ribbon.
+            let progress = if state.duration_ms > 0 {
+                (position as f64 / state.duration_ms as f64).clamp(0.0, 0.97)
+            } else {
+                0.0
+            };
+            let _ = api.record_progress(book_id, progress, Some(&locator));
+        }
+        PlaybackStatus::Idle | PlaybackStatus::Error => {}
+    }
+}
+
+/// The service ticks once a second; a database write per tick is waste. Two
+/// seconds bounds what a kill can lose and keeps the JNI thread short.
+#[cfg(target_os = "android")]
+fn persist_position_soon(app: &AppHandle, state: &PlaybackState) {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static LAST_WRITE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+    if state.book_id.is_none() {
+        return;
+    }
+    if state.status == PlaybackStatus::Ended {
+        // One write, once: the gold ribbon must not wait for a timer.
+        persist_position(app, state);
+        return;
+    }
+    if state.status == PlaybackStatus::Playing {
+        let last = LAST_WRITE.get_or_init(|| Mutex::new(None));
+        if let Ok(mut last) = last.lock() {
+            if last.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+    }
+    let app = app.clone();
+    let state = state.clone();
+    // The JNI callback runs on the service's main thread; keep SQLite off it.
+    tauri::async_runtime::spawn_blocking(move || persist_position(&app, &state));
+}
+
+/// The Position a killed service left behind, read from the one stored row.
+#[cfg(target_os = "android")]
+fn restored_state(app: &AppHandle) -> Option<PlaybackState> {
+    let api = app.try_state::<Api>()?;
+    let (book_id, position_ms) = api.last_audio_position().ok()??;
+    let duration_ms = api
+        .narration(book_id)
+        .ok()
+        .flatten()
+        .and_then(|narration| narration.duration_ms)
+        .unwrap_or(0);
+    let status = if duration_ms > 0 && position_ms >= duration_ms {
+        PlaybackStatus::Ended
+    } else {
+        PlaybackStatus::Paused
+    };
+    let state = PlaybackState {
+        book_id: Some(book_id),
+        status,
+        position_ms,
+        duration_ms,
+        error: None,
+    };
+    if status == PlaybackStatus::Ended {
+        // Repair a status write lost to a kill at the very end.
+        persist_position(app, &state);
+    }
+    Some(state)
 }
 
 #[cfg(target_os = "android")]

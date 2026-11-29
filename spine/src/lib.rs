@@ -30,6 +30,7 @@
 //! (spine-aspect scan), `qa` (residual OCR + final 52 x 236 strip gate) and
 //! `fallback` (type-on-cloth, reserved for unreadable input).
 
+pub mod align;
 pub mod crop;
 pub mod detect;
 pub mod engine;

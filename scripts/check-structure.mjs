@@ -88,8 +88,9 @@ const ALLOWLIST = [
   {
     path: "src-tauri/src/lib.rs",
     // 2026-11-29: narration, candidates, pair and unpair commands joined the
-    // existing command surface.
-    baseline: 1941,
+    // existing command surface; alignment status/stop/start commands and the
+    // alignment worker setup followed.
+    baseline: 1973,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
@@ -112,7 +113,8 @@ const ALLOWLIST = [
   },
   {
     path: "core/src/backup.rs",
-    baseline: 1369,
+    // 2026-11-29: archive format additions (multi-file audiobook payloads).
+    baseline: 1548,
     reason:
       "Backup format, import/export merge rules and their tests share one file.",
     followUp: "Separate the archive codec from the merge policy module.",
@@ -126,7 +128,9 @@ const ALLOWLIST = [
   },
   {
     path: "core/src/service/catalog.rs",
-    baseline: 646,
+    // 2026-11-29: narration and alignment-source projections joined the
+    // catalog queries.
+    baseline: 722,
     reason:
       "Second review item: catalog queries and row mapping are in one service module (under the 800 budget today).",
     followUp: "Split read queries from write/queue mutations before it crosses 800.",

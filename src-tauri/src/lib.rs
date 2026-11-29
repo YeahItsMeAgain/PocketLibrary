@@ -26,6 +26,10 @@ use pocketlibrary_core::{
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
 };
 
+mod align_assets;
+mod align_audio;
+mod align_queue;
+mod align_service;
 mod audio;
 #[cfg(target_os = "android")]
 mod saf;
@@ -465,6 +469,8 @@ fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
 
     let source = SafSource::new(app.android_fs(), uri);
     let report = api.scan(&source)?;
+    // A scan can auto-pair a narration; alignment starts for every pair.
+    app.state::<align_queue::AlignQueue>().enqueue_paired(&api);
     log_diag(
         app,
         Level::Info,
@@ -1182,6 +1188,7 @@ fn delete_book_response(app: &AppHandle, book_id: i64, delete_file: bool) -> Res
     app.state::<spine_queue::SpineQueue>().remove(book_id);
     app.state::<spine_service::SpineService>()
         .remove_cache(book_id);
+    app.state::<align_queue::AlignQueue>().remove_book(book_id);
     if delete_file {
         let token = api.library_folder()?.ok_or_else(|| {
             api_error(
@@ -1197,14 +1204,18 @@ fn delete_book_response(app: &AppHandle, book_id: i64, delete_file: bool) -> Res
             ));
         }
         let source = SafSource::new(app.android_fs(), uri);
-        if let Some(file_uri) = source.uri_for_path(&path)? {
-            app.android_fs().remove_file(&file_uri).map_err(|error| {
-                logged_error(
-                    "delete_book",
-                    "The book file could not be deleted. It is still in your library.",
-                    error,
-                )
-            })?;
+        // A narration set is several files. Delete every one of them, not just
+        // the Book's representative path, so no part of the set is orphaned.
+        for book_file in api.book_files(book_id)? {
+            if let Some(file_uri) = source.uri_for_path(&book_file)? {
+                app.android_fs().remove_file(&file_uri).map_err(|error| {
+                    logged_error(
+                        "delete_book",
+                        "The book could not be deleted. It is still in your library.",
+                        error,
+                    )
+                })?;
+            }
         }
     }
     api.delete_book(book_id)?;
@@ -1212,7 +1223,7 @@ fn delete_book_response(app: &AppHandle, book_id: i64, delete_file: bool) -> Res
         app,
         Level::Info,
         "book.deleted",
-        &format!("book {book_id} removed at {path} (file deleted: {delete_file})"),
+        &format!("book {book_id} removed at {path} (files deleted: {delete_file})"),
     );
     Ok(())
 }
@@ -1223,6 +1234,7 @@ fn delete_book_response(app: &AppHandle, book_id: i64, _delete_file: bool) -> Re
     app.state::<spine_queue::SpineQueue>().remove(book_id);
     app.state::<spine_service::SpineService>()
         .remove_cache(book_id);
+    app.state::<align_queue::AlignQueue>().remove_book(book_id);
     api.delete_book(book_id)?;
     log_diag(
         app,
@@ -1544,6 +1556,8 @@ async fn pair_narration(
                 .remove(narration_book_id);
             app.state::<spine_service::SpineService>()
                 .remove_cache(narration_book_id);
+            // Alignment begins at the chapter being listened to.
+            align_queue::enqueue(&app, book_id);
         }
         Ok(outcome)
     })
@@ -1555,6 +1569,7 @@ async fn unpair_narration(app: AppHandle, book_id: i64) -> Result<i64, ApiError>
     blocking(move || {
         let api = app.state::<Api>();
         let audio_book_id = api.unpair_narration(book_id)?;
+        app.state::<align_queue::AlignQueue>().remove_book(book_id);
         let title = api
             .book(audio_book_id)
             .map(|book| book.title)
@@ -1792,6 +1807,11 @@ pub fn run() {
             );
             app.manage(api);
             app.manage(spine_service::SpineService::new(data_dir.clone()));
+            app.manage(align_service::AlignService::new(data_dir.clone()));
+            app.manage(align_queue::AlignQueue::new(
+                data_dir.clone(),
+                app.handle().clone(),
+            ));
             let spine_queue = spine_queue::SpineQueue::new(data_dir.clone(), app.handle().clone());
             app.manage(spine_queue);
             // Once per launch, queue the existing library behind any restored
@@ -1811,6 +1831,7 @@ pub fn run() {
             spawn_download_worker(app.handle().clone());
             // Re-queue unfinished automatic jobs from the previous process.
             app.state::<spine_queue::SpineQueue>().kick();
+            app.state::<align_queue::AlignQueue>().kick();
             Ok(())
         });
 
@@ -1863,6 +1884,11 @@ pub fn run() {
             narration_candidates,
             pair_narration,
             unpair_narration,
+            align_queue::align_status,
+            align_queue::align_pause,
+            align_queue::align_stop,
+            align_queue::align_book,
+            align_queue::align_artifact,
             audio::playback_play,
             audio::playback_pause,
             audio::playback_seek,
