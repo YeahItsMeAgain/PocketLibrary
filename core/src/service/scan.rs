@@ -572,19 +572,18 @@ impl Service {
             // and give it the narration it lacks.
             if let Some(known) = existing.get(hash) {
                 touched.insert(hash.clone());
+                let parsed = if representative.set.is_none() {
+                    parse_audio_metadata(source, &representative.scanned, &mut skipped)
+                } else {
+                    None
+                };
                 let duration_ms = representative
                     .set
                     .as_ref()
                     .and_then(|set| set.duration_ms)
-                    .or_else(|| {
-                        parse_audio_duration(source, &representative.scanned, &mut skipped)
-                    });
+                    .or_else(|| parsed.as_ref().and_then(|parsed| parsed.duration_ms));
                 if let Some(duration_ms) = duration_ms {
-                    let chapters = representative
-                        .set
-                        .as_ref()
-                        .and_then(|set| set.chapters.as_deref())
-                        .unwrap_or("[]");
+                    let chapters = chapters_json(representative, parsed.as_ref());
                     tx.execute(
                         "INSERT INTO narrations (
                              book_id, path, content_hash, shape, duration_ms, chapters,
@@ -636,11 +635,7 @@ impl Service {
                 .as_ref()
                 .and_then(|set| set.duration_ms)
                 .or(parsed.duration_ms);
-            let chapters = representative
-                .set
-                .as_ref()
-                .and_then(|set| set.chapters.as_deref())
-                .unwrap_or("[]");
+            let chapters = chapters_json(representative, Some(&parsed));
             let shape = representative.shape();
 
             // Co-location, or a normalised title and identical authors, and
@@ -794,14 +789,14 @@ impl Service {
     }
 }
 
-fn parse_audio_duration(
+fn parse_audio_metadata(
     source: &dyn FileSource,
     scanned: &ScannedBook,
     skipped: &mut Vec<ScanIssue>,
-) -> Option<i64> {
+) -> Option<metadata::ParsedMetadata> {
     let bytes = source.read_file(&scanned.handle).ok()?;
     match metadata::extract(scanned.format, &bytes, &scanned.name) {
-        Ok(parsed) => Some(parsed.duration_ms.unwrap_or(0)),
+        Ok(parsed) => Some(parsed),
         Err(reason) => {
             skipped.push(ScanIssue {
                 name: scanned.name.clone(),
@@ -810,6 +805,39 @@ fn parse_audio_duration(
             None
         }
     }
+}
+
+/// The persisted chapter list for a narration.
+///
+/// A folder set already carries one per file. A single container's marks are
+/// read from its own atom and stored as absolute starts, so the Listen view can
+/// seek without knowing the shape.
+fn chapters_json(representative: &HashedFile, parsed: Option<&metadata::ParsedMetadata>) -> String {
+    if let Some(chapters) = representative
+        .set
+        .as_ref()
+        .and_then(|set| set.chapters.as_deref())
+    {
+        return chapters.to_owned();
+    }
+    let Some(parsed) = parsed else {
+        return "[]".to_owned();
+    };
+    if parsed.chapters.is_empty() {
+        return "[]".to_owned();
+    }
+    let path = representative.narration_path();
+    let stored: Vec<crate::models::StoredNarrationChapter> = parsed
+        .chapters
+        .iter()
+        .map(|chapter| crate::models::StoredNarrationChapter {
+            title: chapter.title.clone(),
+            path: path.to_owned(),
+            start_ms: chapter.start_ms,
+            duration_ms: chapter.duration_ms,
+        })
+        .collect();
+    serde_json::to_string(&stored).unwrap_or_else(|_| "[]".to_owned())
 }
 
 #[derive(Clone)]

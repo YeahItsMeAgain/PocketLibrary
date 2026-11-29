@@ -36,6 +36,8 @@ interface PlaybackContextValue {
   play: (bookId: number, positionMs?: number) => Promise<PlaybackState>;
   pause: () => Promise<PlaybackState>;
   seek: (positionMs: number) => Promise<PlaybackState>;
+  setSpeed: (speed: number) => Promise<PlaybackState>;
+  setSleepTimer: (minutes: number | null) => Promise<PlaybackState>;
   listen: ListenRequest | null;
   openListen: (bookId: number, autoplay?: boolean) => void;
   closeListen: () => void;
@@ -64,7 +66,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       was.status === next.status &&
       was.positionMs === next.positionMs &&
       was.durationMs === next.durationMs &&
-      was.error === next.error
+      was.error === next.error &&
+      was.speed === next.speed &&
+      was.sleepTimerMinutes === next.sleepTimerMinutes &&
+      was.sleepTimerRemainingMs === next.sleepTimerRemainingMs
     ) {
       return;
     }
@@ -142,6 +147,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     [apply],
   );
 
+  const setSpeed = useCallback(
+    async (speed: number) => {
+      const next = await platform.playbackSetSpeed(speed);
+      apply(next);
+      return next;
+    },
+    [apply],
+  );
+
+  const setSleepTimer = useCallback(
+    async (minutes: number | null) => {
+      const next = await platform.playbackSetSleepTimer(minutes);
+      apply(next);
+      return next;
+    },
+    [apply],
+  );
+
   const openListen = useCallback((bookId: number, autoplay = true) => {
     setListen({ bookId, autoplay });
   }, []);
@@ -154,6 +177,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       play,
       pause,
       seek,
+      setSpeed,
+      setSleepTimer,
       listen,
       openListen,
       closeListen,
@@ -166,6 +191,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       play,
       pause,
       seek,
+      setSpeed,
+      setSleepTimer,
       listen,
       openListen,
       closeListen,

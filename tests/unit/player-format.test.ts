@@ -5,8 +5,10 @@ import type { NarrationChapter } from "../../src/platform/types.ts";
 import {
   chapterAt,
   chapterLabel,
+  clampSeek,
   playbackClock,
   remainingClock,
+  speedLabel,
 } from "../../src/player/format.ts";
 
 const CHAPTERS: NarrationChapter[] = [
@@ -59,5 +61,35 @@ describe("chapters", () => {
       chapterLabel([{ title: "  ", startMs: 0, durationMs: 1_000 }], 0),
       "Chapter 1",
     );
+  });
+
+  test("a chapter tap lands exactly on its start, whatever came before", () => {
+    for (const chapter of CHAPTERS) {
+      assert.equal(
+        clampSeek(0, chapter.startMs, 5_400_000),
+        chapter.startMs,
+      );
+      assert.equal(chapterAt(CHAPTERS, chapter.startMs)?.title, chapter.title);
+    }
+  });
+});
+
+describe("skips and speed", () => {
+  test("thirty-second skips stop at the narration's edges", () => {
+    assert.equal(clampSeek(0, -30_000, 5_400_000), 0);
+    assert.equal(clampSeek(10_000, -30_000, 5_400_000), 0);
+    assert.equal(clampSeek(50_000, 30_000, 5_400_000), 80_000);
+    assert.equal(clampSeek(5_390_000, 30_000, 5_400_000), 5_400_000);
+  });
+
+  test("an unknown end lets a forward skip through", () => {
+    assert.equal(clampSeek(1_000, 30_000, 0), 31_000);
+  });
+
+  test("speeds read as the control labels them", () => {
+    assert.equal(speedLabel(1), "1×");
+    assert.equal(speedLabel(1.25), "1.25×");
+    assert.equal(speedLabel(1.5), "1.5×");
+    assert.equal(speedLabel(2), "2×");
   });
 });

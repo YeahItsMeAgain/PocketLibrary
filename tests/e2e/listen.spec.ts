@@ -297,6 +297,127 @@ test("the reader keeps its text clear of the mini-bar", async ({ page }) => {
   await expect(page.getByTestId("mini-bar-status")).toHaveText("Paused");
 });
 
+test("chapters are listed with durations and a tap jumps without changing play state", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await expect(page.getByTestId("listen-chapter-item-0")).toContainText(
+    "Chapter One",
+  );
+  await expect(page.getByTestId("listen-chapter-item-0")).toContainText(
+    "30:00",
+  );
+  await expect(page.getByTestId("listen-chapter-item-2")).toContainText(
+    "Chapter Three",
+  );
+  await expect(page.getByTestId("listen-tick")).toHaveCount(3);
+
+  // A paused room stays paused when a chapter is chosen.
+  await page.getByTestId("listen-toggle").click();
+  await expect(page.getByTestId("listen-status")).toHaveText("Paused");
+  await page.getByTestId("listen-chapter-item-1").click();
+  await expect(page.getByTestId("listen-elapsed")).toHaveText("30:00");
+  await expect(page.getByTestId("listen-status")).toHaveText("Paused");
+  await expect(page.getByTestId("listen-chapter")).toHaveText("Chapter Two");
+  await expect(page.getByTestId("listen-chapter-item-1")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  // And a playing room keeps playing.
+  await page.getByTestId("listen-toggle").click();
+  await expect(page.getByTestId("listen-status")).toHaveText("Playing");
+  await page.getByTestId("listen-chapter-item-2").click();
+  await expect(page.getByTestId("listen-elapsed")).toHaveText("1:00:00");
+  await expect(page.getByTestId("listen-status")).toHaveText("Playing");
+});
+
+test("speed changes while playing and survives the kill", async ({ page }) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-status")).toHaveText("Playing");
+
+  await page.getByTestId("listen-speed-1.25").click();
+  await expect(page.getByTestId("listen-speed-1.25")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // One real minute at 1.25× is 1.25 minutes of narration.
+  await advance(page, 60_000);
+  await expect(page.getByTestId("listen-elapsed")).toHaveText("1:15");
+
+  await page.reload();
+  await expect(page.getByTestId("mini-bar-time")).toHaveText("1:15");
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-speed-1.25")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("the sleep timer persists and fires with the page suspended", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await page.getByTestId("listen-sleep-30").click();
+  await expect(page.getByTestId("listen-sleep-30")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByTestId("listen-sleep-remaining")).toHaveText("30:00");
+
+  // The choice is durable: a reload reopens with the service's countdown.
+  await page.reload();
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-sleep-30")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByTestId("listen-sleep-remaining")).toHaveText("30:00");
+
+  // The service keeps playing while the page is suspended; when the timer
+  // expires it pauses and stores the position. The page learns on return.
+  await advance(page, 29 * 60_000, true);
+  await advance(page, 60_000, true);
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(page.getByTestId("listen-status")).toHaveText("Paused");
+  await expect(page.getByTestId("listen-sleep-off")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByTestId("listen-sleep-remaining")).toHaveCount(0);
+});
+
+test("the mini-bar skips thirty seconds both ways", async ({ page }) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await advance(page, 60_000);
+  await page.getByTestId("listen-back").click();
+
+  await expect(page.getByTestId("mini-bar-time")).toHaveText("1:00");
+  await page.getByTestId("mini-back30").click();
+  await expect(page.getByTestId("mini-bar-time")).toHaveText("0:30");
+  await page.getByTestId("mini-forward30").click();
+  await expect(page.getByTestId("mini-bar-time")).toHaveText("1:00");
+});
+
 test("a suspended page catches up with the service on return", async ({
   page,
 }) => {

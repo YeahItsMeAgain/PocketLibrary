@@ -21,6 +21,27 @@ interface StoredPlayback {
   bookId: number | null;
   positionMs: number;
   positions: Record<string, number>;
+  speed?: number;
+  sleepTimerMinutes?: number | null;
+  sleepTimerRemainingMs?: number | null;
+}
+
+/** The speeds the mock accepts, mirroring the shell's clamp. */
+const MIN_SPEED = 0.5;
+const MAX_SPEED = 3;
+const MAX_SLEEP_MINUTES = 720;
+
+function normalSpeed(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 1;
+  return Math.min(MAX_SPEED, Math.max(MIN_SPEED, value));
+}
+
+function normalSleepMinutes(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value <= 0 || value > MAX_SLEEP_MINUTES) return null;
+  return Math.round(value);
 }
 
 export interface MockPlaybackOptions {
@@ -33,6 +54,8 @@ export interface MockPlayback {
   play(bookId: number, positionMs?: number): PlaybackState;
   pause(): PlaybackState;
   seek(positionMs: number): PlaybackState;
+  setSpeed(speed: number): PlaybackState;
+  setSleepTimer(minutes: number | null): PlaybackState;
   state(): PlaybackState;
   subscribe(handler: PlaybackListener): () => void;
   /** Move the fake service's clock; `silent` models a suspended WebView. */
@@ -63,6 +86,13 @@ export function createMockPlayback({
     positionMs: 0,
     durationMs: 0,
     error: null,
+    speed: normalSpeed(stored?.speed),
+    sleepTimerMinutes: normalSleepMinutes(stored?.sleepTimerMinutes),
+    sleepTimerRemainingMs:
+      stored?.sleepTimerRemainingMs === null ||
+      stored?.sleepTimerRemainingMs === undefined
+        ? null
+        : Math.max(0, stored.sleepTimerRemainingMs),
   };
 
   // A page reload is the browser's app kill: the service is gone, but the
@@ -73,12 +103,12 @@ export function createMockPlayback({
       const durationMs = narration.durationMs ?? 0;
       const positionMs = clamp(stored.positionMs, durationMs);
       state = {
+        ...state,
         bookId: stored.bookId,
         status:
           durationMs > 0 && positionMs >= durationMs ? "ended" : "paused",
         positionMs,
         durationMs,
-        error: null,
       };
       positions.set(stored.bookId, positionMs);
     }
@@ -92,6 +122,9 @@ export function createMockPlayback({
       bookId: next.bookId,
       positionMs: next.positionMs,
       positions: Object.fromEntries(positions),
+      speed: next.speed,
+      sleepTimerMinutes: next.sleepTimerMinutes,
+      sleepTimerRemainingMs: next.sleepTimerRemainingMs,
     });
   };
 
@@ -133,6 +166,7 @@ export function createMockPlayback({
       // A finished Book starts over when the listener presses Listen again.
       const atEnd = durationMs > 0 && resume >= durationMs - 1000;
       return publish({
+        ...state,
         bookId,
         status: "playing",
         positionMs: atEnd ? 0 : clamp(resume, durationMs),
@@ -162,6 +196,17 @@ export function createMockPlayback({
         status: state.status === "ended" ? "paused" : state.status,
       });
     },
+    setSpeed: (speed) =>
+      publish({ ...state, speed: normalSpeed(speed) }),
+    setSleepTimer: (minutes) => {
+      const chosen = normalSleepMinutes(minutes);
+      return publish({
+        ...state,
+        sleepTimerMinutes: chosen,
+        sleepTimerRemainingMs:
+          chosen === null ? null : Math.round(chosen * 60_000),
+      });
+    },
     state: () => ({ ...state }),
     subscribe: (handler) => {
       listeners.add(handler);
@@ -173,22 +218,59 @@ export function createMockPlayback({
       if (state.status !== "playing" && state.status !== "buffering") {
         return { ...state };
       }
-      const next = clamp(state.positionMs + Math.max(0, ms), state.durationMs);
+      const real = Math.max(0, ms);
+      // The service's clock is real time; a 2× rate moves the narration
+      // twice as far. The sleep timer always counts real seconds.
+      const next = clamp(
+        state.positionMs + Math.round(real * state.speed),
+        state.durationMs,
+      );
+      let remaining = state.sleepTimerRemainingMs;
+      if (remaining !== null) {
+        remaining = Math.max(0, remaining - real);
+      }
+      if (remaining === 0) {
+        return publish(
+          {
+            ...state,
+            positionMs: next,
+            status: "paused",
+            sleepTimerMinutes: null,
+            sleepTimerRemainingMs: null,
+          },
+          silent,
+        );
+      }
       if (state.durationMs > 0 && next >= state.durationMs) {
         return publish(
-          { ...state, positionMs: next, status: "ended" },
+          {
+            ...state,
+            positionMs: next,
+            status: "ended",
+            sleepTimerMinutes: null,
+            sleepTimerRemainingMs: null,
+          },
           silent,
           true,
         );
       }
-      return publish({ ...state, positionMs: next }, silent);
+      return publish(
+        { ...state, positionMs: next, sleepTimerRemainingMs: remaining },
+        silent,
+      );
     },
     finish: () => {
       const narration = currentBook();
       const durationMs = narration?.durationMs ?? state.durationMs;
       if (state.bookId === null || durationMs <= 0) return { ...state };
       return publish(
-        { ...state, positionMs: durationMs, status: "ended" },
+        {
+          ...state,
+          positionMs: durationMs,
+          status: "ended",
+          sleepTimerMinutes: null,
+          sleepTimerRemainingMs: null,
+        },
         false,
         true,
       );

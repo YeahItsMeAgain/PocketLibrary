@@ -11,6 +11,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use rbook::Epub;
 
+use crate::audio_chapters::{ParsedChapter, chapters_with_durations, chpl_marks};
 use crate::models::{BookFormat, ScanIssueReason};
 
 /// Metadata read from a file, before filename fallback is applied.
@@ -31,6 +32,9 @@ pub struct ParsedMetadata {
     pub cover_rendered: bool,
     /// How long an audio narration runs, from its container. `None` for text.
     pub duration_ms: Option<i64>,
+    /// Chapter marks a single-file container declares. A folder of MP3s
+    /// supplies its own list from the file names instead.
+    pub chapters: Vec<ParsedChapter>,
 }
 
 /// Read metadata and a cover candidate from a book file.
@@ -140,6 +144,7 @@ fn parse_epub(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
             .and_then(|entry| entry.read_bytes().ok()),
         cover_rendered: false,
         duration_ms: None,
+        chapters: Vec::new(),
     };
 
     // An extension-less EPUB 2 cover is common enough to be worth a second
@@ -202,6 +207,7 @@ fn parse_pdf(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
         cover,
         cover_rendered,
         duration_ms: None,
+        chapters: Vec::new(),
     })
 }
 
@@ -224,6 +230,7 @@ fn parse_iso_bmff(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
     let mut has_ftyp = false;
     let mut duration_ms = None;
     let mut encrypted = false;
+    let mut chapter_marks: Vec<(String, i64)> = Vec::new();
 
     let well_formed = for_each_box(bytes, |kind, body| {
         match &kind {
@@ -233,6 +240,24 @@ fn parse_iso_bmff(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
                     match &kind {
                         b"mvhd" => duration_ms = mvhd_duration_ms(body),
                         b"trak" => encrypted |= holds_encryption(body, 0),
+                        // Nero-style chapter lists live under `udta`; some
+                        // writers put `chpl` directly in `moov`.
+                        b"udta" | b"chpl" => {
+                            let mut marks = Vec::new();
+                            if kind == *b"chpl" {
+                                marks = chpl_marks(body);
+                            } else {
+                                for_each_box(body, |kind, body| {
+                                    if kind == *b"chpl" {
+                                        marks = chpl_marks(body);
+                                    }
+                                    true
+                                });
+                            }
+                            if !marks.is_empty() {
+                                chapter_marks = marks;
+                            }
+                        }
                         _ => {}
                     }
                     true
@@ -263,6 +288,7 @@ fn parse_iso_bmff(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
         cover: None,
         cover_rendered: false,
         duration_ms,
+        chapters: chapters_with_durations(chapter_marks, duration_ms),
     })
 }
 
@@ -325,6 +351,7 @@ fn parse_mp3(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
         cover: None,
         cover_rendered: false,
         duration_ms,
+        chapters: Vec::new(),
     })
 }
 

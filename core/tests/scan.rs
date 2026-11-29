@@ -442,6 +442,38 @@ fn an_m4b_lands_as_an_audiobook_with_its_narration() {
 }
 
 #[test]
+fn a_single_m4b_container_reports_its_chapter_atoms() {
+    let (_dir, api) = database();
+    let chapters = [
+        ("The Hound", 0u64),
+        ("The Curse", 1_800_000u64),
+        ("The Stapletons", 3_600_000u64),
+    ];
+    let bytes = common::m4b_with_chapters("hound", 5_400_000, &chapters);
+
+    api.scan(&FakeDir::new().file_with("The Hound.m4b", bytes))
+        .expect("scan a chaptered audiobook");
+    let book = api.list_books().expect("books").remove(0);
+    let narration = api
+        .narration(book.id)
+        .expect("read narration")
+        .expect("narration");
+
+    assert_eq!(narration.chapters.len(), 3);
+    assert_eq!(narration.chapters[0].title, "The Hound");
+    assert_eq!(narration.chapters[0].start_ms, 0);
+    assert_eq!(narration.chapters[0].duration_ms, 1_800_000);
+    assert_eq!(narration.chapters[1].start_ms, 1_800_000);
+    assert_eq!(narration.chapters[1].duration_ms, 1_800_000);
+    assert_eq!(narration.chapters[2].title, "The Stapletons");
+    assert_eq!(narration.chapters[2].start_ms, 3_600_000);
+    assert_eq!(
+        narration.chapters[2].duration_ms, 1_800_000,
+        "the last mark ends at the container's duration"
+    );
+}
+
+#[test]
 fn an_m4a_is_a_narration_too() {
     let (_dir, api) = database();
 

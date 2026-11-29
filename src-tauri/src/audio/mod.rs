@@ -34,7 +34,7 @@ pub enum PlaybackStatus {
 }
 
 /// Mirrors Kotlin's `PlaybackSnapshot` (camelCase on the wire).
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackState {
     #[serde(default)]
@@ -47,6 +47,34 @@ pub struct PlaybackState {
     pub duration_ms: i64,
     #[serde(default)]
     pub error: Option<String>,
+    /// Playback rate; the service owns it. One is normal.
+    #[serde(default = "default_speed")]
+    pub speed: f64,
+    /// The armed sleep timer's chosen length, when one is armed.
+    #[serde(default)]
+    pub sleep_timer_minutes: Option<i64>,
+    /// Milliseconds left before the service pauses itself.
+    #[serde(default)]
+    pub sleep_timer_remaining_ms: Option<i64>,
+}
+
+fn default_speed() -> f64 {
+    1.0
+}
+
+impl Default for PlaybackState {
+    fn default() -> Self {
+        Self {
+            book_id: None,
+            status: PlaybackStatus::Idle,
+            position_ms: 0,
+            duration_ms: 0,
+            error: None,
+            speed: default_speed(),
+            sleep_timer_minutes: None,
+            sleep_timer_remaining_ms: None,
+        }
+    }
 }
 
 /// The last state the service reported, kept for fast reads and desktop.
@@ -214,6 +242,74 @@ pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackS
     }
 }
 
+/// Change the service's playback rate.
+///
+/// The choice is persisted through the catalogue so the next service starts at
+/// the listener's speed even when the WebView never opens again.
+#[tauri::command]
+pub async fn playback_set_speed(app: AppHandle, speed: f64) -> Result<PlaybackState, ApiError> {
+    if !(0.5..=3.0).contains(&speed) {
+        return Err(crate::api_error(
+            "invalid_speed",
+            "Playback speed must be between 0.5 and 3.",
+        ));
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let state = call_plugin(&app, "setSpeed", serde_json::json!({ "speed": speed })).await?;
+        let _ = app.state::<Api>().set_playback_speed(speed);
+        Ok(state)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let speed = app.state::<Api>().set_playback_speed(speed)?;
+        let mut state = app.state::<PlaybackBridge>().snapshot();
+        state.speed = speed;
+        Ok(app.state::<PlaybackBridge>().apply(state))
+    }
+}
+
+/// Arm, change or clear the service-owned sleep timer.
+///
+/// `minutes` is the chosen length from now; `None` turns the timer off. The
+/// service, not the page, holds the deadline, so it fires while the app is in
+/// the background.
+#[tauri::command]
+pub async fn playback_set_sleep_timer(
+    app: AppHandle,
+    minutes: Option<i64>,
+) -> Result<PlaybackState, ApiError> {
+    if minutes.is_some_and(|minutes| !(1..=720).contains(&minutes)) {
+        return Err(crate::api_error(
+            "invalid_sleep_timer",
+            "A sleep timer runs between one minute and twelve hours.",
+        ));
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let state = call_plugin(
+            &app,
+            "sleepTimer",
+            serde_json::json!({ "minutes": minutes.unwrap_or(0) }),
+        )
+        .await?;
+        let _ = app.state::<Api>().set_sleep_timer_minutes(minutes);
+        Ok(state)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let minutes = app.state::<Api>().set_sleep_timer_minutes(minutes)?;
+        let mut state = app.state::<PlaybackBridge>().snapshot();
+        state.sleep_timer_minutes = minutes;
+        state.sleep_timer_remaining_ms = minutes.map(|minutes| minutes * 60_000);
+        Ok(app.state::<PlaybackBridge>().apply(state))
+    }
+}
+
 /// The service's current state, not the page's belief about it.
 #[tauri::command]
 pub async fn playback_state(app: AppHandle) -> Result<PlaybackState, ApiError> {
@@ -290,12 +386,23 @@ async fn android_play(
             PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Buffering
         );
 
+    let speed = app.state::<Api>().playback_speed().unwrap_or(1.0);
+    // A fresh service is told the chosen timer length; a resume keeps whatever
+    // countdown the live service already holds.
+    let sleep_timer_minutes = app
+        .state::<Api>()
+        .sleep_timer_minutes()
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+
     let payload = if resuming {
         // Resume without touching SAF: a tree walk before every pause/resume
         // would make the button feel slow on a large library.
         serde_json::json!({
             "bookId": book_id,
             "positionMs": position_ms.unwrap_or(live.position_ms),
+            "speed": speed,
         })
     } else {
         let request = crate::blocking({
@@ -305,10 +412,7 @@ async fn android_play(
         .await?;
         // A fresh service still owes the listener the Position they stopped at.
         let start = position_ms
-            .or_else(|| {
-                let api = app.state::<Api>();
-                api.audio_position(book_id).ok().flatten()
-            })
+            .or_else(|| app.state::<Api>().audio_position(book_id).ok().flatten())
             .unwrap_or(0);
         serde_json::json!({
             "bookId": book_id,
@@ -318,6 +422,8 @@ async fn android_play(
             "artworkPath": request.artwork,
             "durationMs": request.duration_ms,
             "positionMs": start,
+            "speed": speed,
+            "sleepTimerMinutes": sleep_timer_minutes,
         })
     };
 
@@ -558,7 +664,8 @@ fn restored_state(app: &AppHandle) -> Option<PlaybackState> {
         status,
         position_ms,
         duration_ms,
-        error: None,
+        speed: api.playback_speed().unwrap_or(1.0),
+        ..PlaybackState::default()
     };
     if status == PlaybackStatus::Ended {
         // Repair a status write lost to a kill at the very end.
@@ -607,6 +714,9 @@ mod tests {
                 position_ms: 1234,
                 duration_ms: 90_000,
                 error: None,
+                speed: 1.0,
+                sleep_timer_minutes: None,
+                sleep_timer_remaining_ms: None,
             }
         );
         let wire = serde_json::to_value(&state).expect("serialise");
@@ -622,6 +732,8 @@ mod tests {
         assert_eq!(state.book_id, None);
         assert_eq!(state.position_ms, 0);
         assert_eq!(state.duration_ms, 0);
+        assert_eq!(state.speed, 1.0);
+        assert_eq!(state.sleep_timer_minutes, None);
     }
 
     #[test]
@@ -634,6 +746,9 @@ mod tests {
             position_ms: 42,
             duration_ms: 100,
             error: None,
+            speed: 1.25,
+            sleep_timer_minutes: Some(30),
+            sleep_timer_remaining_ms: Some(1_800_000),
         };
         assert_eq!(bridge.apply(next.clone()), next);
         assert_eq!(bridge.snapshot(), next);

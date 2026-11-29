@@ -56,6 +56,32 @@ fn the_last_audio_position_names_the_book_and_the_millisecond() {
 }
 
 #[test]
+fn speed_and_sleep_timer_choices_survive_a_reopen() {
+    let (_dir, path, api) = common::database_at();
+
+    assert_eq!(api.playback_speed().expect("default speed"), 1.0);
+    assert_eq!(api.sleep_timer_minutes().expect("no timer"), None);
+
+    assert_eq!(api.set_playback_speed(1.25).expect("save speed"), 1.25);
+    assert_eq!(
+        api.set_sleep_timer_minutes(Some(30)).expect("save timer"),
+        Some(30)
+    );
+    drop(api);
+
+    let reopened = pocketlibrary_core::Api::open(&path).expect("reopen catalog");
+    assert_eq!(reopened.playback_speed().expect("speed"), 1.25);
+    assert_eq!(reopened.sleep_timer_minutes().expect("timer"), Some(30));
+
+    // Off and out-of-range values are kept honest rather than stored raw.
+    assert_eq!(
+        reopened.set_sleep_timer_minutes(None).expect("timer off"),
+        None
+    );
+    assert_eq!(reopened.set_playback_speed(9.0).expect("clamped"), 3.0);
+}
+
+#[test]
 fn reaching_the_end_is_the_same_finished_status_a_text_book_wears() {
     let (_dir, api) = database();
     let source = FakeDir::new().dir("Shelf").file("Shelf/Hound.m4b");

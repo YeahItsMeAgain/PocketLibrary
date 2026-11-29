@@ -179,6 +179,12 @@ export interface PlaybackState {
   positionMs: number;
   durationMs: number;
   error: string | null;
+  /** Playback rate; 1 is normal. Owned by the service. */
+  speed: number;
+  /** The armed sleep timer's chosen length in minutes; null when off. */
+  sleepTimerMinutes: number | null;
+  /** Milliseconds left on the armed timer; null when none is counting. */
+  sleepTimerRemainingMs: number | null;
 }
 
 /** Register for playback state; resolves to an unsubscribe function. */
@@ -828,6 +834,10 @@ export interface Platform {
   playbackPause(): Promise<PlaybackState>;
   /** Seek the native player to a position in the narration. */
   playbackSeek(positionMs: number): Promise<PlaybackState>;
+  /** Change the service's playback rate; it persists for the next start. */
+  playbackSetSpeed(speed: number): Promise<PlaybackState>;
+  /** Arm, change or clear the service-owned sleep timer. */
+  playbackSetSleepTimer(minutes: number | null): Promise<PlaybackState>;
   /** Read the service's state, not the page's belief about it. */
   playbackState(): Promise<PlaybackState>;
   /** Subscribe to `playback://state`; resolves to an unsubscribe function. */

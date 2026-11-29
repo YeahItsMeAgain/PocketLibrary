@@ -54,6 +54,28 @@ export function chapterLabel(
   return title;
 }
 
+/**
+ * A seek that stays inside the narration: skip back stops at zero, skip
+ * forward stops at the end. A zero duration means "end unknown".
+ */
+export function clampSeek(
+  positionMs: number,
+  deltaMs: number,
+  durationMs: number,
+): number {
+  const target = Math.round(positionMs + deltaMs);
+  const upper = durationMs > 0 ? durationMs : Number.MAX_SAFE_INTEGER;
+  return Math.max(0, Math.min(upper, target));
+}
+
+/** `1×`, `1.25×`, `1.5×` for the speed control. */
+export function speedLabel(speed: number): string {
+  const value = Number.isInteger(speed)
+    ? speed.toFixed(0)
+    : speed.toFixed(2).replace(/0$/, "");
+  return `${value}×`;
+}
+
 /** `0:42` style status for the transport's accessible label. */
 export function transportLabel(status: string, positionMs: number): string {
   if (status === "playing") return `Pause at ${playbackClock(positionMs)}`;

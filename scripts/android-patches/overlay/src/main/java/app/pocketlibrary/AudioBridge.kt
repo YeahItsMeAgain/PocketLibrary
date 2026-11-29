@@ -17,6 +17,9 @@ data class PlaybackSnapshot(
   val positionMs: Long,
   val durationMs: Long,
   val error: String?,
+  val speed: Double = 1.0,
+  val sleepTimerMinutes: Long? = null,
+  val sleepTimerRemainingMs: Long? = null,
 ) {
   fun toJson(): String {
     val json = JSONObject()
@@ -25,6 +28,9 @@ data class PlaybackSnapshot(
     json.put("positionMs", positionMs)
     json.put("durationMs", durationMs)
     error?.let { json.put("error", it) }
+    json.put("speed", speed)
+    sleepTimerMinutes?.let { json.put("sleepTimerMinutes", it) }
+    sleepTimerRemainingMs?.let { json.put("sleepTimerRemainingMs", it) }
     return json.toString()
   }
 
@@ -35,6 +41,9 @@ data class PlaybackSnapshot(
     result.put("positionMs", positionMs)
     result.put("durationMs", durationMs)
     error?.let { result.put("error", it) }
+    result.put("speed", speed)
+    sleepTimerMinutes?.let { result.put("sleepTimerMinutes", it) }
+    sleepTimerRemainingMs?.let { result.put("sleepTimerRemainingMs", it) }
     return result
   }
 

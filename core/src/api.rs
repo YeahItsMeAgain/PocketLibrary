@@ -682,6 +682,30 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// The chosen playback speed; 1.0 until the listener changes it.
+    pub fn playback_speed(&self) -> ApiResult<f64> {
+        self.service.playback_speed().map_err(ApiError::from)
+    }
+
+    /// Remember the listener's playback speed for the next service start.
+    pub fn set_playback_speed(&self, speed: f64) -> ApiResult<f64> {
+        self.service
+            .set_playback_speed(speed)
+            .map_err(ApiError::from)
+    }
+
+    /// The chosen sleep-timer length, when the listener has chosen one.
+    pub fn sleep_timer_minutes(&self) -> ApiResult<Option<i64>> {
+        self.service.sleep_timer_minutes().map_err(ApiError::from)
+    }
+
+    /// Remember the sleep-timer choice; `None` turns it off.
+    pub fn set_sleep_timer_minutes(&self, minutes: Option<i64>) -> ApiResult<Option<i64>> {
+        self.service
+            .set_sleep_timer_minutes(minutes)
+            .map_err(ApiError::from)
+    }
+
     /// Persist the presentation style for one book's generated spine.
     pub fn set_spine_style(&self, book_id: i64, style: SpineStyle) -> ApiResult<()> {
         self.service

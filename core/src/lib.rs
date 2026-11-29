@@ -9,6 +9,7 @@ pub mod align_cache;
 pub mod align_queue;
 pub mod align_text;
 mod api;
+mod audio_chapters;
 mod backup;
 mod cover;
 pub mod diagnostics;

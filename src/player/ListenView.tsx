@@ -16,8 +16,20 @@ import {
   type PlaybackStatus,
 } from "../platform";
 import { useLayerExit } from "../navigation";
-import { chapterLabel, playbackClock, remainingClock } from "./format";
+import {
+  chapterAt,
+  chapterLabel,
+  clampSeek,
+  playbackClock,
+  remainingClock,
+  speedLabel,
+} from "./format";
 import { usePlayback } from "./PlaybackProvider";
+
+/** The speed steps the room offers. */
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+/** The sleep-timer lengths the room offers, in minutes. */
+const SLEEP_MINUTES = [15, 30, 45, 60] as const;
 
 interface ListenViewProps {
   bookId: number;
@@ -37,7 +49,7 @@ function statusText(status: PlaybackStatus | null): string {
 }
 
 export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
-  const { state, play, pause, seek } = usePlayback();
+  const { state, play, pause, seek, setSpeed, setSleepTimer } = usePlayback();
   const [detail, setDetail] = useState<BookDetail | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
   const [failed, setFailed] = useState(false);
@@ -114,14 +126,48 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
   );
 
   const skip = useCallback(
-    (deltaMs: number) =>
-      void seekTo(Math.max(0, Math.min(duration, position + deltaMs))),
+    (deltaMs: number) => void seekTo(clampSeek(position, deltaMs, duration)),
     [duration, position, seekTo],
   );
 
-  const chapter = chapterLabel(narration?.chapters ?? [], position);
+  const changeSpeed = useCallback(
+    async (next: number) => {
+      setNotice(null);
+      try {
+        await setSpeed(next);
+      } catch (error) {
+        setNotice(
+          isApiError(error) ? error.message : "The speed could not be changed.",
+        );
+      }
+    },
+    [setSpeed],
+  );
+
+  const chooseSleep = useCallback(
+    async (minutes: number | null) => {
+      setNotice(null);
+      try {
+        await setSleepTimer(minutes);
+      } catch (error) {
+        setNotice(
+          isApiError(error)
+            ? error.message
+            : "The sleep timer could not be changed.",
+        );
+      }
+    },
+    [setSleepTimer],
+  );
+
+  const chapters = narration?.chapters ?? [];
+  const currentChapter = chapterAt(chapters, position);
+  const chapter = chapterLabel(chapters, position);
   const status = statusText(active?.status ?? null);
   const scrubMax = Math.max(1, duration);
+  const speed = state?.speed ?? 1;
+  const sleepMinutes = state?.sleepTimerMinutes ?? null;
+  const sleepRemaining = state?.sleepTimerRemainingMs ?? null;
 
   return (
     <section
@@ -198,6 +244,17 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
                   width: `${duration > 0 ? (position / duration) * 100 : 0}%`,
                 }}
               />
+              <span className="listen-ticks">
+                {duration > 0
+                  ? chapters.map((mark, index) => (
+                      <b
+                        key={`${mark.startMs}-${index}`}
+                        data-testid="listen-tick"
+                        style={{ left: `${(mark.startMs / duration) * 100}%` }}
+                      />
+                    ))
+                  : null}
+              </span>
             </span>
             <input
               type="range"
@@ -265,6 +322,102 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
               <small>30</small>
             </button>
           </div>
+
+          <div className="listen-options">
+            <div className="listen-option" data-testid="listen-speed">
+              <span className="listen-option-label">Speed</span>
+              <div
+                className="listen-chips"
+                role="group"
+                aria-label="Playback speed"
+              >
+                {SPEEDS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="listen-chip"
+                    data-testid={`listen-speed-${value}`}
+                    aria-pressed={Math.abs(speed - value) < 0.001}
+                    onClick={() => void changeSpeed(value)}
+                  >
+                    {speedLabel(value)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="listen-option" data-testid="listen-sleep">
+              <span className="listen-option-label">
+                Sleep
+                {sleepRemaining !== null ? (
+                  <em data-testid="listen-sleep-remaining">
+                    {playbackClock(sleepRemaining)}
+                  </em>
+                ) : null}
+              </span>
+              <div
+                className="listen-chips"
+                role="group"
+                aria-label="Sleep timer"
+              >
+                <button
+                  type="button"
+                  className="listen-chip"
+                  data-testid="listen-sleep-off"
+                  aria-pressed={sleepMinutes === null}
+                  onClick={() => void chooseSleep(null)}
+                >
+                  Off
+                </button>
+                {SLEEP_MINUTES.map((minutes) => (
+                  <button
+                    key={minutes}
+                    type="button"
+                    className="listen-chip"
+                    data-testid={`listen-sleep-${minutes}`}
+                    aria-pressed={sleepMinutes === minutes}
+                    onClick={() => void chooseSleep(minutes)}
+                  >
+                    {minutes}m
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {chapters.length > 0 ? (
+            <section
+              className="listen-chapters"
+              aria-labelledby="listen-chapters-title"
+              data-testid="listen-chapters"
+            >
+              <h3 id="listen-chapters-title" className="listen-chapters-title">
+                Chapters
+              </h3>
+              <ol className="listen-chapter-list">
+                {chapters.map((item, index) => (
+                  <li key={`${item.startMs}-${index}`}>
+                    <button
+                      type="button"
+                      className="listen-chapter-item"
+                      data-testid={`listen-chapter-item-${index}`}
+                      aria-current={
+                        currentChapter?.index === index ? "true" : undefined
+                      }
+                      onClick={() => void seekTo(item.startMs)}
+                    >
+                      <span className="listen-chapter-name">
+                        {item.title.trim() || `Chapter ${index + 1}`}
+                      </span>
+                      <span className="listen-chapter-time">
+                        {playbackClock(item.durationMs)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
 
           <p className="listen-state" data-testid="listen-status" role="status">
             {status}

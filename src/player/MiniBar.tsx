@@ -14,7 +14,7 @@ import {
   type Narration,
   type PlaybackStatus,
 } from "../platform";
-import { chapterLabel, playbackClock } from "./format";
+import { chapterLabel, clampSeek, playbackClock } from "./format";
 import { usePlayback } from "./PlaybackProvider";
 
 interface MiniBarProps {
@@ -35,7 +35,8 @@ function statusText(status: PlaybackStatus): string {
 }
 
 export function MiniBar({ enabled }: MiniBarProps) {
-  const { state, pause, play, openListen, readerOpen, listen } = usePlayback();
+  const { state, pause, play, seek, openListen, readerOpen, listen } =
+    usePlayback();
   const [detail, setDetail] = useState<BookDetail | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
 
@@ -108,6 +109,14 @@ export function MiniBar({ enabled }: MiniBarProps) {
     }
   };
 
+  const skip = async (deltaMs: number) => {
+    try {
+      await seek(clampSeek(state.positionMs, deltaMs, duration));
+    } catch {
+      // Same rule as the transport: the service's last state stands.
+    }
+  };
+
   return (
     <div
       className={`mini-bar${readerOpen ? " is-over-reader" : ""}`}
@@ -144,6 +153,24 @@ export function MiniBar({ enabled }: MiniBarProps) {
             </span>
           </span>
         </span>
+      </button>
+      <button
+        type="button"
+        className="mini-bar-skip"
+        data-testid="mini-back30"
+        aria-label="Back 30 seconds"
+        onClick={() => void skip(-30_000)}
+      >
+        <span aria-hidden="true">↺</span>
+      </button>
+      <button
+        type="button"
+        className="mini-bar-skip"
+        data-testid="mini-forward30"
+        aria-label="Forward 30 seconds"
+        onClick={() => void skip(30_000)}
+      >
+        <span aria-hidden="true">↻</span>
       </button>
       <button
         type="button"

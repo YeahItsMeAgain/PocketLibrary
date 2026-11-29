@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -37,8 +38,13 @@ class AudioService : MediaSessionService() {
   companion object {
     private const val ACTION_SKIP_BACK = "app.pocketlibrary.action.SKIP_BACK"
     private const val ACTION_SKIP_FORWARD = "app.pocketlibrary.action.SKIP_FORWARD"
+    private const val ACTION_SET_SPEED = "app.pocketlibrary.action.SET_SPEED"
+    private const val ACTION_SET_SLEEP = "app.pocketlibrary.action.SET_SLEEP"
     private const val SKIP_MS = 30_000L
     private const val TICK_MS = 1_000L
+    private const val MIN_SPEED = 0.5f
+    private const val MAX_SPEED = 3.0f
+    private const val MAX_SLEEP_MINUTES = 720L
 
     /** The most recent report, readable by the plugin without binding again. */
     @Volatile
@@ -48,11 +54,22 @@ class AudioService : MediaSessionService() {
   private var player: ExoPlayer? = null
   private var session: MediaSession? = null
   private var currentBookId: Long? = null
+  private var speed = 1.0f
+  private var sleepTimerMinutes: Long? = null
+  private var sleepDeadlineMs: Long? = null
   private val handler = Handler(Looper.getMainLooper())
   private val ticker = object : Runnable {
     override fun run() {
       publish()
       handler.postDelayed(this, TICK_MS)
+    }
+  }
+  private val sleepExpiry = object : Runnable {
+    override fun run() {
+      sleepTimerMinutes = null
+      sleepDeadlineMs = null
+      player?.pause()
+      publish()
     }
   }
 
@@ -112,6 +129,7 @@ class AudioService : MediaSessionService() {
 
   override fun onDestroy() {
     handler.removeCallbacks(ticker)
+    handler.removeCallbacks(sleepExpiry)
     session?.release()
     session = null
     player?.release()
@@ -143,6 +161,8 @@ class AudioService : MediaSessionService() {
             .buildUpon()
             .add(SessionCommand(ACTION_SKIP_BACK, Bundle.EMPTY))
             .add(SessionCommand(ACTION_SKIP_FORWARD, Bundle.EMPTY))
+            .add(SessionCommand(ACTION_SET_SPEED, Bundle.EMPTY))
+            .add(SessionCommand(ACTION_SET_SLEEP, Bundle.EMPTY))
             .build()
           return Futures.immediateFuture(
             MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
@@ -164,6 +184,14 @@ class AudioService : MediaSessionService() {
             }
             ACTION_SKIP_FORWARD -> {
               seekBy(SKIP_MS)
+              Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            ACTION_SET_SPEED -> {
+              setSpeed(args.getDouble("speed", 1.0))
+              Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            ACTION_SET_SLEEP -> {
+              armSleepTimer(args.getLong("minutes", 0))
               Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             else -> Futures.immediateFuture(
@@ -192,6 +220,34 @@ class AudioService : MediaSessionService() {
     val exo = player ?: return
     val target = (exo.currentPosition + deltaMs).coerceAtLeast(0)
     exo.seekTo(target)
+    publish()
+  }
+
+  /** The service owns the rate, so a new WebView finds the same one. */
+  private fun setSpeed(value: Double) {
+    speed = value.toFloat().coerceIn(MIN_SPEED, MAX_SPEED)
+    player?.setPlaybackSpeed(speed)
+    publish()
+  }
+
+  /**
+   * The service owns the sleep deadline, not the page.
+   *
+   * A Handler on the service keeps counting while the WebView is suspended,
+   * and pauses the player when it expires. `minutes` <= 0 clears the timer.
+   */
+  private fun armSleepTimer(minutes: Long) {
+    handler.removeCallbacks(sleepExpiry)
+    if (minutes <= 0 || minutes > MAX_SLEEP_MINUTES) {
+      sleepTimerMinutes = null
+      sleepDeadlineMs = null
+      publish()
+      return
+    }
+    sleepTimerMinutes = minutes
+    val delayMs = minutes * 60_000L
+    sleepDeadlineMs = SystemClock.elapsedRealtime() + delayMs
+    handler.postDelayed(sleepExpiry, delayMs)
     publish()
   }
 
@@ -230,6 +286,11 @@ class AudioService : MediaSessionService() {
       positionMs = position,
       durationMs = duration,
       error = exo.playerError?.message,
+      speed = exo.playbackParameters.speed.toDouble(),
+      sleepTimerMinutes = sleepTimerMinutes,
+      sleepTimerRemainingMs = sleepDeadlineMs?.let {
+        (it - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+      },
     )
   }
 

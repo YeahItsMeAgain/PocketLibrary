@@ -8,6 +8,14 @@ const LIBRARY_FOLDER_URI: &str = "library_folder_uri";
 const LIBRARY_FOLDER_NAME: &str = "library_folder_name";
 const DOWNLOAD_NAMING: &str = "download_naming";
 const MOTW_ENABLED: &str = "motw_enabled";
+const PLAYBACK_SPEED: &str = "playback_speed";
+const SLEEP_TIMER_MINUTES: &str = "sleep_timer_minutes";
+
+/// The playback speeds the Listen view offers.
+pub const MIN_PLAYBACK_SPEED: f64 = 0.5;
+pub const MAX_PLAYBACK_SPEED: f64 = 3.0;
+/// Longest sleep timer the service accepts.
+pub const MAX_SLEEP_TIMER_MINUTES: i64 = 720;
 
 /// The naming pattern used when the user has not chosen one.
 pub const DEFAULT_DOWNLOAD_NAMING: &str = "{author} - {title} ({year})";
@@ -71,6 +79,50 @@ impl Service {
     pub fn set_motw_enabled(&self, enabled: bool) -> Result<bool> {
         self.put_setting(MOTW_ENABLED, if enabled { "1" } else { "0" })?;
         Ok(enabled)
+    }
+
+    /// The service's last playback speed, normal or the persisted one.
+    ///
+    /// The value lives here rather than in the page so a new service starts at
+    /// the listener's chosen speed.
+    pub fn playback_speed(&self) -> Result<f64> {
+        Ok(self
+            .setting(PLAYBACK_SPEED)?
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|speed| (MIN_PLAYBACK_SPEED..=MAX_PLAYBACK_SPEED).contains(speed))
+            .unwrap_or(1.0))
+    }
+
+    /// Persist a playback speed. Out-of-range values are clamped, not rejected:
+    /// the control only offers the documented steps.
+    pub fn set_playback_speed(&self, speed: f64) -> Result<f64> {
+        let speed = if speed.is_finite() {
+            speed.clamp(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+        } else {
+            1.0
+        };
+        self.put_setting(PLAYBACK_SPEED, &format!("{speed}"))?;
+        Ok(speed)
+    }
+
+    /// The chosen sleep-timer length, when one has been chosen.
+    pub fn sleep_timer_minutes(&self) -> Result<Option<i64>> {
+        Ok(self
+            .setting(SLEEP_TIMER_MINUTES)?
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|minutes| (1..=MAX_SLEEP_TIMER_MINUTES).contains(minutes)))
+    }
+
+    /// Persist the chosen sleep-timer length; `None` turns it off.
+    pub fn set_sleep_timer_minutes(&self, minutes: Option<i64>) -> Result<Option<i64>> {
+        let minutes = minutes.filter(|minutes| (1..=MAX_SLEEP_TIMER_MINUTES).contains(minutes));
+        match minutes {
+            Some(minutes) => self.put_setting(SLEEP_TIMER_MINUTES, &minutes.to_string())?,
+            // An empty value reads back as `None`; the settings table has no
+            // delete helper and a stanza of whitespace is not worth one.
+            None => self.put_setting(SLEEP_TIMER_MINUTES, "")?,
+        }
+        Ok(minutes)
     }
 
     /// What the UI should show for the library folder right now.
