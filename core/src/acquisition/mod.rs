@@ -7,6 +7,7 @@
 
 pub(crate) mod archive;
 mod audio_cover;
+pub mod audiobookbay;
 mod cover;
 mod discovery;
 pub(crate) mod ipaudio;
@@ -142,6 +143,10 @@ impl LibgenProvider {
     /// Production provider: five compiled mirrors, Chrome TLS/browser
     /// impersonation, SLUM as a background hint.
     pub fn new() -> Result<Self> {
+        // The audio fan-out has no injection slot for AudiobookBay in this
+        // ticket's file scope, so the production acquisition client installs
+        // the process-wide provider. `with_mirrors` (the test form) does not.
+        audiobookbay::install_production();
         Self::build(
             BOOTSTRAP_MIRRORS
                 .iter()
