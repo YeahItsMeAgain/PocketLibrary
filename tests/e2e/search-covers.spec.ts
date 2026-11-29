@@ -174,6 +174,48 @@ test("the sheet shows exactly one jacket, named for the book", async ({ page }) 
   await page.screenshot({ path: `${EVIDENCE}/detail-320.png` });
 });
 
+test("the jacket keeps its frame when the full cover replaces the thumbnail", async ({
+  page,
+}) => {
+  // The cached row thumbnail (66×100) stands in while the slow full jacket
+  // (324×500) loads. Both must fill the same frame, or the sheet visibly
+  // jumps when the full image lands.
+  await boot(page, { resultCoverFullDelayMs: 5_000 });
+  await expect(page.getByTestId("search-result-cover").first()).toHaveAttribute(
+    "data-state",
+    "found",
+  );
+  await openFirst(page);
+
+  const preview = page.getByTestId("result-cover-preview");
+  const image = preview.locator("img");
+  await expect(image).toHaveAttribute("width", "66");
+  const thumbnail = await image.boundingBox();
+
+  await expect(image).toHaveAttribute("width", "324", { timeout: 10_000 });
+  const full = await image.boundingBox();
+
+  const frame = await preview
+    .locator(".search-detail-jacket-frame")
+    .boundingBox();
+  expect(thumbnail).not.toBeNull();
+  expect(full).not.toBeNull();
+  expect(frame).not.toBeNull();
+  // The frame paints a 1px border and 4px padding on each side: the jacket
+  // occupies the space left inside in both states.
+  const innerWidth = (frame?.width ?? 0) - 10;
+  const innerHeight = (frame?.height ?? 0) - 10;
+  expect(thumbnail?.width ?? 0).toBeCloseTo(innerWidth, 0);
+  expect(thumbnail?.height ?? 0).toBeCloseTo(innerHeight, 0);
+  expect(full?.width ?? 0).toBeCloseTo(innerWidth, 0);
+  expect(full?.height ?? 0).toBeCloseTo(innerHeight, 0);
+  // Containment keeps the jacket's ratio; the box fills, the art does not
+  // stretch.
+  expect(
+    await image.evaluate((node) => getComputedStyle(node).objectFit),
+  ).toBe("contain");
+});
+
 test("the action stays visible while the sheet scrolls to the diagnostics", async ({
   page,
 }) => {
