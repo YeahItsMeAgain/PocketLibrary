@@ -33,6 +33,7 @@ use crate::error::{Error, Result};
 use super::SearchPage;
 use super::cover::{CoverSize, ResultCover};
 use super::parse::{LibgenResult, MirrorLink, SearchQuery};
+use super::rank_results;
 
 /// The production host. The provider takes a base so tests use a fake server.
 pub const MOTW_BASE: &str = "https://library.memoryoftheworld.org";
@@ -174,6 +175,7 @@ impl MotwProvider {
         });
         page_data.filters_applied = before != page_data.results.len();
         page_data.on_page_before_filters = before;
+        rank_results(&mut page_data.results, query);
         Ok(page_data)
     }
 

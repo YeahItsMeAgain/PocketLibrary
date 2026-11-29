@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use scraper::{Html, Selector};
 use serde::Deserialize;
 use url::Url;
 use wreq::header::{ACCEPT, ACCEPT_ENCODING, RANGE, USER_AGENT};
@@ -24,7 +25,10 @@ use wreq_util::Emulation;
 use crate::error::{Error, Result};
 
 use super::SearchPage;
+use super::audio_cover::{self, AudioCoverCache};
 use super::parse::{AudioPart, LibgenResult, MediaKind, SearchQuery};
+use super::rank_results;
+use super::{CoverSize, ResultCover};
 
 /// Hosts that share the ipaudio catalogue.
 pub const SITES: [&str; 2] = ["https://goldenaudiobooks.com", "https://hdaudiobooks.com"];
@@ -47,6 +51,7 @@ pub struct IpaudioProvider {
     sites: Vec<String>,
     user_agent: String,
     cache: Mutex<HashMap<String, (Instant, SearchPage)>>,
+    covers: AudioCoverCache,
 }
 
 impl IpaudioProvider {
@@ -81,6 +86,7 @@ impl IpaudioProvider {
                 env!("CARGO_PKG_VERSION")
             ),
             cache: Mutex::new(HashMap::new()),
+            covers: AudioCoverCache::default(),
         })
     }
 
@@ -118,6 +124,49 @@ impl IpaudioProvider {
         key.starts_with("ipaudio:")
     }
 
+    /// Resolve one post's jacket. Only an image on a configured host (or the
+    /// ipaudio CDN) is fetched; the WebView supplies this value.
+    pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
+        if !Self::is_result_key(key) {
+            return ResultCover::None;
+        }
+        let Some(url) = cover_url.and_then(|url| self.trusted_cover_url(url)) else {
+            return ResultCover::None;
+        };
+        let source = Url::parse(&url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_owned))
+            .unwrap_or_else(|| PROVIDER_LABEL.to_owned());
+        let cache_key = audio_cover::cache_key(key, size);
+        if let Some(cached) = self.covers.get(&cache_key) {
+            return cached;
+        }
+        let answer = audio_cover::fetch(&self.client, &url, &source).await;
+        self.covers.put(cache_key, &answer);
+        answer
+    }
+
+    fn trusted_cover_url(&self, raw: &str) -> Option<String> {
+        let raw = raw.trim();
+        let raw = match raw.strip_prefix("//") {
+            Some(rest) => format!("https://{rest}"),
+            None => raw.to_owned(),
+        };
+        let url = Url::parse(&raw).ok()?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        let configured = self
+            .sites
+            .iter()
+            .filter_map(|site| Url::parse(site).ok())
+            .any(|site| site.origin() == url.origin());
+        let cdn = url
+            .host_str()
+            .is_some_and(|host| host == "ipaudio.club" || host.ends_with(".ipaudio.club"));
+        (configured || cdn).then(|| url.to_string())
+    }
+
     async fn search_site(
         &self,
         site: &str,
@@ -141,13 +190,15 @@ impl IpaudioProvider {
             if urls.is_empty() {
                 continue;
             }
-            let Some(row) = self.probe_book(site, &host, post, urls).await else {
+            let image = extract_image(&content, site);
+            let Some(row) = self.probe_book(site, &host, post, urls, image).await else {
                 continue;
             };
             if query.matches_filters(&row) {
                 results.push(row);
             }
         }
+        rank_results(&mut results, query);
 
         Ok(SearchPage {
             filters_applied: results.len() != before,
@@ -225,6 +276,7 @@ impl IpaudioProvider {
         host: &str,
         post: &Post,
         urls: Vec<String>,
+        cover_url: Option<String>,
     ) -> Option<LibgenResult> {
         let mut parts = Vec::with_capacity(urls.len());
         let mut total_bytes = 0u64;
@@ -293,7 +345,7 @@ impl IpaudioProvider {
             size_bytes,
             extension: "mp3".to_owned(),
             file_id: None,
-            cover_url: None,
+            cover_url,
             source: host.to_owned(),
             mirrors,
             media,
@@ -398,11 +450,12 @@ impl IpaudioProvider {
 
 fn filtered(page: SearchPage, query: &SearchQuery) -> SearchPage {
     let before = page.results.len();
-    let results: Vec<_> = page
+    let mut results: Vec<_> = page
         .results
         .into_iter()
         .filter(|row| query.matches_filters(row))
         .collect();
+    rank_results(&mut results, query);
     SearchPage {
         filters_applied: results.len() != before,
         results,
@@ -499,6 +552,32 @@ fn extract_parts(html: &str) -> Vec<String> {
 
 fn part_name(url: &str) -> &str {
     url.rsplit('/').find(|part| !part.is_empty()).unwrap_or(url)
+}
+
+/// The first image in a WordPress post body, resolved against the site.
+///
+/// The post's cover is the first `<img>`; a player widget or an icon may come
+/// later. A data URL is not a catalogue image, and a missing image is normal.
+fn extract_image(html: &str, site: &str) -> Option<String> {
+    let document = Html::parse_fragment(html);
+    let selector = Selector::parse("img[src]").expect("static selector");
+    let src = document
+        .select(&selector)
+        .next()?
+        .value()
+        .attr("src")?
+        .trim();
+    if src.is_empty() || src.starts_with("data:") {
+        return None;
+    }
+    if let Some(rest) = src.strip_prefix("//") {
+        return Some(format!("https://{rest}"));
+    }
+    Url::parse(site)
+        .ok()?
+        .join(src)
+        .ok()
+        .map(|url| url.to_string())
 }
 
 fn part_title(url: &str) -> Option<String> {
@@ -696,5 +775,60 @@ mod tests {
     #[test]
     fn a_post_with_no_parts_yields_none() {
         assert!(extract_parts("<p>SEO copy only</p>").is_empty());
+    }
+
+    #[test]
+    fn the_cover_is_the_first_image_resolved_against_the_site() {
+        let html = r#"<figure><img src="/wp-content/uploads/2020/09/cover.jpg"
+          alt="A cover" /></figure><audio src="https://ipaudio.club/x/01.mp3"></audio>"#;
+        assert_eq!(
+            extract_image(html, "https://goldenaudiobooks.com").as_deref(),
+            Some("https://goldenaudiobooks.com/wp-content/uploads/2020/09/cover.jpg")
+        );
+        assert_eq!(
+            extract_image(
+                r#"<img src="//ipaudio.club/c.jpg">"#,
+                "https://goldenaudiobooks.com"
+            )
+            .as_deref(),
+            Some("https://ipaudio.club/c.jpg")
+        );
+        assert_eq!(
+            extract_image("<p>No picture</p>", "https://goldenaudiobooks.com"),
+            None
+        );
+        assert_eq!(
+            extract_image(
+                r#"<img src="data:image/png;base64,AA==">"#,
+                "https://goldenaudiobooks.com"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn only_the_configured_host_and_the_ipaudio_cdn_are_trusted_for_covers() {
+        let provider = IpaudioProvider::with_bases(vec!["https://goldenaudiobooks.com".into()])
+            .expect("provider");
+        assert!(
+            provider
+                .trusted_cover_url("https://goldenaudiobooks.com/wp-content/uploads/c.jpg")
+                .is_some()
+        );
+        assert!(
+            provider
+                .trusted_cover_url("https://ipaudio.club/wp-content/uploads/c.jpg")
+                .is_some()
+        );
+        assert!(
+            provider
+                .trusted_cover_url("https://example.com/c.jpg")
+                .is_none()
+        );
+        assert!(
+            provider
+                .trusted_cover_url("data:image/png;base64,AA==")
+                .is_none()
+        );
     }
 }

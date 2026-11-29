@@ -19,7 +19,10 @@ use wreq_util::Emulation;
 use crate::error::{Error, Result};
 
 use super::SearchPage;
+use super::audio_cover::{self, AudioCoverCache};
 use super::parse::{AudioPart, LibgenResult, MediaKind, SearchQuery};
+use super::rank_results;
+use super::{CoverSize, ResultCover};
 
 /// The production host. Tests point `with_base` at a local fake.
 pub const ARCHIVE_BASE: &str = "https://archive.org";
@@ -36,6 +39,7 @@ pub struct ArchiveProvider {
     client: wreq::Client,
     base: String,
     host: String,
+    covers: AudioCoverCache,
 }
 
 impl ArchiveProvider {
@@ -61,7 +65,12 @@ impl ArchiveProvider {
                 eprintln!("pocketlibrary error (archive_client): {error}");
                 Error::Offline
             })?;
-        Ok(Self { client, base, host })
+        Ok(Self {
+            client,
+            base,
+            host,
+            covers: AudioCoverCache::default(),
+        })
     }
 
     /// The configured host, e.g. `archive.org`.
@@ -109,6 +118,7 @@ impl ArchiveProvider {
             .filter_map(|doc| self.map_doc(doc, query))
             .collect();
         results.retain(|row| query.matches_filters(row));
+        rank_results(&mut results, query);
 
         let total = raw.response.num_found;
         Ok(SearchPage {
@@ -137,6 +147,48 @@ impl ArchiveProvider {
         key.strip_prefix("ia:").filter(|id| !id.is_empty())
     }
 
+    /// The Archive's own item thumbnail, e.g.
+    /// `https://archive.org/services/img/readyplayerone`.
+    fn cover_url(&self, identifier: &str) -> Option<String> {
+        let mut url = Url::parse(&self.base).ok()?;
+        {
+            let mut segments = url.path_segments_mut().ok()?;
+            segments
+                .clear()
+                .push("services")
+                .push("img")
+                .push(identifier);
+        }
+        Some(url.to_string())
+    }
+
+    /// Resolve one Archive row's jacket. Only `/services/img/` on the
+    /// configured host is fetched; the WebView supplies this value.
+    pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
+        if !Self::is_result_key(key) {
+            return ResultCover::None;
+        }
+        let Some(url) = cover_url.and_then(|url| self.trusted_cover_url(url)) else {
+            return ResultCover::None;
+        };
+        let cache_key = audio_cover::cache_key(key, size);
+        if let Some(cached) = self.covers.get(&cache_key) {
+            return cached;
+        }
+        let answer = audio_cover::fetch(&self.client, &url, &self.host).await;
+        self.covers.put(cache_key, &answer);
+        answer
+    }
+
+    fn trusted_cover_url(&self, raw: &str) -> Option<String> {
+        let url = Url::parse(raw).ok()?;
+        let base = Url::parse(&self.base).ok()?;
+        if url.origin() != base.origin() || !url.path().starts_with("/services/img/") {
+            return None;
+        }
+        Some(url.to_string())
+    }
+
     fn map_doc(&self, doc: &RawDoc, query: &SearchQuery) -> Option<LibgenResult> {
         let identifier = doc.identifier.trim();
         let title = doc.title.first().map(String::as_str).unwrap_or("");
@@ -161,7 +213,7 @@ impl ArchiveProvider {
             // only after `/metadata/<id>`, so the row says "audio" for now.
             extension: "audio".to_owned(),
             file_id: None,
-            cover_url: None,
+            cover_url: self.cover_url(identifier),
             source: self.host.clone(),
             mirrors: vec![super::MirrorLink {
                 label: "Internet Archive".to_owned(),
@@ -413,5 +465,26 @@ mod tests {
             Some("art_of_war_librivox")
         );
         assert!(!ArchiveProvider::is_result_key("motw:x:epub"));
+    }
+
+    #[test]
+    fn every_row_carries_the_archive_thumbnail_url() {
+        let provider = ArchiveProvider::with_base("https://archive.org").expect("provider");
+        assert_eq!(
+            provider.cover_url("ready_player_one"),
+            Some("https://archive.org/services/img/ready_player_one".to_owned())
+        );
+        assert!(
+            provider
+                .trusted_cover_url("https://archive.org/details/ready_player_one")
+                .is_none(),
+            "only the thumbnail route is a cover"
+        );
+        assert!(
+            provider
+                .trusted_cover_url("https://example.com/services/img/x")
+                .is_none(),
+            "a foreign host is refused"
+        );
     }
 }

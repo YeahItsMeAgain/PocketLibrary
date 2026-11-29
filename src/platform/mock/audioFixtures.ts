@@ -20,7 +20,8 @@ export const MOCK_AUDIO_RESULTS: LibgenResult[] = [
     sizeBytes: 941_900_000,
     extension: "audio",
     fileId: null,
-    coverUrl: null,
+    coverUrl:
+      "https://archive.org/services/img/ready-player-one-audiobook",
     source: "archive.org",
     mirrors: [
       {
@@ -56,7 +57,8 @@ export const MOCK_AUDIO_RESULTS: LibgenResult[] = [
     sizeBytes: 562_000_000,
     extension: "mp3",
     fileId: null,
-    coverUrl: null,
+    coverUrl:
+      "https://goldenaudiobooks.com/wp-content/uploads/2020/09/51bE6SBNroL._SX318_BO1204203200.jpg",
     source: "goldenaudiobooks.com",
     mirrors: [
       {

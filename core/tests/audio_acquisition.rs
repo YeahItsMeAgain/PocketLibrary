@@ -17,7 +17,7 @@ use common::{FakeDir, minimal_epub, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, DownloadRequest, DownloadSink,
     DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter, MediaKind,
-    NarrationShape, SearchQuery, TorrentProvider, parse_infohash, parse_torrent,
+    NarrationShape, ResultCover, SearchQuery, TorrentProvider, parse_infohash, parse_torrent,
 };
 use tempfile::TempDir;
 
@@ -379,7 +379,53 @@ fn archive_search_maps_the_audio_contract() {
                     .url
                     .ends_with("/metadata/art_of_war_librivox")
             );
+            assert_eq!(
+                row.cover_url.as_deref(),
+                Some(format!("{}/services/img/art_of_war_librivox", stub.base).as_str())
+            );
             assert_eq!(page.results[1].authors, vec!["A", "B"]);
+        },
+    );
+}
+
+#[test]
+fn archive_rows_are_ranked_by_the_title_not_the_provider_order() {
+    with_handler(
+        |request| {
+            if request.path.starts_with("/advancedsearch.php") {
+                Reply::json(
+                    r#"{"response":{"numFound":4,"docs":[
+                      {"identifier":"zzz","title":"An Unrelated Podcast"},
+                      {"identifier":"ready-player-one-ernest-cline","title":"Ready Player One Ernest Cline"},
+                      {"identifier":"ready-player-one","title":"Ready Player One"},
+                      {"identifier":"ready-player-two","title":"Ready Player Two"}
+                    ]}}"#,
+                )
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let provider = ArchiveProvider::with_base(stub.base.clone()).expect("provider");
+            let query = SearchQuery {
+                title: "Ready Player One".into(),
+                media: MediaFilter::Audio,
+                ..SearchQuery::default()
+            };
+            let page = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(provider.search(&query))
+                .expect("search");
+            let titles: Vec<&str> = page.results.iter().map(|row| row.title.as_str()).collect();
+            assert_eq!(
+                titles,
+                vec![
+                    "Ready Player One",
+                    "Ready Player One Ernest Cline",
+                    "Ready Player Two",
+                    "An Unrelated Podcast",
+                ]
+            );
         },
     );
 }
@@ -397,7 +443,7 @@ fn ipaudio_reports_parts_total_bytes_and_implied_bitrate() {
             } else if request.path.starts_with("/wp-json/wp/v2/posts/1947") {
                 let host = host_of(request);
                 Reply::json(format!(
-                    r#"{{"content":{{"rendered":"<audio src=\"http://{host}/parts/01.mp3\"></audio><audio src=\"http://{host}/parts/02.mp3\"></audio>"}}}}"#
+                    r#"{{"content":{{"rendered":"<figure><img src=\"/wp-content/uploads/cover.jpg\"></figure><audio src=\"http://{host}/parts/01.mp3\"></audio><audio src=\"http://{host}/parts/02.mp3\"></audio>"}}}}"#
                 ))
             } else if request.path.starts_with("/parts/01.mp3") {
                 range_or_full(&fixture[0], request, "audio/mpeg")
@@ -423,6 +469,10 @@ fn ipaudio_reports_parts_total_bytes_and_implied_bitrate() {
             assert_eq!(row.media, MediaKind::Set);
             assert_eq!(row.parts.len(), 2);
             assert_eq!(row.parts[0].title.as_deref(), Some("01"));
+            assert_eq!(
+                row.cover_url.as_deref(),
+                Some(format!("{}/wp-content/uploads/cover.jpg", stub.base).as_str())
+            );
             assert!(row.parts[0].bytes.is_some());
             assert_eq!(row.parts[0].bytes, Some(parts[0].len() as u64));
             assert_eq!(
@@ -461,6 +511,123 @@ fn a_post_with_no_player_is_skipped_instead_of_returned_empty() {
                 .block_on(provider.search(&query))
                 .expect("search");
             assert!(page.results.is_empty());
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Covers
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_archive_thumbnail_becomes_a_jacket_and_a_missing_one_is_none() {
+    with_handler(
+        |request| {
+            if request.path.starts_with("/services/img/ready-player-one") {
+                Reply::bytes(
+                    "image/jpeg",
+                    include_bytes!("fixtures/cover-66x100.jpg").to_vec(),
+                )
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let libgen =
+                LibgenProvider::with_mirrors(vec!["http://127.0.0.1:1".into()]).expect("libgen");
+            let archive = ArchiveProvider::with_base(stub.base.clone()).expect("archive");
+            let ipaudio = IpaudioProvider::with_bases(vec![stub.base.clone()]).expect("ipaudio");
+            let api = Api::open_with_audio_sources(&path, libgen, archive, ipaudio).expect("api");
+            let runtime = tokio::runtime::Runtime::new().expect("runtime");
+
+            let url = format!("{}/services/img/ready-player-one", stub.base);
+            let found = runtime
+                .block_on(api.result_cover("ia:ready-player-one", Some(&url), "thumb"))
+                .expect("cover");
+            match found {
+                ResultCover::Found {
+                    width,
+                    height,
+                    source,
+                    data_url,
+                } => {
+                    assert_eq!((width, height), (66, 100));
+                    assert!(data_url.starts_with("data:image/jpeg;base64,"));
+                    assert!(source.starts_with("127.0.0.1:"), "source was {source}");
+                }
+                other => panic!("expected a jacket, got {other:?}"),
+            }
+
+            let absent = format!("{}/services/img/absent", stub.base);
+            assert_eq!(
+                runtime
+                    .block_on(api.result_cover("ia:absent", Some(&absent), "thumb"))
+                    .expect("missing cover"),
+                ResultCover::None
+            );
+            assert_eq!(
+                runtime
+                    .block_on(api.result_cover("ia:ready-player-one", None, "thumb"))
+                    .expect("no url"),
+                ResultCover::None
+            );
+        },
+    );
+}
+
+#[test]
+fn an_ipaudio_post_image_becomes_the_row_jacket() {
+    let part = minimal_mp3("one", 3);
+    let fixture = part.clone();
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/wp-json/wp/v2/search") {
+                Reply::json(
+                    r#"[{"id":1947,"title":"Ready Player One","url":"http://example/1947"}]"#,
+                )
+            } else if request.path.starts_with("/wp-json/wp/v2/posts/1947") {
+                let host = host_of(request);
+                Reply::json(format!(
+                    r#"{{"content":{{"rendered":"<figure><img src=\"/wp-content/uploads/cover.jpg\"></figure><audio src=\"http://{host}/parts/01.mp3\"></audio>"}}}}"#
+                ))
+            } else if request.path.starts_with("/wp-content/uploads/cover.jpg") {
+                Reply::bytes(
+                    "image/jpeg",
+                    include_bytes!("fixtures/cover-320x499.jpg").to_vec(),
+                )
+            } else if request.path.starts_with("/parts/01.mp3") {
+                range_or_full(&fixture, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let libgen =
+                LibgenProvider::with_mirrors(vec!["http://127.0.0.1:1".into()]).expect("libgen");
+            let archive = ArchiveProvider::with_base(stub.base.clone()).expect("archive");
+            let ipaudio = IpaudioProvider::with_bases(vec![stub.base.clone()]).expect("ipaudio");
+            let api = Api::open_with_audio_sources(&path, libgen, archive, ipaudio).expect("api");
+            let runtime = tokio::runtime::Runtime::new().expect("runtime");
+            let query = SearchQuery {
+                title: "Ready Player One".into(),
+                media: MediaFilter::Audio,
+                ..SearchQuery::default()
+            };
+            let page = runtime
+                .block_on(api.search_audio(query))
+                .expect("audio search");
+            let row = page.results.first().expect("one row");
+            assert!(row.cover_url.is_some(), "the post image is kept");
+
+            let cover = runtime
+                .block_on(api.result_cover(&row.md5, row.cover_url.as_deref(), "full"))
+                .expect("cover");
+            match cover {
+                ResultCover::Found { width, height, .. } => assert_eq!((width, height), (320, 499)),
+                other => panic!("expected the post image, got {other:?}"),
+            }
         },
     );
 }

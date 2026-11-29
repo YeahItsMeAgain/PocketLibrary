@@ -72,7 +72,7 @@ import {
   type MockLogEntry,
   type StoredReading,
 } from "./fixtures";
-import { mockAudioPreview } from "./audioFixtures";
+import { mockAudioPreview, MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import { createMockPlayback } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";
 
@@ -949,7 +949,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         md5,
         coverUrl,
         size,
-        config.searchResults ?? MOCK_SEARCH_RESULTS,
+        config.searchResults ?? [...MOCK_SEARCH_RESULTS, ...MOCK_AUDIO_RESULTS],
       ),
     enqueueDownload: async (request) => {
       const completed = downloads.find(

@@ -28,6 +28,7 @@ import {
 } from "./query";
 import { ResultDetail } from "./ResultDetail";
 import { ResultThumbnail } from "./ResultCover";
+import { sortSearchResultsByRelevance } from "./relevance";
 import { useInView } from "./useResultCover";
 import { previewSupport, type PreviewState } from "./preview";
 import { useAudioPreview } from "./useAudioPreview";
@@ -221,7 +222,12 @@ export function SearchView({
       setSelected(null);
       try {
         const next = await platform.searchCatalog(query);
-        setPageData(next);
+        // The catalogues answer in their own order; the desk shows them by
+        // relevance, with the provider order as the tie-break.
+        setPageData({
+          ...next,
+          results: sortSearchResultsByRelevance(next.results, query),
+        });
         setSubmitted(query);
       } catch (rejection) {
         setPageData(null);

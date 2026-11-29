@@ -11,6 +11,8 @@ local HTTP server.
 | `slum-status.json` | `https://open-slum.org/status.json` captured 2026-11-25 (full snapshot, all six groups) |
 | `slum-status-2026-11-28.json` | `https://open-slum.org/status.json` captured 2026-11-28; same shape, `libgen.li` is `DOWN` |
 | `slum-status-changed.json` | Synthetic renamed keys (`monitors`/`nodes`), used to prove discovery falls back without panicking |
+| `cover-66x100.jpg` | Generated with ffmpeg (solid colour), for the audio cover preview tests |
+| `cover-320x499.jpg` | Generated with ffmpeg (solid colour), for the audio cover preview tests |
 
 Page 1 reports **Files 43** and 25 rows; page 2 has 18 rows with no md5 overlap.
 The acceptance EPUB is `a1423442916f2f3def9517a3bf4dee48`

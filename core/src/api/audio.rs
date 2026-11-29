@@ -5,7 +5,7 @@
 //! show the real name and the failure happens up front.
 
 use crate::acquisition::torrent::parse_infohash;
-use crate::acquisition::{SearchPage, SearchQuery, SourceReport, SourceReportState};
+use crate::acquisition::{SearchPage, SearchQuery, SourceReport, SourceReportState, rank_results};
 use crate::error::{ApiError, ApiResult, Error};
 use crate::models::{BookFormat, Download, DownloadRequest};
 
@@ -97,6 +97,7 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
             archive.filters_applied = archive.filters_applied || ipaudio.filters_applied;
             archive.source_mirror =
                 format!("{} and {}", archive.source_mirror, ipaudio.source_mirror);
+            rank_results(&mut archive.results, &query);
             archive.sources = reports;
             Ok(archive)
         }
@@ -117,7 +118,11 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
 }
 
 /// Merge a text page and an audio page for a `Both` search.
-pub(super) fn merge_pages(mut text: SearchPage, audio: SearchPage) -> SearchPage {
+pub(super) fn merge_pages(
+    mut text: SearchPage,
+    audio: SearchPage,
+    query: &SearchQuery,
+) -> SearchPage {
     text.results.extend(audio.results);
     text.total = text.total.saturating_add(audio.total);
     text.total_is_exact = false;
@@ -129,5 +134,6 @@ pub(super) fn merge_pages(mut text: SearchPage, audio: SearchPage) -> SearchPage
     text.filters_applied = text.filters_applied || audio.filters_applied;
     text.source_mirror = format!("{} and {}", text.source_mirror, audio.source_mirror);
     text.sources.extend(audio.sources);
+    rank_results(&mut text.results, query);
     text
 }

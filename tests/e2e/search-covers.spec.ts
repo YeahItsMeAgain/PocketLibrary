@@ -330,3 +330,42 @@ test("the row and the sheet stay inside 360px without sideways scroll", async ({
   await openFirst(page);
   await expectNoHorizontalScroll(page);
 });
+
+test("audiobook rows show the provider image, or the plate when there is none", async ({
+  page,
+}) => {
+  const rows = [
+    result(0),
+    result(1, {
+      md5: "ia:ready-player-one",
+      title: "Ready Player One",
+      extension: "audio",
+      media: "file",
+      coverUrl: "https://archive.org/services/img/ready-player-one",
+      source: "archive.org",
+    }),
+    result(2, {
+      md5: "ipaudio:goldenaudiobooks.com:1947",
+      title: "The Whisper Man",
+      extension: "mp3",
+      media: "set",
+      coverUrl: null,
+      source: "goldenaudiobooks.com",
+    }),
+  ];
+  await boot(page, { searchResults: rows, searchTotal: rows.length });
+  await page.getByTestId("search-advanced-toggle").click();
+  await page.getByTestId("search-media").selectOption("audio");
+  await page.getByTestId("search-submit").click();
+
+  const covers = page.getByTestId("search-result-cover");
+  await expect(covers).toHaveCount(2);
+  // The provider's own image is used when the row has one.
+  await expect(covers.nth(0)).toHaveAttribute("data-state", "found");
+  await expect(covers.nth(0).locator("img")).toHaveCount(1);
+  // A row without one falls back to the same plate a book without a jacket
+  // uses; no broken image is ever shown.
+  await expect(covers.nth(1)).toHaveAttribute("data-state", "none");
+  await expect(covers.nth(1).locator("img")).toHaveCount(0);
+  await expect(covers.nth(1).locator(".cover-plate")).toBeVisible();
+});

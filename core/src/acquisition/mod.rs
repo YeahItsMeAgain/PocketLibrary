@@ -6,6 +6,7 @@
 //! resolves search results.
 
 pub(crate) mod archive;
+mod audio_cover;
 mod cover;
 mod discovery;
 pub(crate) mod ipaudio;
@@ -13,6 +14,7 @@ mod links;
 mod mirror;
 pub(crate) mod motw;
 mod parse;
+pub(crate) mod relevance;
 pub(crate) mod torrent;
 
 use std::collections::HashMap;
@@ -37,6 +39,7 @@ use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
 pub use motw::MotwProvider;
 pub use parse::{AudioPart, LibgenResult, MediaFilter, MediaKind, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
+pub(crate) use relevance::rank_results;
 pub use torrent::TorrentProvider;
 
 /// Libgen always serves 25 rows per page; `res` is ignored.
@@ -223,11 +226,12 @@ impl LibgenProvider {
                     ParseOutcome::Page(parsed) => {
                         self.record_success(&mirror)?;
                         let on_page_before_filters = parsed.results.len();
-                        let results: Vec<_> = parsed
+                        let mut results: Vec<_> = parsed
                             .results
                             .into_iter()
                             .filter(|result| query.matches_filters(result))
                             .collect();
+                        rank_results(&mut results, query);
                         let filters_applied =
                             query.has_client_filters() && results.len() != on_page_before_filters;
                         return Ok(SearchPage {

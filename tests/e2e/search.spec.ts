@@ -465,3 +465,40 @@ test("a download finishing after leaving search refreshes and scrolls the wall",
     .poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 })
     .toBeGreaterThan(0);
 });
+
+test("relevance puts an exact title above prefix and loose rows, books and audio together", async ({
+  page,
+}) => {
+  const rows: LibgenResult[] = [
+    result(1, { md5: "md5:podcast", title: "S&L Podcast - Ready Player One Kick-off" }),
+    result(2, { md5: "md5:two", title: "Ready Player Two" }),
+    result(3, { md5: "md5:prefix", title: "Ready Player One Ernest Cline" }),
+    result(4, { md5: "md5:book-exact", title: "Ready Player One" }),
+    result(5, {
+      md5: "ia:audio-exact",
+      title: "Ready Player One",
+      extension: "audio",
+      media: "file",
+      source: "archive.org",
+    }),
+  ];
+  await boot(page, { searchResults: rows, searchTotal: rows.length });
+
+  await page.getByTestId("search-advanced-toggle").click();
+  await page.getByTestId("search-media").selectOption("both");
+  await page.getByTestId("search-query").fill("ready player one");
+  await page.getByTestId("search-submit").click();
+
+  const titles = await page
+    .locator(".search-result-title")
+    .allTextContents();
+  expect(titles).toEqual([
+    "Ready Player One",
+    "Ready Player One",
+    "Ready Player One Ernest Cline",
+    "S&L Podcast - Ready Player One Kick-off",
+    "Ready Player Two",
+  ]);
+  // The exact audio row keeps its place beside the exact book row.
+  await expect(page.getByTestId("search-result").nth(1)).toContainText("AUDIO");
+});

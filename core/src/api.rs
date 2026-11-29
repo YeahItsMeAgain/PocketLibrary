@@ -12,7 +12,7 @@ mod audio;
 use crate::acquisition::{
     ArchiveProvider, AudioPreview, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
     LibgenResult, MotwProvider, ResultCover, SearchPage, SearchQuery, SourceReport,
-    SourceReportState, SourceStatus, TorrentProvider, torrent::parse_infohash,
+    SourceReportState, SourceStatus, TorrentProvider, rank_results, torrent::parse_infohash,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
@@ -329,9 +329,9 @@ impl Api {
         }
 
         let text = self.search_text_catalog(query.clone()).await;
-        let audio = self.search_audio(query).await;
+        let audio = self.search_audio(query.clone()).await;
         match (text, audio) {
-            (Ok(text), Ok(audio)) => Ok(audio::merge_pages(text, audio)),
+            (Ok(text), Ok(audio)) => Ok(audio::merge_pages(text, audio, &query)),
             (Ok(text), Err(_)) => Ok(text),
             (Err(_), Ok(audio)) => Ok(audio),
             (Err(error), Err(_)) => Err(error),
@@ -445,6 +445,7 @@ impl Api {
         match (libgen_page, motw_page) {
             (Some(mut libgen), Some(motw)) => {
                 libgen.results.extend(motw.results);
+                rank_results(&mut libgen.results, &query);
                 libgen.total = libgen.total.saturating_add(motw.total);
                 libgen.total_is_exact = false;
                 libgen.on_page_before_filters = libgen
@@ -504,8 +505,17 @@ impl Api {
                 .cover(md5, cover_url, CoverSize::parse(size))
                 .await);
         }
-        if ArchiveProvider::is_result_key(md5) || IpaudioProvider::is_result_key(md5) {
-            return Ok(ResultCover::None);
+        if ArchiveProvider::is_result_key(md5) {
+            return Ok(self
+                .archive
+                .cover(md5, cover_url, CoverSize::parse(size))
+                .await);
+        }
+        if IpaudioProvider::is_result_key(md5) {
+            return Ok(self
+                .ipaudio
+                .cover(md5, cover_url, CoverSize::parse(size))
+                .await);
         }
         Ok(self
             .acquisition
