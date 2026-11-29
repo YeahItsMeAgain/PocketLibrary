@@ -7,9 +7,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+mod audio;
+
 use crate::acquisition::{
-    CoverCache, CoverSize, LibgenProvider, MotwProvider, ResultCover, SearchPage, SearchQuery,
-    SourceReport, SourceReportState, SourceStatus,
+    ArchiveProvider, CoverCache, CoverSize, IpaudioProvider, LibgenProvider, MotwProvider,
+    ResultCover, SearchPage, SearchQuery, SourceReport, SourceReportState, SourceStatus,
+    TorrentProvider, torrent::parse_infohash,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
@@ -30,6 +33,9 @@ pub struct Api {
     service: Arc<Service>,
     acquisition: LibgenProvider,
     motw: MotwProvider,
+    archive: ArchiveProvider,
+    ipaudio: IpaudioProvider,
+    torrent: TorrentProvider,
     downloads: DownloadManager,
     enrichment: Arc<EnrichmentService>,
     cover_cache: CoverCache,
@@ -49,6 +55,7 @@ impl Api {
             LibgenProvider::new()?.with_discovery_cache(cache),
             None,
             None,
+            None,
         )
     }
 
@@ -56,7 +63,7 @@ impl Api {
     /// point the five mirrors at a local fake HTTP server.
     pub fn open_with_search(path: impl AsRef<Path>, acquisition: LibgenProvider) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, acquisition, None, None)
+        Self::build(path, acquisition, None, None, None)
     }
 
     /// Open with explicit search and second-catalogue providers. Tests use a
@@ -67,7 +74,18 @@ impl Api {
         motw: MotwProvider,
     ) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, acquisition, None, Some(motw))
+        Self::build(path, acquisition, None, Some(motw), None)
+    }
+
+    /// Open with the two audio catalogues pointed at local fakes.
+    pub fn open_with_audio_sources(
+        path: impl AsRef<Path>,
+        acquisition: LibgenProvider,
+        archive: ArchiveProvider,
+        ipaudio: IpaudioProvider,
+    ) -> Result<Self> {
+        let path = path.as_ref();
+        Self::build(path, acquisition, None, None, Some((archive, ipaudio)))
     }
 
     /// Open with an explicit metadata provider. Tests inject deterministic
@@ -77,7 +95,7 @@ impl Api {
         provider: Arc<dyn MetadataProvider>,
     ) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, LibgenProvider::new()?, Some(provider), None)
+        Self::build(path, LibgenProvider::new()?, Some(provider), None, None)
     }
 
     /// Open with both seams injected.
@@ -87,7 +105,7 @@ impl Api {
         provider: Arc<dyn MetadataProvider>,
     ) -> Result<Self> {
         let path = path.as_ref();
-        Self::build(path, acquisition, Some(provider), None)
+        Self::build(path, acquisition, Some(provider), None, None)
     }
 
     fn build(
@@ -95,6 +113,7 @@ impl Api {
         acquisition: LibgenProvider,
         provider: Option<Arc<dyn MetadataProvider>>,
         motw: Option<MotwProvider>,
+        audio: Option<(ArchiveProvider, IpaudioProvider)>,
     ) -> Result<Self> {
         let service = Arc::new(Service::open(path)?);
         let temp_dir = path
@@ -113,6 +132,10 @@ impl Api {
                 .unwrap_or_else(|| Path::new("."))
                 .join("acquisition-covers"),
         );
+        let (archive, ipaudio) = match audio {
+            Some(pair) => pair,
+            None => (ArchiveProvider::new()?, IpaudioProvider::new()?),
+        };
         Ok(Self {
             service,
             acquisition,
@@ -120,10 +143,19 @@ impl Api {
                 Some(motw) => motw,
                 None => MotwProvider::new()?,
             },
+            archive,
+            ipaudio,
+            torrent: TorrentProvider::new()?,
             downloads,
             enrichment: Arc::new(enrichment),
             cover_cache,
         })
+    }
+
+    /// Replace the torrent metadata client. Tests point it at a local stub.
+    pub fn with_torrent_provider(mut self, torrent: TorrentProvider) -> Self {
+        self.torrent = torrent;
+        self
     }
 
     /// The persisted online-details mode and source description.
@@ -282,7 +314,36 @@ impl Api {
     /// returns MOTW's page. The command only fails when every selected source
     /// fails. When the second catalogue is off this is exactly
     /// [`Self::search_libgen`].
+    ///
+    /// A query whose media filter asks for audio is answered by the Internet
+    /// Archive and the ipaudio network instead of the book catalogues. `Both`
+    /// merges the two kinds, each with its own source reports.
     pub async fn search_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {
+        let wants_audio = query.wants_audio();
+        let wants_books = query.wants_books();
+        if wants_audio && !wants_books {
+            return self.search_audio(query).await;
+        }
+        if !wants_audio {
+            return self.search_text_catalog(query).await;
+        }
+
+        let text = self.search_text_catalog(query.clone()).await;
+        let audio = self.search_audio(query).await;
+        match (text, audio) {
+            (Ok(text), Ok(audio)) => Ok(audio::merge_pages(text, audio)),
+            (Ok(text), Err(_)) => Ok(text),
+            (Err(_), Ok(audio)) => Ok(audio),
+            (Err(error), Err(_)) => Err(error),
+        }
+    }
+
+    /// Search the Internet Archive and the ipaudio network.
+    pub async fn search_audio(&self, query: SearchQuery) -> ApiResult<SearchPage> {
+        audio::search_audio(self, query).await
+    }
+
+    async fn search_text_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {
         if !self.motw_enabled()? {
             return self.search_libgen(query).await;
         }
@@ -428,6 +489,9 @@ impl Api {
                 .cover(md5, cover_url, CoverSize::parse(size))
                 .await);
         }
+        if ArchiveProvider::is_result_key(md5) || IpaudioProvider::is_result_key(md5) {
+            return Ok(ResultCover::None);
+        }
         Ok(self
             .acquisition
             .result_cover(md5, cover_url, CoverSize::parse(size), &self.cover_cache)
@@ -435,8 +499,30 @@ impl Api {
     }
 
     /// Queue a search result for download.
+    ///
+    /// A row whose key is already `torrent:<hash>` is a torrent result: the
+    /// queue is given the public `.torrent` URL if the caller did not supply
+    /// one, so the same command works for a result and for a pasted hash.
     pub fn enqueue_download(&self, request: DownloadRequest) -> ApiResult<Download> {
+        let mut request = request;
+        if let Some(hash) = request.md5.strip_prefix("torrent:") {
+            let hash = parse_infohash(hash).map_err(ApiError::from)?;
+            request.md5 = format!("torrent:{hash}");
+            if request.mirror_urls.is_empty() {
+                request.mirror_urls = vec![self.torrent.cache_url(&hash)];
+            }
+            request.source = "torrent".to_owned();
+        }
         self.downloads.enqueue(request).map_err(ApiError::from)
+    }
+
+    /// Turn an info hash or a magnet link into a queued torrent download.
+    ///
+    /// The `.torrent` is fetched here so the queue row carries the real name and
+    /// the failure happens before a row exists. A magnet is accepted as input;
+    /// this app never generates one.
+    pub async fn enqueue_torrent(&self, link: &str) -> ApiResult<Download> {
+        audio::enqueue_torrent(self, link).await
     }
 
     /// Every download row, newest first.
@@ -500,6 +586,17 @@ impl Api {
     /// The recording attached to a book, when it has one.
     pub fn narration(&self, book_id: i64) -> ApiResult<Option<Narration>> {
         self.service.narration(book_id).map_err(ApiError::from)
+    }
+
+    /// The narration identity and chapter paths the alignment worker needs.
+    /// Paths stay inside the shell.
+    pub fn alignment_source(
+        &self,
+        book_id: i64,
+    ) -> ApiResult<Option<crate::align::AlignmentSource>> {
+        self.service
+            .alignment_source(book_id)
+            .map_err(ApiError::from)
     }
 
     /// Audio-only Books the Flip may offer as a narration for this Book.
@@ -626,6 +723,16 @@ impl Api {
         self.service.reading_state(id).map_err(ApiError::from)
     }
 
+    /// The narration position stored for one Book, when it is an audio one.
+    pub fn audio_position(&self, book_id: i64) -> ApiResult<Option<i64>> {
+        self.service.audio_position(book_id).map_err(ApiError::from)
+    }
+
+    /// The Book and millisecond the listener last left, for a resume.
+    pub fn last_audio_position(&self) -> ApiResult<Option<(i64, i64)>> {
+        self.service.last_audio_position().map_err(ApiError::from)
+    }
+
     /// Set a book's reading status, progress and locator.
     pub fn set_reading_state(
         &self,
@@ -722,6 +829,12 @@ impl Api {
     /// The narration's library-relative path, used only by the player shell.
     pub fn narration_path(&self, book_id: i64) -> ApiResult<Option<String>> {
         self.service.narration_path(book_id).map_err(ApiError::from)
+    }
+
+    /// Every library-relative file of a Book and its narration set, so the
+    /// shell can remove them all after the usual Delete confirmation.
+    pub fn book_files(&self, book_id: i64) -> ApiResult<Vec<String>> {
+        self.service.book_files(book_id).map_err(ApiError::from)
     }
 
     /// Forget a book and compact its shelf. The shell deletes the file first.

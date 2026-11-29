@@ -675,6 +675,7 @@ fn plain_row(md5: &str, format: BookFormat, url: &str) -> LibgenResult {
             label: format!("Memory of the World ({})", format_label(format)),
             url: url.into(),
         }],
+        ..LibgenResult::default()
     }
 }
 

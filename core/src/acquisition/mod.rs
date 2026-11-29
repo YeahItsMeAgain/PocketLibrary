@@ -5,12 +5,15 @@
 //! else. The download queue lives in `crate::download`; this module only
 //! resolves search results.
 
+pub(crate) mod archive;
 mod cover;
 mod discovery;
+pub(crate) mod ipaudio;
 mod links;
 mod mirror;
 pub(crate) mod motw;
 mod parse;
+pub(crate) mod torrent;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,14 +27,17 @@ use wreq_util::Emulation;
 
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
+pub use archive::ArchiveProvider;
 pub use cover::{CoverCache, CoverSize, ResultCover};
-use discovery::{SLUM_STATUS_URL, SourceDiscovery, now_unix, parse_slum};
+pub use discovery::{SLUM_STATUS_URL, SourceDiscovery, now_unix, parse_slum};
 pub use discovery::{SourceDomainView, SourceGroup, SourceState, SourceStatus};
+pub use ipaudio::IpaudioProvider;
 pub use mirror::MirrorHealth;
 use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
 pub use motw::MotwProvider;
-pub use parse::{LibgenResult, MirrorLink, SearchQuery};
+pub use parse::{AudioPart, LibgenResult, MediaFilter, MediaKind, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
+pub use torrent::TorrentProvider;
 
 /// Libgen always serves 25 rows per page; `res` is ignored.
 pub const PAGE_SIZE: u32 = 25;

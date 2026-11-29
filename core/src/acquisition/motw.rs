@@ -659,6 +659,7 @@ fn map_item(item: &RawItem, base: &str, host: &str, unsupported: &mut usize) -> 
                 label: format!("Memory of the World ({})", format.format.to_uppercase()),
                 url: file_url,
             }],
+            ..LibgenResult::default()
         });
     }
     rows

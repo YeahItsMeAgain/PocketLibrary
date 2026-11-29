@@ -26,9 +26,13 @@ use crate::error::{Error, Result};
 use crate::models::{BookFormat, Download, DownloadPhase, DownloadRequest, Landing};
 use crate::service::Service;
 
+mod audio;
 mod filename;
+mod narration;
+mod torrent;
 
 pub use filename::{proposed_filename, unique_filename};
+pub use torrent::{TorrentEngine, TorrentTransfer};
 
 /// How many times the whole mirror list is walked for a transient failure:
 /// the initial pass plus one retry. A second full walk rarely helps a host that
@@ -54,6 +58,13 @@ const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(12);
 /// written, so the bar never starts from a stale zero or stops short.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
+/// Where a part's bytes sit in the whole narration's bar.
+#[derive(Debug, Clone, Copy)]
+struct ProgressCursor {
+    completed: u64,
+    total: Option<u64>,
+}
+
 /// Where validated book bytes can be written. Implemented by the Android SAF
 /// adapter; tests use a fake that can fail or pre-seed collisions.
 pub trait DownloadSink: Send + Sync {
@@ -74,6 +85,7 @@ pub struct DownloadManager {
     cancel: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     processing: AtomicBool,
     write_lock: Mutex<()>,
+    torrent_engine: Option<Arc<dyn TorrentEngine>>,
 }
 
 impl DownloadManager {
@@ -108,7 +120,16 @@ impl DownloadManager {
             cancel: Mutex::new(HashMap::new()),
             processing: AtomicBool::new(false),
             write_lock: Mutex::new(()),
+            torrent_engine: None,
         })
+    }
+
+    /// Give the queue a BitTorrent engine. Production leaves this `None` in the
+    /// first slice; the seam exists so the engine can be added without touching
+    /// the landing path. The engine is always handed upload-disabled options.
+    pub fn with_torrent_engine(mut self, engine: Arc<dyn TorrentEngine>) -> Self {
+        self.torrent_engine = Some(engine);
+        self
     }
 
     /// Queue a result. A completed md5 is answered from download history; an
@@ -241,9 +262,9 @@ impl DownloadManager {
                     "download.failed",
                     &format!("{} ({}): {code}: {error}", download.title, download.id),
                 );
-                let _ = self
-                    .service
-                    .fail_download(download.id, code, &message_for(&error));
+                let _ =
+                    self.service
+                        .fail_download(download.id, code, &narration::message_for(&error));
             }
         }
     }
@@ -254,6 +275,12 @@ impl DownloadManager {
         cancel: &AtomicBool,
         sink: &dyn DownloadSink,
     ) -> Result<()> {
+        if download.md5.starts_with("torrent:") {
+            return self.fetch_torrent_and_land(download, cancel, sink).await;
+        }
+        if audio::is_audio_key(&download.md5) {
+            return self.fetch_audio_and_land(download, cancel, sink).await;
+        }
         self.ensure_temp_dir()?;
         let part = self.part_path(download.id);
 
@@ -508,6 +535,30 @@ impl DownloadManager {
         part: &Path,
         cancel: &AtomicBool,
     ) -> Result<()> {
+        self.fetch_to_path(
+            download,
+            url,
+            part,
+            cancel,
+            ProgressCursor {
+                completed: 0,
+                total: None,
+            },
+        )
+        .await
+    }
+
+    /// Fetch one URL into `part`, resuming from its current length. The cursor
+    /// carries the bytes already complete in a set and the whole narration's
+    /// size, so a set's bar moves across parts.
+    async fn fetch_to_path(
+        &self,
+        download: &Download,
+        url: &str,
+        part: &Path,
+        cancel: &AtomicBool,
+        cursor: ProgressCursor,
+    ) -> Result<()> {
         let mut existing = fs::metadata(part).map(|meta| meta.len()).unwrap_or(0);
         let mut request = self
             .file_client
@@ -573,8 +624,8 @@ impl DownloadManager {
 
         self.service.update_download_progress(
             download.id,
-            existing,
-            Some(total),
+            cursor.completed + existing,
+            cursor.total.or(Some(cursor.completed + total)),
             DownloadPhase::Downloading,
         )?;
         if existing > 0 && existing == total {
@@ -593,6 +644,7 @@ impl DownloadManager {
 
         let mut written = existing;
         let mut last_progress = Instant::now();
+        let narration_total = cursor.total.or(Some(cursor.completed + total));
         let mut stream = response.bytes_stream();
         loop {
             let next = match tokio::time::timeout(STREAM_STALL_TIMEOUT, stream.next()).await {
@@ -600,8 +652,8 @@ impl DownloadManager {
                 Err(_) => {
                     let _ = self.service.update_download_progress(
                         download.id,
-                        written,
-                        Some(total),
+                        cursor.completed + written,
+                        narration_total,
                         DownloadPhase::Downloading,
                     );
                     return Err(Error::DownloadMirrorFailed {
@@ -615,8 +667,8 @@ impl DownloadManager {
             if cancel.load(Ordering::SeqCst) {
                 let _ = self.service.update_download_progress(
                     download.id,
-                    written,
-                    Some(total),
+                    cursor.completed + written,
+                    narration_total,
                     DownloadPhase::Downloading,
                 );
                 return Ok(());
@@ -627,8 +679,8 @@ impl DownloadManager {
                     // Keep the resume point even when the body dies mid-stream.
                     let _ = self.service.update_download_progress(
                         download.id,
-                        written,
-                        Some(total),
+                        cursor.completed + written,
+                        narration_total,
                         DownloadPhase::Downloading,
                     );
                     return Err(Error::DownloadTruncated);
@@ -642,8 +694,8 @@ impl DownloadManager {
             if last_progress.elapsed() >= PROGRESS_INTERVAL || written >= total {
                 self.service.update_download_progress(
                     download.id,
-                    written,
-                    Some(total),
+                    cursor.completed + written,
+                    narration_total,
                     DownloadPhase::Downloading,
                 )?;
                 last_progress = Instant::now();
@@ -655,8 +707,8 @@ impl DownloadManager {
         // The last chunk may have arrived inside the throttle window.
         self.service.update_download_progress(
             download.id,
-            written,
-            Some(total),
+            cursor.completed + written,
+            narration_total,
             DownloadPhase::Downloading,
         )?;
         file.flush().map_err(|error| Error::DownloadDisk {
@@ -703,33 +755,15 @@ async fn sleep_unless_cancelled(cancel: &AtomicBool, delay: Duration) -> bool {
     !cancel.load(Ordering::SeqCst)
 }
 
-fn message_for(error: &Error) -> String {
-    match error {
-        Error::DownloadMirrorFailed { .. } => {
-            "Trying another mirror failed. Try again in a moment.".to_owned()
-        }
-        Error::DownloadExpiredKey => {
-            "The download key expired. Retry to mint a new one.".to_owned()
-        }
-        Error::DownloadTruncated => {
-            "The file arrived incomplete. Retry to resume where it stopped.".to_owned()
-        }
-        Error::DownloadWrongMagic { .. } => {
-            "The mirror sent a file that is not the requested book.".to_owned()
-        }
-        Error::DownloadDisk { .. } => {
-            "The book could not be written to the library folder.".to_owned()
-        }
-        Error::Offline => "The network is unavailable. Your shelf is unaffected.".to_owned(),
-        other => other.to_string(),
-    }
-}
-
 fn validate_magic(format: BookFormat, bytes: &[u8]) -> Result<()> {
     let matches = match format {
         BookFormat::Epub => bytes.starts_with(b"PK\x03\x04"),
         BookFormat::Pdf => bytes.starts_with(b"%PDF-"),
-        BookFormat::Audio => bytes.get(4..8) == Some(b"ftyp".as_slice()),
+        BookFormat::Audio => {
+            bytes.get(4..8) == Some(b"ftyp".as_slice())
+                || bytes.starts_with(b"ID3")
+                || (bytes.len() >= 2 && bytes[0] == 0xff && bytes[1] & 0xe0 == 0xe0)
+        }
     };
     if matches {
         Ok(())
@@ -754,7 +788,8 @@ fn is_get_url(url: &str) -> bool {
 /// link that is never there, then fail the row. The key prefix is what marks
 /// the difference; the URL must still parse before it is trusted.
 fn direct_file_mirror(md5: &str, mirror: &str) -> bool {
-    crate::acquisition::MotwProvider::is_result_key(md5) && Url::parse(mirror).is_ok()
+    (crate::acquisition::MotwProvider::is_result_key(md5) || audio::is_audio_key(md5))
+        && Url::parse(mirror).is_ok()
 }
 
 fn mirror_host(url: &str) -> String {

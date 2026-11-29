@@ -14,7 +14,54 @@ use crate::error::{Error, Result};
 
 pub use super::links::MirrorLink;
 
-/// A single file row from a Libgen search result.
+/// What kind of thing a search row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    /// A reading file (EPUB or PDF).
+    #[default]
+    Book,
+    /// One audio file that is a whole narration.
+    File,
+    /// A narration made of several parts in listening order.
+    Set,
+    /// A BitTorrent download described by an info hash.
+    Torrent,
+}
+
+/// What media a search should return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaFilter {
+    #[default]
+    Books,
+    Audio,
+    Both,
+}
+
+/// One downloadable part of a narration, in listening order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioPart {
+    /// The part's direct file URL.
+    pub url: String,
+    /// Alternate URLs for this same part, tried after `url`.
+    #[serde(default)]
+    pub mirrors: Vec<String>,
+    /// Exact byte length when the source declares it.
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    /// Part duration when the source declares it, or the cover's own length.
+    #[serde(default)]
+    pub duration_ms: Option<i64>,
+    /// Chapter or part name when the source prints one.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// A single file row from a Libgen search result, or one row from an audio
+/// catalogue. Audio rows carry [`MediaKind`], parts and an implied bitrate;
+/// book rows leave those at their defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibgenResult {
@@ -44,6 +91,55 @@ pub struct LibgenResult {
     /// Mirror host that produced this row, e.g. `libgen.li`.
     pub source: String,
     pub mirrors: Vec<MirrorLink>,
+    /// What this row is: a reading file, one audio file, a set, or a torrent.
+    #[serde(default)]
+    pub media: MediaKind,
+    /// Whole-narration duration when the source declares one.
+    #[serde(default)]
+    pub duration_seconds: Option<u64>,
+    /// Implied average bitrate for an audio row, shown before the download.
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
+    /// Parts in listening order. Empty for a single file or a book.
+    #[serde(default)]
+    pub parts: Vec<AudioPart>,
+    /// The torrent's info hash, for a row that downloads by BitTorrent.
+    #[serde(default)]
+    pub infohash: Option<String>,
+    /// Trackers the torrent metadata declares, for the queue and diagnostics.
+    #[serde(default)]
+    pub trackers: Vec<String>,
+    /// Reader name when the source prints one.
+    #[serde(default)]
+    pub narrator: Option<String>,
+}
+
+impl Default for LibgenResult {
+    fn default() -> Self {
+        Self {
+            md5: String::new(),
+            title: String::new(),
+            authors: Vec::new(),
+            publisher: None,
+            year: None,
+            language: None,
+            pages: None,
+            size_text: String::new(),
+            size_bytes: None,
+            extension: String::new(),
+            file_id: None,
+            cover_url: None,
+            source: String::new(),
+            mirrors: Vec::new(),
+            media: MediaKind::Book,
+            duration_seconds: None,
+            bitrate_kbps: None,
+            parts: Vec::new(),
+            infohash: None,
+            trackers: Vec::new(),
+            narrator: None,
+        }
+    }
 }
 
 /// A parsed page of results. `total` is the mirror's unfiltered total.
@@ -97,6 +193,10 @@ pub struct SearchQuery {
     pub isbn: String,
     #[serde(default)]
     pub md5: String,
+    /// Books, audio, or both. Defaults to books so existing callers are
+    /// unchanged; the existing `format` filter still narrows within a kind.
+    #[serde(default)]
+    pub media: MediaFilter,
     #[serde(default = "first_page")]
     pub page: u32,
 }
@@ -118,6 +218,7 @@ impl Default for SearchQuery {
             publisher: String::new(),
             isbn: String::new(),
             md5: String::new(),
+            media: MediaFilter::Books,
             page: first_page(),
         }
     }
@@ -151,17 +252,51 @@ impl SearchQuery {
 
     /// Language/format/year are not server-side filters on LG+.
     pub fn has_client_filters(&self) -> bool {
-        !self.language.trim().is_empty()
+        self.media_filter() != MediaFilter::Books
+            || !self.language.trim().is_empty()
             || !self.format.trim().is_empty()
             || self.year_from.is_some()
             || self.year_to.is_some()
+    }
+
+    /// The media kind to search. `format = "audio"` is accepted as a shorthand
+    /// so the existing format control can narrow a search even before the
+    /// dedicated media control is wired.
+    pub fn media_filter(&self) -> MediaFilter {
+        if self.media != MediaFilter::Books {
+            return self.media;
+        }
+        match self.format.trim().to_ascii_lowercase().as_str() {
+            "audio" => MediaFilter::Audio,
+            "both" | "all" => MediaFilter::Both,
+            _ => MediaFilter::Books,
+        }
+    }
+
+    /// Whether this search wants audio rows.
+    pub fn wants_audio(&self) -> bool {
+        matches!(self.media_filter(), MediaFilter::Audio | MediaFilter::Both)
+    }
+
+    /// Whether this search wants reading-file rows.
+    pub fn wants_books(&self) -> bool {
+        matches!(self.media_filter(), MediaFilter::Books | MediaFilter::Both)
     }
 
     /// Apply the filters Libgen ignores. A result with an unknown year is
     /// dropped when a year range was requested, because it cannot be proven
     /// to belong in the range.
     pub fn matches_filters(&self, result: &LibgenResult) -> bool {
-        if !self.format.trim().is_empty() {
+        let audio_result = result.media != MediaKind::Book;
+        if audio_result && !self.wants_audio() {
+            return false;
+        }
+        if !audio_result && !self.wants_books() {
+            return false;
+        }
+        // The format field is a book-format filter; an audio result has no
+        // EPUB/PDF extension to compare against.
+        if !self.format.trim().is_empty() && !audio_result {
             let wanted = self.format.trim().to_ascii_lowercase();
             if result.extension.to_ascii_lowercase() != wanted {
                 return false;
@@ -471,6 +606,7 @@ pub(crate) fn parse_search_page(body: &str, base: &str, active_mirrors: &[Mirror
             cover_url,
             source: host.clone(),
             mirrors: links,
+            ..LibgenResult::default()
         });
     }
 

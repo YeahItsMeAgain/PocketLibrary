@@ -4,6 +4,10 @@
 //! tested on a headless host.
 
 pub mod acquisition;
+pub mod align;
+pub mod align_cache;
+pub mod align_queue;
+pub mod align_text;
 mod api;
 mod backup;
 mod cover;
@@ -23,9 +27,11 @@ pub mod spine_strip;
 pub mod updates;
 
 pub use acquisition::{
-    CoverCache, CoverSize, LibgenProvider, LibgenResult, MirrorHealth, MirrorLink, MotwProvider,
-    PAGE_SIZE, ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceReport,
-    SourceReportState, SourceState, SourceStatus,
+    ArchiveProvider, AudioPart, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
+    LibgenResult, MediaFilter, MediaKind, MirrorHealth, MirrorLink, MotwProvider, PAGE_SIZE,
+    ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceReport,
+    SourceReportState, SourceState, SourceStatus, TorrentProvider,
+    torrent::{parse_infohash, parse_torrent},
 };
 pub use api::Api;
 pub use backup::{
@@ -56,7 +62,7 @@ pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";

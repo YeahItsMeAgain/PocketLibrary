@@ -127,3 +127,45 @@ pub fn unique_filename(existing: Vec<String>, proposed: &str) -> String {
     }
     proposed.to_owned()
 }
+
+/// Rename a proposed file for the format the source actually served. The naming
+/// pattern supplies the stem; the extension is not guessed.
+pub(crate) fn audio_filename(download: &Download, pattern: &str, extension: &str) -> String {
+    let proposed = proposed_filename(download, pattern);
+    let stem = proposed
+        .rsplit_once('.')
+        .map_or(proposed.as_str(), |(stem, _)| stem);
+    format!("{stem}.{extension}")
+}
+
+/// A collision-free folder name for a set, from the same naming pattern.
+pub(crate) fn audio_folder(existing: Vec<String>, download: &Download, pattern: &str) -> String {
+    let proposed = proposed_filename(download, pattern);
+    let stem = proposed
+        .rsplit_once('.')
+        .map_or(proposed.as_str(), |(stem, _)| stem);
+    let taken: Vec<String> = existing
+        .into_iter()
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
+    if !taken.contains(&stem.to_ascii_lowercase()) {
+        return stem.to_owned();
+    }
+    for number in 2..1000 {
+        let candidate = format!("{stem} ({number})");
+        if !taken.contains(&candidate.to_ascii_lowercase()) {
+            return candidate;
+        }
+    }
+    stem.to_owned()
+}
+
+/// A safe file name for one part, from a source title such as `disc1/01.mp3`.
+pub(crate) fn part_filename(title: Option<&str>, index: usize, extension: &str) -> String {
+    let base = title
+        .map(|title| title.rsplit(['/', '\\']).next().unwrap_or(title))
+        .map(|name| name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+        .filter(|stem| !stem.trim().is_empty());
+    let stem = sanitize(base.unwrap_or(&format!("Part {:02}", index + 1)));
+    format!("{stem}.{extension}")
+}

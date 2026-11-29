@@ -3,6 +3,7 @@
 //! `Service` is the single handle. Each submodule adds an `impl Service`
 //! block for one concern, so the public API stays on one type.
 
+mod align;
 mod catalog;
 mod downloads;
 mod edit;
@@ -27,6 +28,7 @@ use crate::migrations;
 use crate::models::AppInfo;
 use crate::{APP_NAME, SCHEMA_VERSION};
 
+pub(crate) use downloads::LandedAudioFile;
 pub use settings::DEFAULT_DOWNLOAD_NAMING;
 
 /// The fixed eight-colour label palette. Every colour clears 5.56:1 against

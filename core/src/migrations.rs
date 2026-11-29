@@ -432,6 +432,54 @@ const MIGRATE_V10_TO_V11: &str = r#"
 ALTER TABLE narrations ADD COLUMN chapters TEXT NOT NULL DEFAULT '[]';
 "#;
 
+/// M12 lets the download queue carry a narration. `downloads.format` gains
+/// `audio`, so the queue can hold a `.m4b`, an MP3 set or a torrent row without
+/// pretending it is an EPUB. The table is rebuilt for the CHECK, as the books
+/// rebuilds are.
+const MIGRATE_V11_TO_V12: &str = r#"
+ALTER TABLE downloads RENAME TO downloads_old;
+DROP INDEX IF EXISTS idx_downloads_state;
+DROP INDEX IF EXISTS idx_downloads_md5;
+CREATE TABLE downloads (
+    id          INTEGER PRIMARY KEY,
+    md5         TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    authors     TEXT NOT NULL DEFAULT '[]',
+    year        INTEGER,
+    format      TEXT NOT NULL CHECK (format IN ('epub', 'pdf', 'audio')),
+    source      TEXT NOT NULL DEFAULT '',
+    mirror_urls TEXT NOT NULL DEFAULT '[]',
+    state       TEXT NOT NULL DEFAULT 'queued'
+                CHECK (state IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    total_bytes INTEGER,
+    error       TEXT,
+    error_code  TEXT,
+    book_id     INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    filename    TEXT,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    finished_at INTEGER,
+    mirror      TEXT,
+    phase       TEXT CHECK (phase IS NULL OR phase IN (
+                    'queued', 'resolving', 'connecting', 'downloading',
+                    'verifying', 'landing', 'preparing'))
+);
+INSERT INTO downloads (
+    id, md5, title, authors, year, format, source, mirror_urls, state,
+    bytes, total_bytes, error, error_code, book_id, filename,
+    created_at, updated_at, finished_at, mirror, phase
+)
+SELECT
+    id, md5, title, authors, year, format, source, mirror_urls, state,
+    bytes, total_bytes, error, error_code, book_id, filename,
+    created_at, updated_at, finished_at, mirror, phase
+FROM downloads_old;
+DROP TABLE downloads_old;
+CREATE INDEX idx_downloads_state ON downloads (state, created_at);
+CREATE INDEX idx_downloads_md5 ON downloads (md5);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -509,6 +557,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 11 {
         tx.execute_batch(MIGRATE_V10_TO_V11)?;
+    }
+    if version < 12 {
+        tx.execute_batch(MIGRATE_V11_TO_V12)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

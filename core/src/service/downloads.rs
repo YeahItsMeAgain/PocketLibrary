@@ -4,10 +4,14 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::pairing::{normalise, normalise_authors};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, shelf_capacity, unix_timestamp};
 use crate::error::{Error, Result};
-use crate::models::{BookFormat, CoverSource, Download, DownloadPhase, DownloadRequest, Landing};
+use crate::models::{
+    BookFormat, CoverSource, Download, DownloadPhase, DownloadRequest, Landing, NarrationShape,
+    StoredNarrationChapter,
+};
 use crate::source::ScannedBook;
 use crate::{cover, identity, metadata};
 
@@ -337,6 +341,282 @@ impl Service {
             shelf_ordinal,
         })
     }
+
+    /// Land a narration that the download queue wrote through its sink.
+    ///
+    /// The scan's pairing rule is applied here too: a single text Book with the
+    /// same normalised title and identical authors takes the narration instead
+    /// of a second Book appearing on the shelf. Everything else becomes one
+    /// audio Book with one narration and its parts in listening order.
+    pub(crate) fn land_audio_download(
+        &self,
+        download: &Download,
+        folder: Option<&str>,
+        files: &[LandedAudioFile],
+    ) -> Result<Landing> {
+        let title = download.title.as_str();
+        let authors = download.authors.as_slice();
+        let Some(first) = files.first() else {
+            return Err(Error::DownloadInvalidBook);
+        };
+        let is_set = files.len() > 1;
+        let content_hash = if is_set {
+            identity::set_content_hash(
+                &files
+                    .iter()
+                    .map(|file| (file.content_hash.clone(), file.bytes))
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            first.content_hash.clone()
+        };
+        let quick_key = if is_set {
+            identity::set_quick_key(
+                &files
+                    .iter()
+                    .map(|file| (file.quick_key.clone(), file.bytes))
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            first.quick_key.clone()
+        };
+
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT book_id FROM narrations WHERE content_hash = ?1
+                 UNION SELECT id FROM books WHERE content_hash = ?1
+                 LIMIT 1",
+                [&content_hash],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(book_id) = existing {
+            return Ok(Landing::Duplicate { book_id });
+        }
+
+        let shape = narration_shape(files, folder.is_some());
+        let duration_ms = if is_set {
+            files
+                .iter()
+                .map(|file| file.duration_ms.unwrap_or(0))
+                .fold(0i64, i64::saturating_add)
+        } else {
+            first.duration_ms.unwrap_or(0)
+        };
+        let narration_path = folder
+            .map(str::to_owned)
+            .unwrap_or_else(|| first.path.clone());
+        let chapters = chapters_for(files, &shape);
+
+        // Pair with a text Book only when exactly one carries the same title and
+        // author list. Anything else stays a separate audio Book.
+        let wanted_title = normalise(title);
+        let wanted_authors = normalise_authors(authors);
+        let target = if wanted_title.is_empty() {
+            None
+        } else {
+            let mut statement = tx.prepare(
+                "SELECT b.id, b.title, b.authors FROM books b
+                 WHERE b.format = 'epub'
+                   AND NOT EXISTS (SELECT 1 FROM narrations n WHERE n.book_id = b.id)",
+            )?;
+            let rows = statement
+                .query_map([], |row| {
+                    let authors_json: String = row.get(2)?;
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        serde_json::from_str::<Vec<String>>(&authors_json).unwrap_or_default(),
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let matching: Vec<i64> = rows
+                .into_iter()
+                .filter(|(_, existing_title, existing_authors)| {
+                    normalise(existing_title) == wanted_title
+                        && normalise_authors(existing_authors) == wanted_authors
+                })
+                .map(|(id, _, _)| id)
+                .collect();
+            if matching.len() == 1 {
+                Some(matching[0])
+            } else {
+                None
+            }
+        };
+
+        if let Some(book_id) = target {
+            insert_narration(
+                &tx,
+                book_id,
+                &narration_path,
+                &content_hash,
+                &quick_key,
+                shape,
+                duration_ms,
+                &chapters,
+            )?;
+            let (shelf_id, slot_index): (Option<i64>, Option<i64>) = tx.query_row(
+                "SELECT shelf_id, slot_index FROM books WHERE id = ?1",
+                [book_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let shelf_ordinal: i64 = shelf_id
+                .map(|shelf_id| {
+                    tx.query_row(
+                        "SELECT ordinal FROM shelves WHERE id = ?1",
+                        [shelf_id],
+                        |row| row.get(0),
+                    )
+                })
+                .transpose()?
+                .unwrap_or(0);
+            let _ = slot_index;
+            tx.commit()?;
+            return Ok(Landing::Added {
+                book_id,
+                shelf_id: shelf_id.unwrap_or(0),
+                shelf_ordinal,
+            });
+        }
+
+        let mut shelves = load_shelf_slots(&tx)?;
+        let capacity = shelf_capacity(&tx)?;
+        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, capacity)?;
+        let parsed = metadata::ParsedMetadata {
+            title: Some(title.to_owned())
+                .filter(|title| !title.trim().is_empty())
+                .or_else(|| first.title.clone()),
+            authors: authors.to_vec(),
+            duration_ms: Some(duration_ms),
+            ..metadata::ParsedMetadata::default()
+        };
+        let cover = cover::ensure(&self.cover_dir, &content_hash, None, CoverSource::Generated);
+        let scanned = ScannedBook {
+            name: narration_path.clone(),
+            path: narration_path.clone(),
+            handle: String::new(),
+            format: BookFormat::Audio,
+        };
+        insert_book(
+            &tx,
+            NewBook {
+                scanned: &scanned,
+                content_hash: &content_hash,
+                quick_key: &quick_key,
+                metadata: &parsed,
+                cover: cover.as_ref(),
+                shelf_id,
+                slot_index,
+                added_at: unix_timestamp(),
+            },
+        )?;
+        let book_id = tx.last_insert_rowid();
+        insert_narration(
+            &tx,
+            book_id,
+            &narration_path,
+            &content_hash,
+            &quick_key,
+            shape,
+            duration_ms,
+            &chapters,
+        )?;
+        tx.commit()?;
+        Ok(Landing::Added {
+            book_id,
+            shelf_id,
+            shelf_ordinal,
+        })
+    }
+}
+
+/// One audio file the download queue wrote and measured.
+pub(crate) struct LandedAudioFile {
+    /// The name the sink wrote, relative to the library root.
+    pub name: String,
+    /// The narration path: the file itself, or the folder for a set.
+    pub path: String,
+    pub content_hash: String,
+    pub quick_key: String,
+    pub bytes: u64,
+    pub duration_ms: Option<i64>,
+    pub title: Option<String>,
+}
+
+fn narration_shape(files: &[LandedAudioFile], has_folder: bool) -> NarrationShape {
+    if has_folder || files.len() > 1 {
+        return NarrationShape::Mp3Set;
+    }
+    match files[0]
+        .name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("m4a") => NarrationShape::M4a,
+        Some("mp3") => NarrationShape::Mp3Set,
+        _ => NarrationShape::M4b,
+    }
+}
+
+fn chapters_for(files: &[LandedAudioFile], shape: &NarrationShape) -> String {
+    if matches!(shape, NarrationShape::M4b | NarrationShape::M4a) {
+        return "[]".to_owned();
+    }
+    let mut started = 0i64;
+    let chapters: Vec<StoredNarrationChapter> = files
+        .iter()
+        .map(|file| {
+            let duration_ms = file.duration_ms.unwrap_or(0);
+            let chapter = StoredNarrationChapter {
+                title: file
+                    .title
+                    .clone()
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or_else(|| file.name.clone()),
+                path: file.path.clone(),
+                start_ms: started,
+                duration_ms,
+            };
+            started = started.saturating_add(duration_ms);
+            chapter
+        })
+        .collect();
+    serde_json::to_string(&chapters).unwrap_or_else(|_| "[]".to_owned())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_narration(
+    conn: &Connection,
+    book_id: i64,
+    path: &str,
+    content_hash: &str,
+    quick_key: &str,
+    shape: NarrationShape,
+    duration_ms: i64,
+    chapters: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO narrations (
+             book_id, path, content_hash, shape, duration_ms, chapters,
+             source, added_at, quick_key
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'acquisition', ?7, ?8)",
+        params![
+            book_id,
+            path,
+            content_hash,
+            shape.as_str(),
+            duration_ms,
+            chapters,
+            unix_timestamp(),
+            quick_key,
+        ],
+    )?;
+    Ok(())
 }
 
 fn find_book_by_hash(service: &Service, hash: &str) -> Result<Option<i64>> {

@@ -105,6 +105,27 @@ pub enum Error {
     #[error("the download mirror failed: {message}")]
     DownloadMirrorFailed { message: String },
 
+    #[error("the audiobook source did not answer: {message}")]
+    AudioSourceUnavailable { message: String },
+
+    #[error("part {part} of the narration could not be fetched: {message}")]
+    AudioPartUnavailable { part: usize, message: String },
+
+    #[error("that is not a BitTorrent info hash or magnet link: {message}")]
+    TorrentInvalidHash { message: String },
+
+    #[error("the torrent metadata could not be read: {message}")]
+    TorrentFormatChanged { message: String },
+
+    #[error("the .torrent could not be fetched: {message}")]
+    TorrentUnavailable { message: String },
+
+    #[error("this build has no BitTorrent engine: {message}")]
+    TorrentEngineUnavailable { message: String },
+
+    #[error("a torrent download never uploads")]
+    TorrentUploadDisabled,
+
     #[error("the download key expired")]
     DownloadExpiredKey,
 
@@ -189,6 +210,13 @@ impl Error {
             Self::MotwUnavailable { .. } => "motw_unavailable",
             Self::MotwFormatChanged { .. } => "motw_format_changed",
             Self::DownloadMirrorFailed { .. } => "mirror_failed",
+            Self::AudioSourceUnavailable { .. } => "audio_source_unavailable",
+            Self::AudioPartUnavailable { .. } => "audio_part_unavailable",
+            Self::TorrentInvalidHash { .. } => "torrent_invalid_hash",
+            Self::TorrentFormatChanged { .. } => "torrent_format_changed",
+            Self::TorrentUnavailable { .. } => "torrent_unavailable",
+            Self::TorrentEngineUnavailable { .. } => "torrent_engine_unavailable",
+            Self::TorrentUploadDisabled => "torrent_upload_disabled",
             Self::DownloadExpiredKey => "expired_key",
             Self::DownloadTruncated => "truncated_file",
             Self::DownloadWrongMagic { .. } => "wrong_magic",
@@ -272,6 +300,25 @@ impl Error {
             Self::DownloadMirrorFailed { .. } => {
                 "The download mirror refused or timed out. Try again."
             }
+            Self::AudioSourceUnavailable { .. } => {
+                "The audiobook catalogue did not answer. Try again in a moment."
+            }
+            Self::AudioPartUnavailable { .. } => {
+                "A part of this narration could not be fetched. Retry; the parts already here are kept."
+            }
+            Self::TorrentInvalidHash { .. } => {
+                "Paste a 40-character BitTorrent info hash or a magnet link."
+            }
+            Self::TorrentFormatChanged { .. } => {
+                "That .torrent file could not be read. The hash may be incomplete."
+            }
+            Self::TorrentUnavailable { .. } => {
+                "The .torrent for that hash could not be fetched. Try again in a moment."
+            }
+            Self::TorrentEngineUnavailable { .. } => {
+                "This build cannot finish a torrent download yet. The .torrent was fetched and the download is staged; the BitTorrent engine is not included."
+            }
+            Self::TorrentUploadDisabled => "Torrent downloads never upload or seed.",
             Self::DownloadExpiredKey => "The download key expired. Try again to mint a fresh one.",
             Self::DownloadTruncated => {
                 "The file arrived incomplete. Retry to resume where it stopped."
