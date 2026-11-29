@@ -91,6 +91,13 @@ export function createTauriPlatform(call: Invoke): Platform {
     listDownloads: () => call<Download[]>("list_downloads"),
     cancelDownload: (id) => call<void>("cancel_download", { id }),
     retryDownload: (id) => call<Download>("retry_download", { id }),
+    downloadServiceStart: (downloadId, title, totalBytes) =>
+      call<void>("start_download", { downloadId, title, totalBytes }),
+    downloadServiceProgress: (bytes, totalBytes) =>
+      call<void>("update_progress", { bytes, totalBytes }),
+    downloadServiceFinish: (message) =>
+      call<void>("finish_download", { message }),
+    downloadServiceStop: () => call<void>("stop_download"),
     listBooks: () => call<Book[]>("list_books"),
     listShelves: () => call<Shelf[]>("list_shelves"),
     getBookDetail: (id) => call<BookDetail>("get_book_detail", { id }),

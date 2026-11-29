@@ -783,6 +783,26 @@ export interface Platform {
   listDownloads(): Promise<Download[]>;
   cancelDownload(id: number): Promise<void>;
   retryDownload(id: number): Promise<Download>;
+  /**
+   * Hand a running torrent row to Android's `dataSync` foreground service so
+   * the transfer survives the screen going off (ADR 0010). The service draws
+   * only a notification and holds a wake lock; the queue owns the bytes.
+   * A no-op in the browser and on desktop.
+   */
+  downloadServiceStart(
+    downloadId: number,
+    title: string,
+    totalBytes: number | null,
+  ): Promise<void>;
+  /** Advance that notification's bar; the page is the only byte source. */
+  downloadServiceProgress(
+    bytes: number,
+    totalBytes: number | null,
+  ): Promise<void>;
+  /** Replace the bar with one short completion line. */
+  downloadServiceFinish(message: string): Promise<void>;
+  /** Remove the notification and release the wake lock. */
+  downloadServiceStop(): Promise<void>;
   listBooks(): Promise<Book[]>;
   listShelves(): Promise<Shelf[]>;
   getBookDetail(id: number): Promise<BookDetail>;

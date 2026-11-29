@@ -1006,6 +1006,12 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       return { ...row };
     },
     listDownloads: async () => downloads.map((download) => ({ ...download })),
+    // A browser has no foreground service and needs none: the mock's timers
+    // keep the row moving while the tab is open, so these are honest no-ops.
+    downloadServiceStart: async () => {},
+    downloadServiceProgress: async () => {},
+    downloadServiceFinish: async () => {},
+    downloadServiceStop: async () => {},
     cancelDownload: async (id) => {
       const timer = downloadTimers.get(id);
       if (timer !== undefined) {
