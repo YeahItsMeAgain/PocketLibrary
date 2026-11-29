@@ -261,10 +261,11 @@ export function SearchView({
           <span>❧</span>
         </div>
         <p className="search-intro">
-          Ask the five LG+ mirrors at once. Searches cover titles and authors
-          and return books only; comics, magazines and standards are excluded.
-          Formats, language and years are filtered here, because Libgen ignores
-          those fields.
+          Ask the five LG+ mirrors at once. A title or author is matched at Open
+          Library first, so the desk asks for that book's editions instead of
+          every file that repeats the word. Comics, magazines and standards are
+          excluded; formats, language and years are filtered here, because
+          Libgen ignores those fields.
         </p>
 
         <form className="search-form" onSubmit={submit}>

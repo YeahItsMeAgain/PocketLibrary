@@ -13,6 +13,15 @@ const PAGE_ONE: &str = include_str!("fixtures/libgen-rock-paper-scissors.html");
 const PAGE_TWO: &str = include_str!("fixtures/libgen-rock-paper-scissors-p2.html");
 const SLUM_CHANGED: &str = include_str!("fixtures/slum-status-changed.json");
 
+/// A trimmed Open Library answer: the sequel outranks the novel in a naive
+/// first-doc read, so the exact-title guard is exercised too.
+const OPEN_LIBRARY_DUNE: &str = r#"{
+  "docs": [
+    {"key": "/works/OL893461W", "title": "Dune Messiah", "author_name": ["Frank Herbert"], "first_publish_year": 1969, "isbn": ["9780593099323"]},
+    {"key": "/works/OL893414W", "title": "Dune", "author_name": ["Frank Herbert"], "first_publish_year": 1965, "isbn": ["978-0-441-17271-9", "9780593099322"]}
+  ]
+}"#;
+
 #[derive(Clone)]
 enum Reply {
     Html(String),
@@ -719,4 +728,134 @@ fn live_cover_preview_returns_the_flatiron_jacket() {
         }
         other => panic!("expected the live thumbnail, got {other:?}"),
     }
+}
+
+#[test]
+fn a_title_is_indexed_to_the_works_isbns_before_the_mirror_is_asked() {
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let index = FakeServer::start(vec![Reply::Html(OPEN_LIBRARY_DUNE.to_owned())]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            query: "Dune".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert_eq!(page.results.len(), 18, "the mirror page is still filtered");
+
+    let index_requests = index.requests();
+    assert_eq!(index_requests.len(), 1);
+    let request = index_requests[0].to_ascii_lowercase();
+    assert!(request.starts_with("get /search.json?"), "{request}");
+    assert!(request.contains("q=dune"), "{request}");
+    assert!(request.contains("fields=key%2ctitle"), "{request}");
+
+    let mirror_requests = libgen.requests();
+    assert_eq!(mirror_requests.len(), 1);
+    let request = mirror_requests[0].to_ascii_lowercase();
+    assert!(request.contains("columns%5b%5d=i"), "{request}");
+    assert!(
+        request.contains("req=9780441172719%7c9780593099322"),
+        "the exact work's ISBNs, not the whole text search: {request}"
+    );
+}
+
+#[test]
+fn advanced_title_and_author_use_the_index_fields() {
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let index = FakeServer::start(vec![Reply::Html(
+        r#"{"docs":[{"title":"Rock Paper Scissors","isbn":["9781250260813"]}]}"#.to_owned(),
+    )]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    runtime
+        .block_on(provider.search(&rock_paper_scissors()))
+        .expect("search");
+
+    let requests = index.requests();
+    let line = requests[0]
+        .lines()
+        .next()
+        .expect("request line")
+        .to_ascii_lowercase();
+    assert!(line.contains("title=rock+paper+scissors"), "{line}");
+    assert!(line.contains("author=alice+feeney"), "{line}");
+    assert!(
+        !line.contains("q="),
+        "field search, not the basic box: {line}"
+    );
+}
+
+#[test]
+fn an_empty_index_falls_back_to_the_mirror_text_search() {
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let index = FakeServer::start(vec![Reply::Html(r#"{"docs":[]}"#.to_owned())]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            query: "Dune".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert_eq!(page.results.len(), 18);
+    assert_eq!(index.requests().len(), 1);
+    let request = libgen.requests()[0].to_ascii_lowercase();
+    assert!(request.contains("req=dune"), "{request}");
+    assert!(
+        request.contains("columns%5b%5d=t"),
+        "the original text search, not an empty ISBN query: {request}"
+    );
+}
+
+#[test]
+fn an_offline_index_falls_back_to_the_mirror_text_search() {
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let index = FakeServer::start(vec![Reply::Status(503)]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            query: "Dune".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert_eq!(page.results.len(), 18);
+    assert_eq!(index.requests().len(), 1);
+    let request = libgen.requests()[0].to_ascii_lowercase();
+    assert!(request.contains("req=dune"), "{request}");
+}
+
+#[test]
+fn an_explicit_isbn_skips_the_index() {
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let index = FakeServer::start(vec![Reply::Html(OPEN_LIBRARY_DUNE.to_owned())]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            isbn: "978-0-441-17271-9".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert_eq!(page.results.len(), 18);
+    assert!(index.requests().is_empty(), "an ISBN is already precise");
+    let request = libgen.requests()[0].to_ascii_lowercase();
+    assert!(request.contains("columns%5b%5d=i"), "{request}");
+    assert!(request.contains("req=9780441172719"), "{request}");
 }

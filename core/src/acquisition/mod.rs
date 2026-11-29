@@ -10,6 +10,7 @@ mod discovery;
 mod links;
 mod mirror;
 pub(crate) mod motw;
+mod open_library;
 mod parse;
 
 use std::collections::HashMap;
@@ -30,8 +31,9 @@ pub use discovery::{SourceDomainView, SourceGroup, SourceState, SourceStatus};
 pub use mirror::MirrorHealth;
 use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
 pub use motw::MotwProvider;
+use open_library::OpenLibraryIndex;
 pub use parse::{LibgenResult, MirrorLink, SearchQuery};
-use parse::{ParseOutcome, parse_search_page, search_url};
+use parse::{ParseOutcome, parse_search_page, rank_results, search_url};
 
 /// Libgen always serves 25 rows per page; `res` is ignored.
 pub const PAGE_SIZE: u32 = 25;
@@ -95,6 +97,10 @@ pub struct LibgenProvider {
     client: wreq::Client,
     /// The compiled fallback list. Discovery only ever adds to this.
     bootstrap: Vec<Mirror>,
+    /// The relevance index that turns a title into a work's ISBNs. `None` in
+    /// tests that speak only to a fake mirror, so nothing reaches the public
+    /// internet.
+    index: Option<OpenLibraryIndex>,
     registry: Mutex<HealthRegistry>,
     discovery: Arc<Mutex<SourceDiscovery>>,
     discovery_refreshing: Arc<AtomicBool>,
@@ -111,13 +117,15 @@ impl LibgenProvider {
     /// Production provider: five compiled mirrors, Chrome TLS/browser
     /// impersonation, SLUM as a background hint.
     pub fn new() -> Result<Self> {
-        Self::build(
+        let mut provider = Self::build(
             BOOTSTRAP_MIRRORS
                 .iter()
                 .map(|base| Mirror::new(*base))
                 .collect(),
             true,
-        )
+        )?;
+        provider.index = Some(OpenLibraryIndex::new()?);
+        Ok(provider)
     }
 
     /// Test/development provider with explicit mirror bases and no SLUM.
@@ -142,6 +150,7 @@ impl LibgenProvider {
         Ok(Self {
             client,
             bootstrap: mirrors,
+            index: None,
             registry: Mutex::new(HealthRegistry::new()),
             discovery: Arc::new(Mutex::new(SourceDiscovery::default())),
             discovery_refreshing: Arc::new(AtomicBool::new(false)),
@@ -168,11 +177,68 @@ impl LibgenProvider {
         self
     }
 
-    /// Search one page across the mirrors in health order.
+    /// Point the relevance index at another base. Used by tests; a provider
+    /// built with `with_mirrors` has no index until this is called.
+    pub fn with_open_library_base(mut self, base: impl Into<String>) -> Result<Self> {
+        self.index = Some(OpenLibraryIndex::with_base(base)?);
+        Ok(self)
+    }
+
+    /// Search one page. A title or author is resolved through Open Library
+    /// first, so the page carries that work's editions rather than every file
+    /// that repeats the words. Any index failure falls back to the mirror's
+    /// own text search.
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchPage> {
         query.validate()?;
         self.maybe_refresh_slum();
+        let mut page = self.search_indexed_or_text(query).await?;
+        rank_results(&mut page.results, query);
+        Ok(page)
+    }
 
+    async fn search_indexed_or_text(&self, query: &SearchQuery) -> Result<SearchPage> {
+        if let Some(isbns) = self.index_isbns(query).await {
+            let indexed = SearchQuery {
+                isbn: isbns.join("|"),
+                page: query.page,
+                language: query.language.clone(),
+                format: query.format.clone(),
+                year_from: query.year_from,
+                year_to: query.year_to,
+                ..SearchQuery::default()
+            };
+            match self.search_mirrors(&indexed).await {
+                Ok(page) if page.total > 0 || !page.results.is_empty() => return Ok(page),
+                // Open Library knows the work but this batch has no files for
+                // it (or the batch was rejected): the text search is still a
+                // useful answer.
+                Ok(_) | Err(_) => {}
+            }
+        }
+        self.search_mirrors(query).await
+    }
+
+    /// The ISBNs of the work the user named, if the index is enabled and the
+    /// query is a text search rather than an md5/ISBN/publisher lookup.
+    async fn index_isbns(&self, query: &SearchQuery) -> Option<Vec<String>> {
+        let index = self.index.as_ref()?;
+        if !query.md5.trim().is_empty()
+            || !query.isbn.trim().is_empty()
+            || !query.publisher.trim().is_empty()
+        {
+            return None;
+        }
+        if query.title.trim().is_empty() && query.query.trim().is_empty() {
+            return None;
+        }
+        let isbns = index
+            .isbns(query.title.trim(), query.author.trim(), query.query.trim())
+            .await;
+        (!isbns.is_empty()).then_some(isbns)
+    }
+
+    /// Search one page across the mirrors in health order.
+    async fn search_mirrors(&self, query: &SearchQuery) -> Result<SearchPage> {
         let candidates = self.candidate_mirrors();
         let ordered = {
             let registry = self.registry.lock().map_err(|_| Error::LockPoisoned)?;

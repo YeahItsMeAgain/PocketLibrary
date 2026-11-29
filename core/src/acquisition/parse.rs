@@ -187,7 +187,7 @@ impl SearchQuery {
     }
 }
 
-fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
+pub(crate) fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
     let Some(actual) = actual else {
         return false;
     };
@@ -210,6 +210,91 @@ fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
     }
 }
 
+/// Put the rows that answer the user's words first.
+///
+/// LG+ has no relevance order. The index bridge narrows the candidate set to
+/// one work, but translations of that work and ISBN collisions can still lead
+/// the page. This score is deliberately small and deterministic: title
+/// coverage outranks author coverage, an exact or prefix title match wins, and
+/// the requested language and EPUB break the remaining ties.
+pub(crate) fn rank_results(results: &mut [LibgenResult], query: &SearchQuery) {
+    let title_text = if !query.title.trim().is_empty() {
+        query.title.as_str()
+    } else {
+        query.query.as_str()
+    };
+    let title_terms = words(title_text);
+    let author_terms = words(&query.author);
+    let language = query.language.trim();
+    if title_terms.is_empty() && author_terms.is_empty() && language.is_empty() {
+        return;
+    }
+    results.sort_by_key(|result| {
+        std::cmp::Reverse(score(result, &title_terms, &author_terms, language))
+    });
+}
+
+fn score(
+    result: &LibgenResult,
+    title_terms: &[String],
+    author_terms: &[String],
+    language: &str,
+) -> u32 {
+    let title = words(&result.title).join(" ");
+    let authors = words(&result.authors.join(" ")).join(" ");
+    let wanted = title_terms.join(" ");
+    let mut score = 0;
+    if !wanted.is_empty() {
+        if title == wanted {
+            score += 1_000;
+        } else if title.starts_with(&wanted) {
+            score += 500;
+        }
+        if title_terms.iter().all(|term| title.contains(term.as_str())) {
+            score += 200;
+        }
+        score += 40
+            * title_terms
+                .iter()
+                .filter(|term| title.contains(term.as_str()))
+                .count() as u32;
+    }
+    score += 30
+        * author_terms
+            .iter()
+            .filter(|term| authors.contains(term.as_str()))
+            .count() as u32;
+    if !language.is_empty() && language_matches(language, result.language.as_deref()) {
+        // A tiebreaker, never stronger than a title term: a translation of the
+        // right book still beats an unrelated book in the right language.
+        score += 100;
+    }
+    if result.extension.eq_ignore_ascii_case("epub") {
+        score += 10;
+    }
+    if result.year.is_some() {
+        score += 2;
+    }
+    score
+}
+
+/// Case-fold and split on punctuation, so `Dune:` and `dune` compare equal.
+fn words(value: &str) -> Vec<String> {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_alphanumeric() {
+                character.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Build `GET /index.php` for one page of results.
 ///
 /// `publisher` and `ISBN` are folded in where LG+ supports them. `columns[]`
@@ -229,7 +314,7 @@ pub fn search_url(base: &str, query: &SearchQuery) -> String {
     let mut params: Vec<(String, String)> = Vec::new();
 
     let md5 = query.md5.trim().to_ascii_lowercase();
-    let isbn = normalize_isbn(&query.isbn);
+    let isbn = isbn_batch(&query.isbn);
     if !md5.is_empty() {
         params.push(("req".into(), format!("md5:{md5}")));
         params.push(("gmode".into(), "1".into()));
@@ -293,12 +378,24 @@ pub fn search_url(base: &str, query: &SearchQuery) -> String {
 /// ISBNs are printed with hyphens on the book and pasted with them, but LG+
 /// only matches the bare digits (plus a trailing `X`). Keep alphanumerics and
 /// drop spaces, hyphens and the various dash characters.
-fn normalize_isbn(value: &str) -> String {
+pub(crate) fn normalize_isbn(value: &str) -> String {
     value
         .chars()
         .filter(|ch| ch.is_ascii_alphanumeric())
         .map(|ch| ch.to_ascii_uppercase())
         .collect()
+}
+
+/// LG+ treats `|` as OR inside `columns[]=i`, so one request can ask for every
+/// edition ISBN Open Library returned. A single ISBN keeps its old shape; the
+/// separators are the only change.
+pub(crate) fn isbn_batch(value: &str) -> String {
+    value
+        .split('|')
+        .map(normalize_isbn)
+        .filter(|isbn| !isbn.is_empty())
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// RFC 3986 form encoding; spaces become `+` like the Libgen search form.
@@ -712,5 +809,109 @@ mod tests {
         // No badge and no cover cell = no cover URL, not a parse failure.
         assert_eq!(page.results[2].cover_url, None);
         assert_eq!(page.results[2].title, "A Row With No Badge");
+    }
+
+    #[test]
+    fn an_isbn_batch_survives_normalisation_as_an_or_query() {
+        let query = SearchQuery {
+            isbn: "978-0-441-17271-9 | 2266320548 | 9780441172719".into(),
+            ..SearchQuery::default()
+        };
+        let url = search_url("https://libgen.li", &query);
+        assert!(
+            url.contains("req=9780441172719%7C2266320548%7C9780441172719"),
+            "{url}"
+        );
+        assert!(url.contains("columns%5B%5D=i"), "{url}");
+    }
+
+    #[test]
+    fn a_single_isbn_is_unchanged() {
+        let query = SearchQuery {
+            isbn: "978-0-00-837100-5".into(),
+            ..SearchQuery::default()
+        };
+        assert!(search_url("https://libgen.li", &query).contains("req=9780008371005&"));
+    }
+
+    fn ranked(index: u32, title: &str, authors: &[&str], language: &str) -> LibgenResult {
+        LibgenResult {
+            md5: format!("md5-{index}"),
+            title: title.to_owned(),
+            authors: authors.iter().map(|author| (*author).to_owned()).collect(),
+            publisher: None,
+            year: Some(2021),
+            language: Some(language.to_owned()),
+            pages: Some(300),
+            size_text: "1 MB".to_owned(),
+            size_bytes: Some(1_000_000),
+            extension: "epub".to_owned(),
+            file_id: None,
+            cover_url: None,
+            source: "libgen.li".to_owned(),
+            mirrors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn relevance_puts_the_named_book_before_translations_and_collisions() {
+        let mut results = vec![
+            ranked(
+                0,
+                "Will Shetterly - Tangled Lands",
+                &["Will Shetterly"],
+                "English",
+            ),
+            ranked(1, "Le cycle de Dune 1", &["Frank Herbert"], "French"),
+            ranked(
+                2,
+                "Phra Ajaan Dune Atulo - Gifts He Left Behind",
+                &["Atulo"],
+                "English",
+            ),
+            ranked(3, "Dune 1 - Dune", &["Frank Herbert"], "English"),
+        ];
+        let query = SearchQuery {
+            query: "Dune".into(),
+            language: "English".into(),
+            ..SearchQuery::default()
+        };
+        rank_results(&mut results, &query);
+        assert_eq!(results[0].title, "Dune 1 - Dune");
+        assert_eq!(
+            results[1].title, "Phra Ajaan Dune Atulo - Gifts He Left Behind",
+            "the requested language breaks the title tie"
+        );
+        assert_eq!(results[2].title, "Le cycle de Dune 1");
+        assert_eq!(
+            results.last().expect("last").title,
+            "Will Shetterly - Tangled Lands"
+        );
+    }
+
+    #[test]
+    fn rank_without_terms_is_stable() {
+        let mut results = vec![
+            ranked(0, "First", &[], "English"),
+            ranked(1, "Second", &[], "English"),
+        ];
+        rank_results(&mut results, &SearchQuery::default());
+        assert_eq!(results[0].title, "First");
+        assert_eq!(results[1].title, "Second");
+    }
+
+    #[test]
+    fn author_terms_lift_the_matching_author() {
+        let mut results = vec![
+            ranked(0, "Dune", &["Someone Else"], "English"),
+            ranked(1, "Dune", &["Frank Herbert"], "English"),
+        ];
+        let query = SearchQuery {
+            title: "Dune".into(),
+            author: "Frank Herbert".into(),
+            ..SearchQuery::default()
+        };
+        rank_results(&mut results, &query);
+        assert_eq!(results[0].authors, vec!["Frank Herbert"]);
     }
 }

@@ -67,6 +67,31 @@ Each file row carries:
 Rows whose extension is not EPUB or PDF are counted in `unsupported_rows` and
 dropped; this is a normal result, not an error.
 
+### Relevance
+
+LG+ has no relevance order. `req=Dune` returns every row that contains the word
+in the database's own sequence, so the first page opens on French and Italian
+translations and on unrelated books such as *Phra Ajaan Dune Atulo*. No
+`order=` value changes that: `order=title`, `order=year` and `order=f_id` only
+choose a column, and the SQL `order` field has no relevance mode.
+
+The app therefore resolves a text search in two steps:
+
+1. `https://openlibrary.org/search.json?title=<title>&author=<author>` (or
+   `q=<text>` for the basic box) returns the ranked work and its edition
+   `isbn` list. The exact folded title wins over a higher-ranked sequel or
+   adaptation.
+2. One LG+ request carries up to 50 of those ISBNs as OR terms:
+   `index.php?req=<isbn1>|<isbn2>|…&columns[]=i`. LG+ answers with the files of
+   those editions, and the rows are then ranked and filtered client-side as
+   usual.
+
+Probes on 2026-11-29 found the `|` form works: 50 ISBNs answered in about a
+second, 64 still answered, 70 timed out and 100 returned zero, so 50 is the
+cap. If Open Library is unreachable or the batch has no files, the desk falls
+back to `req=<text>&columns[]=t&columns[]=a`. ISBN, md5 and publisher searches
+skip the index because they are already precise.
+
 ## Record
 
 There is no JSON record API in the app's path. A row is addressed by its **md5**.
