@@ -1,6 +1,7 @@
 # PocketLibrary — Audiobooks: a narration alongside the book
 
-Status: ready-for-agent — design settled 2026-11-29 by interview; no open
+Status: implemented on feat/audiobooks; blocked on the user's local manual
+testing before any PR. No merge to master without their sign-off. — design settled 2026-11-29 by interview; no open
 questions that block a first ticket
 Tracker: local `.scratch/audiobooks/` — tickets in
 [`issues/`](issues/), ownership in [`ownership.md`](ownership.md)

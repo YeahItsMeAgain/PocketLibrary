@@ -60,3 +60,11 @@ Playwright tests that flake under CPU load and pass in isolation
 `CHECK_LOG_DIR` is set. If Playwright fails one or two unrelated specs, re-run
 them alone before believing it: this host was running a model benchmark in
 parallel and timing-sensitive specs flaked.
+
+## Release gate: manual testing first
+
+Do not open a PR, and do not merge `feat/audiobooks` into `master`, until the
+user has tested the build locally, extensively, and said it is ready. The branch
+and the worktree are the only place this work lands until then; `check.sh` green
+is necessary, not sufficient. The device pass in `docs/device-checklist.md` is
+the user's to run, on their phone.
