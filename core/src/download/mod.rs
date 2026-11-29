@@ -21,6 +21,7 @@ use url::Url;
 use wreq::header::{ACCEPT_ENCODING, CONTENT_RANGE, LOCATION, RANGE};
 use wreq_util::Emulation;
 
+use crate::acquisition::{AudioPreview, LibgenResult};
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::models::{BookFormat, Download, DownloadPhase, DownloadRequest, Landing};
@@ -29,6 +30,7 @@ use crate::service::Service;
 mod audio;
 mod filename;
 mod narration;
+mod preview;
 mod torrent;
 
 pub use filename::{proposed_filename, unique_filename};
@@ -89,6 +91,14 @@ pub struct DownloadManager {
 }
 
 impl DownloadManager {
+    /// Fetch the opening seconds of an audio row over a bounded range.
+    ///
+    /// This bypasses the queue on purpose: a preview is not a download, is not
+    /// written to disk, and can never be landed as a book.
+    pub async fn preview_audio(&self, result: &LibgenResult, seconds: u32) -> Result<AudioPreview> {
+        preview::fetch(&self.file_client, result, seconds).await
+    }
+
     pub(crate) fn new(service: Arc<Service>, temp_dir: PathBuf) -> Result<Self> {
         let page_client = wreq::Client::builder()
             .emulation(Emulation::Chrome136)

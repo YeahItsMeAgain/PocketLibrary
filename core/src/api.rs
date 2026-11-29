@@ -10,9 +10,9 @@ use std::sync::Arc;
 mod audio;
 
 use crate::acquisition::{
-    ArchiveProvider, CoverCache, CoverSize, IpaudioProvider, LibgenProvider, MotwProvider,
-    ResultCover, SearchPage, SearchQuery, SourceReport, SourceReportState, SourceStatus,
-    TorrentProvider, torrent::parse_infohash,
+    ArchiveProvider, AudioPreview, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
+    LibgenResult, MotwProvider, ResultCover, SearchPage, SearchQuery, SourceReport,
+    SourceReportState, SourceStatus, TorrentProvider, torrent::parse_infohash,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
 use crate::download::{DownloadManager, DownloadSink};
@@ -341,6 +341,21 @@ impl Api {
     /// Search the Internet Archive and the ipaudio network.
     pub async fn search_audio(&self, query: SearchQuery) -> ApiResult<SearchPage> {
         audio::search_audio(self, query).await
+    }
+
+    /// The opening seconds of one audio row, fetched over a bounded range.
+    ///
+    /// This never enqueues a download and never writes to the library. A row
+    /// with no playable part (a torrent, an unknown source) says so instead.
+    pub async fn audio_preview(
+        &self,
+        result: LibgenResult,
+        seconds: u32,
+    ) -> ApiResult<AudioPreview> {
+        self.downloads
+            .preview_audio(&result, seconds)
+            .await
+            .map_err(ApiError::from)
     }
 
     async fn search_text_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {

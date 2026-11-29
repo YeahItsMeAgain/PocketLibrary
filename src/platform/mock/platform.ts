@@ -72,6 +72,7 @@ import {
   type MockLogEntry,
   type StoredReading,
 } from "./fixtures";
+import { mockAudioPreview } from "./audioFixtures";
 import { createMockPlayback } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";
 
@@ -934,6 +935,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
     searchCatalog: async (query) => mockSearch(config, query, motwEnabled),
+    audioPreview: async (result, seconds) =>
+      mockAudioPreview(result, seconds ?? 45),
     motwEnabled: async () => motwEnabled,
     setMotwEnabled: async (enabled) => {
       motwEnabled = enabled;

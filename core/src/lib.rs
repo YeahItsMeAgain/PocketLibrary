@@ -28,9 +28,9 @@ pub mod spine_strip;
 pub mod updates;
 
 pub use acquisition::{
-    ArchiveProvider, AudioPart, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
-    LibgenResult, MediaFilter, MediaKind, MirrorHealth, MirrorLink, MotwProvider, PAGE_SIZE,
-    ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceReport,
+    ArchiveProvider, AudioPart, AudioPreview, CoverCache, CoverSize, IpaudioProvider,
+    LibgenProvider, LibgenResult, MediaFilter, MediaKind, MirrorHealth, MirrorLink, MotwProvider,
+    PAGE_SIZE, ResultCover, SearchPage, SearchQuery, SourceDomainView, SourceGroup, SourceReport,
     SourceReportState, SourceState, SourceStatus, TorrentProvider,
     torrent::{parse_infohash, parse_torrent},
 };

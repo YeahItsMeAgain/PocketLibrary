@@ -77,6 +77,20 @@ export interface LibgenResult {
   narrator?: string | null;
 }
 
+/**
+ * The opening seconds of one audio row, fetched as a bounded byte range.
+ * `ready` carries the bytes as a data URL; it is never stored as a book.
+ */
+export type AudioPreview =
+  | {
+      state: "ready";
+      dataUrl: string;
+      mimeType: string;
+      /** Playback window the bytes were cut for, in seconds. */
+      seconds: number;
+    }
+  | { state: "unavailable"; reason: string };
+
 /** Mirrors `pocketlibrary_core::ResultCover`. */
 export type ResultCover =
   | {

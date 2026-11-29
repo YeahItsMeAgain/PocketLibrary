@@ -265,6 +265,47 @@ async fn ipaudio_plan(client: &wreq::Client, download: &Download) -> Result<Narr
     })
 }
 
+/// The first playable part for a preview, without planning the whole set.
+///
+/// Archive items resolve their first track from `/metadata/<id>`; ipaudio rows
+/// already carry direct part URLs. Nothing is written and nothing is enqueued.
+pub(super) async fn first_part(
+    client: &wreq::Client,
+    md5: &str,
+    mirror_urls: &[String],
+) -> Result<PlannedPart> {
+    if let Some(identifier) = md5.strip_prefix("ia:") {
+        let metadata_url = mirror_urls
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("https://archive.org/metadata/{identifier}"));
+        let plan = archive_plan(client, &metadata_url, identifier).await?;
+        return plan
+            .parts
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::AudioSourceUnavailable {
+                message: "the archive item has no playable file".to_owned(),
+            });
+    }
+    if md5.starts_with("ipaudio:") {
+        let url = mirror_urls
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::AudioSourceUnavailable {
+                message: "the ipaudio result carried no part URLs".to_owned(),
+            })?;
+        return Ok(PlannedPart {
+            url: url.clone(),
+            mirrors: mirror_urls[1..].to_vec(),
+            bytes: None,
+            duration_ms: None,
+            title: None,
+        });
+    }
+    Err(Error::DownloadInvalidBook)
+}
+
 /// A `Range: bytes=0-0` request returns `206` with the exact total in
 /// `Content-Range`; the host's `Content-Length` is the fallback.
 pub async fn probe_part(client: &wreq::Client, url: &str) -> (Option<u64>, Option<i64>) {

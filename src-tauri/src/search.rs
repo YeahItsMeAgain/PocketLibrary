@@ -5,7 +5,9 @@
 //! They live here rather than in `lib.rs` so the entry point stays setup and
 //! registration, which is its documented follow-up.
 
-use pocketlibrary_core::{Api, ApiError, ResultCover, SearchPage, SearchQuery};
+use pocketlibrary_core::{
+    Api, ApiError, AudioPreview, LibgenResult, ResultCover, SearchPage, SearchQuery,
+};
 
 /// Search Libgen from the front desk. Network work runs on the async runtime;
 /// the provider keeps mirror health in memory between calls.
@@ -25,6 +27,17 @@ pub async fn search_catalog(
     query: SearchQuery,
 ) -> Result<SearchPage, ApiError> {
     api.search_catalog(query).await
+}
+
+/// The opening seconds of one audio row, over a bounded range. No download is
+/// queued and no bytes are cached as a book.
+#[tauri::command]
+pub async fn audio_preview(
+    api: tauri::State<'_, Api>,
+    result: LibgenResult,
+    seconds: u32,
+) -> Result<AudioPreview, ApiError> {
+    api.audio_preview(result, seconds).await
 }
 
 /// The persisted second-catalogue switch (off by default).

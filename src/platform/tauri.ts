@@ -26,6 +26,7 @@ import type {
   AlignmentArtifact,
   Annotation,
   AppInfo,
+  AudioPreview,
   BackupExport,
   BackupImport,
   BackupSelection,
@@ -77,6 +78,8 @@ export function createTauriPlatform(call: Invoke): Platform {
     appInfo: () => call<AppInfo>("app_info"),
     searchLibgen: (query) => call<SearchPage>("search_libgen", { query }),
     searchCatalog: (query) => call<SearchPage>("search_catalog", { query }),
+    audioPreview: (result, seconds) =>
+      call<AudioPreview>("audio_preview", { result, seconds }),
     motwEnabled: () => call<boolean>("motw_enabled"),
     setMotwEnabled: (enabled) => call<boolean>("set_motw_enabled", { enabled }),
     sourceStatus: () => call<SourceStatus>("source_status"),

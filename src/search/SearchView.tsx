@@ -29,13 +29,19 @@ import {
 import { ResultDetail } from "./ResultDetail";
 import { ResultThumbnail } from "./ResultCover";
 import { useInView } from "./useResultCover";
+import { previewSupport, type PreviewState } from "./preview";
+import { useAudioPreview } from "./useAudioPreview";
 
 function SearchResultRow({
   result,
   onOpen,
+  preview,
+  onTogglePreview,
 }: {
   result: LibgenResult;
   onOpen: () => void;
+  preview: PreviewState | null;
+  onTogglePreview: () => void;
 }) {
   const author = result.authors.join("; ") || "Author unknown";
   const audio = isAudioResult(result);
@@ -44,9 +50,16 @@ function SearchResultRow({
     audio && (result.parts?.length ?? 0) > 1
       ? `${result.parts?.length} parts`
       : "";
+  const support = previewSupport(result);
   const { ref, inView } = useInView<HTMLSpanElement>();
+  const previewLabel =
+    preview?.status === "playing"
+      ? "Stop preview"
+      : preview?.status === "loading"
+        ? "Loading preview…"
+        : "Play 45s preview";
   return (
-    <li>
+    <li className="search-result-row">
       <button
         type="button"
         className="search-result"
@@ -67,6 +80,42 @@ function SearchResultRow({
           </span>
         </span>
       </button>
+      {audio ? (
+        support.available ? (
+          <button
+            type="button"
+            className="search-preview"
+            data-testid="preview-toggle"
+            data-state={preview?.status ?? "idle"}
+            aria-pressed={preview?.status === "playing"}
+            onClick={onTogglePreview}
+            disabled={preview?.status === "loading"}
+          >
+            <span aria-hidden="true">
+              {preview?.status === "playing" ? "■" : "▶"}
+            </span>{" "}
+            {previewLabel}
+          </button>
+        ) : (
+          <span
+            className="search-preview-none"
+            data-testid="preview-none"
+            title={support.reason}
+          >
+            No preview — {support.reason}
+          </span>
+        )
+      ) : null}
+      {preview &&
+      (preview.status === "failed" || preview.status === "unavailable") ? (
+        <span
+          className="search-preview-note"
+          role="status"
+          data-testid="preview-note"
+        >
+          {preview.reason}
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -90,6 +139,7 @@ export function SearchView({
   const [selected, setSelected] = useState<LibgenResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const preview = useAudioPreview();
 
   const update = <K extends keyof SearchForm>(
     field: K,
@@ -205,11 +255,14 @@ export function SearchView({
   useEffect(() => {
     if (!selected) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelected(null);
+      if (event.key === "Escape") {
+        preview.stop();
+        setSelected(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected]);
+  }, [selected, preview]);
 
   const canSearch = hasSearchTerm(form) && !busy;
   const total = pageData?.total ?? 0;
@@ -541,6 +594,10 @@ export function SearchView({
                   key={result.md5}
                   result={result}
                   onOpen={() => setSelected(result)}
+                  preview={
+                    preview.state?.key === result.md5 ? preview.state : null
+                  }
+                  onTogglePreview={() => preview.toggle(result)}
                 />
               ))}
             </ul>
@@ -566,7 +623,10 @@ export function SearchView({
         <ResultDetail
           result={selected}
           download={downloadFor(selected)}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            preview.stop();
+            setSelected(null);
+          }}
           onDownload={() => void enqueue(selected)}
           onCancel={() => {
             const download = downloadFor(selected);

@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use common::{FakeDir, minimal_epub, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
-    Api, ArchiveProvider, BookFormat, DownloadRequest, DownloadSink, DownloadState,
-    IpaudioProvider, LibgenProvider, MediaFilter, MediaKind, NarrationShape, SearchQuery,
-    TorrentProvider, parse_infohash, parse_torrent,
+    Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, DownloadRequest, DownloadSink,
+    DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter, MediaKind,
+    NarrationShape, SearchQuery, TorrentProvider, parse_infohash, parse_torrent,
 };
 use tempfile::TempDir;
 
@@ -1376,4 +1376,101 @@ fn path_and_bitrate_helpers_are_not_dead() {
     let stub = start(|_| Reply::status(200, "OK"));
     assert!(stub.base.starts_with("http://127.0.0.1:"));
     assert!(stub.requests.lock().expect("requests").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Audio preview: a bounded range, never a whole file, never a book
+// ---------------------------------------------------------------------------
+
+#[test]
+fn audio_preview_asks_for_a_bounded_prefix_of_the_first_part() {
+    // Larger than the 45 s / 128 kbps window, so the range cannot be the whole
+    // file even though the stub would happily serve it.
+    let fixture = vec![7u8; 900_000];
+    let body = fixture.clone();
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/parts/01.mp3") {
+                range_or_full(&body, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let dir = TempDir::new().expect("temp");
+            let api = Api::open_with_audio_sources(
+                dir.path().join("library.db"),
+                LibgenProvider::new().expect("libgen"),
+                ArchiveProvider::with_base(stub.base.clone()).expect("archive"),
+                IpaudioProvider::with_bases(vec![stub.base.clone()]).expect("ipaudio"),
+            )
+            .expect("api");
+            let row = LibgenResult {
+                md5: "ipaudio:preview".into(),
+                title: "Preview".into(),
+                extension: "mp3".into(),
+                source: "goldenaudiobooks.com".into(),
+                media: MediaKind::File,
+                bitrate_kbps: Some(128),
+                parts: vec![AudioPart {
+                    url: format!("{}/parts/01.mp3", stub.base),
+                    mirrors: Vec::new(),
+                    bytes: None,
+                    duration_ms: None,
+                    title: Some("01".into()),
+                }],
+                ..LibgenResult::default()
+            };
+            let preview = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(api.audio_preview(row, 45))
+                .expect("preview");
+            let AudioPreview::Ready {
+                data_url,
+                mime_type,
+                seconds,
+            } = preview
+            else {
+                panic!("expected a ready preview");
+            };
+            assert_eq!(mime_type, "audio/mpeg");
+            assert_eq!(seconds, 45);
+            assert!(data_url.starts_with("data:audio/mpeg;base64,"));
+
+            let requests = stub.requests.lock().expect("requests");
+            let (start, end) = requests
+                .iter()
+                .find(|request| request.path.starts_with("/parts/01.mp3"))
+                .and_then(Request::range)
+                .expect("a ranged preview request");
+            assert_eq!(start, 0);
+            let end = end.expect("a bounded end");
+            // 128 kbps for 45 s is 720,000 bytes, so the last byte is 719,999.
+            assert_eq!(end, 719_999);
+            assert!(
+                fixture.len() as u64 > end + 1,
+                "the request must stop before the whole file"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_torrent_row_has_no_preview_to_fetch() {
+    let dir = TempDir::new().expect("temp");
+    let api = Api::open(dir.path().join("library.db")).expect("api");
+    let row = LibgenResult {
+        md5: "torrent:abc".into(),
+        media: MediaKind::Torrent,
+        infohash: Some("0123456789abcdef0123456789abcdef01234567".into()),
+        ..LibgenResult::default()
+    };
+    let preview = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(api.audio_preview(row, 45))
+        .expect("preview");
+    let AudioPreview::Unavailable { reason } = preview else {
+        panic!("a torrent must not produce bytes");
+    };
+    assert!(reason.contains("Torrent"), "got: {reason}");
 }

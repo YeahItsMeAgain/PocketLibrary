@@ -4,7 +4,7 @@
  * Kept out of `fixtures.ts` so the shared fixture module stays inside its
  * size budget; `fixtures.ts` imports these for `mockSearch`.
  */
-import type { LibgenResult } from "../types";
+import type { AudioPreview, LibgenResult } from "../types";
 
 /** One Internet Archive item and one ipaudio post with ordered parts. */
 export const MOCK_AUDIO_RESULTS: LibgenResult[] = [
@@ -92,3 +92,83 @@ export const MOCK_AUDIO_RESULTS: LibgenResult[] = [
     narrator: "Christopher Eccleston",
   },
 ];
+
+/** The preview window the mock hands back, clamped like the core does. */
+export const MOCK_PREVIEW_SECONDS = 45;
+
+let mockPreviewTone: string | null = null;
+
+/** A short, deterministic WAV so browser tests need no audio network. */
+function previewToneDataUrl(): string {
+  if (mockPreviewTone) return mockPreviewTone;
+  const rate = 8_000;
+  const samples = Math.round(rate * 1.5);
+  const buffer = new ArrayBuffer(44 + samples);
+  const view = new DataView(buffer);
+  const ascii = (offset: number, text: string) => {
+    for (let index = 0; index < text.length; index += 1) {
+      view.setUint8(offset + index, text.charCodeAt(index));
+    }
+  };
+  ascii(0, "RIFF");
+  view.setUint32(4, 36 + samples, true);
+  ascii(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  ascii(36, "data");
+  view.setUint32(40, samples, true);
+  for (let index = 0; index < samples; index += 1) {
+    const value = Math.sin((2 * Math.PI * 440 * index) / rate);
+    view.setUint8(44 + index, 128 + Math.round(value * 32));
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  mockPreviewTone = `data:audio/wav;base64,${btoa(binary)}`;
+  return mockPreviewTone;
+}
+
+/** Answer a preview the way a source would: a ranged clip or an honest no. */
+export function mockAudioPreview(
+  result: LibgenResult,
+  seconds: number,
+): AudioPreview {
+  const window = Math.min(60, Math.max(30, Math.round(seconds)));
+  const torrent =
+    Boolean(result.infohash) ||
+    result.media === "torrent" ||
+    result.md5.startsWith("torrent:");
+  if (torrent) {
+    return {
+      state: "unavailable",
+      reason: "Torrent results carry no preview; download the set to listen.",
+    };
+  }
+  if ((result.media ?? "book") === "book") {
+    return {
+      state: "unavailable",
+      reason: "This row is a reading file, not a recording.",
+    };
+  }
+  const playable =
+    result.parts?.find((part) => part.url)?.url ??
+    result.mirrors.find((link) => /\.(mp3|m4a|m4b|ogg|opus)(\?|$)/i.test(link.url))
+      ?.url;
+  if (!playable) {
+    return {
+      state: "unavailable",
+      reason: "This source listed no playable part for a preview.",
+    };
+  }
+  return {
+    state: "ready",
+    dataUrl: previewToneDataUrl(),
+    mimeType: "audio/wav",
+    seconds: window,
+  };
+}

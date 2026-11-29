@@ -12,7 +12,12 @@ import type {
   AlignStatus,
   AlignmentArtifact,
 } from "./alignment";
-import type { LibgenResult, ResultCover, SearchQuery } from "./acquisition";
+import type {
+  AudioPreview,
+  LibgenResult,
+  ResultCover,
+  SearchQuery,
+} from "./acquisition";
 
 export * from "./alignment";
 export * from "./acquisition";
@@ -761,6 +766,8 @@ export interface Platform {
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
   /** Every enabled catalogue; identical to `searchLibgen` when MOTW is off. */
   searchCatalog(query: SearchQuery): Promise<SearchPage>;
+  /** The opening seconds of one audio row, fetched over a bounded range. */
+  audioPreview(result: LibgenResult, seconds?: number): Promise<AudioPreview>;
   motwEnabled(): Promise<boolean>;
   setMotwEnabled(enabled: boolean): Promise<boolean>;
   sourceStatus(): Promise<SourceStatus>;

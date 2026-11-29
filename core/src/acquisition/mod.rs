@@ -96,6 +96,28 @@ pub enum SourceReportState {
     Skipped,
 }
 
+/// The opening seconds of one audio row, fetched as a bounded byte range.
+///
+/// `Ready` carries the bytes as a data URL so the WebView never fetches a
+/// provider itself. A preview is held in memory only; it never lands as a book.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AudioPreview {
+    Ready {
+        data_url: String,
+        mime_type: String,
+        /// Playback window the bytes were cut for, in seconds.
+        seconds: u32,
+    },
+    Unavailable {
+        reason: String,
+    },
+}
+
 /// A Libgen search client with mirror failover and a local health registry.
 pub struct LibgenProvider {
     client: wreq::Client,
