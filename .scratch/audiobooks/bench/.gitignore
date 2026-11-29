@@ -7,3 +7,5 @@ fixtures/audio/
 *.onnx
 *.tmp
 __pycache__/
+fixtures/*.txt
+fixtures/sources/
