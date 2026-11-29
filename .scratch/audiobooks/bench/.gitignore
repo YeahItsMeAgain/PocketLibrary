@@ -1,0 +1,9 @@
+venv/
+tools/
+models/
+fixtures/audio/
+*.mp3
+*.wav
+*.onnx
+*.tmp
+__pycache__/

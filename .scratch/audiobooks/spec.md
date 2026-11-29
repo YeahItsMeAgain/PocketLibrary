@@ -220,6 +220,13 @@ quiet mini-bar over the shelf and the reader while it plays.
   align-the-known-text (a wav2vec2/HuBERT CTC model) — and the winner keeps the
   seam above. Host numbers are a sanity check only.
 
+Measured 2026-11-29 (ticket 08, `bench/Report.md`): `wav2vec2-base-960h` int8
+CTC, bundle `align-wav2vec2-base960h-int8-en-v1`, median 0.28 s / p95 0.88 s
+sentence-start error at 0.97× realtime on the clean fixture, ahead of
+whisper-tiny.en and whisper-base.en. Pairing confidence stays a Whisper-tiny
+probe, because a forced aligner scores highly on the wrong book. One fixture,
+model-derived reference: the device pass still decides.
+
 ### Acquisition
 
 Three routes, in the order they were proven on titles from this library

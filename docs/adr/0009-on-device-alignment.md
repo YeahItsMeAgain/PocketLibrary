@@ -49,3 +49,16 @@ Consequences: a second model download beside the 41 MB spine bundle, a cache
 with its own cap and eviction, an alignment queue that must be crash-safe, and a
 device pass for both speed and battery. The payoff is that a phone can answer
 "where in this book am I" without a network or an account.
+
+**Measured, 2026-11-29.** The gate picked a CTC aligner over transcription:
+`wav2vec2-base-960h`, int8 ONNX, force-aligned against the book's own text
+(bundle id `align-wav2vec2-base960h-int8-en-v1`). On the clean fixture it put
+58 of 58 sentence starts within a median 0.28 s (p95 0.88 s) at 0.97× realtime,
+beating whisper-tiny.en (0.62 s / 1.06 s, 0.52×) and whisper-base.en (0.48 s /
+1.77 s, 0.42×) for a 95 MB download and 694 MB peak host RSS. The pairing verdict
+is a separate, cheaper question: CTC must place every character, so its score
+stays high on a wrong book (0.17 against 0.04 for the Whisper candidates), and a
+whisper-tiny probe decides "does this narration match this text" before the
+aligner runs. Caveat carried forward: this rests on one five-minute chapter with
+a model-derived reference, and the hard, music and MP3-set fixtures were built
+but never measured; the device re-measure list stands.

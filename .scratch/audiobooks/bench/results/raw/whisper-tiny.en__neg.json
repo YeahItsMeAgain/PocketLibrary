@@ -1,0 +1,83 @@
+{
+  "candidate": "whisper-tiny.en",
+  "model_id": "ggml-tiny.en.bin",
+  "model_bytes": 77704715,
+  "notes": "whisper.cpp CLI, -ojf token timestamps",
+  "fixtures": {
+    "neg": {
+      "audio_seconds": 90.0,
+      "sentences": [
+        {
+          "i": 0,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 1,
+          "start": 1.64,
+          "p": 0.981
+        },
+        {
+          "i": 2,
+          "start": 11.58,
+          "p": 0.988
+        },
+        {
+          "i": 3,
+          "start": 83.72,
+          "p": 0.283
+        },
+        {
+          "i": 4,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 5,
+          "start": 86.6,
+          "p": 0.978
+        },
+        {
+          "i": 6,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 7,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 8,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 9,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 10,
+          "start": 86.83,
+          "p": 0.985
+        },
+        {
+          "i": 11,
+          "start": null,
+          "p": null
+        }
+      ],
+      "text_support": 0.046,
+      "mean_conf": 0.906,
+      "n_words": 161,
+      "wall_seconds": 92.26,
+      "speed_x_realtime": 0.98,
+      "peak_rss_mb": 287.1,
+      "host_load_1m": [
+        5.92,
+        10.31
+      ]
+    }
+  }
+}

@@ -1,0 +1,3997 @@
+{
+  "fixture": "hard",
+  "model": "faster-whisper large-v3 int8 (cpu)",
+  "audio_seconds": 330.0,
+  "transcribe_seconds": 907.8,
+  "speed_x_realtime": 0.36,
+  "n_sentences": 664,
+  "sentence_coverage": 0.038,
+  "asr_words": 644,
+  "transcript": " The Adventures of Sherlock Holmes by Sir Arthur Conan Doyle  ADVENTURE 1 A SCANDAL IN BOHEMIA  Sections 1-3  Section 1  To Sherlock Holmes, she is always THE woman.  I have seldom heard him mention her under any other name.  In her eyes, she eclipses and predominates the whole of her sex.  It was not that he felt any emotion akin to love for Irene Adler.  all emotions, and that one particularly, were abhorrent to his cold, precise, but admirably  balanced mind. He was, I take it, the most perfect reasoning and observing machine that the world  has seen. But as a lover, he would have placed himself in a false position. He never spoke of  of the softer passions, save with a gibe and a sneer, they were admirable things for the observer,  excellent for drawing the veil from men's motives and actions. But for the trained reasoner to admit  such intrusions into his own delicate and finely adjusted temperament was to introduce a distracting  distracting factor which might throw a doubt on all his mental results. Grit in a sensitive  instrument, or a crack in one of his own high-powered lenses, would not be more disturbing  than a strong emotion in a nature such as his. And yet there was but one woman to him,  and that woman was the late Irene Adler, of dubious and questionable memory.  i have seen little of holmes lately my marriage had drifted us away from each other my own complete happiness and the home-centred interests which rise up around the man who first finds himself master of his own establishment  were sufficient to absorb all my attentions, while Holmes, who loathed every form of society with his whole bohemian soul, remained in our lodgings in Baker Street.  buried among his old books and altering from week to week between cocaine and ambition the drowsiness of the drug and the fierce energy of his own keen nature  He was still, as ever, deeply attracted by the study of crime, and occupied his immense faculties and extraordinary powers of observation in following out these clues, and clearing up those mysteries which had been abandoned as hopeless by the official police.  From time to time I heard some vague account of his doings, of his summons to Odessa in the case of the Trepoff murder, of his clearing up of the singular tragedy of the Atkinson brothers at Tricomalee, and finally of the mission which he had accomplished so delicately and successfully for the reigning family of Holland.  Beyond the signs of his activity, however, which I merely shared with all the readers of the Daily Press, I knew little of my former friend and companion.  One night, it was on the 20th of March, 1888, I was returning from a journey to a patient,  for I had now returned to civil practice, when my way led me through Baker Street.  As I passed the well-remembered door, which must always be associated in my mind with my woeing,  and with the dark incidents of the Sturgeon Scarlet,  I was seized with a keen desire to see Holmes again,  and to know how he was employing his extraordinary powers.  His rooms were brilliantly lit,  and even as I looked up I saw his tall spare figure  pass twice in a dark silhouette against the blind.  He was pacing the room, swiftly, eagerly, with his head sunk upon his chest and his hands clasped behind him.  To me, who knew his every mood and habit, his attitude and manner, told their own story.  He was at work again. He had risen out of his drug-created dreams and was hot upon the scent of some new problem.  problem. I rang the bell, and was shown up to the chamber, which had formerly been in part my own.",
+  "sentences": [
+    {
+      "i": 0,
+      "start": null,
+      "late_tokens": null,
+      "text": "I."
+    },
+    {
+      "i": 1,
+      "start": 25.48,
+      "late_tokens": 0,
+      "text": "A SCANDAL IN BOHEMIA To Sherlock Holmes she is always the woman."
+    },
+    {
+      "i": 2,
+      "start": 37.24,
+      "late_tokens": 0,
+      "text": "I have seldom heard him mention her under any other name."
+    },
+    {
+      "i": 3,
+      "start": 41.84,
+      "late_tokens": 0,
+      "text": "In his eyes she eclipses and predominates the whole of her sex."
+    },
+    {
+      "i": 4,
+      "start": 47.91,
+      "late_tokens": 0,
+      "text": "It was not that he felt any emotion akin to love for Irene Adler."
+    },
+    {
+      "i": 5,
+      "start": 54.02,
+      "late_tokens": 0,
+      "text": "All emotions, and that one particularly, were abhorrent to his cold, precise but admirably balanced mind."
+    },
+    {
+      "i": 6,
+      "start": 64.76,
+      "late_tokens": 0,
+      "text": "He was, I take it, the most perfect reasoning and observing machine that the world has seen, but as a lover he would have placed himself in a false position."
+    },
+    {
+      "i": 7,
+      "start": 78.14,
+      "late_tokens": 0,
+      "text": "He never spoke of the softer passions, save with a gibe and a sneer."
+    },
+    {
+      "i": 8,
+      "start": 83.92,
+      "late_tokens": 0,
+      "text": "They were admirable things for the observer\u2014excellent for drawing the veil from men's motives and actions."
+    },
+    {
+      "i": 9,
+      "start": 93.04,
+      "late_tokens": 0,
+      "text": "But for the trained reasoner to admit such intrusions into his own delicate and finely adjusted temperament was to introduce a distracting factor which might throw a doubt upon all his mental results."
+    },
+    {
+      "i": 10,
+      "start": 109.72,
+      "late_tokens": 0,
+      "text": "Grit in a sensitive instrument, or a crack in one of his own high-power lenses, would not be more disturbing than a strong emotion in a nature such as his."
+    },
+    {
+      "i": 11,
+      "start": 124.68,
+      "late_tokens": 0,
+      "text": "And yet there was but one woman to him, and that woman was the late Irene Adler, of dubious and questionable memory."
+    },
+    {
+      "i": 12,
+      "start": 134.58,
+      "late_tokens": 0,
+      "text": "I had seen little of Holmes lately."
+    },
+    {
+      "i": 13,
+      "start": 137.04,
+      "late_tokens": 0,
+      "text": "My marriage had drifted us away from each other."
+    },
+    {
+      "i": 14,
+      "start": 140.6,
+      "late_tokens": 0,
+      "text": "My own complete happiness, and the home-centred interests which rise up around the man who first finds himself master of his own establishment, were sufficient to absorb all my attention, while Holmes, who loathed every form of society with his whole Bohemian soul, remained in our lodgings in Baker Street, buried among his old books, and alternating from week to week between cocaine and ambition, the drowsiness of the drug, and the fierce energy of his own keen nature."
+    },
+    {
+      "i": 15,
+      "start": 181.6,
+      "late_tokens": 0,
+      "text": "He was still, as ever, deeply attracted by the study of crime, and occupied his immense faculties and extraordinary powers of observation in following out those clues, and clearing up those mysteries which had been abandoned as hopeless by the official police."
+    },
+    {
+      "i": 16,
+      "start": 204.02,
+      "late_tokens": 0,
+      "text": "From time to time I heard some vague account of his doings: of his summons to Odessa in the case of the Trepoff murder, of his clearing up of the singular tragedy of the Atkinson brothers at Trincomalee, and finally of the mission which he had accomplished so delicately and successfully for the reigning family of Holland."
+    },
+    {
+      "i": 17,
+      "start": 232.38,
+      "late_tokens": 0,
+      "text": "Beyond these signs of his activity, however, which I merely shared with all the readers of the daily press, I knew little of my former friend and companion."
+    },
+    {
+      "i": 18,
+      "start": 244.82,
+      "late_tokens": 0,
+      "text": "One night\u2014it was on the twentieth of March, 1888\u2014I was returning from a journey to a patient (for I had now returned to civil practice), when my way led me through Baker Street."
+    },
+    {
+      "i": 19,
+      "start": 261.54,
+      "late_tokens": 0,
+      "text": "As I passed the well-remembered door, which must always be associated in my mind with my wooing, and with the dark incidents of the Study in Scarlet, I was seized with a keen desire to see Holmes again, and to know how he was employing his extraordinary powers."
+    },
+    {
+      "i": 20,
+      "start": 282.42,
+      "late_tokens": 0,
+      "text": "His rooms were brilliantly lit, and, even as I looked up, I saw his tall, spare figure pass twice in a dark silhouette against the blind."
+    },
+    {
+      "i": 21,
+      "start": 294.74,
+      "late_tokens": 0,
+      "text": "He was pacing the room swiftly, eagerly, with his head sunk upon his chest and his hands clasped behind him."
+    },
+    {
+      "i": 22,
+      "start": 306.44,
+      "late_tokens": 0,
+      "text": "To me, who knew his every mood and habit, his attitude and manner told their own story."
+    },
+    {
+      "i": 23,
+      "start": 313.48,
+      "late_tokens": 0,
+      "text": "He was at work again."
+    },
+    {
+      "i": 24,
+      "start": 315.28,
+      "late_tokens": 0,
+      "text": "He had risen out of his drug-created dreams and was hot upon the scent of some new problem."
+    },
+    {
+      "i": 25,
+      "start": 322.76,
+      "late_tokens": 0,
+      "text": "I rang the bell and was shown up to the chamber which had formerly been in part my own."
+    },
+    {
+      "i": 26,
+      "start": null,
+      "late_tokens": null,
+      "text": "His manner was not effusive."
+    },
+    {
+      "i": 27,
+      "start": null,
+      "late_tokens": null,
+      "text": "It seldom was; but he was glad, I think, to see me."
+    },
+    {
+      "i": 28,
+      "start": null,
+      "late_tokens": null,
+      "text": "With hardly a word spoken, but with a kindly eye, he waved me to an armchair, threw across his case of cigars, and indicated a spirit case and a gasogene in the corner."
+    },
+    {
+      "i": 29,
+      "start": null,
+      "late_tokens": null,
+      "text": "Then he stood before the fire and looked me over in his singular introspective fashion."
+    },
+    {
+      "i": 30,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Wedlock suits you,\" he remarked."
+    },
+    {
+      "i": 31,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I think, Watson, that you have put on seven and a half pounds since I saw you."
+    },
+    {
+      "i": 32,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Seven!"
+    },
+    {
+      "i": 33,
+      "start": null,
+      "late_tokens": null,
+      "text": "I answered."
+    },
+    {
+      "i": 34,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Indeed, I should have thought a little more."
+    },
+    {
+      "i": 35,
+      "start": null,
+      "late_tokens": null,
+      "text": "Just a trifle more, I fancy, Watson."
+    },
+    {
+      "i": 36,
+      "start": null,
+      "late_tokens": null,
+      "text": "And in practice again, I observe."
+    },
+    {
+      "i": 37,
+      "start": null,
+      "late_tokens": null,
+      "text": "You did not tell me that you intended to go into harness."
+    },
+    {
+      "i": 38,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, how do you know?"
+    },
+    {
+      "i": 39,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I see it, I deduce it."
+    },
+    {
+      "i": 40,
+      "start": null,
+      "late_tokens": null,
+      "text": "How do I know that you have been getting yourself very wet lately, and that you have a most clumsy and careless servant girl?"
+    },
+    {
+      "i": 41,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"My dear Holmes,\" said I, \"this is too much."
+    },
+    {
+      "i": 42,
+      "start": null,
+      "late_tokens": null,
+      "text": "You would certainly have been burned, had you lived a few centuries ago."
+    },
+    {
+      "i": 43,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is true that I had a country walk on Thursday and came home in a dreadful mess, but as I have changed my clothes I can't imagine how you deduce it."
+    },
+    {
+      "i": 44,
+      "start": null,
+      "late_tokens": null,
+      "text": "As to Mary Jane, she is incorrigible, and my wife has given her notice, but there, again, I fail to see how you work it out."
+    },
+    {
+      "i": 45,
+      "start": null,
+      "late_tokens": null,
+      "text": "He chuckled to himself and rubbed his long, nervous hands together."
+    },
+    {
+      "i": 46,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is simplicity itself,\" said he; \"my eyes tell me that on the inside of your left shoe, just where the firelight strikes it, the leather is scored by six almost parallel cuts."
+    },
+    {
+      "i": 47,
+      "start": null,
+      "late_tokens": null,
+      "text": "Obviously they have been caused by someone who has very carelessly scraped round the edges of the sole in order to remove crusted mud from it."
+    },
+    {
+      "i": 48,
+      "start": null,
+      "late_tokens": null,
+      "text": "Hence, you see, my double deduction that you had been out in vile weather, and that you had a particularly malignant boot-slitting specimen of the London slavey."
+    },
+    {
+      "i": 49,
+      "start": null,
+      "late_tokens": null,
+      "text": "As to your practice, if a gentleman walks into my rooms smelling of iodoform, with a black mark of nitrate of silver upon his right forefinger, and a bulge on the right side of his top-hat to show where he has secreted his stethoscope, I must be dull, indeed, if I do not pronounce him to be an active member of the medical profession."
+    },
+    {
+      "i": 50,
+      "start": null,
+      "late_tokens": null,
+      "text": "I could not help laughing at the ease with which he explained his process of deduction."
+    },
+    {
+      "i": 51,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"When I hear you give your reasons,\" I remarked, \"the thing always appears to me to be so ridiculously simple that I could easily do it myself, though at each successive instance of your reasoning I am baffled until you explain your process."
+    },
+    {
+      "i": 52,
+      "start": null,
+      "late_tokens": null,
+      "text": "And yet I believe that my eyes are as good as yours."
+    },
+    {
+      "i": 53,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Quite so,\" he answered, lighting a cigarette, and throwing himself down into an armchair."
+    },
+    {
+      "i": 54,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You see, but you do not observe."
+    },
+    {
+      "i": 55,
+      "start": null,
+      "late_tokens": null,
+      "text": "The distinction is clear."
+    },
+    {
+      "i": 56,
+      "start": null,
+      "late_tokens": null,
+      "text": "For example, you have frequently seen the steps which lead up from the hall to this room."
+    },
+    {
+      "i": 57,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Frequently."
+    },
+    {
+      "i": 58,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"How often?"
+    },
+    {
+      "i": 59,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Well, some hundreds of times."
+    },
+    {
+      "i": 60,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then how many are there?"
+    },
+    {
+      "i": 61,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"How many?"
+    },
+    {
+      "i": 62,
+      "start": null,
+      "late_tokens": null,
+      "text": "I don't know."
+    },
+    {
+      "i": 63,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Quite so!"
+    },
+    {
+      "i": 64,
+      "start": null,
+      "late_tokens": null,
+      "text": "You have not observed."
+    },
+    {
+      "i": 65,
+      "start": null,
+      "late_tokens": null,
+      "text": "And yet you have seen."
+    },
+    {
+      "i": 66,
+      "start": null,
+      "late_tokens": null,
+      "text": "That is just my point."
+    },
+    {
+      "i": 67,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now, I know that there are seventeen steps, because I have both seen and observed."
+    },
+    {
+      "i": 68,
+      "start": null,
+      "late_tokens": null,
+      "text": "By the way, since you are interested in these little problems, and since you are good enough to chronicle one or two of my trifling experiences, you may be interested in this."
+    },
+    {
+      "i": 69,
+      "start": null,
+      "late_tokens": null,
+      "text": "He threw over a sheet of thick, pink-tinted notepaper which had been lying open upon the table."
+    },
+    {
+      "i": 70,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It came by the last post,\" said he."
+    },
+    {
+      "i": 71,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Read it aloud."
+    },
+    {
+      "i": 72,
+      "start": null,
+      "late_tokens": null,
+      "text": "The note was undated, and without either signature or address."
+    },
+    {
+      "i": 73,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"There will call upon you to-night, at a quarter to eight o'clock,\" it said, \"a gentleman who desires to consult you upon a matter of the very deepest moment."
+    },
+    {
+      "i": 74,
+      "start": null,
+      "late_tokens": null,
+      "text": "Your recent services to one of the royal houses of Europe have shown that you are one who may safely be trusted with matters which are of an importance which can hardly be exaggerated."
+    },
+    {
+      "i": 75,
+      "start": null,
+      "late_tokens": null,
+      "text": "This account of you we have from all quarters received."
+    },
+    {
+      "i": 76,
+      "start": null,
+      "late_tokens": null,
+      "text": "Be in your chamber then at that hour, and do not take it amiss if your visitor wear a mask."
+    },
+    {
+      "i": 77,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This is indeed a mystery,\" I remarked."
+    },
+    {
+      "i": 78,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What do you imagine that it means?"
+    },
+    {
+      "i": 79,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I have no data yet."
+    },
+    {
+      "i": 80,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is a capital mistake to theorise before one has data."
+    },
+    {
+      "i": 81,
+      "start": null,
+      "late_tokens": null,
+      "text": "Insensibly one begins to twist facts to suit theories, instead of theories to suit facts."
+    },
+    {
+      "i": 82,
+      "start": null,
+      "late_tokens": null,
+      "text": "But the note itself."
+    },
+    {
+      "i": 83,
+      "start": null,
+      "late_tokens": null,
+      "text": "What do you deduce from it?"
+    },
+    {
+      "i": 84,
+      "start": null,
+      "late_tokens": null,
+      "text": "I carefully examined the writing, and the paper upon which it was written."
+    },
+    {
+      "i": 85,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The man who wrote it was presumably well to do,\" I remarked, endeavouring to imitate my companion's processes."
+    },
+    {
+      "i": 86,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Such paper could not be bought under half a crown a packet."
+    },
+    {
+      "i": 87,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is peculiarly strong and stiff."
+    },
+    {
+      "i": 88,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Peculiar\u2014that is the very word,\" said Holmes."
+    },
+    {
+      "i": 89,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is not an English paper at all."
+    },
+    {
+      "i": 90,
+      "start": null,
+      "late_tokens": null,
+      "text": "Hold it up to the light."
+    },
+    {
+      "i": 91,
+      "start": null,
+      "late_tokens": null,
+      "text": "I did so, and saw a large \"E\" with a small \"g,\" a \"P,\" and a large \"G\" with a small \"t\" woven into the texture of the paper."
+    },
+    {
+      "i": 92,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What do you make of that?\" asked Holmes."
+    },
+    {
+      "i": 93,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The name of the maker, no doubt; or his monogram, rather."
+    },
+    {
+      "i": 94,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Not at all."
+    },
+    {
+      "i": 95,
+      "start": null,
+      "late_tokens": null,
+      "text": "The 'G' with the small 't' stands for 'Gesellschaft,' which is the German for 'Company."
+    },
+    {
+      "i": 96,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is a customary contraction like our 'Co.' 'P,' of course, stands for 'Papier."
+    },
+    {
+      "i": 97,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now for the 'Eg."
+    },
+    {
+      "i": 98,
+      "start": null,
+      "late_tokens": null,
+      "text": "Let us glance at our Continental Gazetteer."
+    },
+    {
+      "i": 99,
+      "start": null,
+      "late_tokens": null,
+      "text": "He took down a heavy brown volume from his shelves."
+    },
+    {
+      "i": 100,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Eglow, Eglonitz\u2014here we are, Egria."
+    },
+    {
+      "i": 101,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is in a German-speaking country\u2014in Bohemia, not far from Carlsbad. 'Remarkable as being the scene of the death of Wallenstein, and for its numerous glass-factories and paper-mills."
+    },
+    {
+      "i": 102,
+      "start": null,
+      "late_tokens": null,
+      "text": "Ha, ha, my boy, what do you make of that?"
+    },
+    {
+      "i": 103,
+      "start": null,
+      "late_tokens": null,
+      "text": "His eyes sparkled, and he sent up a great blue triumphant cloud from his cigarette."
+    },
+    {
+      "i": 104,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The paper was made in Bohemia,\" I said."
+    },
+    {
+      "i": 105,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Precisely."
+    },
+    {
+      "i": 106,
+      "start": null,
+      "late_tokens": null,
+      "text": "And the man who wrote the note is a German."
+    },
+    {
+      "i": 107,
+      "start": null,
+      "late_tokens": null,
+      "text": "Do you note the peculiar construction of the sentence\u2014'This account of you we have from all quarters received."
+    },
+    {
+      "i": 108,
+      "start": null,
+      "late_tokens": null,
+      "text": "A Frenchman or Russian could not have written that."
+    },
+    {
+      "i": 109,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is the German who is so uncourteous to his verbs."
+    },
+    {
+      "i": 110,
+      "start": null,
+      "late_tokens": null,
+      "text": "It only remains, therefore, to discover what is wanted by this German who writes upon Bohemian paper and prefers wearing a mask to showing his face."
+    },
+    {
+      "i": 111,
+      "start": null,
+      "late_tokens": null,
+      "text": "And here he comes, if I am not mistaken, to resolve all our doubts."
+    },
+    {
+      "i": 112,
+      "start": null,
+      "late_tokens": null,
+      "text": "As he spoke there was the sharp sound of horses' hoofs and grating wheels against the curb, followed by a sharp pull at the bell."
+    },
+    {
+      "i": 113,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes whistled."
+    },
+    {
+      "i": 114,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"A pair, by the sound,\" said he."
+    },
+    {
+      "i": 115,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Yes,\" he continued, glancing out of the window."
+    },
+    {
+      "i": 116,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"A nice little brougham and a pair of beauties."
+    },
+    {
+      "i": 117,
+      "start": null,
+      "late_tokens": null,
+      "text": "A hundred and fifty guineas apiece."
+    },
+    {
+      "i": 118,
+      "start": null,
+      "late_tokens": null,
+      "text": "There's money in this case, Watson, if there is nothing else."
+    },
+    {
+      "i": 119,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I think that I had better go, Holmes."
+    },
+    {
+      "i": 120,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Not a bit, Doctor."
+    },
+    {
+      "i": 121,
+      "start": null,
+      "late_tokens": null,
+      "text": "Stay where you are."
+    },
+    {
+      "i": 122,
+      "start": null,
+      "late_tokens": null,
+      "text": "I am lost without my Boswell."
+    },
+    {
+      "i": 123,
+      "start": null,
+      "late_tokens": null,
+      "text": "And this promises to be interesting."
+    },
+    {
+      "i": 124,
+      "start": null,
+      "late_tokens": null,
+      "text": "It would be a pity to miss it."
+    },
+    {
+      "i": 125,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But your client\u2014\" \"Never mind him."
+    },
+    {
+      "i": 126,
+      "start": null,
+      "late_tokens": null,
+      "text": "I may want your help, and so may he."
+    },
+    {
+      "i": 127,
+      "start": null,
+      "late_tokens": null,
+      "text": "Here he comes."
+    },
+    {
+      "i": 128,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sit down in that armchair, Doctor, and give us your best attention."
+    },
+    {
+      "i": 129,
+      "start": null,
+      "late_tokens": null,
+      "text": "A slow and heavy step, which had been heard upon the stairs and in the passage, paused immediately outside the door."
+    },
+    {
+      "i": 130,
+      "start": null,
+      "late_tokens": null,
+      "text": "Then there was a loud and authoritative tap."
+    },
+    {
+      "i": 131,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Come in!\" said Holmes."
+    },
+    {
+      "i": 132,
+      "start": null,
+      "late_tokens": null,
+      "text": "A man entered who could hardly have been less than six feet six inches in height, with the chest and limbs of a Hercules."
+    },
+    {
+      "i": 133,
+      "start": null,
+      "late_tokens": null,
+      "text": "His dress was rich with a richness which would, in England, be looked upon as akin to bad taste."
+    },
+    {
+      "i": 134,
+      "start": null,
+      "late_tokens": null,
+      "text": "Heavy bands of astrakhan were slashed across the sleeves and fronts of his double-breasted coat, while the deep blue cloak which was thrown over his shoulders was lined with flame-coloured silk and secured at the neck with a brooch which consisted of a single flaming beryl."
+    },
+    {
+      "i": 135,
+      "start": null,
+      "late_tokens": null,
+      "text": "Boots which extended halfway up his calves, and which were trimmed at the tops with rich brown fur, completed the impression of barbaric opulence which was suggested by his whole appearance."
+    },
+    {
+      "i": 136,
+      "start": null,
+      "late_tokens": null,
+      "text": "He carried a broad-brimmed hat in his hand, while he wore across the upper part of his face, extending down past the cheekbones, a black vizard mask, which he had apparently adjusted that very moment, for his hand was still raised to it as he entered."
+    },
+    {
+      "i": 137,
+      "start": null,
+      "late_tokens": null,
+      "text": "From the lower part of the face he appeared to be a man of strong character, with a thick, hanging lip, and a long, straight chin suggestive of resolution pushed to the length of obstinacy."
+    },
+    {
+      "i": 138,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You had my note?\" he asked with a deep harsh voice and a strongly marked German accent."
+    },
+    {
+      "i": 139,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I told you that I would call."
+    },
+    {
+      "i": 140,
+      "start": null,
+      "late_tokens": null,
+      "text": "He looked from one to the other of us, as if uncertain which to address."
+    },
+    {
+      "i": 141,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Pray take a seat,\" said Holmes."
+    },
+    {
+      "i": 142,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This is my friend and colleague, Dr."
+    },
+    {
+      "i": 143,
+      "start": null,
+      "late_tokens": null,
+      "text": "Watson, who is occasionally good enough to help me in my cases."
+    },
+    {
+      "i": 144,
+      "start": null,
+      "late_tokens": null,
+      "text": "Whom have I the honour to address?"
+    },
+    {
+      "i": 145,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You may address me as the Count Von Kramm, a Bohemian nobleman."
+    },
+    {
+      "i": 146,
+      "start": null,
+      "late_tokens": null,
+      "text": "I understand that this gentleman, your friend, is a man of honour and discretion, whom I may trust with a matter of the most extreme importance."
+    },
+    {
+      "i": 147,
+      "start": null,
+      "late_tokens": null,
+      "text": "If not, I should much prefer to communicate with you alone."
+    },
+    {
+      "i": 148,
+      "start": null,
+      "late_tokens": null,
+      "text": "I rose to go, but Holmes caught me by the wrist and pushed me back into my chair."
+    },
+    {
+      "i": 149,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is both, or none,\" said he."
+    },
+    {
+      "i": 150,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You may say before this gentleman anything which you may say to me."
+    },
+    {
+      "i": 151,
+      "start": null,
+      "late_tokens": null,
+      "text": "The Count shrugged his broad shoulders."
+    },
+    {
+      "i": 152,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then I must begin,\" said he, \"by binding you both to absolute secrecy for two years; at the end of that time the matter will be of no importance."
+    },
+    {
+      "i": 153,
+      "start": null,
+      "late_tokens": null,
+      "text": "At present it is not too much to say that it is of such weight it may have an influence upon European history."
+    },
+    {
+      "i": 154,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I promise,\" said Holmes."
+    },
+    {
+      "i": 155,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And I."
+    },
+    {
+      "i": 156,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You will excuse this mask,\" continued our strange visitor."
+    },
+    {
+      "i": 157,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The august person who employs me wishes his agent to be unknown to you, and I may confess at once that the title by which I have just called myself is not exactly my own."
+    },
+    {
+      "i": 158,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was aware of it,\" said Holmes dryly."
+    },
+    {
+      "i": 159,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The circumstances are of great delicacy, and every precaution has to be taken to quench what might grow to be an immense scandal and seriously compromise one of the reigning families of Europe."
+    },
+    {
+      "i": 160,
+      "start": null,
+      "late_tokens": null,
+      "text": "To speak plainly, the matter implicates the great House of Ormstein, hereditary kings of Bohemia."
+    },
+    {
+      "i": 161,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was also aware of that,\" murmured Holmes, settling himself down in his armchair and closing his eyes."
+    },
+    {
+      "i": 162,
+      "start": null,
+      "late_tokens": null,
+      "text": "Our visitor glanced with some apparent surprise at the languid, lounging figure of the man who had been no doubt depicted to him as the most incisive reasoner and most energetic agent in Europe."
+    },
+    {
+      "i": 163,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes slowly reopened his eyes and looked impatiently at his gigantic client."
+    },
+    {
+      "i": 164,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"If your Majesty would condescend to state your case,\" he remarked, \"I should be better able to advise you."
+    },
+    {
+      "i": 165,
+      "start": null,
+      "late_tokens": null,
+      "text": "The man sprang from his chair and paced up and down the room in uncontrollable agitation."
+    },
+    {
+      "i": 166,
+      "start": null,
+      "late_tokens": null,
+      "text": "Then, with a gesture of desperation, he tore the mask from his face and hurled it upon the ground."
+    },
+    {
+      "i": 167,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You are right,\" he cried; \"I am the King."
+    },
+    {
+      "i": 168,
+      "start": null,
+      "late_tokens": null,
+      "text": "Why should I attempt to conceal it?"
+    },
+    {
+      "i": 169,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Why, indeed?\" murmured Holmes."
+    },
+    {
+      "i": 170,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Your Majesty had not spoken before I was aware that I was addressing Wilhelm Gottsreich Sigismond von Ormstein, Grand Duke of Cassel-Felstein, and hereditary King of Bohemia."
+    },
+    {
+      "i": 171,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But you can understand,\" said our strange visitor, sitting down once more and passing his hand over his high white forehead, \"you can understand that I am not accustomed to doing such business in my own person."
+    },
+    {
+      "i": 172,
+      "start": null,
+      "late_tokens": null,
+      "text": "Yet the matter was so delicate that I could not confide it to an agent without putting myself in his power."
+    },
+    {
+      "i": 173,
+      "start": null,
+      "late_tokens": null,
+      "text": "I have come incognito from Prague for the purpose of consulting you."
+    },
+    {
+      "i": 174,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, pray consult,\" said Holmes, shutting his eyes once more."
+    },
+    {
+      "i": 175,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The facts are briefly these: Some five years ago, during a lengthy visit to Warsaw, I made the acquaintance of the well-known adventuress, Irene Adler."
+    },
+    {
+      "i": 176,
+      "start": null,
+      "late_tokens": null,
+      "text": "The name is no doubt familiar to you."
+    },
+    {
+      "i": 177,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Kindly look her up in my index, Doctor,\" murmured Holmes without opening his eyes."
+    },
+    {
+      "i": 178,
+      "start": null,
+      "late_tokens": null,
+      "text": "For many years he had adopted a system of docketing all paragraphs concerning men and things, so that it was difficult to name a subject or a person on which he could not at once furnish information."
+    },
+    {
+      "i": 179,
+      "start": null,
+      "late_tokens": null,
+      "text": "In this case I found her biography sandwiched in between that of a Hebrew rabbi and that of a staff-commander who had written a monograph upon the deep-sea fishes."
+    },
+    {
+      "i": 180,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Let me see!\" said Holmes."
+    },
+    {
+      "i": 181,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Hum!"
+    },
+    {
+      "i": 182,
+      "start": null,
+      "late_tokens": null,
+      "text": "Born in New Jersey in the year 1858."
+    },
+    {
+      "i": 183,
+      "start": null,
+      "late_tokens": null,
+      "text": "Contralto\u2014hum!"
+    },
+    {
+      "i": 184,
+      "start": null,
+      "late_tokens": null,
+      "text": "La Scala, hum!"
+    },
+    {
+      "i": 185,
+      "start": null,
+      "late_tokens": null,
+      "text": "Prima donna Imperial Opera of Warsaw\u2014yes!"
+    },
+    {
+      "i": 186,
+      "start": null,
+      "late_tokens": null,
+      "text": "Retired from operatic stage\u2014ha!"
+    },
+    {
+      "i": 187,
+      "start": null,
+      "late_tokens": null,
+      "text": "Living in London\u2014quite so!"
+    },
+    {
+      "i": 188,
+      "start": null,
+      "late_tokens": null,
+      "text": "Your Majesty, as I understand, became entangled with this young person, wrote her some compromising letters, and is now desirous of getting those letters back."
+    },
+    {
+      "i": 189,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Precisely so."
+    },
+    {
+      "i": 190,
+      "start": null,
+      "late_tokens": null,
+      "text": "But how\u2014\" \"Was there a secret marriage?"
+    },
+    {
+      "i": 191,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"None."
+    },
+    {
+      "i": 192,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"No legal papers or certificates?"
+    },
+    {
+      "i": 193,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"None."
+    },
+    {
+      "i": 194,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then I fail to follow your Majesty."
+    },
+    {
+      "i": 195,
+      "start": null,
+      "late_tokens": null,
+      "text": "If this young person should produce her letters for blackmailing or other purposes, how is she to prove their authenticity?"
+    },
+    {
+      "i": 196,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"There is the writing."
+    },
+    {
+      "i": 197,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Pooh, pooh!"
+    },
+    {
+      "i": 198,
+      "start": null,
+      "late_tokens": null,
+      "text": "Forgery."
+    },
+    {
+      "i": 199,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"My private note-paper."
+    },
+    {
+      "i": 200,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Stolen."
+    },
+    {
+      "i": 201,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"My own seal."
+    },
+    {
+      "i": 202,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Imitated."
+    },
+    {
+      "i": 203,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"My photograph."
+    },
+    {
+      "i": 204,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Bought."
+    },
+    {
+      "i": 205,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"We were both in the photograph."
+    },
+    {
+      "i": 206,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Oh, dear!"
+    },
+    {
+      "i": 207,
+      "start": null,
+      "late_tokens": null,
+      "text": "That is very bad!"
+    },
+    {
+      "i": 208,
+      "start": null,
+      "late_tokens": null,
+      "text": "Your Majesty has indeed committed an indiscretion."
+    },
+    {
+      "i": 209,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was mad\u2014insane."
+    },
+    {
+      "i": 210,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You have compromised yourself seriously."
+    },
+    {
+      "i": 211,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was only Crown Prince then."
+    },
+    {
+      "i": 212,
+      "start": null,
+      "late_tokens": null,
+      "text": "I was young."
+    },
+    {
+      "i": 213,
+      "start": null,
+      "late_tokens": null,
+      "text": "I am but thirty now."
+    },
+    {
+      "i": 214,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It must be recovered."
+    },
+    {
+      "i": 215,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"We have tried and failed."
+    },
+    {
+      "i": 216,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Your Majesty must pay."
+    },
+    {
+      "i": 217,
+      "start": null,
+      "late_tokens": null,
+      "text": "It must be bought."
+    },
+    {
+      "i": 218,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"She will not sell."
+    },
+    {
+      "i": 219,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Stolen, then."
+    },
+    {
+      "i": 220,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Five attempts have been made."
+    },
+    {
+      "i": 221,
+      "start": null,
+      "late_tokens": null,
+      "text": "Twice burglars in my pay ransacked her house."
+    },
+    {
+      "i": 222,
+      "start": null,
+      "late_tokens": null,
+      "text": "Once we diverted her luggage when she travelled."
+    },
+    {
+      "i": 223,
+      "start": null,
+      "late_tokens": null,
+      "text": "Twice she has been waylaid."
+    },
+    {
+      "i": 224,
+      "start": null,
+      "late_tokens": null,
+      "text": "There has been no result."
+    },
+    {
+      "i": 225,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"No sign of it?"
+    },
+    {
+      "i": 226,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Absolutely none."
+    },
+    {
+      "i": 227,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes laughed."
+    },
+    {
+      "i": 228,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is quite a pretty little problem,\" said he."
+    },
+    {
+      "i": 229,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But a very serious one to me,\" returned the King reproachfully."
+    },
+    {
+      "i": 230,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Very, indeed."
+    },
+    {
+      "i": 231,
+      "start": null,
+      "late_tokens": null,
+      "text": "And what does she propose to do with the photograph?"
+    },
+    {
+      "i": 232,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"To ruin me."
+    },
+    {
+      "i": 233,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But how?"
+    },
+    {
+      "i": 234,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am about to be married."
+    },
+    {
+      "i": 235,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"So I have heard."
+    },
+    {
+      "i": 236,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"To Clotilde Lothman von Saxe-Meningen, second daughter of the King of Scandinavia."
+    },
+    {
+      "i": 237,
+      "start": null,
+      "late_tokens": null,
+      "text": "You may know the strict principles of her family."
+    },
+    {
+      "i": 238,
+      "start": null,
+      "late_tokens": null,
+      "text": "She is herself the very soul of delicacy."
+    },
+    {
+      "i": 239,
+      "start": null,
+      "late_tokens": null,
+      "text": "A shadow of a doubt as to my conduct would bring the matter to an end."
+    },
+    {
+      "i": 240,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And Irene Adler?"
+    },
+    {
+      "i": 241,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Threatens to send them the photograph."
+    },
+    {
+      "i": 242,
+      "start": null,
+      "late_tokens": null,
+      "text": "And she will do it."
+    },
+    {
+      "i": 243,
+      "start": null,
+      "late_tokens": null,
+      "text": "I know that she will do it."
+    },
+    {
+      "i": 244,
+      "start": null,
+      "late_tokens": null,
+      "text": "You do not know her, but she has a soul of steel."
+    },
+    {
+      "i": 245,
+      "start": null,
+      "late_tokens": null,
+      "text": "She has the face of the most beautiful of women, and the mind of the most resolute of men."
+    },
+    {
+      "i": 246,
+      "start": null,
+      "late_tokens": null,
+      "text": "Rather than I should marry another woman, there are no lengths to which she would not go\u2014none."
+    },
+    {
+      "i": 247,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You are sure that she has not sent it yet?"
+    },
+    {
+      "i": 248,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am sure."
+    },
+    {
+      "i": 249,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And why?"
+    },
+    {
+      "i": 250,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Because she has said that she would send it on the day when the betrothal was publicly proclaimed."
+    },
+    {
+      "i": 251,
+      "start": null,
+      "late_tokens": null,
+      "text": "That will be next Monday."
+    },
+    {
+      "i": 252,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Oh, then we have three days yet,\" said Holmes with a yawn."
+    },
+    {
+      "i": 253,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"That is very fortunate, as I have one or two matters of importance to look into just at present."
+    },
+    {
+      "i": 254,
+      "start": null,
+      "late_tokens": null,
+      "text": "Your Majesty will, of course, stay in London for the present?"
+    },
+    {
+      "i": 255,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Certainly."
+    },
+    {
+      "i": 256,
+      "start": null,
+      "late_tokens": null,
+      "text": "You will find me at the Langham under the name of the Count Von Kramm."
+    },
+    {
+      "i": 257,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then I shall drop you a line to let you know how we progress."
+    },
+    {
+      "i": 258,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Pray do so."
+    },
+    {
+      "i": 259,
+      "start": null,
+      "late_tokens": null,
+      "text": "I shall be all anxiety."
+    },
+    {
+      "i": 260,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, as to money?"
+    },
+    {
+      "i": 261,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You have carte blanche."
+    },
+    {
+      "i": 262,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Absolutely?"
+    },
+    {
+      "i": 263,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I tell you that I would give one of the provinces of my kingdom to have that photograph."
+    },
+    {
+      "i": 264,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And for present expenses?"
+    },
+    {
+      "i": 265,
+      "start": null,
+      "late_tokens": null,
+      "text": "The King took a heavy chamois leather bag from under his cloak and laid it on the table."
+    },
+    {
+      "i": 266,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"There are three hundred pounds in gold and seven hundred in notes,\" he said."
+    },
+    {
+      "i": 267,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes scribbled a receipt upon a sheet of his note-book and handed it to him."
+    },
+    {
+      "i": 268,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And Mademoiselle's address?\" he asked."
+    },
+    {
+      "i": 269,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Is Briony Lodge, Serpentine Avenue, St."
+    },
+    {
+      "i": 270,
+      "start": null,
+      "late_tokens": null,
+      "text": "John's Wood."
+    },
+    {
+      "i": 271,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes took a note of it."
+    },
+    {
+      "i": 272,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"One other question,\" said he."
+    },
+    {
+      "i": 273,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Was the photograph a cabinet?"
+    },
+    {
+      "i": 274,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It was."
+    },
+    {
+      "i": 275,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, good-night, your Majesty, and I trust that we shall soon have some good news for you."
+    },
+    {
+      "i": 276,
+      "start": null,
+      "late_tokens": null,
+      "text": "And good-night, Watson,\" he added, as the wheels of the royal brougham rolled down the street."
+    },
+    {
+      "i": 277,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"If you will be good enough to call to-morrow afternoon at three o'clock I should like to chat this little matter over with you."
+    },
+    {
+      "i": 278,
+      "start": null,
+      "late_tokens": null,
+      "text": "II."
+    },
+    {
+      "i": 279,
+      "start": null,
+      "late_tokens": null,
+      "text": "At three o'clock precisely I was at Baker Street, but Holmes had not yet returned."
+    },
+    {
+      "i": 280,
+      "start": null,
+      "late_tokens": null,
+      "text": "The landlady informed me that he had left the house shortly after eight o'clock in the morning."
+    },
+    {
+      "i": 281,
+      "start": null,
+      "late_tokens": null,
+      "text": "I sat down beside the fire, however, with the intention of awaiting him, however long he might be."
+    },
+    {
+      "i": 282,
+      "start": null,
+      "late_tokens": null,
+      "text": "I was already deeply interested in his inquiry, for, though it was surrounded by none of the grim and strange features which were associated with the two crimes which I have already recorded, still, the nature of the case and the exalted station of his client gave it a character of its own."
+    },
+    {
+      "i": 283,
+      "start": null,
+      "late_tokens": null,
+      "text": "Indeed, apart from the nature of the investigation which my friend had on hand, there was something in his masterly grasp of a situation, and his keen, incisive reasoning, which made it a pleasure to me to study his system of work, and to follow the quick, subtle methods by which he disentangled the most inextricable mysteries."
+    },
+    {
+      "i": 284,
+      "start": null,
+      "late_tokens": null,
+      "text": "So accustomed was I to his invariable success that the very possibility of his failing had ceased to enter into my head."
+    },
+    {
+      "i": 285,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was close upon four before the door opened, and a drunken-looking groom, ill-kempt and side-whiskered, with an inflamed face and disreputable clothes, walked into the room."
+    },
+    {
+      "i": 286,
+      "start": null,
+      "late_tokens": null,
+      "text": "Accustomed as I was to my friend's amazing powers in the use of disguises, I had to look three times before I was certain that it was indeed he."
+    },
+    {
+      "i": 287,
+      "start": null,
+      "late_tokens": null,
+      "text": "With a nod he vanished into the bedroom, whence he emerged in five minutes tweed-suited and respectable, as of old."
+    },
+    {
+      "i": 288,
+      "start": null,
+      "late_tokens": null,
+      "text": "Putting his hands into his pockets, he stretched out his legs in front of the fire and laughed heartily for some minutes."
+    },
+    {
+      "i": 289,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Well, really!\" he cried, and then he choked and laughed again until he was obliged to lie back, limp and helpless, in the chair."
+    },
+    {
+      "i": 290,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What is it?"
+    },
+    {
+      "i": 291,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It's quite too funny."
+    },
+    {
+      "i": 292,
+      "start": null,
+      "late_tokens": null,
+      "text": "I am sure you could never guess how I employed my morning, or what I ended by doing."
+    },
+    {
+      "i": 293,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I can't imagine."
+    },
+    {
+      "i": 294,
+      "start": null,
+      "late_tokens": null,
+      "text": "I suppose that you have been watching the habits, and perhaps the house, of Miss Irene Adler."
+    },
+    {
+      "i": 295,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Quite so; but the sequel was rather unusual."
+    },
+    {
+      "i": 296,
+      "start": null,
+      "late_tokens": null,
+      "text": "I will tell you, however."
+    },
+    {
+      "i": 297,
+      "start": null,
+      "late_tokens": null,
+      "text": "I left the house a little after eight o'clock this morning in the character of a groom out of work."
+    },
+    {
+      "i": 298,
+      "start": null,
+      "late_tokens": null,
+      "text": "There is a wonderful sympathy and freemasonry among horsey men."
+    },
+    {
+      "i": 299,
+      "start": null,
+      "late_tokens": null,
+      "text": "Be one of them, and you will know all that there is to know."
+    },
+    {
+      "i": 300,
+      "start": null,
+      "late_tokens": null,
+      "text": "I soon found Briony Lodge."
+    },
+    {
+      "i": 301,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is a bijou villa, with a garden at the back, but built out in front right up to the road, two stories."
+    },
+    {
+      "i": 302,
+      "start": null,
+      "late_tokens": null,
+      "text": "Chubb lock to the door."
+    },
+    {
+      "i": 303,
+      "start": null,
+      "late_tokens": null,
+      "text": "Large sitting-room on the right side, well furnished, with long windows almost to the floor, and those preposterous English window fasteners which a child could open."
+    },
+    {
+      "i": 304,
+      "start": null,
+      "late_tokens": null,
+      "text": "Behind there was nothing remarkable, save that the passage window could be reached from the top of the coach-house."
+    },
+    {
+      "i": 305,
+      "start": null,
+      "late_tokens": null,
+      "text": "I walked round it and examined it closely from every point of view, but without noting anything else of interest."
+    },
+    {
+      "i": 306,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I then lounged down the street and found, as I expected, that there was a mews in a lane which runs down by one wall of the garden."
+    },
+    {
+      "i": 307,
+      "start": null,
+      "late_tokens": null,
+      "text": "I lent the ostlers a hand in rubbing down their horses, and received in exchange twopence, a glass of half-and-half, two fills of shag tobacco, and as much information as I could desire about Miss Adler, to say nothing of half a dozen other people in the neighbourhood in whom I was not in the least interested, but whose biographies I was compelled to listen to."
+    },
+    {
+      "i": 308,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And what of Irene Adler?"
+    },
+    {
+      "i": 309,
+      "start": null,
+      "late_tokens": null,
+      "text": "I asked."
+    },
+    {
+      "i": 310,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Oh, she has turned all the men's heads down in that part."
+    },
+    {
+      "i": 311,
+      "start": null,
+      "late_tokens": null,
+      "text": "She is the daintiest thing under a bonnet on this planet."
+    },
+    {
+      "i": 312,
+      "start": null,
+      "late_tokens": null,
+      "text": "So say the Serpentine-mews, to a man."
+    },
+    {
+      "i": 313,
+      "start": null,
+      "late_tokens": null,
+      "text": "She lives quietly, sings at concerts, drives out at five every day, and returns at seven sharp for dinner."
+    },
+    {
+      "i": 314,
+      "start": null,
+      "late_tokens": null,
+      "text": "Seldom goes out at other times, except when she sings."
+    },
+    {
+      "i": 315,
+      "start": null,
+      "late_tokens": null,
+      "text": "Has only one male visitor, but a good deal of him."
+    },
+    {
+      "i": 316,
+      "start": null,
+      "late_tokens": null,
+      "text": "He is dark, handsome, and dashing, never calls less than once a day, and often twice."
+    },
+    {
+      "i": 317,
+      "start": null,
+      "late_tokens": null,
+      "text": "He is a Mr."
+    },
+    {
+      "i": 318,
+      "start": null,
+      "late_tokens": null,
+      "text": "Godfrey Norton, of the Inner Temple."
+    },
+    {
+      "i": 319,
+      "start": null,
+      "late_tokens": null,
+      "text": "See the advantages of a cabman as a confidant."
+    },
+    {
+      "i": 320,
+      "start": null,
+      "late_tokens": null,
+      "text": "They had driven him home a dozen times from Serpentine-mews, and knew all about him."
+    },
+    {
+      "i": 321,
+      "start": null,
+      "late_tokens": null,
+      "text": "When I had listened to all they had to tell, I began to walk up and down near Briony Lodge once more, and to think over my plan of campaign."
+    },
+    {
+      "i": 322,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This Godfrey Norton was evidently an important factor in the matter."
+    },
+    {
+      "i": 323,
+      "start": null,
+      "late_tokens": null,
+      "text": "He was a lawyer."
+    },
+    {
+      "i": 324,
+      "start": null,
+      "late_tokens": null,
+      "text": "That sounded ominous."
+    },
+    {
+      "i": 325,
+      "start": null,
+      "late_tokens": null,
+      "text": "What was the relation between them, and what the object of his repeated visits?"
+    },
+    {
+      "i": 326,
+      "start": null,
+      "late_tokens": null,
+      "text": "Was she his client, his friend, or his mistress?"
+    },
+    {
+      "i": 327,
+      "start": null,
+      "late_tokens": null,
+      "text": "If the former, she had probably transferred the photograph to his keeping."
+    },
+    {
+      "i": 328,
+      "start": null,
+      "late_tokens": null,
+      "text": "If the latter, it was less likely."
+    },
+    {
+      "i": 329,
+      "start": null,
+      "late_tokens": null,
+      "text": "On the issue of this question depended whether I should continue my work at Briony Lodge, or turn my attention to the gentleman's chambers in the Temple."
+    },
+    {
+      "i": 330,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was a delicate point, and it widened the field of my inquiry."
+    },
+    {
+      "i": 331,
+      "start": null,
+      "late_tokens": null,
+      "text": "I fear that I bore you with these details, but I have to let you see my little difficulties, if you are to understand the situation."
+    },
+    {
+      "i": 332,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am following you closely,\" I answered."
+    },
+    {
+      "i": 333,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was still balancing the matter in my mind when a hansom cab drove up to Briony Lodge, and a gentleman sprang out."
+    },
+    {
+      "i": 334,
+      "start": null,
+      "late_tokens": null,
+      "text": "He was a remarkably handsome man, dark, aquiline, and moustached\u2014evidently the man of whom I had heard."
+    },
+    {
+      "i": 335,
+      "start": null,
+      "late_tokens": null,
+      "text": "He appeared to be in a great hurry, shouted to the cabman to wait, and brushed past the maid who opened the door with the air of a man who was thoroughly at home."
+    },
+    {
+      "i": 336,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"He was in the house about half an hour, and I could catch glimpses of him in the windows of the sitting-room, pacing up and down, talking excitedly, and waving his arms."
+    },
+    {
+      "i": 337,
+      "start": null,
+      "late_tokens": null,
+      "text": "Of her I could see nothing."
+    },
+    {
+      "i": 338,
+      "start": null,
+      "late_tokens": null,
+      "text": "Presently he emerged, looking even more flurried than before."
+    },
+    {
+      "i": 339,
+      "start": null,
+      "late_tokens": null,
+      "text": "As he stepped up to the cab, he pulled a gold watch from his pocket and looked at it earnestly, 'Drive like the devil,' he shouted, 'first to Gross & Hankey's in Regent Street, and then to the Church of St."
+    },
+    {
+      "i": 340,
+      "start": null,
+      "late_tokens": null,
+      "text": "Monica in the Edgeware Road."
+    },
+    {
+      "i": 341,
+      "start": null,
+      "late_tokens": null,
+      "text": "Half a guinea if you do it in twenty minutes!"
+    },
+    {
+      "i": 342,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Away they went, and I was just wondering whether I should not do well to follow them when up the lane came a neat little landau, the coachman with his coat only half-buttoned, and his tie under his ear, while all the tags of his harness were sticking out of the buckles."
+    },
+    {
+      "i": 343,
+      "start": null,
+      "late_tokens": null,
+      "text": "It hadn't pulled up before she shot out of the hall door and into it."
+    },
+    {
+      "i": 344,
+      "start": null,
+      "late_tokens": null,
+      "text": "I only caught a glimpse of her at the moment, but she was a lovely woman, with a face that a man might die for. \"'The Church of St."
+    },
+    {
+      "i": 345,
+      "start": null,
+      "late_tokens": null,
+      "text": "Monica, John,' she cried, 'and half a sovereign if you reach it in twenty minutes."
+    },
+    {
+      "i": 346,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This was quite too good to lose, Watson."
+    },
+    {
+      "i": 347,
+      "start": null,
+      "late_tokens": null,
+      "text": "I was just balancing whether I should run for it, or whether I should perch behind her landau when a cab came through the street."
+    },
+    {
+      "i": 348,
+      "start": null,
+      "late_tokens": null,
+      "text": "The driver looked twice at such a shabby fare, but I jumped in before he could object. 'The Church of St."
+    },
+    {
+      "i": 349,
+      "start": null,
+      "late_tokens": null,
+      "text": "Monica,' said I, 'and half a sovereign if you reach it in twenty minutes."
+    },
+    {
+      "i": 350,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was twenty-five minutes to twelve, and of course it was clear enough what was in the wind."
+    },
+    {
+      "i": 351,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"My cabby drove fast."
+    },
+    {
+      "i": 352,
+      "start": null,
+      "late_tokens": null,
+      "text": "I don't think I ever drove faster, but the others were there before us."
+    },
+    {
+      "i": 353,
+      "start": null,
+      "late_tokens": null,
+      "text": "The cab and the landau with their steaming horses were in front of the door when I arrived."
+    },
+    {
+      "i": 354,
+      "start": null,
+      "late_tokens": null,
+      "text": "I paid the man and hurried into the church."
+    },
+    {
+      "i": 355,
+      "start": null,
+      "late_tokens": null,
+      "text": "There was not a soul there save the two whom I had followed and a surpliced clergyman, who seemed to be expostulating with them."
+    },
+    {
+      "i": 356,
+      "start": null,
+      "late_tokens": null,
+      "text": "They were all three standing in a knot in front of the altar."
+    },
+    {
+      "i": 357,
+      "start": null,
+      "late_tokens": null,
+      "text": "I lounged up the side aisle like any other idler who has dropped into a church."
+    },
+    {
+      "i": 358,
+      "start": null,
+      "late_tokens": null,
+      "text": "Suddenly, to my surprise, the three at the altar faced round to me, and Godfrey Norton came running as hard as he could towards me. \"'Thank God,' he cried. 'You'll do."
+    },
+    {
+      "i": 359,
+      "start": null,
+      "late_tokens": null,
+      "text": "Come!"
+    },
+    {
+      "i": 360,
+      "start": null,
+      "late_tokens": null,
+      "text": "Come!' \"'What then?"
+    },
+    {
+      "i": 361,
+      "start": null,
+      "late_tokens": null,
+      "text": "I asked. \"'Come, man, come, only three minutes, or it won't be legal."
+    },
+    {
+      "i": 362,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was half-dragged up to the altar, and before I knew where I was I found myself mumbling responses which were whispered in my ear, and vouching for things of which I knew nothing, and generally assisting in the secure tying up of Irene Adler, spinster, to Godfrey Norton, bachelor."
+    },
+    {
+      "i": 363,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was all done in an instant, and there was the gentleman thanking me on the one side and the lady on the other, while the clergyman beamed on me in front."
+    },
+    {
+      "i": 364,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was the most preposterous position in which I ever found myself in my life, and it was the thought of it that started me laughing just now."
+    },
+    {
+      "i": 365,
+      "start": null,
+      "late_tokens": null,
+      "text": "It seems that there had been some informality about their license, that the clergyman absolutely refused to marry them without a witness of some sort, and that my lucky appearance saved the bridegroom from having to sally out into the streets in search of a best man."
+    },
+    {
+      "i": 366,
+      "start": null,
+      "late_tokens": null,
+      "text": "The bride gave me a sovereign, and I mean to wear it on my watch chain in memory of the occasion."
+    },
+    {
+      "i": 367,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This is a very unexpected turn of affairs,\" said I; \"and what then?"
+    },
+    {
+      "i": 368,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Well, I found my plans very seriously menaced."
+    },
+    {
+      "i": 369,
+      "start": null,
+      "late_tokens": null,
+      "text": "It looked as if the pair might take an immediate departure, and so necessitate very prompt and energetic measures on my part."
+    },
+    {
+      "i": 370,
+      "start": null,
+      "late_tokens": null,
+      "text": "At the church door, however, they separated, he driving back to the Temple, and she to her own house. 'I shall drive out in the park at five as usual,' she said as she left him."
+    },
+    {
+      "i": 371,
+      "start": null,
+      "late_tokens": null,
+      "text": "I heard no more."
+    },
+    {
+      "i": 372,
+      "start": null,
+      "late_tokens": null,
+      "text": "They drove away in different directions, and I went off to make my own arrangements."
+    },
+    {
+      "i": 373,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Which are?"
+    },
+    {
+      "i": 374,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Some cold beef and a glass of beer,\" he answered, ringing the bell."
+    },
+    {
+      "i": 375,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I have been too busy to think of food, and I am likely to be busier still this evening."
+    },
+    {
+      "i": 376,
+      "start": null,
+      "late_tokens": null,
+      "text": "By the way, Doctor, I shall want your co-operation."
+    },
+    {
+      "i": 377,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I shall be delighted."
+    },
+    {
+      "i": 378,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You don't mind breaking the law?"
+    },
+    {
+      "i": 379,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Not in the least."
+    },
+    {
+      "i": 380,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Nor running a chance of arrest?"
+    },
+    {
+      "i": 381,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Not in a good cause."
+    },
+    {
+      "i": 382,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Oh, the cause is excellent!"
+    },
+    {
+      "i": 383,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then I am your man."
+    },
+    {
+      "i": 384,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I was sure that I might rely on you."
+    },
+    {
+      "i": 385,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But what is it you wish?"
+    },
+    {
+      "i": 386,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"When Mrs."
+    },
+    {
+      "i": 387,
+      "start": null,
+      "late_tokens": null,
+      "text": "Turner has brought in the tray I will make it clear to you."
+    },
+    {
+      "i": 388,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now,\" he said as he turned hungrily on the simple fare that our landlady had provided, \"I must discuss it while I eat, for I have not much time."
+    },
+    {
+      "i": 389,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is nearly five now."
+    },
+    {
+      "i": 390,
+      "start": null,
+      "late_tokens": null,
+      "text": "In two hours we must be on the scene of action."
+    },
+    {
+      "i": 391,
+      "start": null,
+      "late_tokens": null,
+      "text": "Miss Irene, or Madame, rather, returns from her drive at seven."
+    },
+    {
+      "i": 392,
+      "start": null,
+      "late_tokens": null,
+      "text": "We must be at Briony Lodge to meet her."
+    },
+    {
+      "i": 393,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And what then?"
+    },
+    {
+      "i": 394,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You must leave that to me."
+    },
+    {
+      "i": 395,
+      "start": null,
+      "late_tokens": null,
+      "text": "I have already arranged what is to occur."
+    },
+    {
+      "i": 396,
+      "start": null,
+      "late_tokens": null,
+      "text": "There is only one point on which I must insist."
+    },
+    {
+      "i": 397,
+      "start": null,
+      "late_tokens": null,
+      "text": "You must not interfere, come what may."
+    },
+    {
+      "i": 398,
+      "start": null,
+      "late_tokens": null,
+      "text": "You understand?"
+    },
+    {
+      "i": 399,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am to be neutral?"
+    },
+    {
+      "i": 400,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"To do nothing whatever."
+    },
+    {
+      "i": 401,
+      "start": null,
+      "late_tokens": null,
+      "text": "There will probably be some small unpleasantness."
+    },
+    {
+      "i": 402,
+      "start": null,
+      "late_tokens": null,
+      "text": "Do not join in it."
+    },
+    {
+      "i": 403,
+      "start": null,
+      "late_tokens": null,
+      "text": "It will end in my being conveyed into the house."
+    },
+    {
+      "i": 404,
+      "start": null,
+      "late_tokens": null,
+      "text": "Four or five minutes afterwards the sitting-room window will open."
+    },
+    {
+      "i": 405,
+      "start": null,
+      "late_tokens": null,
+      "text": "You are to station yourself close to that open window."
+    },
+    {
+      "i": 406,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Yes."
+    },
+    {
+      "i": 407,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You are to watch me, for I will be visible to you."
+    },
+    {
+      "i": 408,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Yes."
+    },
+    {
+      "i": 409,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And when I raise my hand\u2014so\u2014you will throw into the room what I give you to throw, and will, at the same time, raise the cry of fire."
+    },
+    {
+      "i": 410,
+      "start": null,
+      "late_tokens": null,
+      "text": "You quite follow me?"
+    },
+    {
+      "i": 411,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Entirely."
+    },
+    {
+      "i": 412,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is nothing very formidable,\" he said, taking a long cigar-shaped roll from his pocket."
+    },
+    {
+      "i": 413,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is an ordinary plumber's smoke-rocket, fitted with a cap at either end to make it self-lighting."
+    },
+    {
+      "i": 414,
+      "start": null,
+      "late_tokens": null,
+      "text": "Your task is confined to that."
+    },
+    {
+      "i": 415,
+      "start": null,
+      "late_tokens": null,
+      "text": "When you raise your cry of fire, it will be taken up by quite a number of people."
+    },
+    {
+      "i": 416,
+      "start": null,
+      "late_tokens": null,
+      "text": "You may then walk to the end of the street, and I will rejoin you in ten minutes."
+    },
+    {
+      "i": 417,
+      "start": null,
+      "late_tokens": null,
+      "text": "I hope that I have made myself clear?"
+    },
+    {
+      "i": 418,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am to remain neutral, to get near the window, to watch you, and at the signal to throw in this object, then to raise the cry of fire, and to wait you at the corner of the street."
+    },
+    {
+      "i": 419,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Precisely."
+    },
+    {
+      "i": 420,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then you may entirely rely on me."
+    },
+    {
+      "i": 421,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"That is excellent."
+    },
+    {
+      "i": 422,
+      "start": null,
+      "late_tokens": null,
+      "text": "I think, perhaps, it is almost time that I prepare for the new role I have to play."
+    },
+    {
+      "i": 423,
+      "start": null,
+      "late_tokens": null,
+      "text": "He disappeared into his bedroom and returned in a few minutes in the character of an amiable and simple-minded Nonconformist clergyman."
+    },
+    {
+      "i": 424,
+      "start": null,
+      "late_tokens": null,
+      "text": "His broad black hat, his baggy trousers, his white tie, his sympathetic smile, and general look of peering and benevolent curiosity were such as Mr."
+    },
+    {
+      "i": 425,
+      "start": null,
+      "late_tokens": null,
+      "text": "John Hare alone could have equalled."
+    },
+    {
+      "i": 426,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was not merely that Holmes changed his costume."
+    },
+    {
+      "i": 427,
+      "start": null,
+      "late_tokens": null,
+      "text": "His expression, his manner, his very soul seemed to vary with every fresh part that he assumed."
+    },
+    {
+      "i": 428,
+      "start": null,
+      "late_tokens": null,
+      "text": "The stage lost a fine actor, even as science lost an acute reasoner, when he became a specialist in crime."
+    },
+    {
+      "i": 429,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was a quarter past six when we left Baker Street, and it still wanted ten minutes to the hour when we found ourselves in Serpentine Avenue."
+    },
+    {
+      "i": 430,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was already dusk, and the lamps were just being lighted as we paced up and down in front of Briony Lodge, waiting for the coming of its occupant."
+    },
+    {
+      "i": 431,
+      "start": null,
+      "late_tokens": null,
+      "text": "The house was just such as I had pictured it from Sherlock Holmes' succinct description, but the locality appeared to be less private than I expected."
+    },
+    {
+      "i": 432,
+      "start": null,
+      "late_tokens": null,
+      "text": "On the contrary, for a small street in a quiet neighbourhood, it was remarkably animated."
+    },
+    {
+      "i": 433,
+      "start": null,
+      "late_tokens": null,
+      "text": "There was a group of shabbily dressed men smoking and laughing in a corner, a scissors-grinder with his wheel, two guardsmen who were flirting with a nurse-girl, and several well-dressed young men who were lounging up and down with cigars in their mouths."
+    },
+    {
+      "i": 434,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You see,\" remarked Holmes, as we paced to and fro in front of the house, \"this marriage rather simplifies matters."
+    },
+    {
+      "i": 435,
+      "start": null,
+      "late_tokens": null,
+      "text": "The photograph becomes a double-edged weapon now."
+    },
+    {
+      "i": 436,
+      "start": null,
+      "late_tokens": null,
+      "text": "The chances are that she would be as averse to its being seen by Mr."
+    },
+    {
+      "i": 437,
+      "start": null,
+      "late_tokens": null,
+      "text": "Godfrey Norton, as our client is to its coming to the eyes of his princess."
+    },
+    {
+      "i": 438,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now the question is, Where are we to find the photograph?"
+    },
+    {
+      "i": 439,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Where, indeed?"
+    },
+    {
+      "i": 440,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is most unlikely that she carries it about with her."
+    },
+    {
+      "i": 441,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is cabinet size."
+    },
+    {
+      "i": 442,
+      "start": null,
+      "late_tokens": null,
+      "text": "Too large for easy concealment about a woman's dress."
+    },
+    {
+      "i": 443,
+      "start": null,
+      "late_tokens": null,
+      "text": "She knows that the King is capable of having her waylaid and searched."
+    },
+    {
+      "i": 444,
+      "start": null,
+      "late_tokens": null,
+      "text": "Two attempts of the sort have already been made."
+    },
+    {
+      "i": 445,
+      "start": null,
+      "late_tokens": null,
+      "text": "We may take it, then, that she does not carry it about with her."
+    },
+    {
+      "i": 446,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Where, then?"
+    },
+    {
+      "i": 447,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Her banker or her lawyer."
+    },
+    {
+      "i": 448,
+      "start": null,
+      "late_tokens": null,
+      "text": "There is that double possibility."
+    },
+    {
+      "i": 449,
+      "start": null,
+      "late_tokens": null,
+      "text": "But I am inclined to think neither."
+    },
+    {
+      "i": 450,
+      "start": null,
+      "late_tokens": null,
+      "text": "Women are naturally secretive, and they like to do their own secreting."
+    },
+    {
+      "i": 451,
+      "start": null,
+      "late_tokens": null,
+      "text": "Why should she hand it over to anyone else?"
+    },
+    {
+      "i": 452,
+      "start": null,
+      "late_tokens": null,
+      "text": "She could trust her own guardianship, but she could not tell what indirect or political influence might be brought to bear upon a business man."
+    },
+    {
+      "i": 453,
+      "start": null,
+      "late_tokens": null,
+      "text": "Besides, remember that she had resolved to use it within a few days."
+    },
+    {
+      "i": 454,
+      "start": null,
+      "late_tokens": null,
+      "text": "It must be where she can lay her hands upon it."
+    },
+    {
+      "i": 455,
+      "start": null,
+      "late_tokens": null,
+      "text": "It must be in her own house."
+    },
+    {
+      "i": 456,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But it has twice been burgled."
+    },
+    {
+      "i": 457,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Pshaw!"
+    },
+    {
+      "i": 458,
+      "start": null,
+      "late_tokens": null,
+      "text": "They did not know how to look."
+    },
+    {
+      "i": 459,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But how will you look?"
+    },
+    {
+      "i": 460,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I will not look."
+    },
+    {
+      "i": 461,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What then?"
+    },
+    {
+      "i": 462,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I will get her to show me."
+    },
+    {
+      "i": 463,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But she will refuse."
+    },
+    {
+      "i": 464,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"She will not be able to."
+    },
+    {
+      "i": 465,
+      "start": null,
+      "late_tokens": null,
+      "text": "But I hear the rumble of wheels."
+    },
+    {
+      "i": 466,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is her carriage."
+    },
+    {
+      "i": 467,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now carry out my orders to the letter."
+    },
+    {
+      "i": 468,
+      "start": null,
+      "late_tokens": null,
+      "text": "As he spoke the gleam of the sidelights of a carriage came round the curve of the avenue."
+    },
+    {
+      "i": 469,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was a smart little landau which rattled up to the door of Briony Lodge."
+    },
+    {
+      "i": 470,
+      "start": null,
+      "late_tokens": null,
+      "text": "As it pulled up, one of the loafing men at the corner dashed forward to open the door in the hope of earning a copper, but was elbowed away by another loafer, who had rushed up with the same intention."
+    },
+    {
+      "i": 471,
+      "start": null,
+      "late_tokens": null,
+      "text": "A fierce quarrel broke out, which was increased by the two guardsmen, who took sides with one of the loungers, and by the scissors-grinder, who was equally hot upon the other side."
+    },
+    {
+      "i": 472,
+      "start": null,
+      "late_tokens": null,
+      "text": "A blow was struck, and in an instant the lady, who had stepped from her carriage, was the centre of a little knot of flushed and struggling men, who struck savagely at each other with their fists and sticks."
+    },
+    {
+      "i": 473,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes dashed into the crowd to protect the lady; but, just as he reached her, he gave a cry and dropped to the ground, with the blood running freely down his face."
+    },
+    {
+      "i": 474,
+      "start": null,
+      "late_tokens": null,
+      "text": "At his fall the guardsmen took to their heels in one direction and the loungers in the other, while a number of better dressed people, who had watched the scuffle without taking part in it, crowded in to help the lady and to attend to the injured man."
+    },
+    {
+      "i": 475,
+      "start": null,
+      "late_tokens": null,
+      "text": "Irene Adler, as I will still call her, had hurried up the steps; but she stood at the top with her superb figure outlined against the lights of the hall, looking back into the street."
+    },
+    {
+      "i": 476,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Is the poor gentleman much hurt?\" she asked."
+    },
+    {
+      "i": 477,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"He is dead,\" cried several voices."
+    },
+    {
+      "i": 478,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"No, no, there's life in him!\" shouted another."
+    },
+    {
+      "i": 479,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But he'll be gone before you can get him to hospital."
+    },
+    {
+      "i": 480,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"He's a brave fellow,\" said a woman."
+    },
+    {
+      "i": 481,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"They would have had the lady's purse and watch if it hadn't been for him."
+    },
+    {
+      "i": 482,
+      "start": null,
+      "late_tokens": null,
+      "text": "They were a gang, and a rough one, too."
+    },
+    {
+      "i": 483,
+      "start": null,
+      "late_tokens": null,
+      "text": "Ah, he's breathing now."
+    },
+    {
+      "i": 484,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"He can't lie in the street."
+    },
+    {
+      "i": 485,
+      "start": null,
+      "late_tokens": null,
+      "text": "May we bring him in, marm?"
+    },
+    {
+      "i": 486,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Surely."
+    },
+    {
+      "i": 487,
+      "start": null,
+      "late_tokens": null,
+      "text": "Bring him into the sitting-room."
+    },
+    {
+      "i": 488,
+      "start": null,
+      "late_tokens": null,
+      "text": "There is a comfortable sofa."
+    },
+    {
+      "i": 489,
+      "start": null,
+      "late_tokens": null,
+      "text": "This way, please!"
+    },
+    {
+      "i": 490,
+      "start": null,
+      "late_tokens": null,
+      "text": "Slowly and solemnly he was borne into Briony Lodge and laid out in the principal room, while I still observed the proceedings from my post by the window."
+    },
+    {
+      "i": 491,
+      "start": null,
+      "late_tokens": null,
+      "text": "The lamps had been lit, but the blinds had not been drawn, so that I could see Holmes as he lay upon the couch."
+    },
+    {
+      "i": 492,
+      "start": null,
+      "late_tokens": null,
+      "text": "I do not know whether he was seized with compunction at that moment for the part he was playing, but I know that I never felt more heartily ashamed of myself in my life than when I saw the beautiful creature against whom I was conspiring, or the grace and kindliness with which she waited upon the injured man."
+    },
+    {
+      "i": 493,
+      "start": null,
+      "late_tokens": null,
+      "text": "And yet it would be the blackest treachery to Holmes to draw back now from the part which he had intrusted to me."
+    },
+    {
+      "i": 494,
+      "start": null,
+      "late_tokens": null,
+      "text": "I hardened my heart, and took the smoke-rocket from under my ulster."
+    },
+    {
+      "i": 495,
+      "start": null,
+      "late_tokens": null,
+      "text": "After all, I thought, we are not injuring her."
+    },
+    {
+      "i": 496,
+      "start": null,
+      "late_tokens": null,
+      "text": "We are but preventing her from injuring another."
+    },
+    {
+      "i": 497,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes had sat up upon the couch, and I saw him motion like a man who is in need of air."
+    },
+    {
+      "i": 498,
+      "start": null,
+      "late_tokens": null,
+      "text": "A maid rushed across and threw open the window."
+    },
+    {
+      "i": 499,
+      "start": null,
+      "late_tokens": null,
+      "text": "At the same instant I saw him raise his hand and at the signal I tossed my rocket into the room with a cry of \"Fire!"
+    },
+    {
+      "i": 500,
+      "start": null,
+      "late_tokens": null,
+      "text": "The word was no sooner out of my mouth than the whole crowd of spectators, well dressed and ill\u2014gentlemen, ostlers, and servant maids\u2014joined in a general shriek of \"Fire!"
+    },
+    {
+      "i": 501,
+      "start": null,
+      "late_tokens": null,
+      "text": "Thick clouds of smoke curled through the room and out at the open window."
+    },
+    {
+      "i": 502,
+      "start": null,
+      "late_tokens": null,
+      "text": "I caught a glimpse of rushing figures, and a moment later the voice of Holmes from within assuring them that it was a false alarm."
+    },
+    {
+      "i": 503,
+      "start": null,
+      "late_tokens": null,
+      "text": "Slipping through the shouting crowd I made my way to the corner of the street, and in ten minutes was rejoiced to find my friend's arm in mine, and to get away from the scene of uproar."
+    },
+    {
+      "i": 504,
+      "start": null,
+      "late_tokens": null,
+      "text": "He walked swiftly and in silence for some few minutes until we had turned down one of the quiet streets which lead towards the Edgeware Road."
+    },
+    {
+      "i": 505,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You did it very nicely, Doctor,\" he remarked."
+    },
+    {
+      "i": 506,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Nothing could have been better."
+    },
+    {
+      "i": 507,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is all right."
+    },
+    {
+      "i": 508,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You have the photograph?"
+    },
+    {
+      "i": 509,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I know where it is."
+    },
+    {
+      "i": 510,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And how did you find out?"
+    },
+    {
+      "i": 511,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"She showed me, as I told you she would."
+    },
+    {
+      "i": 512,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am still in the dark."
+    },
+    {
+      "i": 513,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I do not wish to make a mystery,\" said he, laughing."
+    },
+    {
+      "i": 514,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"The matter was perfectly simple."
+    },
+    {
+      "i": 515,
+      "start": null,
+      "late_tokens": null,
+      "text": "You, of course, saw that everyone in the street was an accomplice."
+    },
+    {
+      "i": 516,
+      "start": null,
+      "late_tokens": null,
+      "text": "They were all engaged for the evening."
+    },
+    {
+      "i": 517,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I guessed as much."
+    },
+    {
+      "i": 518,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, when the row broke out, I had a little moist red paint in the palm of my hand."
+    },
+    {
+      "i": 519,
+      "start": null,
+      "late_tokens": null,
+      "text": "I rushed forward, fell down, clapped my hand to my face, and became a piteous spectacle."
+    },
+    {
+      "i": 520,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is an old trick."
+    },
+    {
+      "i": 521,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"That also I could fathom."
+    },
+    {
+      "i": 522,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then they carried me in."
+    },
+    {
+      "i": 523,
+      "start": null,
+      "late_tokens": null,
+      "text": "She was bound to have me in."
+    },
+    {
+      "i": 524,
+      "start": null,
+      "late_tokens": null,
+      "text": "What else could she do?"
+    },
+    {
+      "i": 525,
+      "start": null,
+      "late_tokens": null,
+      "text": "And into her sitting-room, which was the very room which I suspected."
+    },
+    {
+      "i": 526,
+      "start": null,
+      "late_tokens": null,
+      "text": "It lay between that and her bedroom, and I was determined to see which."
+    },
+    {
+      "i": 527,
+      "start": null,
+      "late_tokens": null,
+      "text": "They laid me on a couch, I motioned for air, they were compelled to open the window, and you had your chance."
+    },
+    {
+      "i": 528,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"How did that help you?"
+    },
+    {
+      "i": 529,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It was all-important."
+    },
+    {
+      "i": 530,
+      "start": null,
+      "late_tokens": null,
+      "text": "When a woman thinks that her house is on fire, her instinct is at once to rush to the thing which she values most."
+    },
+    {
+      "i": 531,
+      "start": null,
+      "late_tokens": null,
+      "text": "It is a perfectly overpowering impulse, and I have more than once taken advantage of it."
+    },
+    {
+      "i": 532,
+      "start": null,
+      "late_tokens": null,
+      "text": "In the case of the Darlington Substitution Scandal it was of use to me, and also in the Arnsworth Castle business."
+    },
+    {
+      "i": 533,
+      "start": null,
+      "late_tokens": null,
+      "text": "A married woman grabs at her baby; an unmarried one reaches for her jewel-box."
+    },
+    {
+      "i": 534,
+      "start": null,
+      "late_tokens": null,
+      "text": "Now it was clear to me that our lady of to-day had nothing in the house more precious to her than what we are in quest of."
+    },
+    {
+      "i": 535,
+      "start": null,
+      "late_tokens": null,
+      "text": "She would rush to secure it."
+    },
+    {
+      "i": 536,
+      "start": null,
+      "late_tokens": null,
+      "text": "The alarm of fire was admirably done."
+    },
+    {
+      "i": 537,
+      "start": null,
+      "late_tokens": null,
+      "text": "The smoke and shouting were enough to shake nerves of steel."
+    },
+    {
+      "i": 538,
+      "start": null,
+      "late_tokens": null,
+      "text": "She responded beautifully."
+    },
+    {
+      "i": 539,
+      "start": null,
+      "late_tokens": null,
+      "text": "The photograph is in a recess behind a sliding panel just above the right bell-pull."
+    },
+    {
+      "i": 540,
+      "start": null,
+      "late_tokens": null,
+      "text": "She was there in an instant, and I caught a glimpse of it as she half drew it out."
+    },
+    {
+      "i": 541,
+      "start": null,
+      "late_tokens": null,
+      "text": "When I cried out that it was a false alarm, she replaced it, glanced at the rocket, rushed from the room, and I have not seen her since."
+    },
+    {
+      "i": 542,
+      "start": null,
+      "late_tokens": null,
+      "text": "I rose, and, making my excuses, escaped from the house."
+    },
+    {
+      "i": 543,
+      "start": null,
+      "late_tokens": null,
+      "text": "I hesitated whether to attempt to secure the photograph at once; but the coachman had come in, and as he was watching me narrowly, it seemed safer to wait."
+    },
+    {
+      "i": 544,
+      "start": null,
+      "late_tokens": null,
+      "text": "A little over-precipitance may ruin all."
+    },
+    {
+      "i": 545,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And now?"
+    },
+    {
+      "i": 546,
+      "start": null,
+      "late_tokens": null,
+      "text": "I asked."
+    },
+    {
+      "i": 547,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Our quest is practically finished."
+    },
+    {
+      "i": 548,
+      "start": null,
+      "late_tokens": null,
+      "text": "I shall call with the King to-morrow, and with you, if you care to come with us."
+    },
+    {
+      "i": 549,
+      "start": null,
+      "late_tokens": null,
+      "text": "We will be shown into the sitting-room to wait for the lady, but it is probable that when she comes she may find neither us nor the photograph."
+    },
+    {
+      "i": 550,
+      "start": null,
+      "late_tokens": null,
+      "text": "It might be a satisfaction to his Majesty to regain it with his own hands."
+    },
+    {
+      "i": 551,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And when will you call?"
+    },
+    {
+      "i": 552,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"At eight in the morning."
+    },
+    {
+      "i": 553,
+      "start": null,
+      "late_tokens": null,
+      "text": "She will not be up, so that we shall have a clear field."
+    },
+    {
+      "i": 554,
+      "start": null,
+      "late_tokens": null,
+      "text": "Besides, we must be prompt, for this marriage may mean a complete change in her life and habits."
+    },
+    {
+      "i": 555,
+      "start": null,
+      "late_tokens": null,
+      "text": "I must wire to the King without delay."
+    },
+    {
+      "i": 556,
+      "start": null,
+      "late_tokens": null,
+      "text": "We had reached Baker Street and had stopped at the door."
+    },
+    {
+      "i": 557,
+      "start": null,
+      "late_tokens": null,
+      "text": "He was searching his pockets for the key when someone passing said: \"Good-night, Mister Sherlock Holmes."
+    },
+    {
+      "i": 558,
+      "start": null,
+      "late_tokens": null,
+      "text": "There were several people on the pavement at the time, but the greeting appeared to come from a slim youth in an ulster who had hurried by."
+    },
+    {
+      "i": 559,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I've heard that voice before,\" said Holmes, staring down the dimly lit street."
+    },
+    {
+      "i": 560,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Now, I wonder who the deuce that could have been."
+    },
+    {
+      "i": 561,
+      "start": null,
+      "late_tokens": null,
+      "text": "III."
+    },
+    {
+      "i": 562,
+      "start": null,
+      "late_tokens": null,
+      "text": "I slept at Baker Street that night, and we were engaged upon our toast and coffee in the morning when the King of Bohemia rushed into the room."
+    },
+    {
+      "i": 563,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You have really got it!\" he cried, grasping Sherlock Holmes by either shoulder and looking eagerly into his face."
+    },
+    {
+      "i": 564,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Not yet."
+    },
+    {
+      "i": 565,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But you have hopes?"
+    },
+    {
+      "i": 566,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I have hopes."
+    },
+    {
+      "i": 567,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then, come."
+    },
+    {
+      "i": 568,
+      "start": null,
+      "late_tokens": null,
+      "text": "I am all impatience to be gone."
+    },
+    {
+      "i": 569,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"We must have a cab."
+    },
+    {
+      "i": 570,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"No, my brougham is waiting."
+    },
+    {
+      "i": 571,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Then that will simplify matters."
+    },
+    {
+      "i": 572,
+      "start": null,
+      "late_tokens": null,
+      "text": "We descended and started off once more for Briony Lodge."
+    },
+    {
+      "i": 573,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Irene Adler is married,\" remarked Holmes."
+    },
+    {
+      "i": 574,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Married!"
+    },
+    {
+      "i": 575,
+      "start": null,
+      "late_tokens": null,
+      "text": "When?"
+    },
+    {
+      "i": 576,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Yesterday."
+    },
+    {
+      "i": 577,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But to whom?"
+    },
+    {
+      "i": 578,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"To an English lawyer named Norton."
+    },
+    {
+      "i": 579,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"But she could not love him."
+    },
+    {
+      "i": 580,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am in hopes that she does."
+    },
+    {
+      "i": 581,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And why in hopes?"
+    },
+    {
+      "i": 582,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Because it would spare your Majesty all fear of future annoyance."
+    },
+    {
+      "i": 583,
+      "start": null,
+      "late_tokens": null,
+      "text": "If the lady loves her husband, she does not love your Majesty."
+    },
+    {
+      "i": 584,
+      "start": null,
+      "late_tokens": null,
+      "text": "If she does not love your Majesty, there is no reason why she should interfere with your Majesty's plan."
+    },
+    {
+      "i": 585,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"It is true."
+    },
+    {
+      "i": 586,
+      "start": null,
+      "late_tokens": null,
+      "text": "And yet\u2014!"
+    },
+    {
+      "i": 587,
+      "start": null,
+      "late_tokens": null,
+      "text": "Well!"
+    },
+    {
+      "i": 588,
+      "start": null,
+      "late_tokens": null,
+      "text": "I wish she had been of my own station!"
+    },
+    {
+      "i": 589,
+      "start": null,
+      "late_tokens": null,
+      "text": "What a queen she would have made!"
+    },
+    {
+      "i": 590,
+      "start": null,
+      "late_tokens": null,
+      "text": "He relapsed into a moody silence, which was not broken until we drew up in Serpentine Avenue."
+    },
+    {
+      "i": 591,
+      "start": null,
+      "late_tokens": null,
+      "text": "The door of Briony Lodge was open, and an elderly woman stood upon the steps."
+    },
+    {
+      "i": 592,
+      "start": null,
+      "late_tokens": null,
+      "text": "She watched us with a sardonic eye as we stepped from the brougham."
+    },
+    {
+      "i": 593,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Mr."
+    },
+    {
+      "i": 594,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sherlock Holmes, I believe?\" said she."
+    },
+    {
+      "i": 595,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am Mr."
+    },
+    {
+      "i": 596,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes,\" answered my companion, looking at her with a questioning and rather startled gaze."
+    },
+    {
+      "i": 597,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Indeed!"
+    },
+    {
+      "i": 598,
+      "start": null,
+      "late_tokens": null,
+      "text": "My mistress told me that you were likely to call."
+    },
+    {
+      "i": 599,
+      "start": null,
+      "late_tokens": null,
+      "text": "She left this morning with her husband by the 5:15 train from Charing Cross for the Continent."
+    },
+    {
+      "i": 600,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What!"
+    },
+    {
+      "i": 601,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sherlock Holmes staggered back, white with chagrin and surprise."
+    },
+    {
+      "i": 602,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Do you mean that she has left England?"
+    },
+    {
+      "i": 603,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Never to return."
+    },
+    {
+      "i": 604,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"And the papers?\" asked the King hoarsely."
+    },
+    {
+      "i": 605,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"All is lost."
+    },
+    {
+      "i": 606,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"We shall see."
+    },
+    {
+      "i": 607,
+      "start": null,
+      "late_tokens": null,
+      "text": "He pushed past the servant and rushed into the drawing-room, followed by the King and myself."
+    },
+    {
+      "i": 608,
+      "start": null,
+      "late_tokens": null,
+      "text": "The furniture was scattered about in every direction, with dismantled shelves and open drawers, as if the lady had hurriedly ransacked them before her flight."
+    },
+    {
+      "i": 609,
+      "start": null,
+      "late_tokens": null,
+      "text": "Holmes rushed at the bell-pull, tore back a small sliding shutter, and, plunging in his hand, pulled out a photograph and a letter."
+    },
+    {
+      "i": 610,
+      "start": null,
+      "late_tokens": null,
+      "text": "The photograph was of Irene Adler herself in evening dress, the letter was superscribed to \"Sherlock Holmes, Esq."
+    },
+    {
+      "i": 611,
+      "start": null,
+      "late_tokens": null,
+      "text": "To be left till called for."
+    },
+    {
+      "i": 612,
+      "start": null,
+      "late_tokens": null,
+      "text": "My friend tore it open, and we all three read it together."
+    },
+    {
+      "i": 613,
+      "start": null,
+      "late_tokens": null,
+      "text": "It was dated at midnight of the preceding night and ran in this way: \"MY DEAR MR."
+    },
+    {
+      "i": 614,
+      "start": null,
+      "late_tokens": null,
+      "text": "SHERLOCK HOLMES,\u2014You really did it very well."
+    },
+    {
+      "i": 615,
+      "start": null,
+      "late_tokens": null,
+      "text": "You took me in completely."
+    },
+    {
+      "i": 616,
+      "start": null,
+      "late_tokens": null,
+      "text": "Until after the alarm of fire, I had not a suspicion."
+    },
+    {
+      "i": 617,
+      "start": null,
+      "late_tokens": null,
+      "text": "But then, when I found how I had betrayed myself, I began to think."
+    },
+    {
+      "i": 618,
+      "start": null,
+      "late_tokens": null,
+      "text": "I had been warned against you months ago."
+    },
+    {
+      "i": 619,
+      "start": null,
+      "late_tokens": null,
+      "text": "I had been told that, if the King employed an agent, it would certainly be you."
+    },
+    {
+      "i": 620,
+      "start": null,
+      "late_tokens": null,
+      "text": "And your address had been given me."
+    },
+    {
+      "i": 621,
+      "start": null,
+      "late_tokens": null,
+      "text": "Yet, with all this, you made me reveal what you wanted to know."
+    },
+    {
+      "i": 622,
+      "start": null,
+      "late_tokens": null,
+      "text": "Even after I became suspicious, I found it hard to think evil of such a dear, kind old clergyman."
+    },
+    {
+      "i": 623,
+      "start": null,
+      "late_tokens": null,
+      "text": "But, you know, I have been trained as an actress myself."
+    },
+    {
+      "i": 624,
+      "start": null,
+      "late_tokens": null,
+      "text": "Male costume is nothing new to me."
+    },
+    {
+      "i": 625,
+      "start": null,
+      "late_tokens": null,
+      "text": "I often take advantage of the freedom which it gives."
+    },
+    {
+      "i": 626,
+      "start": null,
+      "late_tokens": null,
+      "text": "I sent John, the coachman, to watch you, ran upstairs, got into my walking clothes, as I call them, and came down just as you departed."
+    },
+    {
+      "i": 627,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Well, I followed you to your door, and so made sure that I was really an object of interest to the celebrated Mr."
+    },
+    {
+      "i": 628,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sherlock Holmes."
+    },
+    {
+      "i": 629,
+      "start": null,
+      "late_tokens": null,
+      "text": "Then I, rather imprudently, wished you good-night, and started for the Temple to see my husband."
+    },
+    {
+      "i": 630,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"We both thought the best resource was flight, when pursued by so formidable an antagonist; so you will find the nest empty when you call to-morrow."
+    },
+    {
+      "i": 631,
+      "start": null,
+      "late_tokens": null,
+      "text": "As to the photograph, your client may rest in peace."
+    },
+    {
+      "i": 632,
+      "start": null,
+      "late_tokens": null,
+      "text": "I love and am loved by a better man than he."
+    },
+    {
+      "i": 633,
+      "start": null,
+      "late_tokens": null,
+      "text": "The King may do what he will without hindrance from one whom he has cruelly wronged."
+    },
+    {
+      "i": 634,
+      "start": null,
+      "late_tokens": null,
+      "text": "I keep it only to safeguard myself, and to preserve a weapon which will always secure me from any steps which he might take in the future."
+    },
+    {
+      "i": 635,
+      "start": null,
+      "late_tokens": null,
+      "text": "I leave a photograph which he might care to possess; and I remain, dear Mr."
+    },
+    {
+      "i": 636,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sherlock Holmes, \"Very truly yours, \"IRENE NORTON, n\u00e9e ADLER."
+    },
+    {
+      "i": 637,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"What a woman\u2014oh, what a woman!\" cried the King of Bohemia, when we had all three read this epistle."
+    },
+    {
+      "i": 638,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Did I not tell you how quick and resolute she was?"
+    },
+    {
+      "i": 639,
+      "start": null,
+      "late_tokens": null,
+      "text": "Would she not have made an admirable queen?"
+    },
+    {
+      "i": 640,
+      "start": null,
+      "late_tokens": null,
+      "text": "Is it not a pity that she was not on my level?"
+    },
+    {
+      "i": 641,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"From what I have seen of the lady, she seems, indeed, to be on a very different level to your Majesty,\" said Holmes coldly."
+    },
+    {
+      "i": 642,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am sorry that I have not been able to bring your Majesty's business to a more successful conclusion."
+    },
+    {
+      "i": 643,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"On the contrary, my dear sir,\" cried the King; \"nothing could be more successful."
+    },
+    {
+      "i": 644,
+      "start": null,
+      "late_tokens": null,
+      "text": "I know that her word is inviolate."
+    },
+    {
+      "i": 645,
+      "start": null,
+      "late_tokens": null,
+      "text": "The photograph is now as safe as if it were in the fire."
+    },
+    {
+      "i": 646,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am glad to hear your Majesty say so."
+    },
+    {
+      "i": 647,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I am immensely indebted to you."
+    },
+    {
+      "i": 648,
+      "start": null,
+      "late_tokens": null,
+      "text": "Pray tell me in what way I can reward you."
+    },
+    {
+      "i": 649,
+      "start": null,
+      "late_tokens": null,
+      "text": "This ring\u2014\" He slipped an emerald snake ring from his finger and held it out upon the palm of his hand."
+    },
+    {
+      "i": 650,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Your Majesty has something which I should value even more highly,\" said Holmes."
+    },
+    {
+      "i": 651,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"You have but to name it."
+    },
+    {
+      "i": 652,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"This photograph!"
+    },
+    {
+      "i": 653,
+      "start": null,
+      "late_tokens": null,
+      "text": "The King stared at him in amazement."
+    },
+    {
+      "i": 654,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Irene's photograph!\" he cried."
+    },
+    {
+      "i": 655,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"Certainly, if you wish it."
+    },
+    {
+      "i": 656,
+      "start": null,
+      "late_tokens": null,
+      "text": "\"I thank your Majesty."
+    },
+    {
+      "i": 657,
+      "start": null,
+      "late_tokens": null,
+      "text": "Then there is no more to be done in the matter."
+    },
+    {
+      "i": 658,
+      "start": null,
+      "late_tokens": null,
+      "text": "I have the honour to wish you a very good morning."
+    },
+    {
+      "i": 659,
+      "start": null,
+      "late_tokens": null,
+      "text": "He bowed, and, turning away without observing the hand which the King had stretched out to him, he set off in my company for his chambers."
+    },
+    {
+      "i": 660,
+      "start": null,
+      "late_tokens": null,
+      "text": "And that was how a great scandal threatened to affect the kingdom of Bohemia, and how the best plans of Mr."
+    },
+    {
+      "i": 661,
+      "start": null,
+      "late_tokens": null,
+      "text": "Sherlock Holmes were beaten by a woman's wit."
+    },
+    {
+      "i": 662,
+      "start": null,
+      "late_tokens": null,
+      "text": "He used to make merry over the cleverness of women, but I have not heard him do it of late."
+    },
+    {
+      "i": 663,
+      "start": null,
+      "late_tokens": null,
+      "text": "And when he speaks of Irene Adler, or when he refers to her photograph, it is always under the honourable title of the woman."
+    }
+  ]
+}

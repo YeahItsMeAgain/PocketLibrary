@@ -1,0 +1,83 @@
+{
+  "candidate": "sherpa-zipformer-en",
+  "model_id": "sherpa-onnx zipformer-en-2023-06-26 int8",
+  "model_bytes": 70350183,
+  "notes": "OfflineRecognizer.from_transducer, modified_beam_search; no token probabilities available",
+  "fixtures": {
+    "neg": {
+      "audio_seconds": 90.0,
+      "sentences": [
+        {
+          "i": 0,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 1,
+          "start": 8.32,
+          "p": null
+        },
+        {
+          "i": 2,
+          "start": 11.56,
+          "p": null
+        },
+        {
+          "i": 3,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 4,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 5,
+          "start": 86.4,
+          "p": null
+        },
+        {
+          "i": 6,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 7,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 8,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 9,
+          "start": null,
+          "p": null
+        },
+        {
+          "i": 10,
+          "start": 86.64,
+          "p": null
+        },
+        {
+          "i": 11,
+          "start": null,
+          "p": null
+        }
+      ],
+      "text_support": 0.042,
+      "mean_conf": null,
+      "n_words": 170,
+      "wall_seconds": 50.73,
+      "speed_x_realtime": 1.77,
+      "peak_rss_mb": 2607.9,
+      "host_load_1m": [
+        13.75,
+        17.94
+      ]
+    }
+  }
+}

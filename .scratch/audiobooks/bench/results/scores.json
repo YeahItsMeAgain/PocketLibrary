@@ -1,0 +1,123 @@
+{
+  "ctc-wav2vec2-base-960h-int8": {
+    "model_id": "wav2vec2-base-960h int8 (onnxruntime)",
+    "model_bytes": 95286006,
+    "notes": "CTC forced alignment of the book text; coarse 160 ms pass then 20 s refinement windows",
+    "fixtures": {
+      "clean": {
+        "n_ref": 58,
+        "n_scored": 58,
+        "coverage": 1.0,
+        "median": 0.28,
+        "p95": 0.88,
+        "mean": 0.551,
+        "gross_gt2s": 1,
+        "text_support": 0.885,
+        "mean_conf": 0.5833,
+        "audio_seconds": 327.99,
+        "wall_seconds": 339.27,
+        "speed_x_realtime": 0.97,
+        "peak_rss_mb": 693.6,
+        "host_load_1m": [
+          14.87,
+          21.95
+        ]
+      },
+      "neg": {
+        "text_support": 0.172,
+        "mean_conf": 0.0008,
+        "audio_seconds": 90.0,
+        "wall_seconds": 98.28,
+        "speed_x_realtime": 0.92,
+        "peak_rss_mb": 581.8,
+        "note": "no reference derived for this fixture"
+      }
+    }
+  },
+  "sherpa-zipformer-en": {
+    "model_id": "sherpa-onnx zipformer-en-2023-06-26 int8",
+    "model_bytes": 70350183,
+    "notes": "OfflineRecognizer.from_transducer, modified_beam_search; no token probabilities available",
+    "fixtures": {
+      "neg": {
+        "text_support": 0.042,
+        "mean_conf": null,
+        "audio_seconds": 90.0,
+        "wall_seconds": 50.73,
+        "speed_x_realtime": 1.77,
+        "peak_rss_mb": 2607.9,
+        "note": "no reference derived for this fixture"
+      }
+    }
+  },
+  "whisper-base.en": {
+    "model_id": "ggml-base.en.bin",
+    "model_bytes": 147964211,
+    "notes": "whisper.cpp CLI, -ojf token timestamps",
+    "fixtures": {
+      "clean": {
+        "n_ref": 58,
+        "n_scored": 58,
+        "coverage": 1.0,
+        "median": 0.48,
+        "p95": 1.77,
+        "mean": 0.718,
+        "gross_gt2s": 3,
+        "text_support": 0.97,
+        "mean_conf": 0.946,
+        "audio_seconds": 327.99,
+        "wall_seconds": 787.22,
+        "speed_x_realtime": 0.42,
+        "peak_rss_mb": 429.0,
+        "host_load_1m": [
+          14.87,
+          8.69
+        ]
+      },
+      "neg": {
+        "text_support": 0.038,
+        "mean_conf": 0.903,
+        "audio_seconds": 90.0,
+        "wall_seconds": 189.06,
+        "speed_x_realtime": 0.48,
+        "peak_rss_mb": 392.7,
+        "note": "no reference derived for this fixture"
+      }
+    }
+  },
+  "whisper-tiny.en": {
+    "model_id": "ggml-tiny.en.bin",
+    "model_bytes": 77704715,
+    "notes": "whisper.cpp CLI, -ojf token timestamps",
+    "fixtures": {
+      "clean": {
+        "n_ref": 58,
+        "n_scored": 57,
+        "coverage": 0.983,
+        "median": 0.62,
+        "p95": 1.06,
+        "mean": 0.746,
+        "gross_gt2s": 1,
+        "text_support": 0.965,
+        "mean_conf": 0.923,
+        "audio_seconds": 327.99,
+        "wall_seconds": 634.29,
+        "speed_x_realtime": 0.52,
+        "peak_rss_mb": 326.0,
+        "host_load_1m": [
+          14.15,
+          11.09
+        ]
+      },
+      "neg": {
+        "text_support": 0.046,
+        "mean_conf": 0.906,
+        "audio_seconds": 90.0,
+        "wall_seconds": 92.26,
+        "speed_x_realtime": 0.98,
+        "peak_rss_mb": 287.1,
+        "note": "no reference derived for this fixture"
+      }
+    }
+  }
+}

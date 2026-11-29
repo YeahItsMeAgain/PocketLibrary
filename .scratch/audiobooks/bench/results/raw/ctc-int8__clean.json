@@ -1,0 +1,317 @@
+{
+  "candidate": "ctc-wav2vec2-base-960h-int8",
+  "model_id": "wav2vec2-base-960h int8 (onnxruntime)",
+  "model_bytes": 95286006,
+  "notes": "CTC forced alignment of the book text; coarse 160 ms pass then 20 s refinement windows",
+  "fixtures": {
+    "clean": {
+      "audio_seconds": 327.99,
+      "sentences": [
+        {
+          "i": 0,
+          "start": 22.5,
+          "p": null
+        },
+        {
+          "i": 1,
+          "start": 25.24,
+          "p": null
+        },
+        {
+          "i": 2,
+          "start": 33.02,
+          "p": null
+        },
+        {
+          "i": 3,
+          "start": 47.18,
+          "p": null
+        },
+        {
+          "i": 4,
+          "start": 55.54,
+          "p": null
+        },
+        {
+          "i": 5,
+          "start": 58.36,
+          "p": null
+        },
+        {
+          "i": 6,
+          "start": 66.1,
+          "p": null
+        },
+        {
+          "i": 7,
+          "start": 68.4,
+          "p": null
+        },
+        {
+          "i": 8,
+          "start": 73.02,
+          "p": null
+        },
+        {
+          "i": 9,
+          "start": 77.48,
+          "p": null
+        },
+        {
+          "i": 10,
+          "start": 80.12,
+          "p": null
+        },
+        {
+          "i": 11,
+          "start": 101.6,
+          "p": null
+        },
+        {
+          "i": 12,
+          "start": 103.36,
+          "p": null
+        },
+        {
+          "i": 13,
+          "start": 104.68,
+          "p": null
+        },
+        {
+          "i": 14,
+          "start": 106.72,
+          "p": null
+        },
+        {
+          "i": 15,
+          "start": 109.26,
+          "p": null
+        },
+        {
+          "i": 16,
+          "start": 114.48,
+          "p": null
+        },
+        {
+          "i": 17,
+          "start": 118.12,
+          "p": null
+        },
+        {
+          "i": 18,
+          "start": 121.2,
+          "p": null
+        },
+        {
+          "i": 19,
+          "start": 127.06,
+          "p": null
+        },
+        {
+          "i": 20,
+          "start": 131.84,
+          "p": null
+        },
+        {
+          "i": 21,
+          "start": 134.94,
+          "p": null
+        },
+        {
+          "i": 22,
+          "start": 136.4,
+          "p": null
+        },
+        {
+          "i": 23,
+          "start": 139.42,
+          "p": null
+        },
+        {
+          "i": 24,
+          "start": 146.78,
+          "p": null
+        },
+        {
+          "i": 25,
+          "start": 148.56,
+          "p": null
+        },
+        {
+          "i": 26,
+          "start": 160.74,
+          "p": null
+        },
+        {
+          "i": 27,
+          "start": 163.38,
+          "p": null
+        },
+        {
+          "i": 28,
+          "start": 169.3,
+          "p": null
+        },
+        {
+          "i": 29,
+          "start": 175.2,
+          "p": null
+        },
+        {
+          "i": 30,
+          "start": 179.38,
+          "p": null
+        },
+        {
+          "i": 31,
+          "start": 185.16,
+          "p": null
+        },
+        {
+          "i": 32,
+          "start": 188.04,
+          "p": null
+        },
+        {
+          "i": 33,
+          "start": 190.48,
+          "p": null
+        },
+        {
+          "i": 34,
+          "start": 194.44,
+          "p": null
+        },
+        {
+          "i": 35,
+          "start": 201.92,
+          "p": null
+        },
+        {
+          "i": 36,
+          "start": 207.02,
+          "p": null
+        },
+        {
+          "i": 37,
+          "start": 209.28,
+          "p": null
+        },
+        {
+          "i": 38,
+          "start": 222.08,
+          "p": null
+        },
+        {
+          "i": 39,
+          "start": 224.36,
+          "p": null
+        },
+        {
+          "i": 40,
+          "start": 231.56,
+          "p": null
+        },
+        {
+          "i": 41,
+          "start": 234.72,
+          "p": null
+        },
+        {
+          "i": 42,
+          "start": 245.38,
+          "p": null
+        },
+        {
+          "i": 43,
+          "start": 249.74,
+          "p": null
+        },
+        {
+          "i": 44,
+          "start": 252.44,
+          "p": null
+        },
+        {
+          "i": 45,
+          "start": 256.1,
+          "p": null
+        },
+        {
+          "i": 46,
+          "start": 257.9,
+          "p": null
+        },
+        {
+          "i": 47,
+          "start": 260.08,
+          "p": null
+        },
+        {
+          "i": 48,
+          "start": 261.98,
+          "p": null
+        },
+        {
+          "i": 49,
+          "start": 267.0,
+          "p": null
+        },
+        {
+          "i": 50,
+          "start": 270.76,
+          "p": null
+        },
+        {
+          "i": 51,
+          "start": 276.92,
+          "p": null
+        },
+        {
+          "i": 52,
+          "start": 282.18,
+          "p": null
+        },
+        {
+          "i": 53,
+          "start": 289.02,
+          "p": null
+        },
+        {
+          "i": 54,
+          "start": 301.22,
+          "p": null
+        },
+        {
+          "i": 55,
+          "start": 303.9,
+          "p": null
+        },
+        {
+          "i": 56,
+          "start": 309.36,
+          "p": null
+        },
+        {
+          "i": 57,
+          "start": 313.28,
+          "p": null
+        }
+      ],
+      "text_support": 0.885,
+      "mean_conf": 0.5833,
+      "start_offset_s": 20.0,
+      "n_chars": 4244,
+      "load_seconds": 0.8,
+      "encoder_seconds": 313.6,
+      "dp_seconds": 19.2,
+      "wall_seconds": 339.27,
+      "speed_x_realtime": 0.97,
+      "peak_rss_mb": 693.6,
+      "host_load_1m": [
+        14.87,
+        21.95
+      ]
+    }
+  }
+}

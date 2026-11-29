@@ -1,0 +1,361 @@
+{
+  "fixture": "clean",
+  "model": "faster-whisper large-v3 int8 (cpu)",
+  "audio_seconds": 327.99,
+  "transcribe_seconds": 1261.0,
+  "speed_x_realtime": 0.26,
+  "n_sentences": 58,
+  "sentence_coverage": 1.0,
+  "asr_words": 861,
+  "transcript": " CHAPTER I.  1.  It is a truth universally acknowledged, that a single man in possession of a good fortune  must be in want of a wife.  However little known the feelings or views of such a man may be on his first entering  entering a neighbourhood, this truth is so well fixed in the minds of the surrounding  families, that he is considered the rightful property of some one or other of their daughters.  \"'My dear Mr. Bennet,' said his lady to him one day,\u2014'have you heard that Netherfield  Park is let at last?' Mr. Bennet replied that he had not.  \"'But it is,' returned she,\u2014'for Mrs. Long has just been here, and she told me all about  it.'  mr bennet made no answer do you not want to know who has taken it cried his wife impatiently you want to tell me and i have no objection to hearing it this was invitation enough  have. Why, my dear, you must know Mrs. Long says that Netherfield is taken by a young  man of large fortune from the north of England, that he came down on Monday in a chaise and  four to see the place, and was so much delighted with it, that he agreed with Mr. Morris immediately,  that he is to take possession before Michaelmas, and some of his servants are to be in the  house by the end of next week. What is his name?  Bingley. Is he married or single?  single.\"  \"'Oh! single, my dear, to be sure!\u2014a single man of large fortune, four or five thousand  a year!\u2014What a fine thing for our girls!'  \"'How so?\u2014How can it affect them?'  \"'My dear Mr. Bennet,' replied his wife,\u2014'how can you be so tiresome?\u2014You must know that  I am thinking of his marrying one of them.'  \"'Is that his design in settling here?'  design nonsense how can you talk so but it is very likely that he may fall in love with one of them and therefore you must visit him as soon as he comes  i see no occasion for that you and the girls may go or you may send them by themselves which perhaps will be still better for as you are as handsome as any of them mr bingley may like you the best of the party  beauty.\"  \"'My dear, you flatter me.  I certainly have had my share of beauty, but I do not pretend to be anything extraordinary  now.  When a woman has five grown-up daughters, she ought to give over thinking of her own  beauty.'  \"'In such cases a woman has not often much beauty to think of.'  \"'But, my dear, you must indeed go and see Mr. Bingley when he comes into the neighbourhood.'  \"'It is more than I engage for, I assure you.'  \"'But consider your daughters. Only think what an establishment it would be for one of them. Sir William and Lady Lucas are determined to go, merely on that account, for in general you know they visit no new-comers. Indeed, you must go, for it will be impossible for us to visit him if you do not.'  \"'You are overscrupulous, surely. I dare say Mr. Bingley will be very glad to see you,  and I will send a few lines by you to assure him of my very hearty consent to his marrying  whichever he chooses of the girls, though I must throw in a good word for my little Lizzy.  \"'I desire you will do no such thing. Lizzy is not a bit better than the others,  and I am sure she is not half so handsome as Jane, nor half so good-humoured as Lydia,  dear, but you are always giving her the preference.\"  \"'They have none of them much to recommend them,' replied he.  They are all silly and ignorant, like other girls.  But Lizzy has something more of quickness than her sisters.\"  \"'Mr. Bennet!  How can you abuse your own children in such a way?  You take delight in vexing me.  You have no compassion for my poor nerves.'  \"'You mistake me, my dear.  I have a high respect for your nerves.  They are my old friends.  I have heard you mention them with consideration these last twenty years at least.  You do not know what I suffer.  But I hope you will get over it, and live to see many young men of four thousand a year  come into the neighbourhood.  It will be no use to us if twenty such should come, since you will not visit them.  Depend upon it, my dear, that when there are twenty, I will visit them all.\"  mr bennet was so odd a mixture of quick parts sarcastic humour reserve and caprice that the experience of three-and-twenty years had been insufficient to make his wife understand his character  character. Her mind was less difficult to develop. She was a woman of mean understanding,  little information, and uncertain temper. When she was discontented, she fancied herself  nervous. The business of her life was to get her daughters married. Its solace was visiting  and news.",
+  "sentences": [
+    {
+      "i": 0,
+      "start": 9.14,
+      "late_tokens": 0,
+      "text": "CHAPTER I."
+    },
+    {
+      "i": 1,
+      "start": 24.38,
+      "late_tokens": 0,
+      "text": "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife."
+    },
+    {
+      "i": 2,
+      "start": 32.66,
+      "late_tokens": 0,
+      "text": "However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters."
+    },
+    {
+      "i": 3,
+      "start": 46.8,
+      "late_tokens": 0,
+      "text": "\"My dear Mr. Bennet,\" said his lady to him one day, \"have you heard that Netherfield Park is let at last?\""
+    },
+    {
+      "i": 4,
+      "start": 54.82,
+      "late_tokens": 0,
+      "text": "Mr. Bennet replied that he had not."
+    },
+    {
+      "i": 5,
+      "start": 58.02,
+      "late_tokens": 0,
+      "text": "\"But it is,\" returned she; \"for Mrs. Long has just been here, and she told me all about it.\""
+    },
+    {
+      "i": 6,
+      "start": 65.78,
+      "late_tokens": 0,
+      "text": "Mr. Bennet made no answer."
+    },
+    {
+      "i": 7,
+      "start": 67.5,
+      "late_tokens": 0,
+      "text": "\"Do not you want to know who has taken it?\" cried his wife, impatiently."
+    },
+    {
+      "i": 8,
+      "start": 72.16,
+      "late_tokens": 0,
+      "text": "\"You want to tell me, and I have no objection to hearing it.\""
+    },
+    {
+      "i": 9,
+      "start": 76.34,
+      "late_tokens": 0,
+      "text": "This was invitation enough."
+    },
+    {
+      "i": 10,
+      "start": 79.84,
+      "late_tokens": 0,
+      "text": "\"Why, my dear, you must know, Mrs. Long says that Netherfield is taken by a young man of large fortune from the north of England; that he came down on Monday in a chaise and four to see the place, and was so much delighted with it that he agreed with Mr. Morris immediately; that he is to take possession before Michaelmas, and some of his servants are to be in the house by the end of next week.\""
+    },
+    {
+      "i": 11,
+      "start": 101.36,
+      "late_tokens": 0,
+      "text": "\"What is his name?\""
+    },
+    {
+      "i": 12,
+      "start": 103.36,
+      "late_tokens": 0,
+      "text": "\"Bingley.\""
+    },
+    {
+      "i": 13,
+      "start": 104.42,
+      "late_tokens": 0,
+      "text": "\"Is he married or single?\""
+    },
+    {
+      "i": 14,
+      "start": 106.62,
+      "late_tokens": 0,
+      "text": "\"Oh, single, my dear, to be sure!"
+    },
+    {
+      "i": 15,
+      "start": 108.8,
+      "late_tokens": 0,
+      "text": "A single man of large fortune; four or five thousand a year."
+    },
+    {
+      "i": 16,
+      "start": 113.84,
+      "late_tokens": 0,
+      "text": "What a fine thing for our girls!\""
+    },
+    {
+      "i": 17,
+      "start": 117.28,
+      "late_tokens": 0,
+      "text": "\"How so? how can it affect them?\""
+    },
+    {
+      "i": 18,
+      "start": 120.58,
+      "late_tokens": 0,
+      "text": "\"My dear Mr. Bennet,\" replied his wife, \"how can you be so tiresome?"
+    },
+    {
+      "i": 19,
+      "start": 126.66,
+      "late_tokens": 0,
+      "text": "You must know that I am thinking of his marrying one of them.\""
+    },
+    {
+      "i": 20,
+      "start": 131.58,
+      "late_tokens": 0,
+      "text": "\"Is that his design in settling here?\""
+    },
+    {
+      "i": 21,
+      "start": 135.82,
+      "late_tokens": 0,
+      "text": "\"Design?"
+    },
+    {
+      "i": 22,
+      "start": 136.26,
+      "late_tokens": 0,
+      "text": "Nonsense, how can you talk so!"
+    },
+    {
+      "i": 23,
+      "start": 138.62,
+      "late_tokens": 0,
+      "text": "But it is very likely that he may fall in love with one of them, and therefore you must visit him as soon as he comes.\""
+    },
+    {
+      "i": 24,
+      "start": 146.5,
+      "late_tokens": 0,
+      "text": "\"I see no occasion for that."
+    },
+    {
+      "i": 25,
+      "start": 148.1,
+      "late_tokens": 0,
+      "text": "You and the girls may go--or you may send them by themselves, which perhaps will be still better; for as you are as handsome as any of them, Mr. Bingley might like you the best of the party.\""
+    },
+    {
+      "i": 26,
+      "start": 160.46,
+      "late_tokens": 0,
+      "text": "\"My dear, you flatter me."
+    },
+    {
+      "i": 27,
+      "start": 163.2,
+      "late_tokens": 0,
+      "text": "I certainly have had my share of beauty, but I do not pretend to be anything extraordinary now."
+    },
+    {
+      "i": 28,
+      "start": 169.14,
+      "late_tokens": 0,
+      "text": "When a woman has five grown-up daughters, she ought to give over thinking of her own beauty.\""
+    },
+    {
+      "i": 29,
+      "start": 174.98,
+      "late_tokens": 0,
+      "text": "\"In such cases, a woman has not often much beauty to think of.\""
+    },
+    {
+      "i": 30,
+      "start": 179.1,
+      "late_tokens": 0,
+      "text": "\"But, my dear, you must indeed go and see Mr. Bingley when he comes into the neighbourhood.\""
+    },
+    {
+      "i": 31,
+      "start": 184.62,
+      "late_tokens": 0,
+      "text": "\"It is more than I engage for, I assure you.\""
+    },
+    {
+      "i": 32,
+      "start": 187.68,
+      "late_tokens": 0,
+      "text": "\"But consider your daughters."
+    },
+    {
+      "i": 33,
+      "start": 190.46,
+      "late_tokens": 0,
+      "text": "Only think what an establishment it would be for one of them."
+    },
+    {
+      "i": 34,
+      "start": 194.62,
+      "late_tokens": 0,
+      "text": "Sir William and Lady Lucas are determined to go, merely on that account; for in general, you know, they visit no new comers."
+    },
+    {
+      "i": 35,
+      "start": 201.92,
+      "late_tokens": 0,
+      "text": "Indeed you must go, for it will be impossible for us to visit him, if you do not.\""
+    },
+    {
+      "i": 36,
+      "start": 206.6,
+      "late_tokens": 0,
+      "text": "\"You are over scrupulous, surely."
+    },
+    {
+      "i": 37,
+      "start": 209.18,
+      "late_tokens": 0,
+      "text": "I dare say Mr. Bingley will be very glad to see you; and I will send a few lines by you to assure him of my hearty consent to his marrying whichever he chooses of the girls--though I must throw in a good word for my little Lizzy.\""
+    },
+    {
+      "i": 38,
+      "start": 222.0,
+      "late_tokens": 0,
+      "text": "\"I desire you will do no such thing."
+    },
+    {
+      "i": 39,
+      "start": 224.58,
+      "late_tokens": 0,
+      "text": "Lizzy is not a bit better than the others: and I am sure she is not half so handsome as Jane, nor half so good-humoured as Lydia."
+    },
+    {
+      "i": 40,
+      "start": 231.42,
+      "late_tokens": 0,
+      "text": "But you are always giving her the preference.\""
+    },
+    {
+      "i": 41,
+      "start": 234.54,
+      "late_tokens": 0,
+      "text": "\"They have none of them much to recommend them,\" replied he: \"they are all silly and ignorant like other girls; but Lizzy has something more of quickness than her sisters.\""
+    },
+    {
+      "i": 42,
+      "start": 245.0,
+      "late_tokens": 0,
+      "text": "\"Mr. Bennet, how can you abuse your own children in such a way?"
+    },
+    {
+      "i": 43,
+      "start": 249.72,
+      "late_tokens": 0,
+      "text": "You take delight in vexing me."
+    },
+    {
+      "i": 44,
+      "start": 252.44,
+      "late_tokens": 0,
+      "text": "You have no compassion on my poor nerves.\""
+    },
+    {
+      "i": 45,
+      "start": 255.72,
+      "late_tokens": 0,
+      "text": "\"You mistake me, my dear."
+    },
+    {
+      "i": 46,
+      "start": 257.92,
+      "late_tokens": 0,
+      "text": "I have a high respect for your nerves."
+    },
+    {
+      "i": 47,
+      "start": 260.0,
+      "late_tokens": 0,
+      "text": "They are my old friends."
+    },
+    {
+      "i": 48,
+      "start": 261.96,
+      "late_tokens": 0,
+      "text": "I have heard you mention them with consideration these twenty years at least.\""
+    },
+    {
+      "i": 49,
+      "start": 267.26,
+      "late_tokens": 1,
+      "text": "\"Ah, you do not know what I suffer.\""
+    },
+    {
+      "i": 50,
+      "start": 270.76,
+      "late_tokens": 0,
+      "text": "\"But I hope you will get over it, and live to see many young men of four thousand a year come into the neighbourhood.\""
+    },
+    {
+      "i": 51,
+      "start": 276.88,
+      "late_tokens": 0,
+      "text": "\"It will be no use to us, if twenty such should come, since you will not visit them.\""
+    },
+    {
+      "i": 52,
+      "start": 282.58,
+      "late_tokens": 0,
+      "text": "\"Depend upon it, my dear, that when there are twenty, I will visit them all.\""
+    },
+    {
+      "i": 53,
+      "start": 288.46,
+      "late_tokens": 0,
+      "text": "Mr. Bennet was so odd a mixture of quick parts, sarcastic humour, reserve, and caprice, that the experience of three-and-twenty years had been insufficient to make his wife understand his character."
+    },
+    {
+      "i": 54,
+      "start": 301.22,
+      "late_tokens": 0,
+      "text": "Her mind was less difficult to develope."
+    },
+    {
+      "i": 55,
+      "start": 304.1,
+      "late_tokens": 0,
+      "text": "She was a woman of mean understanding, little information, and uncertain temper."
+    },
+    {
+      "i": 56,
+      "start": 309.52,
+      "late_tokens": 0,
+      "text": "When she was discontented, she fancied herself nervous."
+    },
+    {
+      "i": 57,
+      "start": 313.48,
+      "late_tokens": 0,
+      "text": "The business of her life was to get her daughters married: its solace was visiting and news."
+    }
+  ]
+}
