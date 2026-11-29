@@ -94,6 +94,7 @@ normally from the same host.
 | [welib.md](welib.md) | Anna's-Archive-stack aggregator | High effort. Interactive Cloudflare challenge on search and record pages |
 | [liber3.md](liber3.md) | ENS + IPFS book index | Medium, but the API gateway did not resolve on the probe network |
 | [fmhy.md](fmhy.md) | Wiki of free-media links | Not a source. Useful as an index of other sources |
+| [audiobooks.md](audiobooks.md) | Survey: where audiobooks exist over HTTP (none of the tracked sites) | **New format, not a new book source.** Internet Archive first; AudiobookBay is torrent-only |
 
 Suggested order, cheapest first:
 

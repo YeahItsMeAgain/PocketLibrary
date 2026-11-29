@@ -9,7 +9,7 @@ The user's whole collection: every known book plus the shelves those books sit o
 _Avoid_: catalog, database
 
 **Book**:
-One EPUB or PDF file in the library folder, with its metadata, cover, reading status, labels, and a position on a shelf.
+One title in the library, carried by a reading file (an EPUB or a PDF), a narration, or both, and never more than one of each. It carries the metadata, cover, reading status, labels, and position on a shelf; a title held as two files is still one Book.
 _Avoid_: item, document, title
 
 **Library folder**:
@@ -59,6 +59,26 @@ _Avoid_: download, purchase
 **Reader**:
 The in-app view that renders an EPUB or PDF and tracks reading position.
 _Avoid_: viewer, renderer
+
+**Narration**:
+The audio recording of a book: one or more audio files in the library folder, with a duration and chapters, hung off its Book rather than standing as a book of its own. The Book keeps one spine, one shelf slot and one reading status.
+_Avoid_: audiobook, audio file, track, recording
+
+**Audiobook**:
+The everyday name for a Book whose only file is a narration. It is a Book, not a separate kind of thing.
+_Avoid_: audio title, audio library
+
+**Position**:
+Where you are in a Book, one place shared by reading and listening and expressed both as a place in the text and as a time in the narration. Reading ahead and listening behind are not two positions; they are the same Position viewed from two sides.
+_Avoid_: bookmark, progress, offset, cursor
+
+**Follow**:
+The reader state in which the page chases the narration, lighting the sentence being spoken. It is the only thing that moves the page on its own; a scroll or a tap is the reader moving it, and only a tap moves the narration.
+_Avoid_: autoscroll, sync mode, karaoke
+
+**Alignment**:
+The map from a narration's timings to the places in its Book's text, produced on the device from the audio and the text themselves. It is what makes Follow possible; a narration without one still plays, it just cannot pull the text along.
+_Avoid_: sync, timing file, transcript
 
 **Spine**:
 The narrow strip a book shows when it sits on a shelf: either the generated spine or the typographic fallback.

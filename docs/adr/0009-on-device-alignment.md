@@ -1,0 +1,51 @@
+# Alignment is on-device, in listening order, and reports failure as a verdict
+
+The text following the voice is the feature that makes one Position worth
+having, and it needs a map from the narration's timings to the book's sentences.
+Three ways to get one were considered and one was refused outright.
+
+**Refused: a hosted transcription service.** It would be minutes rather than
+hours, and it would upload whole books — every one of them, not just a cover.
+That is a larger version of the trade ADR 0005 already refused for spines, and
+it fails the same two tests: it puts an API key in a local-first reader and stops
+working offline.
+
+**Chosen: an on-device aligner** that produces a per-narration artifact: one
+entry per sentence with a start, an end and a confidence, plus a whole-book
+confidence. It is keyed by the text's content hash, the narration's identity and
+the aligner's model bundle id, exactly as a spine artifact is keyed — so a new
+model bundle or a new edition invalidates it honestly instead of being ignored.
+It is written atomically, and a job that dies mid-book resumes from the last
+completed chapter rather than starting again.
+
+**Scheduling is part of the design.** Alignment of a ten-hour book is tens of
+minutes to a couple of hours on a phone, depending on the model, so the queue
+runs in **listening order**: the chapter being listened to is aligned first, then
+the ones ahead, then the rest, and jumping chapters moves the work with the
+listener. It is one worker, it pauses while the player is running, and it is
+visible — a quiet chip, in the same family as the spine queue's.
+
+**Failure is a verdict, not a fallback.** Some pairs cannot align: an abridged or
+dramatised narration, a different translation, text that is not words. The
+aligner measures its own confidence, and low confidence is reported as *"this
+narration does not match this text"* — a statement about the pair that the user
+can act on by unpairing — rather than silently folding into approximate
+following. Until a book is aligned, Follow is off and the reader says so; there
+is no estimate in the happy path. When the pairing is right, this is the
+difference between a feature that is trusted and one that is quietly wrong.
+
+The model is deliberately **not** named here. The candidates split into
+transcribe-then-align (Whisper tiny/base, Moonshine, Parakeet, Zipformer) and
+align-the-known-text (a wav2vec2/HuBERT CTC acoustic model against the EPUB's own
+words, which is cheaper because nothing has to be guessed), and choosing between
+them is a measurement, not an argument. The benchmark is a gate: speed on the
+target device, median and 95th-percentile sentence-start error against
+hand-marked ground truth, peak memory and download size, and a **negative
+fixture** — a narration of a different book — that must come back with low
+confidence. No model ships until it clears that, and whatever wins keeps the
+same narrow `align(audio, text) -> timings + confidence` seam behind it.
+
+Consequences: a second model download beside the 41 MB spine bundle, a cache
+with its own cap and eviction, an alignment queue that must be crash-safe, and a
+device pass for both speed and battery. The payoff is that a phone can answer
+"where in this book am I" without a network or an account.
