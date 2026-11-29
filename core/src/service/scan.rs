@@ -5,6 +5,10 @@ use std::fs;
 
 use rusqlite::params;
 
+use super::mp3_set::{
+    AudioSet, HashedFile, QuickFile, build_mp3_set, is_mp3_file, natural_cmp,
+    refreshed_set_chapters, set_members, set_scanned, single_mp3_set,
+};
 use super::pairing::{folder_of, merge_narration, normalise, normalise_authors, source_extras};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, read_setting, shelf_capacity, unix_timestamp};
@@ -70,6 +74,11 @@ impl Service {
             known
         };
 
+        // MP3 chapters are grouped by folder before they are hashed: a folder
+        // is one narration whose identity is the ordered set, not one Book per
+        // file. A loose MP3 at the library root has no set to join.
+        let mut mp3_by_folder: HashMap<String, Vec<QuickFile>> = HashMap::new();
+
         for file in found {
             let quick = match source.read_quick(&file.handle) {
                 Ok(quick) => quick,
@@ -82,26 +91,82 @@ impl Service {
                 }
             };
             let quick_key = identity::quick_key_from_parts(quick.length, &quick.head, &quick.tail);
+            let folder = folder_of(&file.path).to_owned();
+            if is_mp3_file(&file.name) && !folder.is_empty() {
+                mp3_by_folder.entry(folder).or_default().push(QuickFile {
+                    scanned: file,
+                    quick,
+                    quick_key,
+                });
+                continue;
+            }
 
             if let Some(content_hash) = known_quick_keys.get(&quick_key) {
                 hashed.push(HashedFile {
                     quick_key,
                     content_hash: content_hash.clone(),
                     scanned: file,
+                    set: None,
                 });
                 continue;
             }
 
             match source.read_file(&file.handle) {
-                Ok(bytes) => hashed.push(HashedFile {
-                    quick_key: identity::quick_key(&bytes),
-                    content_hash: identity::content_hash(&bytes),
-                    scanned: file,
-                }),
+                Ok(bytes) => {
+                    let set = is_mp3_file(&file.name)
+                        .then(|| single_mp3_set(&bytes, &file))
+                        .flatten();
+                    if is_mp3_file(&file.name) && set.is_none() {
+                        skipped.push(ScanIssue {
+                            name: file.name,
+                            reason: ScanIssueReason::InvalidAudio,
+                        });
+                        continue;
+                    }
+                    hashed.push(HashedFile {
+                        quick_key,
+                        content_hash: identity::content_hash(&bytes),
+                        scanned: file,
+                        set,
+                    });
+                }
                 Err(_) => skipped.push(ScanIssue {
                     name: file.name,
                     reason: ScanIssueReason::Unreadable,
                 }),
+            }
+        }
+
+        let mut mp3_folders: Vec<String> = mp3_by_folder.keys().cloned().collect();
+        mp3_folders.sort();
+        for folder in mp3_folders {
+            let mut files = mp3_by_folder.remove(&folder).unwrap_or_default();
+            files.sort_by(|left, right| natural_cmp(&left.scanned.name, &right.scanned.name));
+            let quick_pairs: Vec<(String, u64)> = files
+                .iter()
+                .map(|file| (file.quick_key.clone(), file.quick.length))
+                .collect();
+            let set_quick_key = identity::set_quick_key(&quick_pairs);
+            let scanned = set_scanned(&folder, &files);
+
+            if let Some(content_hash) = known_quick_keys.get(&set_quick_key) {
+                hashed.push(HashedFile {
+                    quick_key: set_quick_key,
+                    content_hash: content_hash.clone(),
+                    scanned,
+                    set: Some(AudioSet {
+                        folder: Some(folder),
+                        duration_ms: None,
+                        chapters: None,
+                        members: set_members(&files),
+                    }),
+                });
+                continue;
+            }
+
+            if let Some(file) = build_mp3_set(source, &files, &folder, &set_quick_key, &mut skipped)
+            {
+                hashed.push(file);
             }
         }
 
@@ -149,9 +214,13 @@ impl Service {
         // Narration identity lives in its own table, so it must be reconciled
         // separately from the reading file it hangs off.
         let mut narrations: HashMap<String, ExistingNarration> = HashMap::new();
+        // A set's identity changes when a chapter is added or removed. Its
+        // folder is the stable handle that keeps the same Book through that
+        // edit, so an existing set is found by path before its new hash exists.
+        let mut existing_sets: HashMap<String, (String, ExistingNarration)> = HashMap::new();
         {
             let mut statement =
-                tx.prepare("SELECT content_hash, book_id, auto_pair FROM narrations")?;
+                tx.prepare("SELECT content_hash, book_id, auto_pair, path, shape FROM narrations")?;
             let rows = statement.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -159,10 +228,15 @@ impl Service {
                         book_id: row.get(1)?,
                         auto_pair: row.get::<_, i64>(2)? != 0,
                     },
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
                 ))
             })?;
             for row in rows {
-                let (hash, narration) = row?;
+                let (hash, narration, path, shape) = row?;
+                if shape == "mp3-set" {
+                    existing_sets.insert(path, (hash.clone(), narration.clone()));
+                }
                 narrations.insert(hash, narration);
             }
         }
@@ -175,7 +249,7 @@ impl Service {
         let mut duplicates = 0usize;
         let mut placements = Vec::new();
         let mut touched: HashSet<String> = HashSet::new();
-        let mut touched_narrations: HashSet<String> = HashSet::new();
+        let mut touched_narrations: HashSet<i64> = HashSet::new();
         let mut present_text: HashSet<String> = HashSet::new();
         let mut discarded_covers: Vec<String> = Vec::new();
 
@@ -326,8 +400,87 @@ impl Service {
                 continue;
             }
 
+            // A chapter added or removed changes the set hash. Match the folder
+            // instead, then move the same narration and Book to the new
+            // identity rather than shelving a second copy of the book.
+            let folder_match = if !narrations.contains_key(hash)
+                && representative
+                    .set
+                    .as_ref()
+                    .is_some_and(|set| set.duration_ms.is_some())
+            {
+                representative
+                    .set_folder()
+                    .and_then(|folder| existing_sets.get(folder))
+                    .cloned()
+            } else {
+                None
+            };
+            if let Some((old_hash, narration)) = folder_match {
+                let set = representative.set.as_ref();
+                let duration_ms = set.and_then(|set| set.duration_ms).unwrap_or(0);
+                let chapters = set.and_then(|set| set.chapters.as_deref()).unwrap_or("[]");
+                tx.execute(
+                    "UPDATE narrations
+                     SET content_hash = ?1, quick_key = ?2, path = ?3,
+                         duration_ms = ?4, chapters = ?5, missing = 0
+                     WHERE book_id = ?6",
+                    params![
+                        hash,
+                        representative.quick_key,
+                        representative.narration_path(),
+                        duration_ms,
+                        chapters,
+                        narration.book_id,
+                    ],
+                )?;
+                let book_format: BookFormat = tx.query_row(
+                    "SELECT format FROM books WHERE id = ?1",
+                    [narration.book_id],
+                    |row| row.get(0),
+                )?;
+                if book_format == BookFormat::Audio {
+                    let known_book = existing.remove(&old_hash);
+                    if let Some(book) = &known_book
+                        && let Some(title) = metadata::repaired_filename_title(
+                            &book.title,
+                            &representative.scanned.name,
+                        )
+                    {
+                        tx.execute(
+                            "UPDATE books SET title = ?1 WHERE id = ?2",
+                            params![title, book.id],
+                        )?;
+                    }
+                    tx.execute(
+                        "UPDATE books
+                         SET content_hash = ?1, quick_key = ?2, path = ?3
+                         WHERE id = ?4",
+                        params![
+                            hash,
+                            representative.quick_key,
+                            representative.narration_path(),
+                            narration.book_id,
+                        ],
+                    )?;
+                    if let Some(mut book) = known_book {
+                        book.path = representative.narration_path().to_owned();
+                        existing.insert(hash.clone(), book);
+                    }
+                    touched.insert(hash.clone());
+                }
+                touched_narrations.insert(narration.book_id);
+                continue;
+            }
+
             let known = narrations.get(hash).cloned();
             if let Some(narration) = known {
+                let refreshed_chapters = representative
+                    .set
+                    .as_ref()
+                    .map(|set| refreshed_set_chapters(&tx, narration.book_id, set))
+                    .transpose()?
+                    .flatten();
                 let book_format: BookFormat = tx.query_row(
                     "SELECT format FROM books WHERE id = ?1",
                     [narration.book_id],
@@ -344,13 +497,11 @@ impl Service {
                     // Never merge away labels or a position the reader gave
                     // the audio row; that merge waits for the Flip's confirm.
                     let (labels, has_position) = source_extras(&tx, narration.book_id)?;
+                    let audio_folder = representative
+                        .set_folder()
+                        .unwrap_or_else(|| folder_of(&representative.scanned.path));
                     let target = (narration.auto_pair && labels == 0 && !has_position).then(|| {
-                        pick_candidate(
-                            &representative.scanned,
-                            &audio_title,
-                            &audio_authors,
-                            &candidates,
-                        )
+                        pick_candidate(audio_folder, &audio_title, &audio_authors, &candidates)
                     });
                     if let Some(Some(target)) = target {
                         let target_id = candidates[target].book_id;
@@ -362,15 +513,17 @@ impl Service {
                         shelves = load_shelf_slots(&tx)?;
                         tx.execute(
                             "UPDATE narrations
-                             SET path = ?1, quick_key = ?2, missing = 0
-                             WHERE book_id = ?3",
+                             SET path = ?1, quick_key = ?2,
+                                 chapters = COALESCE(?3, chapters), missing = 0
+                             WHERE book_id = ?4",
                             params![
-                                representative.scanned.path,
+                                representative.narration_path(),
                                 representative.quick_key,
+                                refreshed_chapters.as_deref(),
                                 target_id
                             ],
                         )?;
-                        touched_narrations.insert(hash.clone());
+                        touched_narrations.insert(target_id);
                         continue;
                     }
 
@@ -385,11 +538,11 @@ impl Service {
                                 params![title, known_book.id],
                             )?;
                         }
-                        if representative.scanned.path != known_book.path {
+                        if representative.narration_path() != known_book.path {
                             tx.execute(
                                 "UPDATE books SET path = ?1, quick_key = ?2 WHERE id = ?3",
                                 params![
-                                    representative.scanned.path,
+                                    representative.narration_path(),
                                     representative.quick_key,
                                     known_book.id
                                 ],
@@ -401,15 +554,17 @@ impl Service {
 
                 tx.execute(
                     "UPDATE narrations
-                     SET path = ?1, quick_key = ?2, missing = 0
-                     WHERE book_id = ?3",
+                     SET path = ?1, quick_key = ?2,
+                         chapters = COALESCE(?3, chapters), missing = 0
+                     WHERE book_id = ?4",
                     params![
-                        representative.scanned.path,
+                        representative.narration_path(),
                         representative.quick_key,
+                        refreshed_chapters.as_deref(),
                         narration.book_id
                     ],
                 )?;
-                touched_narrations.insert(hash.clone());
+                touched_narrations.insert(narration.book_id);
                 continue;
             }
 
@@ -417,24 +572,36 @@ impl Service {
             // and give it the narration it lacks.
             if let Some(known) = existing.get(hash) {
                 touched.insert(hash.clone());
-                let duration_ms =
-                    parse_audio_duration(source, &representative.scanned, &mut skipped);
+                let duration_ms = representative
+                    .set
+                    .as_ref()
+                    .and_then(|set| set.duration_ms)
+                    .or_else(|| {
+                        parse_audio_duration(source, &representative.scanned, &mut skipped)
+                    });
                 if let Some(duration_ms) = duration_ms {
+                    let chapters = representative
+                        .set
+                        .as_ref()
+                        .and_then(|set| set.chapters.as_deref())
+                        .unwrap_or("[]");
                     tx.execute(
                         "INSERT INTO narrations (
-                             book_id, path, content_hash, shape, duration_ms, source, added_at, quick_key
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, 'scan', ?6, ?7)",
+                             book_id, path, content_hash, shape, duration_ms, chapters,
+                             source, added_at, quick_key
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'scan', ?7, ?8)",
                         params![
                             known.id,
-                            representative.scanned.path,
+                            representative.narration_path(),
                             hash,
-                            narration_shape(&representative.scanned.name),
+                            representative.shape(),
                             duration_ms,
+                            chapters,
                             now,
                             representative.quick_key,
                         ],
                     )?;
-                    touched_narrations.insert(hash.clone());
+                    touched_narrations.insert(known.id);
                 }
                 continue;
             }
@@ -464,10 +631,25 @@ impl Service {
                 }
             };
 
+            let duration_ms = representative
+                .set
+                .as_ref()
+                .and_then(|set| set.duration_ms)
+                .or(parsed.duration_ms);
+            let chapters = representative
+                .set
+                .as_ref()
+                .and_then(|set| set.chapters.as_deref())
+                .unwrap_or("[]");
+            let shape = representative.shape();
+
             // Co-location, or a normalised title and identical authors, and
             // only when exactly one unpaired reading file answers.
+            let audio_folder = representative
+                .set_folder()
+                .unwrap_or_else(|| folder_of(&representative.scanned.path));
             if let Some(target) = pick_candidate(
-                &representative.scanned,
+                audio_folder,
                 parsed.title.as_deref().unwrap_or_default(),
                 &parsed.authors,
                 &candidates,
@@ -475,20 +657,22 @@ impl Service {
                 let target_id = candidates[target].book_id;
                 tx.execute(
                     "INSERT INTO narrations (
-                         book_id, path, content_hash, shape, duration_ms, source, added_at, quick_key
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, 'scan', ?6, ?7)",
+                         book_id, path, content_hash, shape, duration_ms, chapters,
+                         source, added_at, quick_key
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'scan', ?7, ?8)",
                     params![
                         target_id,
-                        representative.scanned.path,
+                        representative.narration_path(),
                         hash,
-                        narration_shape(&representative.scanned.name),
-                        parsed.duration_ms,
+                        shape,
+                        duration_ms,
+                        chapters,
                         now,
                         representative.quick_key,
                     ],
                 )?;
                 candidates[target].has_narration = true;
-                touched_narrations.insert(hash.clone());
+                touched_narrations.insert(target_id);
                 continue;
             }
 
@@ -513,14 +697,16 @@ impl Service {
             let book_id = tx.last_insert_rowid();
             tx.execute(
                 "INSERT INTO narrations (
-                     book_id, path, content_hash, shape, duration_ms, source, added_at, quick_key
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, 'scan', ?6, ?7)",
+                     book_id, path, content_hash, shape, duration_ms, chapters,
+                     source, added_at, quick_key
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'scan', ?7, ?8)",
                 params![
                     book_id,
-                    representative.scanned.path,
+                    representative.narration_path(),
                     hash,
-                    narration_shape(&representative.scanned.name),
-                    parsed.duration_ms,
+                    shape,
+                    duration_ms,
+                    chapters,
                     now,
                     representative.quick_key,
                 ],
@@ -543,14 +729,14 @@ impl Service {
                 appended_shelf,
             });
             touched.insert(hash.clone());
-            touched_narrations.insert(hash.clone());
+            touched_narrations.insert(book_id);
             added += 1;
         }
 
         // A recording whose files left the folder leaves the Book in place and
         // is marked missing; putting them back clears the mark.
-        for (hash, narration) in &narrations {
-            if touched_narrations.contains(hash) {
+        for narration in narrations.values() {
+            if touched_narrations.contains(&narration.book_id) {
                 continue;
             }
             tx.execute(
@@ -675,16 +861,17 @@ fn load_candidates(
 /// exact normalised title with an identical author list must name exactly one.
 /// Two answers, or none, pair nothing.
 fn pick_candidate(
-    audio: &ScannedBook,
+    audio_folder: &str,
     title: &str,
     authors: &[String],
     candidates: &[ReadingCandidate],
 ) -> Option<usize> {
-    let folder = folder_of(&audio.path);
     let local: Vec<usize> = candidates
         .iter()
         .enumerate()
-        .filter(|(_, candidate)| !candidate.has_narration && folder_of(&candidate.path) == folder)
+        .filter(|(_, candidate)| {
+            !candidate.has_narration && folder_of(&candidate.path) == audio_folder
+        })
         .map(|(index, _)| index)
         .collect();
     if local.len() == 1 {
@@ -711,25 +898,6 @@ fn pick_candidate(
     } else {
         None
     }
-}
-
-/// Which audio shape a file is, from its extension. The scan only takes the
-/// MP4 container; a folder of MP3s is grouped into a set by its own ticket.
-fn narration_shape(name: &str) -> &'static str {
-    match name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("m4a") => "m4a",
-        _ => "m4b",
-    }
-}
-
-struct HashedFile {
-    scanned: ScannedBook,
-    content_hash: String,
-    quick_key: String,
 }
 
 #[derive(Clone)]

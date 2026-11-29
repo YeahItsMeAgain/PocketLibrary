@@ -77,7 +77,10 @@ export type ScanIssueReason =
   | "invalid_epub"
   | "invalid_pdf"
   | "invalid_audio"
-  | "drm_protected";
+  | "drm_protected"
+  | "unsupported_audio"
+  | "mixed_unsupported"
+  | "no_audio";
 
 /** Mirrors `pocketlibrary_core::Book` (camelCase on the wire). */
 export interface Book {
@@ -116,6 +119,13 @@ export interface BookDetail extends Book {
 /** How a narration is stored: one MP4 container, or a folder of MP3s. */
 export type NarrationShape = "m4b" | "m4a" | "mp3-set";
 
+/** One chapter of a narration, in listening order. */
+export interface NarrationChapter {
+  title: string;
+  startMs: number;
+  durationMs: number;
+}
+
 /** Mirrors `pocketlibrary_core::Narration`. */
 export interface Narration {
   bookId: number;
@@ -123,6 +133,8 @@ export interface Narration {
   /** Whole-file duration from the container, when it declares one. */
   durationMs: number | null;
   missing: boolean;
+  /** Chapters in listening order; a folder set has one per file. */
+  chapters: NarrationChapter[];
 }
 
 /** An audio-only Book the Flip may offer as this Book's narration. */

@@ -2,7 +2,7 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::{FakeDir, database, database_at, drm_m4b, epub_with};
+use common::{FakeDir, database, database_at, drm_m4b, epub_with, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{BookFormat, NarrationShape, ReadingStatus, ScanIssueReason};
 
 #[test]
@@ -493,4 +493,226 @@ fn a_broken_audio_container_is_refused_as_invalid_audio() {
     assert!(api.list_books().expect("list books").is_empty());
     assert_eq!(report.skipped.len(), 1);
     assert_eq!(report.skipped[0].reason, ScanIssueReason::InvalidAudio);
+}
+
+#[test]
+fn a_folder_of_mp3s_is_one_book_with_chapters_in_natural_order() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file_with("The Hound/1.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/2.mp3", minimal_mp3("two", 3))
+        .file_with("The Hound/10.mp3", minimal_mp3("ten", 5));
+
+    let report = api.scan(&source).expect("scan an mp3 set");
+    let books = api.list_books().expect("list books");
+
+    assert_eq!(report.added, 1, "a folder is one Book, not one per file");
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].format, BookFormat::Audio);
+    assert_eq!(books[0].title, "The Hound");
+    assert_eq!(books[0].slot_index, Some(0), "the set is shelved once");
+
+    let narration = api
+        .narration(books[0].id)
+        .expect("read narration")
+        .expect("the set is a narration");
+    assert_eq!(narration.shape, NarrationShape::Mp3Set);
+    assert_eq!(narration.duration_ms, Some(mp3_duration_ms(10)));
+    assert_eq!(
+        narration
+            .chapters
+            .iter()
+            .map(|chapter| chapter.title.as_str())
+            .collect::<Vec<_>>(),
+        vec!["1", "2", "10"],
+        "1 < 2 < 10, never lexicographic"
+    );
+    assert_eq!(
+        narration
+            .chapters
+            .iter()
+            .map(|chapter| (chapter.start_ms, chapter.duration_ms))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, mp3_duration_ms(2)),
+            (mp3_duration_ms(2), mp3_duration_ms(3)),
+            (mp3_duration_ms(5), mp3_duration_ms(5)),
+        ]
+    );
+}
+
+#[test]
+fn renaming_the_set_or_its_folder_keeps_the_same_book() {
+    let (_dir, api) = database();
+    let before = FakeDir::new()
+        .dir("Old Name")
+        .file_with("Old Name/01.mp3", minimal_mp3("one", 2))
+        .file_with("Old Name/02.mp3", minimal_mp3("two", 3));
+    api.scan(&before).expect("first scan");
+    let first = api.list_books().expect("list before");
+    assert_eq!(first.len(), 1);
+    let book_id = first[0].id;
+    let narration_hash = api
+        .narration(book_id)
+        .expect("narration")
+        .expect("a set")
+        .chapters
+        .len();
+    assert_eq!(narration_hash, 2);
+
+    let renamed = FakeDir::new()
+        .dir("New Name")
+        .file_with("New Name/Chapter 01.mp3", minimal_mp3("one", 2))
+        .file_with("New Name/Chapter 02.mp3", minimal_mp3("two", 3));
+    let report = api.scan(&renamed).expect("renamed scan");
+    let after = api.list_books().expect("list after");
+
+    assert_eq!(report.added, 0, "a rename is not a new book");
+    assert_eq!(report.removed, 0, "a rename is not a removal");
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, book_id, "the set keeps its identity");
+    let narration = api
+        .narration(book_id)
+        .expect("narration")
+        .expect("still a set");
+    assert_eq!(
+        narration
+            .chapters
+            .iter()
+            .map(|chapter| chapter.title.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Chapter 01", "Chapter 02"]
+    );
+}
+
+#[test]
+fn adding_or_removing_a_chapter_updates_the_same_book() {
+    let (_dir, api) = database();
+    let two = FakeDir::new()
+        .dir("The Hound")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3));
+    api.scan(&two).expect("first scan");
+    let book_id = api.list_books().expect("list books")[0].id;
+
+    let three = FakeDir::new()
+        .dir("The Hound")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3))
+        .file_with("The Hound/03.mp3", minimal_mp3("three", 4));
+    let added = api.scan(&three).expect("scan with one more chapter");
+    let books = api.list_books().expect("list after add");
+    assert_eq!(added.added, 0, "a new chapter is not a new Book");
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].id, book_id);
+    let narration = api.narration(book_id).expect("narration").expect("a set");
+    assert_eq!(narration.chapters.len(), 3);
+    assert_eq!(narration.duration_ms, Some(mp3_duration_ms(9)));
+
+    let one_removed = FakeDir::new()
+        .dir("The Hound")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/03.mp3", minimal_mp3("three", 4));
+    let removed = api.scan(&one_removed).expect("scan after removal");
+    let books = api.list_books().expect("list after removal");
+    assert_eq!(removed.added, 0);
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].id, book_id);
+    let narration = api.narration(book_id).expect("narration").expect("a set");
+    assert_eq!(
+        narration
+            .chapters
+            .iter()
+            .map(|chapter| chapter.title.as_str())
+            .collect::<Vec<_>>(),
+        vec!["01", "03"]
+    );
+    assert_eq!(narration.duration_ms, Some(mp3_duration_ms(6)));
+}
+
+#[test]
+fn an_empty_or_mixed_unsupported_folder_is_refused() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Empty")
+        .dir("Mixed")
+        .file_with("Mixed/01.mp3", minimal_mp3("one", 2))
+        .file_with("Mixed/02.flac", b"not an mp3".to_vec())
+        .dir("Lossless")
+        .file_with("Lossless/book.flac", b"still not an mp3".to_vec());
+
+    let report = api
+        .scan(&source)
+        .expect("a refused folder must not abort the scan");
+
+    assert!(api.list_books().expect("list books").is_empty());
+    let reasons: HashSet<_> = report
+        .skipped
+        .iter()
+        .map(|issue| (issue.name.as_str(), issue.reason.code()))
+        .collect();
+    assert_eq!(
+        reasons,
+        HashSet::from([
+            ("Empty", "no_audio"),
+            ("Mixed", "mixed_unsupported"),
+            ("02.flac", "unsupported_audio"),
+            ("book.flac", "unsupported_audio"),
+        ])
+    );
+}
+
+#[test]
+fn rescanning_an_mp3_set_is_idempotent_and_reads_no_bytes() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file_with("The Hound/1.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/2.mp3", minimal_mp3("two", 3))
+        .file_with("The Hound/10.mp3", minimal_mp3("ten", 5));
+    api.scan(&source).expect("first scan");
+    let before = api.list_books().expect("list before");
+    let narration = api
+        .narration(before[0].id)
+        .expect("narration")
+        .expect("a set")
+        .clone();
+
+    source.reset_full_reads();
+    let report = api.scan(&source).expect("rescan");
+    let after = api.list_books().expect("list after");
+
+    assert_eq!(report.added, 0);
+    assert_eq!(report.removed, 0);
+    assert_eq!(report.duplicates, 0);
+    assert_eq!(source.full_reads(), 0, "the set quick key skips the reads");
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, before[0].id);
+    assert_eq!(
+        api.narration(before[0].id).expect("narration"),
+        Some(narration)
+    );
+}
+
+#[test]
+fn an_mp3_set_beside_its_epub_pairs_like_a_single_recording() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3));
+
+    api.scan(&source).expect("scan a paired set");
+    let books = api.list_books().expect("list books");
+
+    assert_eq!(books.len(), 1, "the set belongs to the EPUB Book");
+    assert_eq!(books[0].format, BookFormat::Epub);
+    let narration = api
+        .narration(books[0].id)
+        .expect("narration")
+        .expect("the EPUB carries the set");
+    assert_eq!(narration.shape, NarrationShape::Mp3Set);
+    assert_eq!(narration.chapters.len(), 2);
 }

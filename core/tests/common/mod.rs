@@ -174,9 +174,43 @@ pub fn fixture_for(path: &str) -> Vec<u8> {
         minimal_epub(path)
     } else if lower.ends_with(".m4b") || lower.ends_with(".m4a") {
         minimal_m4b(path, 5_400_000)
+    } else if lower.ends_with(".mp3") {
+        minimal_mp3(path, 14)
     } else {
         minimal_pdf(path)
     }
+}
+
+/// Every fixture MP3 frame is 72 ms: MPEG 2.5 Layer III, 8 kHz, 576 samples.
+pub const MP3_FRAME_MS: i64 = 72;
+
+/// A minimal frame-stream MP3: an ID3v2 tag carrying `marker`, then `frames`
+/// valid 72-byte MPEG 2.5 Layer III frames.
+pub fn minimal_mp3(marker: &str, frames: usize) -> Vec<u8> {
+    let body = marker.as_bytes();
+    let size = body.len();
+    let syncsafe = [
+        ((size >> 21) & 0x7f) as u8,
+        ((size >> 14) & 0x7f) as u8,
+        ((size >> 7) & 0x7f) as u8,
+        (size & 0x7f) as u8,
+    ];
+
+    let mut bytes = Vec::with_capacity(10 + size + frames * 72);
+    bytes.extend_from_slice(b"ID3");
+    bytes.extend_from_slice(&[0x03, 0x00, 0x00]);
+    bytes.extend_from_slice(&syncsafe);
+    bytes.extend_from_slice(body);
+    for _ in 0..frames {
+        bytes.extend_from_slice(&[0xff, 0xe3, 0x18, 0x00]);
+        bytes.extend_from_slice(&[0u8; 68]);
+    }
+    bytes
+}
+
+/// The duration a [`minimal_mp3`] fixture reports for its frame count.
+pub fn mp3_duration_ms(frames: usize) -> i64 {
+    frames as i64 * MP3_FRAME_MS
 }
 
 /// A minimal ISO BMFF audio container: `ftyp`, then `moov/mvhd` carrying the

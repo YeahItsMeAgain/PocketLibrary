@@ -6,6 +6,7 @@
 mod catalog;
 mod downloads;
 mod edit;
+mod mp3_set;
 mod pairing;
 mod placement;
 mod reading;

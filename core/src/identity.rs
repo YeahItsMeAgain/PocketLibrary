@@ -43,6 +43,34 @@ pub fn quick_key_from_parts(length: u64, head: &[u8], tail: &[u8]) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+/// The identity of an ordered set of files, such as a folder of chapter MP3s.
+///
+/// `files` must already be in listening order. Each entry is the file's full
+/// content hash and its size in bytes, so moving the folder or renaming the
+/// files cannot change the identity while their contents and order stay the
+/// same. The set is not a hash of hashes: sizes are mixed in and the sequence
+/// is length-prefixed, so two different partitions cannot share an identity.
+pub fn set_content_hash(files: &[(String, u64)]) -> String {
+    ordered_fingerprint("pocketlibrary.set.v1", files)
+}
+
+/// A cheap fingerprint of an ordered set, built from head-and-tail quick keys.
+pub fn set_quick_key(files: &[(String, u64)]) -> String {
+    ordered_fingerprint("pocketlibrary.set-quick.v1", files)
+}
+
+fn ordered_fingerprint(domain: &str, files: &[(String, u64)]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(domain.as_bytes());
+    hasher.update(&(files.len() as u64).to_le_bytes());
+    for (fingerprint, size) in files {
+        hasher.update(&size.to_le_bytes());
+        hasher.update(&(fingerprint.len() as u64).to_le_bytes());
+        hasher.update(fingerprint.as_bytes());
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,5 +115,40 @@ mod tests {
     fn identical_bytes_have_the_same_full_hash() {
         assert_eq!(content_hash(b"same"), content_hash(b"same"));
         assert_ne!(content_hash(b"same"), content_hash(b"other"));
+    }
+
+    #[test]
+    fn a_set_hash_cares_about_order_and_membership_not_names() {
+        let first = ("a".repeat(64), 100);
+        let second = ("b".repeat(64), 200);
+        let ordered = vec![first.clone(), second.clone()];
+        let reversed = vec![second.clone(), first.clone()];
+
+        assert_eq!(
+            set_content_hash(&ordered),
+            set_content_hash(&ordered),
+            "the same ordered files give the same identity"
+        );
+        assert_ne!(
+            set_content_hash(&ordered),
+            set_content_hash(&reversed),
+            "listening order is part of identity"
+        );
+        assert_ne!(
+            set_content_hash(&ordered),
+            set_content_hash(std::slice::from_ref(&first)),
+            "a removed chapter changes identity"
+        );
+        assert_ne!(
+            set_content_hash(&ordered),
+            set_content_hash(&[(first.0, first.1 + 1), second]),
+            "size is mixed into identity"
+        );
+    }
+
+    #[test]
+    fn set_and_quick_identities_use_separate_domains() {
+        let files = vec![("a".repeat(64), 100)];
+        assert_ne!(set_content_hash(&files), set_quick_key(&files));
     }
 }

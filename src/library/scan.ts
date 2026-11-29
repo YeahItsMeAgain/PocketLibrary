@@ -7,6 +7,9 @@ export const SCAN_REASON_LABELS: Record<ScanIssueReason, string> = {
   invalid_pdf: "not a valid PDF",
   invalid_audio: "not a readable audiobook",
   drm_protected: "DRM-protected audio",
+  unsupported_audio: "an audio format this app cannot play",
+  mixed_unsupported: "a folder mixing playable and unsupported audio",
+  no_audio: "a folder with no playable audio",
 };
 
 export function scanNotice(report: ScanReport): string {

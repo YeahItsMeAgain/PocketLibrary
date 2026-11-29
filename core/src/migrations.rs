@@ -425,6 +425,13 @@ ALTER TABLE narrations ADD COLUMN auto_pair INTEGER NOT NULL DEFAULT 1
 ALTER TABLE narrations ADD COLUMN quick_key TEXT;
 "#;
 
+/// M11 gives a narration its chapter list. A folder set needs one chapter per
+/// file in listening order; a single container starts with none until it
+/// declares its own marks. Existing rows keep an empty list.
+const MIGRATE_V10_TO_V11: &str = r#"
+ALTER TABLE narrations ADD COLUMN chapters TEXT NOT NULL DEFAULT '[]';
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -499,6 +506,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 10 {
         tx.execute_batch(MIGRATE_V9_TO_V10)?;
+    }
+    if version < 11 {
+        tx.execute_batch(MIGRATE_V10_TO_V11)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
@@ -583,6 +593,15 @@ mod tests {
             [book_id],
         )
         .expect("insert a narration");
+
+        let chapters: String = conn
+            .query_row(
+                "SELECT chapters FROM narrations WHERE book_id = ?1",
+                [book_id],
+                |row| row.get(0),
+            )
+            .expect("read chapters");
+        assert_eq!(chapters, "[]", "a container starts without chapter marks");
 
         conn.execute(
             "INSERT INTO narrations (book_id, path, content_hash, shape, added_at)

@@ -34,6 +34,7 @@ const NARRATION: Narration = {
   shape: "m4b",
   durationMs: 5_400_000,
   missing: false,
+  chapters: [],
 };
 
 async function boot(page: Page, books: Book[]) {

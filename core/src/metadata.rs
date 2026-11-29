@@ -212,6 +212,15 @@ fn parse_pdf(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
 /// `encv`/`enca`/`drms` box. Tags are not read here; the filename supplies the
 /// title and author, exactly as it does for a book with no embedded metadata.
 fn parse_audio(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
+    if looks_like_mp3(bytes) {
+        return parse_mp3(bytes);
+    }
+    parse_iso_bmff(bytes)
+}
+
+/// The MP4-container reader. An `.m4b` and `.m4a` land here; an MP3 set does
+/// not, because its members are frame streams rather than boxes.
+fn parse_iso_bmff(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
     let mut has_ftyp = false;
     let mut duration_ms = None;
     let mut encrypted = false;
@@ -254,6 +263,134 @@ fn parse_audio(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
         cover: None,
         cover_rendered: false,
         duration_ms,
+    })
+}
+
+/// An MP3 starts with an ID3 tag or an MPEG frame header. Anything else is
+/// offered to the MP4 reader, which refuses junk as invalid audio.
+fn looks_like_mp3(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"ID3") || mp3_frame(bytes, 0).is_some()
+}
+
+/// How long a chapter MP3 runs, counted from its frames.
+///
+/// This reads the frame stream rather than trusting a VBR header, so a file
+/// whose duration tag is missing still contributes its real length. ID3v2 at
+/// the front is skipped; trailing tags and junk after the last complete frame
+/// are ignored.
+fn parse_mp3(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
+    let start = match mp3_id3_len(bytes) {
+        Some(start) if start <= bytes.len() => start,
+        Some(_) => return Err(ScanIssueReason::InvalidAudio),
+        None => return Err(ScanIssueReason::InvalidAudio),
+    };
+
+    let mut at = start;
+    let mut frames = 0u64;
+    let mut samples = 0u64;
+    let mut sample_rate = 0u32;
+
+    while at + 4 <= bytes.len() {
+        let Some(frame) = mp3_frame(bytes, at) else {
+            break;
+        };
+        if at + frame.length > bytes.len() {
+            break;
+        }
+        if sample_rate == 0 {
+            sample_rate = frame.sample_rate;
+        }
+        frames += 1;
+        // A stream with a changing rate is not a valid chapter; count its
+        // frames at the first rate rather than inventing a second timeline.
+        samples += u64::from(frame.samples);
+        at += frame.length;
+    }
+
+    if frames == 0 || sample_rate == 0 {
+        return Err(ScanIssueReason::InvalidAudio);
+    }
+    let duration_ms = i64::try_from(samples.saturating_mul(1000) / u64::from(sample_rate)).ok();
+
+    Ok(ParsedMetadata {
+        title: None,
+        authors: Vec::new(),
+        series: None,
+        language: None,
+        description: None,
+        publisher: None,
+        published_date: None,
+        identifier: None,
+        page_count: None,
+        cover: None,
+        cover_rendered: false,
+        duration_ms,
+    })
+}
+
+/// The byte after an ID3v2 tag, or zero when there is no tag.
+fn mp3_id3_len(bytes: &[u8]) -> Option<usize> {
+    if !bytes.starts_with(b"ID3") {
+        return Some(0);
+    }
+    if bytes.len() < 10 {
+        return None;
+    }
+    let size = bytes[6..10].iter().fold(0usize, |value, byte| {
+        (value << 7) | usize::from(byte & 0x7f)
+    });
+    let footer = usize::from(bytes[5] & 0x10 != 0) * 10;
+    Some(10 + size + footer)
+}
+
+struct Mp3Frame {
+    length: usize,
+    samples: u16,
+    sample_rate: u32,
+}
+
+/// Decode one MPEG Layer III frame header, or return `None` when these bytes
+/// are not a frame. Layer I and II are not accepted: an `.mp3` in the library
+/// is a Layer III stream.
+fn mp3_frame(bytes: &[u8], at: usize) -> Option<Mp3Frame> {
+    let header = bytes.get(at..at + 4)?;
+    if header[0] != 0xff || header[1] & 0xe0 != 0xe0 {
+        return None;
+    }
+    let version = (header[1] >> 3) & 0x03;
+    let layer = (header[1] >> 1) & 0x03;
+    let bitrate_index = (header[2] >> 4) & 0x0f;
+    let rate_index = (header[2] >> 2) & 0x03;
+    let padding = usize::from((header[2] >> 1) & 1);
+    if version == 1 || layer != 1 || bitrate_index == 0 || bitrate_index == 15 || rate_index == 3 {
+        return None;
+    }
+
+    let bitrates: &[u32; 15] = if version == 3 {
+        &[
+            32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+        ]
+    } else {
+        &[8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0]
+    };
+    let sample_rates: &[u32; 3] = if version == 3 {
+        &[44_100, 48_000, 32_000]
+    } else if version == 2 {
+        &[22_050, 24_000, 16_000]
+    } else {
+        &[11_025, 12_000, 8_000]
+    };
+
+    let bitrate = bitrates[usize::from(bitrate_index) - 1];
+    let sample_rate = sample_rates[usize::from(rate_index)];
+    let samples = if version == 3 { 1152u16 } else { 576u16 };
+    // Layer III frame length in bytes, including the 4-byte header.
+    let length =
+        (usize::from(samples) / 8) * bitrate as usize * 1000 / sample_rate as usize + padding;
+    (length >= 4).then_some(Mp3Frame {
+        length,
+        samples,
+        sample_rate,
     })
 }
 

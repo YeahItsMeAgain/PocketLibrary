@@ -11,7 +11,7 @@ use super::{LABEL_PALETTE, SHELF_CAPACITY, Service, shelf_capacity, unix_timesta
 use crate::error::{Error, Result};
 use crate::models::{
     Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationShape,
-    ReadingStatus, Shelf, SpineStyle,
+    ReadingStatus, Shelf, SpineStyle, chapters_from_json,
 };
 use crate::source::{FileSource, collect_books};
 use crate::{cover, metadata};
@@ -51,7 +51,7 @@ impl Service {
         let conn = self.connection()?;
         Ok(conn
             .query_row(
-                "SELECT book_id, shape, duration_ms, missing
+                "SELECT book_id, shape, duration_ms, missing, chapters
                  FROM narrations WHERE book_id = ?1",
                 [book_id],
                 |row| {
@@ -67,6 +67,7 @@ impl Service {
                         })?,
                         duration_ms: row.get(2)?,
                         missing: row.get::<_, i64>(3)? != 0,
+                        chapters: chapters_from_json(&row.get::<_, String>(4)?),
                     })
                 },
             )

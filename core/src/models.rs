@@ -511,6 +511,12 @@ pub enum ScanIssueReason {
     InvalidAudio,
     /// An audio file the app will not open: a DRM-protected container.
     DrmProtected,
+    /// An audio format this build does not read, such as FLAC or Ogg.
+    UnsupportedAudio,
+    /// A folder of chapters mixed playable MP3s with audio it cannot read.
+    MixedUnsupported,
+    /// A folder that should hold a narration set but holds no playable audio.
+    NoAudio,
 }
 
 impl ScanIssueReason {
@@ -521,6 +527,9 @@ impl ScanIssueReason {
             Self::InvalidPdf => "invalid_pdf",
             Self::InvalidAudio => "invalid_audio",
             Self::DrmProtected => "drm_protected",
+            Self::UnsupportedAudio => "unsupported_audio",
+            Self::MixedUnsupported => "mixed_unsupported",
+            Self::NoAudio => "no_audio",
         }
     }
 }
@@ -873,6 +882,54 @@ pub struct Narration {
     /// Whole-file duration from the container, when it declares one.
     pub duration_ms: Option<i64>,
     pub missing: bool,
+    /// Chapters in listening order. A set has one per file; a single container
+    /// has whatever marks its own container declares.
+    pub chapters: Vec<NarrationChapter>,
+}
+
+/// One chapter of a narration, in listening order.
+///
+/// A folder of chapter MP3s contributes one chapter per file; a container with
+/// its own marks contributes those. `start_ms` is always relative to the whole
+/// narration, so the Listen view can seek without knowing the shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NarrationChapter {
+    pub title: String,
+    pub start_ms: i64,
+    pub duration_ms: i64,
+}
+
+/// The chapter row persisted in `narrations.chapters`.
+///
+/// It keeps the library-relative file path a folder set needs for playback and
+/// delete, but that path never crosses the wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredNarrationChapter {
+    pub title: String,
+    pub path: String,
+    pub start_ms: i64,
+    pub duration_ms: i64,
+}
+
+impl From<StoredNarrationChapter> for NarrationChapter {
+    fn from(stored: StoredNarrationChapter) -> Self {
+        Self {
+            title: stored.title,
+            start_ms: stored.start_ms,
+            duration_ms: stored.duration_ms,
+        }
+    }
+}
+
+/// Read a persisted chapter list as the wire shape, dropping file paths.
+pub(crate) fn chapters_from_json(json: &str) -> Vec<NarrationChapter> {
+    serde_json::from_str::<Vec<StoredNarrationChapter>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        .map(NarrationChapter::from)
+        .collect()
 }
 
 /// How a narration is stored: one MP4 container, or a folder of MP3s.
