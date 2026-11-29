@@ -195,8 +195,22 @@ impl ArchiveProvider {
         if identifier.is_empty() || title.trim().is_empty() {
             return None;
         }
+        // `mediatype:audio` also covers songs and podcasts. The archive labels
+        // music collections and subjects itself, and a track-shaped title is
+        // the fallback for an unlabelled upload.
+        if super::audio_quality::archive_looks_like_music(&doc.collection, &doc.subject, title) {
+            return None;
+        }
         let duration_seconds = doc.runtime.as_deref().and_then(parse_runtime);
         let size_bytes = doc.item_size.as_deref().and_then(parse_number);
+        // A known short duration or a known tiny item is not an audiobook,
+        // even when the title matches exactly. Unknown evidence is kept and
+        // ranked lower rather than hidden.
+        if super::audio_quality::audio_evidence(duration_seconds, size_bytes)
+            == super::audio_quality::AudioEvidence::Rejected
+        {
+            return None;
+        }
         let size_text = size_bytes.map(human_size).unwrap_or_default();
         let metadata_url = format!("{}/metadata/{identifier}", self.base);
         Some(LibgenResult {
@@ -244,6 +258,7 @@ impl ArchiveProvider {
                 "downloads",
                 "item_size",
                 "collection",
+                "subject",
                 "language",
                 "date",
             ] {
@@ -276,38 +291,58 @@ impl ArchiveProvider {
 }
 
 /// Build the archive query. A title and an author are both ANDed, so a
-/// same-titled work by someone else does not sneak in.
+/// same-titled work by someone else does not sneak in. Language and the year
+/// range are expressed with the archive's own fields; format is not, because
+/// this route only asks for audio.
 fn search_q(query: &SearchQuery) -> Option<String> {
     let title = query.title.trim();
     let author = query.author.trim();
-    let text = query.query.trim();
-    let term = if !title.is_empty() {
-        title
-    } else if !author.is_empty() {
-        author
-    } else if !text.is_empty() {
-        text
-    } else {
+    if title.is_empty() && author.is_empty() {
         return None;
-    };
-    let escaped = term.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut parts = Vec::new();
+    }
+    let mut parts = vec!["mediatype:audio".to_owned()];
     if !title.is_empty() {
-        parts.push(format!("title:(\"{escaped}\")"));
+        parts.push(format!("title:(\"{}\")", escape(title)));
     }
     if !author.is_empty() {
         parts.push(format!("creator:(\"{}\")", escape(author)));
     }
-    if title.is_empty() && author.is_empty() {
-        parts.push(format!(
-            "(title:(\"{escaped}\") OR creator:(\"{escaped}\"))"
-        ));
+    let language = query.language.trim();
+    if !language.is_empty() {
+        let terms: Vec<String> = archive_language_terms(language)
+            .iter()
+            .map(|term| format!("\"{term}\""))
+            .collect();
+        if !terms.is_empty() {
+            parts.push(format!("language:({})", terms.join(" OR ")));
+        }
     }
-    Some(format!("mediatype:audio AND {}", parts.join(" AND ")))
+    if query.year_from.is_some() || query.year_to.is_some() {
+        let from = query.year_from.unwrap_or(1000);
+        let to = query.year_to.unwrap_or(2100);
+        parts.push(format!("date:[{from}-01-01 TO {to}-12-31]"));
+    }
+    Some(parts.join(" AND "))
 }
 
 fn escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// The archive stores languages as English names or ISO codes depending on the
+/// uploader. Asking for both spellings keeps a language filter from silently
+/// emptying the page.
+fn archive_language_terms(language: &str) -> Vec<&'static str> {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "english" | "en" | "eng" => vec!["English", "eng"],
+        "french" | "fr" | "fre" | "fra" => vec!["French", "fre", "fra"],
+        "german" | "de" | "ger" | "deu" => vec!["German", "ger", "deu"],
+        "spanish" | "es" | "spa" => vec!["Spanish", "spa"],
+        "italian" | "it" | "ita" => vec!["Italian", "ita"],
+        "russian" | "ru" | "rus" => vec!["Russian", "rus"],
+        "portuguese" | "pt" | "por" => vec!["Portuguese", "por"],
+        _ => vec![],
+    }
 }
 
 fn parse_runtime(value: &str) -> Option<u64> {
@@ -388,6 +423,10 @@ struct RawDoc {
     item_size: Option<String>,
     #[serde(default, deserialize_with = "string_list")]
     language: Vec<String>,
+    #[serde(default, deserialize_with = "string_list")]
+    collection: Vec<String>,
+    #[serde(default, deserialize_with = "string_list")]
+    subject: Vec<String>,
     #[serde(default, deserialize_with = "optional_string")]
     date: Option<String>,
 }
@@ -444,17 +483,58 @@ mod tests {
     }
 
     #[test]
-    fn a_title_and_author_are_both_required_in_the_query() {
+    fn the_query_maps_every_field_the_archive_honours() {
         let query = SearchQuery {
             title: "The Art of War".into(),
             author: "Sun Tzu".into(),
+            language: "English".into(),
+            year_from: Some(2006),
+            year_to: Some(2008),
             media: super::super::parse::MediaFilter::Audio,
             ..SearchQuery::default()
         };
         let q = search_q(&query).expect("query");
-        assert!(q.starts_with("mediatype:audio"));
+        assert!(q.starts_with("mediatype:audio AND "));
         assert!(q.contains("title:(\"The Art of War\")"));
         assert!(q.contains("creator:(\"Sun Tzu\")"));
+        assert!(q.contains("language:(\"English\" OR \"eng\")"));
+        assert!(q.contains("date:[2006-01-01 TO 2008-12-31]"));
+    }
+
+    #[test]
+    fn music_and_short_items_are_excluded_even_on_an_exact_title() {
+        let provider = ArchiveProvider::with_base("https://archive.org").expect("provider");
+        let query = SearchQuery {
+            title: "Ready Player One".into(),
+            media: super::super::parse::MediaFilter::Audio,
+            ..SearchQuery::default()
+        };
+        let doc = |fields: &str| -> RawDoc {
+            serde_json::from_str(&format!(
+                r#"{{"identifier":"x","title":["Ready Player One"]{fields}}}"#
+            ))
+            .expect("doc")
+        };
+        assert!(
+            provider
+                .map_doc(&doc(r#","runtime":"3:10","item_size":"8000000""#), &query)
+                .is_none(),
+            "a three-minute exact title is not a book"
+        );
+        assert!(
+            provider
+                .map_doc(&doc(r#","collection":"etree""#), &query)
+                .is_none(),
+            "a music collection is excluded before the duration test"
+        );
+        let kept = provider
+            .map_doc(&doc(r#","runtime":"2:30:00""#), &query)
+            .expect("a long item");
+        assert_eq!(kept.duration_seconds, Some(9000));
+        let unmeasured = provider
+            .map_doc(&doc(""), &query)
+            .expect("no size means no proof it is short");
+        assert!(unmeasured.size_bytes.is_none());
     }
 
     #[test]

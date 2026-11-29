@@ -44,6 +44,10 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
                 state: SourceReportState::Ok,
                 count: page.results.len(),
                 error: None,
+                ignored: crate::acquisition::ignored_fields(
+                    crate::acquisition::archive::PROVIDER_ID,
+                    &query,
+                ),
             });
             Some(page)
         }
@@ -55,6 +59,10 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
                 state: SourceReportState::Failed,
                 count: 0,
                 error: Some(error.message.clone()),
+                ignored: crate::acquisition::ignored_fields(
+                    crate::acquisition::archive::PROVIDER_ID,
+                    &query,
+                ),
             });
             archive_error = Some(error);
             None
@@ -69,6 +77,10 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
                 state: SourceReportState::Ok,
                 count: page.results.len(),
                 error: None,
+                ignored: crate::acquisition::ignored_fields(
+                    crate::acquisition::ipaudio::PROVIDER_ID,
+                    &query,
+                ),
             });
             Some(page)
         }
@@ -80,6 +92,10 @@ pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<Sea
                 state: SourceReportState::Failed,
                 count: 0,
                 error: Some(error.message.clone()),
+                ignored: crate::acquisition::ignored_fields(
+                    crate::acquisition::ipaudio::PROVIDER_ID,
+                    &query,
+                ),
             });
             None
         }

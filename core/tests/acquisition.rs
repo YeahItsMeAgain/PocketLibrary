@@ -420,21 +420,21 @@ fn page_two_has_8_supported_rows_and_no_overlap() {
 }
 
 #[test]
-fn the_basic_box_sends_title_author_and_book_topic_columns() {
+fn a_title_search_sends_title_and_book_topic_columns() {
     let server = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let query = SearchQuery {
-        query: "1984".into(),
+        title: "1984".into(),
         ..SearchQuery::default()
     };
     runtime
         .block_on(provider(vec![&server]).search(&query))
-        .expect("basic search");
+        .expect("title search");
 
     assert_eq!(
         server.requests()[0].lines().next(),
         Some(
-            "GET /index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&covers=on HTTP/1.1"
+            "GET /index.php?req=1984&columns%5B%5D=t&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&covers=on HTTP/1.1"
         )
     );
 }

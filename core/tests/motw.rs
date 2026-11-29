@@ -217,6 +217,24 @@ fn the_request_uses_the_narrow_field_page_size_and_an_honest_user_agent() {
 }
 
 #[test]
+fn an_author_only_search_uses_the_author_field() {
+    let server = FakeServer::start(vec![Reply::Json(ORWELL.to_owned())]);
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    runtime
+        .block_on(motw(&server).search(&SearchQuery {
+            author: "George Orwell".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    let line = server.request_lines().remove(0);
+    assert_eq!(
+        line, "GET /search/author/George%20Orwell?offset=0&limit=25 HTTP/1.1",
+        "an author search must not be sent as a title search"
+    );
+}
+
+#[test]
 fn an_empty_items_null_page_is_a_valid_empty_result() {
     let server = FakeServer::start(vec![Reply::Json(EMPTY.to_owned())]);
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
@@ -486,7 +504,7 @@ fn a_merged_page_keeps_both_catalogues_and_marks_the_total_inexact() {
 }
 
 #[test]
-fn an_identifier_search_skips_motw_honestly() {
+fn an_author_only_search_reaches_both_book_catalogues() {
     let motw_server = FakeServer::start(vec![Reply::Json(ORWELL.to_owned())]);
     let libgen_server = FakeServer::start(vec![Reply::Html(LIBGEN_PAGE_ONE.to_owned())]);
     let (_dir, path) = database();
@@ -497,17 +515,15 @@ fn an_identifier_search_skips_motw_honestly() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
         .block_on(api.search_catalog(SearchQuery {
-            md5: "a1423442916f2f3def9517a3bf4dee48".into(),
+            author: "George Orwell".into(),
             ..SearchQuery::default()
         }))
-        .expect("libgen only");
-    assert!(motw_server.requests().is_empty());
-    let motw = page
-        .sources
-        .iter()
-        .find(|source| source.id == "motw")
-        .expect("MOTW report");
-    assert_eq!(motw.state, pocketlibrary_core::SourceReportState::Skipped);
+        .expect("merged");
+    assert!(!motw_server.requests().is_empty());
+    assert!(
+        page.sources.iter().any(|source| source.id == "motw"
+            && source.state == pocketlibrary_core::SourceReportState::Ok)
+    );
 }
 
 #[test]

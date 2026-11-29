@@ -28,26 +28,23 @@ test("supportedBookFormat only admits EPUB and PDF", () => {
 test("searchQueryFrom trims fields and keeps the page", () => {
   const form = {
     ...EMPTY_SEARCH_FORM,
-    query: "  Dune  ",
+    title: "  Dune  ",
     author: " Frank Herbert ",
     yearFrom: "1960",
     yearTo: "1970",
     format: " EPUB ",
   };
   expect(searchQueryFrom(form, 3)).toEqual({
-    query: "Dune",
-    title: "",
+    title: "Dune",
     author: "Frank Herbert",
     yearFrom: 1960,
     yearTo: 1970,
     language: "",
     format: "epub",
     media: "books",
-    publisher: "",
-    isbn: "",
-    md5: "",
     page: 3,
   });
+  expect("query" in searchQueryFrom(form, 1)).toBe(false);
 });
 
 test("audio rows choose the audio queue format, books keep EPUB/PDF", () => {
@@ -82,5 +79,5 @@ test("hasSearchTerm ignores blank fields and rejects pure filters", () => {
   expect(
     hasSearchTerm({ ...EMPTY_SEARCH_FORM, format: "epub", yearFrom: "2000" }),
   ).toBe(false);
-  expect(hasSearchTerm({ ...EMPTY_SEARCH_FORM, isbn: "9780" })).toBe(true);
+  expect(hasSearchTerm({ ...EMPTY_SEARCH_FORM, author: "Le Guin" })).toBe(true);
 });

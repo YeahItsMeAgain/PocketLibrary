@@ -6,8 +6,14 @@ import type {
   SearchQuery,
 } from "../platform";
 
+/**
+ * The structured search form.
+ *
+ * There is no free-text box: one box meant a different thing to each
+ * catalogue and matched too loosely. Every field here has a provider that can
+ * honour it, and a source that cannot is named beside its status.
+ */
 export interface SearchForm {
-  query: string;
   title: string;
   author: string;
   yearFrom: string;
@@ -15,13 +21,9 @@ export interface SearchForm {
   language: string;
   format: string;
   media: MediaFilter;
-  publisher: string;
-  isbn: string;
-  md5: string;
 }
 
 export const EMPTY_SEARCH_FORM: SearchForm = {
-  query: "",
   title: "",
   author: "",
   yearFrom: "",
@@ -29,9 +31,6 @@ export const EMPTY_SEARCH_FORM: SearchForm = {
   language: "",
   format: "",
   media: "books",
-  publisher: "",
-  isbn: "",
-  md5: "",
 };
 
 export const SEARCH_LANGUAGES = [
@@ -44,13 +43,74 @@ export const SEARCH_LANGUAGES = [
   "Portuguese",
 ] as const;
 
-export const SEARCH_FORMATS = ["epub", "pdf"] as const;
+export const SEARCH_FORMATS = ["epub", "pdf", "audio"] as const;
 
 export const SEARCH_MEDIA: { value: MediaFilter; label: string }[] = [
   { value: "books", label: "Books" },
   { value: "audio", label: "Audiobooks" },
   { value: "both", label: "Books and audiobooks" },
 ];
+
+/** Format choices that make sense for the chosen media. */
+export function formatOptions(
+  media: MediaFilter,
+): { value: string; label: string }[] {
+  const options = [{ value: "", label: "Any format" }];
+  if (media !== "audio") {
+    options.push(
+      { value: "epub", label: "EPUB" },
+      { value: "pdf", label: "PDF" },
+    );
+  }
+  if (media !== "books") {
+    options.push({ value: "audio", label: "Audiobook" });
+  }
+  return options;
+}
+
+/** Keep a remembered format only while the media still offers it. */
+export function formatForMedia(format: string, media: MediaFilter): string {
+  return formatOptions(media).some((option) => option.value === format)
+    ? format
+    : "";
+}
+
+const FORM_STORAGE_KEY = "pocketlibrary.search.form";
+
+/** The last submitted search, so returning to the desk is not a blank form. */
+export function loadSearchForm(): SearchForm {
+  if (typeof window === "undefined") return EMPTY_SEARCH_FORM;
+  try {
+    const raw = window.localStorage.getItem(FORM_STORAGE_KEY);
+    if (!raw) return EMPTY_SEARCH_FORM;
+    const parsed = JSON.parse(raw) as Partial<SearchForm>;
+    const media: MediaFilter =
+      parsed.media === "audio" || parsed.media === "both" ? parsed.media : "books";
+    return {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      author: typeof parsed.author === "string" ? parsed.author : "",
+      yearFrom: typeof parsed.yearFrom === "string" ? parsed.yearFrom : "",
+      yearTo: typeof parsed.yearTo === "string" ? parsed.yearTo : "",
+      language: typeof parsed.language === "string" ? parsed.language : "",
+      format: formatForMedia(
+        typeof parsed.format === "string" ? parsed.format : "",
+        media,
+      ),
+      media,
+    };
+  } catch {
+    return EMPTY_SEARCH_FORM;
+  }
+}
+
+export function saveSearchForm(form: SearchForm) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(form));
+  } catch {
+    // A private WebView may refuse storage; the session still works.
+  }
+}
 
 /** Pocket Library can only open EPUB and PDF; never coerce another format. */
 export function supportedBookFormat(extension: string): BookFormat | null {
@@ -91,7 +151,6 @@ export function searchYear(value: string): number | null {
 
 export function searchQueryFrom(form: SearchForm, page: number): SearchQuery {
   return {
-    query: form.query.trim(),
     title: form.title.trim(),
     author: form.author.trim(),
     yearFrom: searchYear(form.yearFrom),
@@ -99,17 +158,24 @@ export function searchQueryFrom(form: SearchForm, page: number): SearchQuery {
     language: form.language.trim(),
     format: form.format.trim().toLowerCase(),
     media: form.media,
-    publisher: form.publisher.trim(),
-    isbn: form.isbn.trim(),
-    md5: form.md5.trim(),
     page,
   };
 }
 
+/** Every provider needs a title or an author; filters alone are not a search. */
 export function hasSearchTerm(form: SearchForm): boolean {
-  return [form.query, form.title, form.author, form.publisher, form.isbn, form.md5]
-    .map((value) => value.trim())
-    .some(Boolean);
+  return [form.title, form.author].map((value) => value.trim()).some(Boolean);
+}
+
+/** What each audio source needs before a row can be called a book. */
+export function audioSourceRule(sourceId: string): string {
+  if (sourceId === "archive") {
+    return "Internet Archive: music collections and items under 20 minutes or 20 MB are left out.";
+  }
+  if (sourceId === "ipaudio") {
+    return "Goldenaudiobooks / HDAudiobooks: uploads under 20 minutes (or under 20 MB when the length is unknown) are left out.";
+  }
+  return "";
 }
 
 export function searchErrorCopy(error: ApiError): { title: string; body: string } {
@@ -118,7 +184,7 @@ export function searchErrorCopy(error: ApiError): { title: string; body: string 
       return {
         title: "The desk is offline",
         body:
-          "Libgen search needs a connection. Your shelves, books and reading progress are unaffected.",
+          "Search needs a connection. Your shelves, books and reading progress are unaffected.",
       };
     case "all_mirrors_failed":
       return {
@@ -135,7 +201,7 @@ export function searchErrorCopy(error: ApiError): { title: string; body: string 
     case "empty_search":
       return {
         title: "Nothing to search for",
-        body: "Enter a title, author, ISBN or MD5 first.",
+        body: "Enter a title or an author first. Filters alone cannot find a book.",
       };
     case "audio_source_unavailable":
       return {
@@ -150,4 +216,3 @@ export function searchErrorCopy(error: ApiError): { title: string; body: string 
       };
   }
 }
-

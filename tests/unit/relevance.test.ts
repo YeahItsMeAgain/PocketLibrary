@@ -34,16 +34,12 @@ function row(
 
 function query(term: string): SearchQuery {
   return {
-    query: term,
-    title: "",
+    title: term,
     author: "",
     yearFrom: null,
     yearTo: null,
     language: "",
     format: "",
-    publisher: "",
-    isbn: "",
-    md5: "",
     page: 1,
   };
 }
@@ -75,7 +71,11 @@ describe("search relevance", () => {
     const ordered = sortSearchResultsByRelevance(
       [
         row("The Whisper Man", { media: "set", md5: "ipaudio:1" }),
-        row("Ready Player One", { media: "file", md5: "ia:1" }),
+        row("Ready Player One", {
+          media: "file",
+          md5: "ia:1",
+          durationSeconds: 9 * 3600,
+        }),
         row("Ready Player One", { media: "book", md5: "md5:1" }),
       ],
       query("ready player one"),
@@ -83,6 +83,24 @@ describe("search relevance", () => {
     assert.deepEqual(
       ordered.map((result) => result.md5),
       ["ia:1", "md5:1", "ipaudio:1"],
+    );
+  });
+
+  test("an unmeasured audio row is shown below its measured peer", () => {
+    const ordered = sortSearchResultsByRelevance(
+      [
+        row("Ready Player One", { media: "file", md5: "ia:unknown" }),
+        row("Ready Player One", {
+          media: "file",
+          md5: "ia:measured",
+          durationSeconds: 9 * 3600,
+        }),
+      ],
+      query("ready player one"),
+    );
+    assert.deepEqual(
+      ordered.map((result) => result.md5),
+      ["ia:measured", "ia:unknown"],
     );
   });
 

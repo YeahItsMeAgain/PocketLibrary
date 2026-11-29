@@ -728,6 +728,8 @@ export interface SourceReport {
   /** Rows this source produced on the page before client filters. */
   count: number;
   error: string | null;
+  /** Fields the source cannot express itself; filtered on the page instead. */
+  ignored: string[];
 }
 
 /** Mirrors `pocketlibrary_core::SearchPage`. */

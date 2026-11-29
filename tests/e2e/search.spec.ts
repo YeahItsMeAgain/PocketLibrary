@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import type { Book, LibgenResult, Shelf } from "../../src/platform";
+import { MOCK_AUDIO_RESULTS } from "../../src/platform/mock/audioFixtures";
 
 function book(index: number, shelfId: number, slotIndex: number): Book {
   return {
@@ -71,7 +72,7 @@ test("basic search lists results with honest counts and a read-only detail", asy
 }) => {
   await boot(page);
 
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-result")).toHaveCount(4);
@@ -124,7 +125,7 @@ test("browser back closes the result detail before the Search view", async ({
 }) => {
   await boot(page);
 
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await expect(page.getByTestId("result-detail")).toBeVisible();
@@ -143,7 +144,7 @@ test("advanced fields filter client-side and report what was hidden", async ({
 }) => {
   await boot(page);
 
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-year-from").fill("2021");
   await page.getByTestId("search-year-to").fill("2021");
@@ -160,9 +161,12 @@ test("advanced fields filter client-side and report what was hidden", async ({
 test("the media filter asks the audio catalogues and labels their rows", async ({
   page,
 }) => {
-  await boot(page);
+  await boot(page, {
+    searchResults: MOCK_AUDIO_RESULTS,
+    searchTotal: MOCK_AUDIO_RESULTS.length,
+  });
 
-  await page.getByTestId("search-query").fill("Ready Player One");
+  await page.getByTestId("search-title").fill("Ready Player One");
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-media").selectOption("audio");
   await page.getByTestId("search-submit").click();
@@ -195,7 +199,7 @@ test("paging reports 25 at a time and stops at the honest total", async ({
   const rows = Array.from({ length: 30 }, (_, index) => result(index));
   await boot(page, { searchResults: rows, searchTotal: 30 });
 
-  await page.getByTestId("search-query").fill("Victorian");
+  await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-result")).toHaveCount(25);
@@ -217,7 +221,7 @@ test("a page fully hidden by filters still pages forward", async ({ page }) => {
   );
   await boot(page, { searchResults: rows, searchTotal: 30 });
 
-  await page.getByTestId("search-query").fill("Victorian");
+  await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-format").selectOption("epub");
   await page.getByTestId("search-submit").click();
@@ -246,7 +250,7 @@ test("rows dropped as non-EPUB/PDF are reported instead of silently vanishing", 
     searchUnsupportedRows: 7,
   });
 
-  await page.getByTestId("search-query").fill("Victorian");
+  await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-result")).toHaveCount(18);
@@ -266,7 +270,7 @@ test("a page with no supported files explains why and still pages forward", asyn
     searchUnsupportedRows: 25,
   });
 
-  await page.getByTestId("search-query").fill("Victorian");
+  await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-empty")).toContainText(
@@ -290,7 +294,7 @@ test("an inexact total keeps paging while the mirror returns a full row set", as
     searchUnsupportedRows: 17,
   });
 
-  await page.getByTestId("search-query").fill("Victorian");
+  await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-result")).toHaveCount(8);
@@ -301,7 +305,7 @@ test("an inexact total keeps paging while the mirror returns a full row set", as
 test("a genuine no-results answer is shown as such", async ({ page }) => {
   await boot(page, { searchMode: "empty" });
 
-  await page.getByTestId("search-query").fill("nothing at all");
+  await page.getByTestId("search-title").fill("nothing at all");
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-empty")).toContainText("No files found");
@@ -313,7 +317,7 @@ test("offline and all-mirrors-failed are distinct, retryable states", async ({
 }) => {
   await boot(page, { searchMode: "offline" });
 
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("search-error")).toContainText(
     "The desk is offline",
@@ -330,7 +334,7 @@ test("offline and all-mirrors-failed are distinct, retryable states", async ({
     .getByRole("dialog", { name: "Navigation" })
     .getByRole("button", { name: "Search" })
     .click();
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("search-error")).toContainText(
     "Every mirror refused",
@@ -349,7 +353,7 @@ test("a download shows queue progress and can be cancelled", async ({
   page,
 }) => {
   await boot(page, { downloadStepMs: 1500 });
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -374,7 +378,7 @@ test("a completed download says Added to library and the wall shows a new spine"
   page,
 }) => {
   await boot(page);
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -399,7 +403,7 @@ test("a running download shows the transient mirror failover note", async ({
   page,
 }) => {
   await boot(page, { downloadStepMs: 900, downloadFailover: true });
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -418,7 +422,7 @@ test("a failed download shows the reason and a retry action", async ({
   page,
 }) => {
   await boot(page, { downloadFail: true, downloadFailCode: "mirror_failed" });
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -451,7 +455,7 @@ test("a download finishing after leaving search refreshes and scrolls the wall",
   }
 
   await boot(page, { books, shelves, downloadStepMs: 220 });
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -480,13 +484,15 @@ test("relevance puts an exact title above prefix and loose rows, books and audio
       extension: "audio",
       media: "file",
       source: "archive.org",
+      durationSeconds: 9 * 3600,
+      sizeBytes: 400_000_000,
     }),
   ];
   await boot(page, { searchResults: rows, searchTotal: rows.length });
 
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-media").selectOption("both");
-  await page.getByTestId("search-query").fill("ready player one");
+  await page.getByTestId("search-title").fill("ready player one");
   await page.getByTestId("search-submit").click();
 
   const titles = await page

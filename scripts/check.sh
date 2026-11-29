@@ -128,6 +128,7 @@ run_stage() {
 # made the reader specs time-sensitive.
 PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/smoke.spec.ts
+  tests/e2e/search-form.spec.ts
   tests/e2e/audio-preview.spec.ts
   tests/e2e/pairing.spec.ts
   tests/e2e/playback.spec.ts

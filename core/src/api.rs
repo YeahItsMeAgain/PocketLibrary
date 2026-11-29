@@ -363,14 +363,10 @@ impl Api {
             return self.search_libgen(query).await;
         }
 
-        // The source has no ISBN/MD5 route and no combined text field; skipping
-        // it keeps an identifier search honest instead of guessing.
-        let motw_applicable = !query.is_empty()
-            && query.isbn.trim().is_empty()
-            && query.md5.trim().is_empty()
-            && !(query.title.trim().is_empty()
-                && query.author.trim().is_empty()
-                && query.query.trim().is_empty());
+        // Memory of the World has no combined text field and takes one term
+        // per request; a title is always usable, so the source applies whenever
+        // the search has a title or an author.
+        let motw_applicable = !query.is_empty();
 
         let libgen = self.acquisition.search(&query);
         let motw = async {
@@ -392,6 +388,7 @@ impl Api {
                     state: SourceReportState::Ok,
                     count: page.on_page_before_filters.max(page.results.len()),
                     error: None,
+                    ignored: crate::acquisition::ignored_fields("libgen", &query),
                 });
                 Some(page)
             }
@@ -403,6 +400,7 @@ impl Api {
                     state: SourceReportState::Failed,
                     count: 0,
                     error: Some(error.message.clone()),
+                    ignored: crate::acquisition::ignored_fields("libgen", &query),
                 });
                 libgen_error = Some(error);
                 None
@@ -417,6 +415,10 @@ impl Api {
                     state: SourceReportState::Skipped,
                     count: 0,
                     error: None,
+                    ignored: crate::acquisition::ignored_fields(
+                        crate::acquisition::motw::PROVIDER_ID,
+                        &query,
+                    ),
                 });
                 None
             }
@@ -427,6 +429,10 @@ impl Api {
                     state: SourceReportState::Ok,
                     count: page.on_page_before_filters.max(page.results.len()),
                     error: None,
+                    ignored: crate::acquisition::ignored_fields(
+                        crate::acquisition::motw::PROVIDER_ID,
+                        &query,
+                    ),
                 });
                 Some(page)
             }
@@ -437,6 +443,10 @@ impl Api {
                     state: SourceReportState::Failed,
                     count: 0,
                     error: Some(ApiError::from(error).message),
+                    ignored: crate::acquisition::ignored_fields(
+                        crate::acquisition::motw::PROVIDER_ID,
+                        &query,
+                    ),
                 });
                 None
             }

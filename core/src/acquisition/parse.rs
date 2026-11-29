@@ -168,13 +168,18 @@ pub(crate) enum ParseOutcome {
     Unrecognised,
 }
 
-/// Fields the user can supply. Libgen only honours some of them server-side;
-/// language, format and the year range are applied after parsing.
+/// Fields the user can supply. This is deliberately a structured search: the
+/// free-text box is gone because each catalogue mapped it to a different field
+/// and an unqualified word was matched far too loosely.
+///
+/// Only `title` and `author` are sent to every provider. Libgen honours both;
+/// Memory of the World and the ipaudio network take one field per request; the
+/// Internet Archive honours both, plus language and the year range. Language,
+/// format and the year range are also applied to the returned page, so a
+/// provider that cannot express a field still narrows honestly here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
-    #[serde(default)]
-    pub query: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -185,16 +190,10 @@ pub struct SearchQuery {
     pub year_to: Option<u16>,
     #[serde(default)]
     pub language: String,
+    /// `epub`, `pdf`, `audio`, or empty for any. Keep it lowercase.
     #[serde(default)]
     pub format: String,
-    #[serde(default)]
-    pub publisher: String,
-    #[serde(default)]
-    pub isbn: String,
-    #[serde(default)]
-    pub md5: String,
-    /// Books, audio, or both. Defaults to books so existing callers are
-    /// unchanged; the existing `format` filter still narrows within a kind.
+    /// Books, audio, or both. Defaults to books so older callers are unchanged.
     #[serde(default)]
     pub media: MediaFilter,
     #[serde(default = "first_page")]
@@ -208,16 +207,12 @@ fn first_page() -> u32 {
 impl Default for SearchQuery {
     fn default() -> Self {
         Self {
-            query: String::new(),
             title: String::new(),
             author: String::new(),
             year_from: None,
             year_to: None,
             language: String::new(),
             format: String::new(),
-            publisher: String::new(),
-            isbn: String::new(),
-            md5: String::new(),
             media: MediaFilter::Books,
             page: first_page(),
         }
@@ -225,18 +220,10 @@ impl Default for SearchQuery {
 }
 
 impl SearchQuery {
-    /// True when there is nothing to search for.
+    /// True when there is nothing to search for. A filter alone is not a
+    /// search: every provider needs a title or an author.
     pub fn is_empty(&self) -> bool {
-        [
-            &self.query,
-            &self.title,
-            &self.author,
-            &self.publisher,
-            &self.md5,
-        ]
-        .iter()
-        .all(|value| value.trim().is_empty())
-            && normalize_isbn(&self.isbn).is_empty()
+        self.title.trim().is_empty() && self.author.trim().is_empty()
     }
 
     /// Validate before touching the network.
@@ -250,42 +237,29 @@ impl SearchQuery {
         Ok(())
     }
 
-    /// Language/format/year are not server-side filters on LG+.
+    /// Language/format/year are not server-side filters on every provider; they
+    /// are always applied to the returned page.
     pub fn has_client_filters(&self) -> bool {
-        self.media_filter() != MediaFilter::Books
+        self.media != MediaFilter::Books
             || !self.language.trim().is_empty()
             || !self.format.trim().is_empty()
             || self.year_from.is_some()
             || self.year_to.is_some()
     }
 
-    /// The media kind to search. `format = "audio"` is accepted as a shorthand
-    /// so the existing format control can narrow a search even before the
-    /// dedicated media control is wired.
-    pub fn media_filter(&self) -> MediaFilter {
-        if self.media != MediaFilter::Books {
-            return self.media;
-        }
-        match self.format.trim().to_ascii_lowercase().as_str() {
-            "audio" => MediaFilter::Audio,
-            "both" | "all" => MediaFilter::Both,
-            _ => MediaFilter::Books,
-        }
-    }
-
     /// Whether this search wants audio rows.
     pub fn wants_audio(&self) -> bool {
-        matches!(self.media_filter(), MediaFilter::Audio | MediaFilter::Both)
+        matches!(self.media, MediaFilter::Audio | MediaFilter::Both)
     }
 
     /// Whether this search wants reading-file rows.
     pub fn wants_books(&self) -> bool {
-        matches!(self.media_filter(), MediaFilter::Books | MediaFilter::Both)
+        matches!(self.media, MediaFilter::Books | MediaFilter::Both)
     }
 
-    /// Apply the filters Libgen ignores. A result with an unknown year is
-    /// dropped when a year range was requested, because it cannot be proven
-    /// to belong in the range.
+    /// Apply the filters a catalogue does not express. A result with an
+    /// unknown year is dropped when a year range was requested, because it
+    /// cannot be proven to belong in the range.
     pub fn matches_filters(&self, result: &LibgenResult) -> bool {
         let audio_result = result.media != MediaKind::Book;
         if audio_result && !self.wants_audio() {
@@ -294,11 +268,13 @@ impl SearchQuery {
         if !audio_result && !self.wants_books() {
             return false;
         }
-        // The format field is a book-format filter; an audio result has no
-        // EPUB/PDF extension to compare against.
-        if !self.format.trim().is_empty() && !audio_result {
+        if !self.format.trim().is_empty() {
             let wanted = self.format.trim().to_ascii_lowercase();
-            if result.extension.to_ascii_lowercase() != wanted {
+            if wanted == "audio" {
+                if !audio_result {
+                    return false;
+                }
+            } else if audio_result || result.extension.to_ascii_lowercase() != wanted {
                 return false;
             }
         }
@@ -347,14 +323,11 @@ fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
 
 /// Build `GET /index.php` for one page of results.
 ///
-/// `publisher` and `ISBN` are folded in where LG+ supports them. `columns[]`
-/// scopes the free-text terms to title/author/publisher, which is the only
-/// field filtering the server honours.
-///
-/// The basic search box is labelled "Title or author", so it always sends
-/// `columns[]=t&columns[]=a`. Leaving `columns[]` off makes LG+ search every
-/// field, including year and publisher, which turns `1984` into hundreds of
-/// thousands of rows.
+/// `title` and `author` are the only fields LG+ can search. Language, format
+/// and the year range are applied after parsing, because the mirror has no
+/// column for them. The search is scoped to the title and author columns; a
+/// bare term would make LG+ scan every field, including years and publishers,
+/// and turn `1984` into hundreds of thousands of rows.
 ///
 /// Text searches also restrict `topics[]` to the book topics (Libgen, Fiction,
 /// Fiction RUS). LG+ otherwise includes comics, magazines, standards and
@@ -363,48 +336,30 @@ fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
 pub fn search_url(base: &str, query: &SearchQuery) -> String {
     let mut params: Vec<(String, String)> = Vec::new();
 
-    let md5 = query.md5.trim().to_ascii_lowercase();
-    let isbn = normalize_isbn(&query.isbn);
-    if !md5.is_empty() {
-        params.push(("req".into(), format!("md5:{md5}")));
-        params.push(("gmode".into(), "1".into()));
-    } else if !isbn.is_empty() {
-        params.push(("req".into(), isbn));
-        params.push(("columns[]".into(), "i".into()));
-    } else {
-        let has_query = !query.query.trim().is_empty();
-        let mut terms: Vec<String> = Vec::new();
-        if !query.title.trim().is_empty() {
-            terms.push(query.title.trim().to_owned());
-        }
-        if !query.author.trim().is_empty() {
-            terms.push(query.author.trim().to_owned());
-        }
-        if !query.publisher.trim().is_empty() {
-            terms.push(query.publisher.trim().to_owned());
-        }
-        if has_query {
-            terms.push(query.query.trim().to_owned());
-        }
-        params.push(("req".into(), terms.join(" ")));
+    let title = query.title.trim();
+    let author = query.author.trim();
+    let mut terms: Vec<&str> = Vec::new();
+    if !title.is_empty() {
+        terms.push(title);
+    }
+    if !author.is_empty() {
+        terms.push(author);
+    }
+    params.push(("req".into(), terms.join(" ")));
 
-        let mut columns: Vec<&str> = Vec::new();
-        if !query.title.trim().is_empty() || has_query {
-            columns.push("t");
-        }
-        if !query.author.trim().is_empty() || has_query {
-            columns.push("a");
-        }
-        if !query.publisher.trim().is_empty() {
-            columns.push("p");
-        }
-        for column in columns {
-            params.push(("columns[]".into(), column.into()));
-        }
+    let mut columns: Vec<&str> = Vec::new();
+    if !title.is_empty() {
+        columns.push("t");
+    }
+    if !author.is_empty() {
+        columns.push("a");
+    }
+    for column in columns {
+        params.push(("columns[]".into(), column.into()));
+    }
 
-        for topic in ["l", "f", "r"] {
-            params.push(("topics[]".into(), topic.into()));
-        }
+    for topic in ["l", "f", "r"] {
+        params.push(("topics[]".into(), topic.into()));
     }
 
     params.push(("res".into(), "25".into()));
@@ -423,17 +378,6 @@ pub fn search_url(base: &str, query: &SearchQuery) -> String {
         .collect::<Vec<_>>()
         .join("&");
     format!("{}/index.php?{encoded}", base.trim_end_matches('/'))
-}
-
-/// ISBNs are printed with hyphens on the book and pasted with them, but LG+
-/// only matches the bare digits (plus a trailing `X`). Keep alphanumerics and
-/// drop spaces, hyphens and the various dash characters.
-fn normalize_isbn(value: &str) -> String {
-    value
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric())
-        .map(|ch| ch.to_ascii_uppercase())
-        .collect()
 }
 
 /// RFC 3986 form encoding; spaces become `+` like the Libgen search form.
@@ -717,19 +661,6 @@ mod tests {
     }
 
     #[test]
-    fn md5_search_uses_google_mode() {
-        let query = SearchQuery {
-            md5: "A1423442916F2F3DEF9517A3BF4DEE48".into(),
-            ..SearchQuery::default()
-        };
-        let url = search_url("https://libgen.li/", &query);
-        assert_eq!(
-            url,
-            "https://libgen.li/index.php?req=md5%3Aa1423442916f2f3def9517a3bf4dee48&gmode=1&res=25&covers=on"
-        );
-    }
-
-    #[test]
     fn title_author_page_url() {
         let query = SearchQuery {
             title: "Rock Paper Scissors".into(),
@@ -738,6 +669,7 @@ mod tests {
             ..SearchQuery::default()
         };
         let url = search_url("https://libgen.bz", &query);
+        assert!(url.contains("req=Rock+Paper+Scissors+Alice+Feeney"));
         assert!(url.contains("columns%5B%5D=t"));
         assert!(url.contains("columns%5B%5D=a"));
         assert!(url.contains("topics%5B%5D=l"));
@@ -747,50 +679,50 @@ mod tests {
     }
 
     #[test]
-    fn basic_query_is_scoped_to_title_and_author_and_books() {
+    fn an_author_only_search_sends_only_the_author_column() {
         let query = SearchQuery {
-            query: "1984".into(),
+            author: "Alice Feeney".into(),
             ..SearchQuery::default()
         };
         let url = search_url("https://libgen.li/", &query);
-        assert_eq!(
-            url,
-            "https://libgen.li/index.php?req=1984&columns%5B%5D=t&columns%5B%5D=a&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&res=25&covers=on"
-        );
+        assert!(url.contains("req=Alice+Feeney"));
+        assert!(url.contains("columns%5B%5D=a"));
+        assert!(!url.contains("columns%5B%5D=t"));
     }
 
     #[test]
-    fn publisher_search_stays_in_the_publisher_column() {
+    fn a_filter_without_a_title_or_author_is_not_a_search() {
         let query = SearchQuery {
-            publisher: "HarperCollins".into(),
+            format: "epub".into(),
+            year_from: Some(2000),
+            language: "English".into(),
             ..SearchQuery::default()
         };
-        let url = search_url("https://libgen.li", &query);
-        assert!(url.contains("req=HarperCollins&columns%5B%5D=p&"));
-        assert!(!url.contains("columns%5B%5D=t"));
-        assert!(!url.contains("columns%5B%5D=a"));
+        assert!(query.is_empty());
+        assert!(query.validate().is_err());
     }
 
     #[test]
-    fn isbn_search_strips_hyphens_and_spaces() {
-        for (input, expected) in [
-            ("978-0-00-837100-5", "9780008371005"),
-            (" 978 0 00 837100 5 ", "9780008371005"),
-            ("0-00-837100-x", "000837100X"),
-        ] {
-            let query = SearchQuery {
-                isbn: input.into(),
-                ..SearchQuery::default()
-            };
-            let url = search_url("https://libgen.li", &query);
-            assert_eq!(
-                url,
-                format!(
-                    "https://libgen.li/index.php?req={expected}&columns%5B%5D=i&res=25&covers=on"
-                ),
-                "{input} should normalise to {expected}"
-            );
-        }
+    fn the_format_filter_understands_audio_and_book_extensions() {
+        let base = |format: &str| SearchQuery {
+            title: "Dune".into(),
+            format: format.into(),
+            media: MediaFilter::Both,
+            ..SearchQuery::default()
+        };
+        let audio = LibgenResult {
+            extension: "audio".into(),
+            media: MediaKind::File,
+            ..LibgenResult::default()
+        };
+        let epub = LibgenResult {
+            extension: "epub".into(),
+            ..LibgenResult::default()
+        };
+        assert!(base("audio").matches_filters(&audio));
+        assert!(!base("audio").matches_filters(&epub));
+        assert!(base("epub").matches_filters(&epub));
+        assert!(base("").matches_filters(&audio));
     }
 
     #[test]

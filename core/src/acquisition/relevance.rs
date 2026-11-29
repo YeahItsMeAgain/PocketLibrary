@@ -16,7 +16,8 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::parse::{LibgenResult, SearchQuery};
+use super::audio_quality::{AudioEvidence, row_evidence};
+use super::parse::{LibgenResult, MediaKind, SearchQuery};
 
 /// How closely one row's title (or author, for an author-only search) matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,8 +27,10 @@ enum Tier {
     Loose,
 }
 
-/// Lower is better. Type is `(tier, missing words)`.
-type Score = (Tier, usize);
+/// Lower is better. Type is `(tier, evidence, missing words)`. Evidence only
+/// separates equally relevant rows: a verified audiobook sits above an item
+/// the provider gave no size for, and neither can outrank a closer title.
+type Score = (Tier, u8, usize);
 
 /// Rank one page in place. A query with no text leaves the page untouched.
 pub(crate) fn rank_results(results: &mut [LibgenResult], query: &SearchQuery) {
@@ -37,13 +40,11 @@ pub(crate) fn rank_results(results: &mut [LibgenResult], query: &SearchQuery) {
     results.sort_by_cached_key(|result| score(result, &term, &words));
 }
 
-/// The text to compare against and its words. An advanced title wins over the
-/// combined search box; an author-only search ranks names instead.
+/// The text to compare against and its words. A title wins over the author;
+/// an author-only search ranks names instead.
 fn target(query: &SearchQuery) -> Option<(String, Vec<String>)> {
     let raw = if !query.title.trim().is_empty() {
         query.title.trim()
-    } else if !query.query.trim().is_empty() {
-        query.query.trim()
     } else if !query.author.trim().is_empty() {
         query.author.trim()
     } else {
@@ -80,7 +81,20 @@ fn score(result: &LibgenResult, term: &str, words: &[String]) -> Score {
         })
         .count();
     let missing = words.len().saturating_sub(present);
-    (tier, missing)
+    (tier, evidence_rank(result), missing)
+}
+
+/// Books are always verified. Audio rows the provider could not measure rank
+/// below measured ones, but are never hidden by the ranking itself.
+fn evidence_rank(result: &LibgenResult) -> u8 {
+    if result.media == MediaKind::Book {
+        return 0;
+    }
+    match row_evidence(result) {
+        AudioEvidence::Verified => 0,
+        AudioEvidence::Unknown => 1,
+        AudioEvidence::Rejected => 2,
+    }
 }
 
 /// Case-, accent- and punctuation-insensitive text with single spaces.
@@ -122,7 +136,7 @@ mod tests {
 
     fn query(term: &str) -> SearchQuery {
         SearchQuery {
-            query: term.to_owned(),
+            title: term.to_owned(),
             ..SearchQuery::default()
         }
     }
@@ -194,10 +208,12 @@ mod tests {
         let mut results = vec![
             LibgenResult {
                 media: MediaKind::Set,
+                duration_seconds: Some(9 * 3600),
                 ..row("The Whisper Man", "Alex North")
             },
             LibgenResult {
                 media: MediaKind::File,
+                duration_seconds: Some(9 * 3600),
                 ..row("Ready Player One", "Ernest Cline")
             },
             row("Ready Player One", "Ernest Cline"),
@@ -210,6 +226,25 @@ mod tests {
         // The two equal titles retain their original relative order.
         assert_eq!(results[0].media, MediaKind::File);
         assert_eq!(results[1].media, MediaKind::Book);
+    }
+
+    #[test]
+    fn an_unmeasured_audio_row_ranks_below_a_measured_one_of_the_same_title() {
+        let mut results = vec![
+            LibgenResult {
+                media: MediaKind::File,
+                ..row("Ready Player One", "Ernest Cline")
+            },
+            LibgenResult {
+                media: MediaKind::File,
+                duration_seconds: Some(9 * 3600),
+                ..row("Ready Player One", "Ernest Cline")
+            },
+        ];
+        rank_results(&mut results, &query("ready player one"));
+        assert_eq!(results[0].duration_seconds, Some(9 * 3600));
+        // Still shown: no size is not proof of a song.
+        assert_eq!(results.len(), 2);
     }
 
     #[test]

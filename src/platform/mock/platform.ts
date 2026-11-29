@@ -61,7 +61,6 @@ import {
   initialShelves,
   mirrorHostOf,
   mockDiagnosticsText,
-  mockSearch,
   readStored,
   seedBooks,
   seedLabels,
@@ -72,6 +71,7 @@ import {
   type MockLogEntry,
   type StoredReading,
 } from "./fixtures";
+import { mockSearch } from "./search";
 import { mockAudioPreview, MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import { createMockPlayback } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";

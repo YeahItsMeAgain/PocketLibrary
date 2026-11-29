@@ -7,6 +7,7 @@
 
 pub(crate) mod archive;
 mod audio_cover;
+pub(crate) mod audio_quality;
 mod cover;
 mod discovery;
 pub(crate) mod ipaudio;
@@ -89,6 +90,63 @@ pub struct SourceReport {
     pub count: usize,
     /// Calm, stable reason when `state` is `failed`.
     pub error: Option<String>,
+    /// Fields this source cannot express in its own request. `year`,
+    /// `language` and `format` are then filtered on the returned page;
+    /// `audiobooks` or `books` means the catalogue simply has none of that
+    /// kind. Empty when the source can use everything the query asked for.
+    #[serde(default)]
+    pub ignored: Vec<String>,
+}
+
+/// What one provider cannot put into its own search request.
+///
+/// The UI names these beside the source's status instead of pretending the
+/// filter was sent. Only fields the query actually uses are listed, so a
+/// notice never mentions an empty control.
+pub fn ignored_fields(provider: &str, query: &SearchQuery) -> Vec<String> {
+    let mut ignored: Vec<String> = Vec::new();
+    let year = query.year_from.is_some() || query.year_to.is_some();
+    let language = !query.language.trim().is_empty();
+    let format = query.format.trim().to_ascii_lowercase();
+    let non_audio_format = !format.is_empty() && format != "audio";
+    match provider {
+        // The archive can filter by language and date in its own query, but
+        // this route only returns audio, so an EPUB/PDF filter is irrelevant.
+        "archive" => {
+            if non_audio_format {
+                ignored.push("format".to_owned());
+            }
+        }
+        // WordPress search takes one term and no date/language facets.
+        "ipaudio" => {
+            if year {
+                ignored.push("year".to_owned());
+            }
+            if language {
+                ignored.push("language".to_owned());
+            }
+            if non_audio_format {
+                ignored.push("format".to_owned());
+            }
+        }
+        // Libgen and Memory of the World are book catalogues. Neither has a
+        // server-side language/format/year filter, and neither has audiobooks.
+        _ => {
+            if year {
+                ignored.push("year".to_owned());
+            }
+            if language {
+                ignored.push("language".to_owned());
+            }
+            if !format.is_empty() {
+                ignored.push("format".to_owned());
+            }
+            if query.wants_audio() {
+                ignored.push("audiobooks".to_owned());
+            }
+        }
+    }
+    ignored
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -594,5 +652,49 @@ mod discovery_integration_tests {
             BOOTSTRAP_MIRRORS.len() + 1
         );
         assert!(provider.source_status().last_error.is_some());
+    }
+
+    #[test]
+    fn ignored_fields_only_name_what_the_query_uses() {
+        let empty = SearchQuery::default();
+        assert!(ignored_fields("libgen", &empty).is_empty());
+        assert!(ignored_fields("archive", &empty).is_empty());
+        assert!(ignored_fields("ipaudio", &empty).is_empty());
+
+        let narrowed = SearchQuery {
+            title: "Dune".into(),
+            year_from: Some(1960),
+            language: "English".into(),
+            format: "epub".into(),
+            ..SearchQuery::default()
+        };
+        assert_eq!(
+            ignored_fields("libgen", &narrowed),
+            vec!["year", "language", "format"]
+        );
+        assert_eq!(
+            ignored_fields("motw", &narrowed),
+            vec!["year", "language", "format"]
+        );
+        // The archive can take the year range and language; it is audio-only,
+        // so only the EPUB filter cannot apply.
+        assert_eq!(ignored_fields("archive", &narrowed), vec!["format"]);
+        assert_eq!(
+            ignored_fields("ipaudio", &narrowed),
+            vec!["year", "language", "format"]
+        );
+    }
+
+    #[test]
+    fn a_both_search_says_the_book_catalogues_have_no_audiobooks() {
+        let both = SearchQuery {
+            title: "Dune".into(),
+            media: MediaFilter::Both,
+            ..SearchQuery::default()
+        };
+        assert_eq!(ignored_fields("libgen", &both), vec!["audiobooks"]);
+        assert_eq!(ignored_fields("motw", &both), vec!["audiobooks"]);
+        assert!(ignored_fields("archive", &both).is_empty());
+        assert!(ignored_fields("ipaudio", &both).is_empty());
     }
 }

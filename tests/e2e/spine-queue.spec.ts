@@ -297,7 +297,7 @@ test("a completed download is queued for preparation", async ({ page }) => {
     .getByRole("button", { name: "Search" })
     .click();
   await expect(page.getByTestId("search-view")).toBeVisible();
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();

@@ -1,5 +1,13 @@
 import type { LibgenResult, SearchQuery } from "../platform";
 
+/** Same rule as `isAudioResult` in ./query, kept import-free for Node tests. */
+function audioRow(result: LibgenResult): boolean {
+  if (result.media !== undefined) return result.media !== "book";
+  return ["audio", "mp3", "m4b", "m4a"].includes(
+    result.extension.trim().toLowerCase(),
+  );
+}
+
 /**
  * The desk's own ordering.
  *
@@ -13,7 +21,9 @@ import type { LibgenResult, SearchQuery } from "../platform";
  * 3. a loose match, the row carrying more query words first.
  *
  * Equal rows keep the provider's order, so popularity still decides between
- * equally good editions. Media filtering and the merge happen before this and
+ * equally good editions. Within one relevance tier a measured audiobook sits
+ * above one whose provider reported no length or size; an unmeasured row is
+ * lowered, never hidden. Media filtering and the merge happen before this and
  * are not touched.
  */
 
@@ -21,8 +31,12 @@ const EXACT = 0;
 const PREFIX = 1;
 const LOOSE = 2;
 
+/** Mirrors the core's floor; see `acquisition::audio_quality`. */
+const MIN_AUDIO_SECONDS = 20 * 60;
+const MIN_AUDIO_BYTES = 20_000_000;
+
 type Tier = typeof EXACT | typeof PREFIX | typeof LOOSE;
-type Score = readonly [Tier, number];
+type Score = readonly [Tier, number, number];
 
 interface Target {
   term: string;
@@ -41,7 +55,7 @@ export function sortSearchResultsByRelevance(
 }
 
 function relevanceTarget(query: SearchQuery): Target | null {
-  const raw = query.title.trim() || query.query.trim() || query.author.trim();
+  const raw = query.title.trim() || query.author.trim();
   if (!raw) return null;
   const term = normalize(raw);
   if (!term) return null;
@@ -61,7 +75,23 @@ function score(result: LibgenResult, target: Target): Score {
       : LOOSE;
   const present = new Set(normalized.split(" "));
   const missing = target.words.filter((word) => !present.has(word)).length;
-  return [tier, missing];
+  return [tier, unmeasuredRank(result), missing];
+}
+
+/** 0 measured (or a book), 1 no evidence, 2 known too short/small. */
+function unmeasuredRank(result: LibgenResult): number {
+  if (!audioRow(result)) return 0;
+  if (result.durationSeconds !== null && result.durationSeconds !== undefined) {
+    return result.durationSeconds >= MIN_AUDIO_SECONDS ? 0 : 2;
+  }
+  if (
+    result.sizeBytes !== null &&
+    result.sizeBytes !== undefined &&
+    (result.parts?.length ?? 0) <= 1
+  ) {
+    return result.sizeBytes >= MIN_AUDIO_BYTES ? 0 : 2;
+  }
+  return 1;
 }
 
 function compare(left: Score, right: Score): number {

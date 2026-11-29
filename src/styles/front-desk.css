@@ -50,6 +50,16 @@
   margin-top: 20px;
 }
 
+.search-primary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.search-field-wide {
+  grid-column: 1 / -1;
+}
+
 .search-field {
   display: flex;
   flex-direction: column;
@@ -106,8 +116,11 @@
   background: rgba(9, 5, 13, 0.45);
 }
 
-.search-advanced .search-field:last-child {
-  grid-column: 1 / -1;
+.search-rule {
+  margin: 0;
+  color: #8b7554;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .search-submit {
@@ -174,6 +187,50 @@
 .search-summary strong {
   color: #e2c68f;
   font-weight: 600;
+}
+
+.search-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 11px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-sources li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-left: 2px solid rgba(201, 168, 106, 0.38);
+  background: rgba(9, 5, 13, 0.4);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.search-sources li[data-state="failed"] {
+  border-left-color: rgba(201, 142, 130, 0.65);
+}
+
+.search-sources li[data-state="skipped"] {
+  opacity: 0.65;
+}
+
+.search-sources strong {
+  color: #c8ab77;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.search-source-ignored,
+.search-source-rule {
+  color: #97805d;
+}
+
+.search-source-rule {
+  color: #806b4d;
 }
 
 .search-list {
@@ -778,19 +835,29 @@
 
 .search-result-row {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   gap: 6px;
 }
 
+.search-result-row .search-result {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .search-preview {
-  align-self: flex-end;
-  min-height: 32px;
-  padding: 0 12px;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
   border: 1px solid rgba(201, 168, 106, 0.32);
   background: rgba(43, 27, 49, 0.6);
   color: #d9c094;
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-size: 14px;
+  line-height: 1;
 }
 
 .search-preview:hover,
@@ -801,18 +868,9 @@
 .search-preview[data-state="playing"] {
   color: #ecd6a6;
   border-color: rgba(236, 214, 160, 0.62);
+  background: rgba(72, 45, 80, 0.7);
 }
 
-.search-preview-none,
-.search-preview-note {
-  align-self: flex-end;
-  max-width: 78%;
-  color: #8b7554;
-  font-size: 9px;
-  line-height: 1.4;
-  text-align: right;
-}
-
-.search-preview-note {
-  color: #c98e82;
+.search-preview-none {
+  opacity: 0.45;
 }

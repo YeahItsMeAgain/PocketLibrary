@@ -278,6 +278,38 @@ fn range_or_full(bytes: &[u8], request: &Request, content_type: &'static str) ->
     }
 }
 
+/// A probe body that claims a much longer file. Search fixtures need to pass
+/// the audiobook size/duration floor without allocating tens of megabytes.
+fn range_with_total(
+    bytes: &[u8],
+    request: &Request,
+    content_type: &'static str,
+    total: u64,
+) -> Reply {
+    let Some((start, end)) = request.range() else {
+        return Reply::bytes(content_type, bytes.to_vec());
+    };
+    let start = start.min(bytes.len() as u64) as usize;
+    let end = end
+        .map(|end| (end as usize).min(bytes.len().saturating_sub(1)))
+        .unwrap_or(bytes.len().saturating_sub(1));
+    if start > end || bytes.is_empty() {
+        return Reply::status(416, "Range Not Satisfiable");
+    }
+    let body = bytes[start..=end].to_vec();
+    Reply {
+        status: 206,
+        reason: "Partial Content",
+        content_type,
+        headers: vec![(
+            "Content-Range".to_owned(),
+            format!("bytes {start}-{end}/{total}"),
+        )],
+        body,
+        delay_ms: 0,
+    }
+}
+
 fn host_of(request: &Request) -> String {
     request
         .header("host")
@@ -309,7 +341,7 @@ fn sink_as_dir(sink: &FakeSink) -> FakeDir {
 #[test]
 fn a_search_can_be_narrowed_to_audio_and_book_rows_are_dropped() {
     let mut query = SearchQuery {
-        query: "orwell".into(),
+        title: "orwell".into(),
         media: MediaFilter::Audio,
         ..SearchQuery::default()
     };
@@ -347,7 +379,7 @@ fn archive_search_maps_the_audio_contract() {
                        "creator":"Sun Tzu","runtime":"1:12:14","item_size":"100000000",
                        "language":"eng","date":"2006-01-01"},
                       {"identifier":"other","title":["Other Book"],"creator":["A","B"],
-                       "runtime":"0:10:00"}
+                       "runtime":"1:02:00"}
                     ]}}"#,
                 )
             } else {
@@ -433,6 +465,7 @@ fn archive_rows_are_ranked_by_the_title_not_the_provider_order() {
 #[test]
 fn ipaudio_reports_parts_total_bytes_and_implied_bitrate() {
     let parts = [minimal_mp3("one", 3), minimal_mp3("two", 4)];
+    let totals = [20_000_000u64, 25_000_000u64];
     let fixture = parts.clone();
     with_handler(
         move |request| {
@@ -446,9 +479,9 @@ fn ipaudio_reports_parts_total_bytes_and_implied_bitrate() {
                     r#"{{"content":{{"rendered":"<figure><img src=\"/wp-content/uploads/cover.jpg\"></figure><audio src=\"http://{host}/parts/01.mp3\"></audio><audio src=\"http://{host}/parts/02.mp3\"></audio>"}}}}"#
                 ))
             } else if request.path.starts_with("/parts/01.mp3") {
-                range_or_full(&fixture[0], request, "audio/mpeg")
+                range_with_total(&fixture[0], request, "audio/mpeg", totals[0])
             } else if request.path.starts_with("/parts/02.mp3") {
-                range_or_full(&fixture[1], request, "audio/mpeg")
+                range_with_total(&fixture[1], request, "audio/mpeg", totals[1])
             } else {
                 Reply::status(404, "Not Found")
             }
@@ -474,15 +507,84 @@ fn ipaudio_reports_parts_total_bytes_and_implied_bitrate() {
                 Some(format!("{}/wp-content/uploads/cover.jpg", stub.base).as_str())
             );
             assert!(row.parts[0].bytes.is_some());
-            assert_eq!(row.parts[0].bytes, Some(parts[0].len() as u64));
-            assert_eq!(
-                row.size_bytes,
-                Some((parts[0].len() + parts[1].len()) as u64)
-            );
+            assert_eq!(row.parts[0].bytes, Some(totals[0]));
+            assert_eq!(row.size_bytes, Some(totals[0] + totals[1]));
             assert_eq!(row.bitrate_kbps, Some(8));
             let duration = row.duration_seconds.expect("duration");
             assert!(duration > 0);
             assert_eq!(row.mirrors.len(), 2);
+        },
+    );
+}
+
+#[test]
+fn ipaudio_drops_a_short_upload_even_on_an_exact_title_match() {
+    let part = minimal_mp3("song", 3);
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/wp-json/wp/v2/search") {
+                Reply::json(r#"[{"id":7,"title":"Ready Player One","url":"http://example/7"}]"#)
+            } else if request.path.starts_with("/wp-json/wp/v2/posts/7") {
+                let host = host_of(request);
+                Reply::json(format!(
+                    r#"{{"content":{{"rendered":"<audio src=\"http://{host}/parts/only.mp3\"></audio>"}}}}"#
+                ))
+            } else if request.path.starts_with("/parts/only.mp3") {
+                // 1,000 bytes at the fixture's 8 kbps is 1,000 seconds: long
+                // enough to parse, far too short to be a book.
+                range_with_total(&part, request, "audio/mpeg", 1_000)
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let provider = IpaudioProvider::with_bases(vec![stub.base.clone()]).expect("provider");
+            let query = SearchQuery {
+                title: "Ready Player One".into(),
+                media: MediaFilter::Audio,
+                ..SearchQuery::default()
+            };
+            let page = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(provider.search(&query))
+                .expect("search");
+            assert!(page.results.is_empty());
+        },
+    );
+}
+
+#[test]
+fn ipaudio_drops_a_tiny_upload_when_the_length_is_unknown() {
+    // No MPEG frame: the probe reports a size but no bitrate, so the size is
+    // the only evidence. Five megabytes cannot be a narration.
+    let part = vec![0u8; 64];
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/wp-json/wp/v2/search") {
+                Reply::json(r#"[{"id":8,"title":"Ready Player One","url":"http://example/8"}]"#)
+            } else if request.path.starts_with("/wp-json/wp/v2/posts/8") {
+                let host = host_of(request);
+                Reply::json(format!(
+                    r#"{{"content":{{"rendered":"<audio src=\"http://{host}/parts/only.mp3\"></audio>"}}}}"#
+                ))
+            } else if request.path.starts_with("/parts/only.mp3") {
+                range_with_total(&part, request, "audio/mpeg", 5_000_000)
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let provider = IpaudioProvider::with_bases(vec![stub.base.clone()]).expect("provider");
+            let query = SearchQuery {
+                title: "Ready Player One".into(),
+                media: MediaFilter::Audio,
+                ..SearchQuery::default()
+            };
+            let page = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(provider.search(&query))
+                .expect("search");
+            assert!(page.results.is_empty());
         },
     );
 }
@@ -597,7 +699,7 @@ fn an_ipaudio_post_image_becomes_the_row_jacket() {
                     include_bytes!("fixtures/cover-320x499.jpg").to_vec(),
                 )
             } else if request.path.starts_with("/parts/01.mp3") {
-                range_or_full(&fixture, request, "audio/mpeg")
+                range_with_total(&fixture, request, "audio/mpeg", 25_000_000)
             } else {
                 Reply::status(404, "Not Found")
             }

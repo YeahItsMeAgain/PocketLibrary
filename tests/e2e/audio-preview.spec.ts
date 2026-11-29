@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import type { LibgenResult } from "../../src/platform";
+import { MOCK_AUDIO_RESULTS } from "../../src/platform/mock/audioFixtures";
 
 async function boot(
   page: import("@playwright/test").Page,
@@ -27,7 +28,7 @@ async function boot(
 async function searchAudio(page: import("@playwright/test").Page, term: string) {
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-media").selectOption("audio");
-  await page.getByTestId("search-query").fill(term);
+  await page.getByTestId("search-title").fill(term);
   await page.getByTestId("search-submit").click();
 }
 
@@ -56,7 +57,10 @@ function torrentRow(): LibgenResult {
 test("audio rows preview one at a time and stop when the sheet closes", async ({
   page,
 }) => {
-  await boot(page);
+  await boot(page, {
+    searchResults: MOCK_AUDIO_RESULTS,
+    searchTotal: MOCK_AUDIO_RESULTS.length,
+  });
   await searchAudio(page, "Ready Player One");
 
   const toggles = page.getByTestId("preview-toggle");
@@ -93,4 +97,38 @@ test("a torrent row says there is no preview instead of showing a dead control",
   await expect(none).toBeVisible();
   await expect(none).toContainText("No preview");
   await expect(none).toContainText("Torrent");
+});
+
+test("the preview control sits on the result row and does not shift when it plays", async ({
+  page,
+}) => {
+  await boot(page);
+  await searchAudio(page, "Ready Player One");
+
+  const row = page.getByTestId("search-result").first();
+  const toggle = page.getByTestId("preview-toggle").first();
+  await expect(toggle).toHaveAccessibleName("Play 45s preview");
+  const rowBox = await row.boundingBox();
+  const before = await toggle.boundingBox();
+  expect(rowBox).not.toBeNull();
+  expect(before).not.toBeNull();
+  if (!rowBox || !before) return;
+  // The control is an action in the row, not a line under it.
+  expect(Math.abs(before.y - rowBox.y)).toBeLessThan(2);
+  expect(before.height).toBeLessThanOrEqual(rowBox.height);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-state", "playing");
+  await expect(toggle).toHaveAccessibleName("Stop preview");
+  const after = await toggle.boundingBox();
+  const afterRow = await row.boundingBox();
+  expect(after).not.toBeNull();
+  expect(afterRow).not.toBeNull();
+  if (!after || !afterRow) return;
+  // The page may scroll the control into view; its place in the row must not
+  // move and its own box must not change.
+  expect(after.x - afterRow.x).toBeCloseTo(before.x - rowBox.x, 0);
+  expect(after.y - afterRow.y).toBeCloseTo(before.y - rowBox.y, 0);
+  expect(after.width).toBeCloseTo(before.width, 0);
+  expect(after.height).toBeCloseTo(before.height, 0);
 });

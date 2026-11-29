@@ -126,9 +126,10 @@ impl MotwProvider {
         &self.host
     }
 
-    /// Search one page. The source has no combined free-text field, so a
-    /// general query goes to `all`; a title or author search uses the narrower
-    /// field and the query's own filters still apply afterwards.
+    /// Search one page. The source has no combined free-text field, so a title
+    /// search uses `title` and an author search uses `author`; a second field
+    /// is applied to the returned page. The query's own filters still apply
+    /// afterwards.
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchPage> {
         let (field, term) = search_terms(query)?;
         let page = query.page.max(1);
@@ -470,14 +471,13 @@ fn size_label(size: CoverSize) -> &'static str {
     }
 }
 
-/// The API's documented search fields plus `all`. Singular `title`/`author`
-/// and plural `titles`/`authors` both answered on the probe; the singular form
-/// is the one the host's own error text names.
+/// The API's documented search fields. Singular `title`/`author` and plural
+/// `titles`/`authors` both answered on the probe; the singular form is the one
+/// the host's own error text names. There is no combined free-text field.
 #[derive(Debug, Clone, Copy)]
 enum SearchField {
     Title,
     Author,
-    All,
 }
 
 impl SearchField {
@@ -485,7 +485,6 @@ impl SearchField {
         match self {
             Self::Title => "title",
             Self::Author => "author",
-            Self::All => "all",
         }
     }
 }
@@ -493,13 +492,10 @@ impl SearchField {
 fn search_terms(query: &SearchQuery) -> Result<(SearchField, String)> {
     let title = query.title.trim();
     let author = query.author.trim();
-    let text = query.query.trim();
     if !title.is_empty() {
         Ok((SearchField::Title, title.to_owned()))
     } else if !author.is_empty() {
         Ok((SearchField::Author, author.to_owned()))
-    } else if !text.is_empty() {
-        Ok((SearchField::All, text.to_owned()))
     } else {
         Err(Error::EmptySearch)
     }

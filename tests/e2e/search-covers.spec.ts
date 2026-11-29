@@ -58,7 +58,7 @@ async function boot(
     .getByRole("button", { name: "Search" })
     .click();
   await expect(page.getByTestId("search-view")).toBeVisible();
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("search-result").first()).toBeVisible();
 }
@@ -341,6 +341,8 @@ test("audiobook rows show the provider image, or the plate when there is none", 
       title: "Ready Player One",
       extension: "audio",
       media: "file",
+      durationSeconds: 8 * 3600,
+      sizeBytes: 500_000_000,
       coverUrl: "https://archive.org/services/img/ready-player-one",
       source: "archive.org",
     }),
@@ -349,6 +351,8 @@ test("audiobook rows show the provider image, or the plate when there is none", 
       title: "The Whisper Man",
       extension: "mp3",
       media: "set",
+      durationSeconds: 9 * 3600,
+      sizeBytes: 500_000_000,
       coverUrl: null,
       source: "goldenaudiobooks.com",
     }),

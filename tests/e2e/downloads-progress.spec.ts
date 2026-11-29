@@ -28,7 +28,7 @@ async function boot(
 }
 
 async function startDownload(page: import("@playwright/test").Page) {
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();

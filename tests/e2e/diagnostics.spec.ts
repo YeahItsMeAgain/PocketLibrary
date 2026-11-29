@@ -254,7 +254,7 @@ test("a failed download offers the same report action", async ({ page }) => {
     .getByRole("dialog", { name: "Navigation" })
     .getByRole("button", { name: "Search" })
     .click();
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await page.getByTestId("search-result").first().click();
   await page.getByTestId("result-download").click();
@@ -297,7 +297,7 @@ test("command failures are written to the local log", async ({ page }) => {
     .getByRole("dialog", { name: "Navigation" })
     .getByRole("button", { name: "Search" })
     .click();
-  await page.getByTestId("search-query").fill("Rock Paper Scissors");
+  await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("search-error")).toBeVisible();
 

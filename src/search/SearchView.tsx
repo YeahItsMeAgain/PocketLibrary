@@ -9,20 +9,24 @@ import {
   type LibgenResult,
   type SearchPage,
   type SearchQuery,
+  type SourceReport,
 } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { noteFailure } from "../diagnostics";
 import { DownloadQueue } from "../downloads/DownloadQueue";
 import {
-  EMPTY_SEARCH_FORM,
-  SEARCH_FORMATS,
   SEARCH_LANGUAGES,
   SEARCH_MEDIA,
   type SearchForm,
+  audioSourceRule,
   downloadFormatFor,
   formatDuration,
+  formatForMedia,
+  formatOptions,
   hasSearchTerm,
   isAudioResult,
+  loadSearchForm,
+  saveSearchForm,
   searchErrorCopy,
   searchQueryFrom,
 } from "./query";
@@ -32,6 +36,49 @@ import { sortSearchResultsByRelevance } from "./relevance";
 import { useInView } from "./useResultCover";
 import { previewSupport, type PreviewState } from "./preview";
 import { useAudioPreview } from "./useAudioPreview";
+
+/** The "More" row is open when the remembered search used one of its fields. */
+function hasMoreFields(form: SearchForm): boolean {
+  return (
+    form.media !== "books" ||
+    form.yearFrom.trim().length > 0 ||
+    form.yearTo.trim().length > 0 ||
+    form.language.trim().length > 0 ||
+    form.format.trim().length > 0
+  );
+}
+
+/** "year, language and format" — a sentence, not a list of keys. */
+function sentenceList(fields: string[]): string {
+  if (fields.length <= 1) return fields[0] ?? "";
+  return `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
+}
+
+function sourceStatusText(source: SourceReport): string {
+  if (source.state === "failed") {
+    return source.error?.trim() || "did not answer";
+  }
+  if (source.state === "skipped") return "was skipped";
+  return source.count === 1 ? "answered · 1 row" : `answered · ${source.count} rows`;
+}
+
+function ignoredNote(source: SourceReport): string {
+  const fields = source.ignored ?? [];
+  const filtered = fields.filter((field) =>
+    ["year", "language", "format"].includes(field),
+  );
+  const noAudio = fields.includes("audiobooks");
+  const noBooks = fields.includes("books");
+  const parts: string[] = [];
+  if (filtered.length > 0) {
+    parts.push(
+      `${source.label} cannot use ${sentenceList(filtered)} in its own search; ${filtered.length === 1 ? "it is" : "they are"} filtered on this page.`,
+    );
+  }
+  if (noAudio) parts.push(`${source.label} has no audiobooks.`);
+  if (noBooks) parts.push(`${source.label} has no reading files.`);
+  return parts.join(" ");
+}
 
 function SearchResultRow({
   result,
@@ -53,11 +100,16 @@ function SearchResultRow({
       : "";
   const support = previewSupport(result);
   const { ref, inView } = useInView<HTMLSpanElement>();
-  const previewLabel =
-    preview?.status === "playing"
-      ? "Stop preview"
-      : preview?.status === "loading"
-        ? "Loading preview…"
+  const playing = preview?.status === "playing";
+  const loading = preview?.status === "loading";
+  const failed =
+    preview?.status === "failed" || preview?.status === "unavailable";
+  const label = playing
+    ? "Stop preview"
+    : loading
+      ? "Loading preview"
+      : failed && preview
+        ? (preview.reason ?? "Preview unavailable")
         : "Play 45s preview";
   return (
     <li className="search-result-row">
@@ -87,40 +139,37 @@ function SearchResultRow({
             type="button"
             className="search-preview"
             data-testid="preview-toggle"
-            data-state={preview?.status ?? "idle"}
-            aria-pressed={preview?.status === "playing"}
+            data-state={loading ? "loading" : playing ? "playing" : "idle"}
+            aria-pressed={playing}
+            aria-label={label}
+            title={label}
             onClick={onTogglePreview}
-            disabled={preview?.status === "loading"}
+            disabled={loading}
           >
             <span aria-hidden="true">
-              {preview?.status === "playing" ? "■" : "▶"}
-            </span>{" "}
-            {previewLabel}
+              {loading ? "…" : playing ? "■" : "▶"}
+            </span>
+            <span className="visually-hidden">{label}</span>
           </button>
         ) : (
-          <span
-            className="search-preview-none"
+          <button
+            type="button"
+            className="search-preview search-preview-none"
             data-testid="preview-none"
-            title={support.reason}
+            aria-label={`No preview — ${support.reason}`}
+            title={`No preview — ${support.reason}`}
+            disabled
           >
-            No preview — {support.reason}
-          </span>
+            <span aria-hidden="true">▶</span>
+            <span className="visually-hidden">
+              No preview — {support.reason}
+            </span>
+          </button>
         )
-      ) : null}
-      {preview &&
-      (preview.status === "failed" || preview.status === "unavailable") ? (
-        <span
-          className="search-preview-note"
-          role="status"
-          data-testid="preview-note"
-        >
-          {preview.reason}
-        </span>
       ) : null}
     </li>
   );
 }
-
 
 interface SearchViewProps {
   onBack: () => void;
@@ -133,8 +182,8 @@ export function SearchView({
   downloads,
   onRefreshDownloads,
 }: SearchViewProps) {
-  const [form, setForm] = useState<SearchForm>(EMPTY_SEARCH_FORM);
-  const [advanced, setAdvanced] = useState(false);
+  const [form, setForm] = useState<SearchForm>(loadSearchForm);
+  const [advanced, setAdvanced] = useState(() => hasMoreFields(loadSearchForm()));
   const [submitted, setSubmitted] = useState<SearchQuery | null>(null);
   const [pageData, setPageData] = useState<SearchPage | null>(null);
   const [selected, setSelected] = useState<LibgenResult | null>(null);
@@ -146,6 +195,13 @@ export function SearchView({
     field: K,
     value: SearchForm[K],
   ) => setForm((current) => ({ ...current, [field]: value }));
+
+  const updateMedia = (media: SearchForm["media"]) =>
+    setForm((current) => ({
+      ...current,
+      media,
+      format: formatForMedia(current.format, media),
+    }));
 
   const downloadFor = (result: LibgenResult) =>
     downloads.find(
@@ -250,6 +306,7 @@ export function SearchView({
   const submit = (event?: { preventDefault: () => void }) => {
     event?.preventDefault();
     if (!hasSearchTerm(form) || busy) return;
+    saveSearchForm(form);
     void runSearch(searchQueryFrom(form, 1));
   };
 
@@ -294,6 +351,7 @@ export function SearchView({
           (source) => source.id === "archive" || source.id === "ipaudio",
         )
       : submitted?.media === "audio";
+  const wantsAudio = form.media !== "books";
   const showPager =
     pageData !== null && (pageData.page > 1 || hasNextPage);
   const clearFilters = () => {
@@ -307,7 +365,10 @@ export function SearchView({
       yearTo: "",
     };
     setForm(next);
-    if (hasSearchTerm(next)) void runSearch(searchQueryFrom(next, 1));
+    if (hasSearchTerm(next)) {
+      saveSearchForm(next);
+      void runSearch(searchQueryFrom(next, 1));
+    }
   };
   const pager = pageData && showPager ? (
     <nav className="search-pager" aria-label="Result pages">
@@ -354,57 +415,51 @@ export function SearchView({
           <span>❧</span>
         </div>
         <p className="search-intro">
-          Ask the five LG+ mirrors, the Internet Archive and the
-          Goldenaudiobooks / HDAudiobooks network at once. Choose Books for
-          reading files, Audiobooks for narrated editions, or both. Formats,
-          language and years are filtered here, because the catalogues ignore
-          those fields.
+          Libgen, the Internet Archive and the Goldenaudiobooks /
+          HDAudiobooks network, in one search. Give a title, an author, or
+          both, then narrow the answer with More options. Each source lists
+          anything it cannot filter itself.
         </p>
 
         <form className="search-form" onSubmit={submit}>
-          <label className="search-field search-field-wide" htmlFor="search-query">
-            <span>Title or author</span>
-            <input
-              id="search-query"
-              data-testid="search-query"
-              type="search"
-              value={form.query}
-              placeholder="e.g. Rock Paper Scissors"
-              autoComplete="off"
-              onChange={(event) => update("query", event.target.value)}
-            />
-          </label>
+          <div className="search-primary-row">
+            <label className="search-field">
+              <span>Title contains</span>
+              <input
+                id="search-title"
+                data-testid="search-title"
+                value={form.title}
+                autoComplete="off"
+                onChange={(event) => update("title", event.target.value)}
+              />
+            </label>
+            <label className="search-field">
+              <span>Written by</span>
+              <input
+                id="search-author"
+                data-testid="search-author"
+                value={form.author}
+                autoComplete="off"
+                onChange={(event) => update("author", event.target.value)}
+              />
+            </label>
+          </div>
 
           <button
             type="button"
             className="search-advanced-toggle"
             data-testid="search-advanced-toggle"
             aria-expanded={advanced}
+            aria-controls="search-more"
             onClick={() => setAdvanced((open) => !open)}
           >
-            {advanced ? "Hide advanced fields" : "Advanced fields"}
+            {advanced ? "Fewer options" : "More options"}
             <span aria-hidden="true">{advanced ? " ▴" : " ▾"}</span>
           </button>
 
-          <div className="search-advanced" hidden={!advanced}>
+          <div className="search-advanced" id="search-more" hidden={!advanced}>
             <label className="search-field">
-              <span>Title</span>
-              <input
-                data-testid="search-title"
-                value={form.title}
-                onChange={(event) => update("title", event.target.value)}
-              />
-            </label>
-            <label className="search-field">
-              <span>Author</span>
-              <input
-                data-testid="search-author"
-                value={form.author}
-                onChange={(event) => update("author", event.target.value)}
-              />
-            </label>
-            <label className="search-field">
-              <span>Year from</span>
+              <span>Published after</span>
               <input
                 data-testid="search-year-from"
                 inputMode="numeric"
@@ -413,7 +468,7 @@ export function SearchView({
               />
             </label>
             <label className="search-field">
-              <span>Year to</span>
+              <span>Published before</span>
               <input
                 data-testid="search-year-to"
                 inputMode="numeric"
@@ -422,7 +477,7 @@ export function SearchView({
               />
             </label>
             <label className="search-field">
-              <span>Language</span>
+              <span>Written in</span>
               <select
                 data-testid="search-language"
                 value={form.language}
@@ -437,12 +492,26 @@ export function SearchView({
               </select>
             </label>
             <label className="search-field">
-              <span>Media</span>
+              <span>File is</span>
+              <select
+                data-testid="search-format"
+                value={form.format}
+                onChange={(event) => update("format", event.target.value)}
+              >
+                {formatOptions(form.media).map((format) => (
+                  <option key={format.value || "any"} value={format.value}>
+                    {format.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="search-field search-field-wide">
+              <span>I am looking for</span>
               <select
                 data-testid="search-media"
                 value={form.media}
                 onChange={(event) =>
-                  update("media", event.target.value as SearchForm["media"])
+                  updateMedia(event.target.value as SearchForm["media"])
                 }
               >
                 {SEARCH_MEDIA.map((media) => (
@@ -452,49 +521,15 @@ export function SearchView({
                 ))}
               </select>
             </label>
-            <label className="search-field">
-              <span>Format</span>
-              <select
-                data-testid="search-format"
-                value={form.format}
-                onChange={(event) => update("format", event.target.value)}
-              >
-                <option value="">Any format</option>
-                {SEARCH_FORMATS.map((format) => (
-                  <option key={format} value={format}>
-                    {format.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="search-field">
-              <span>Publisher</span>
-              <input
-                data-testid="search-publisher"
-                value={form.publisher}
-                onChange={(event) => update("publisher", event.target.value)}
-              />
-            </label>
-            <label className="search-field">
-              <span>ISBN</span>
-              <input
-                data-testid="search-isbn"
-                inputMode="numeric"
-                value={form.isbn}
-                onChange={(event) => update("isbn", event.target.value)}
-              />
-            </label>
-            <label className="search-field">
-              <span>MD5</span>
-              <input
-                data-testid="search-md5"
-                value={form.md5}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => update("md5", event.target.value)}
-              />
-            </label>
           </div>
+
+          {wantsAudio ? (
+            <p className="search-rule" data-testid="search-audio-rule">
+              A narration must run at least 20 minutes; when a source cannot
+              report its length, an item under 20 MB is still too small. A row
+              with neither number is shown, but lower.
+            </p>
+          ) : null}
 
           <button
             type="submit"
@@ -502,7 +537,7 @@ export function SearchView({
             data-testid="search-submit"
             disabled={!canSearch}
           >
-            {busy ? "Searching the mirrors…" : "Search"}
+            {busy ? "Searching the catalogues…" : "Search the catalogues"}
           </button>
         </form>
 
@@ -537,14 +572,14 @@ export function SearchView({
               </h3>
               <p>
                 {total === 0 && unsupportedRows === 0
-                  ? "The mirrors answered honestly: nothing matches that search."
+                  ? "The catalogues answered honestly: nothing matches that search."
                   : hiddenByFilters > 0
-                    ? `${hiddenByFilters} of ${pageData.onPageBeforeFilters} books on this page were hidden by your filters.${unsupportedRows > 0 ? ` ${unsupportedRows} more were not EPUB or PDF.` : ""}`
+                    ? `${hiddenByFilters} of ${pageData.onPageBeforeFilters} rows on this page were hidden by your filters.${unsupportedRows > 0 ? ` ${unsupportedRows} more were not EPUB or PDF.` : ""}`
                     : unsupportedRows > 0
                       ? `${unsupportedRows} of ${pageData.rowsReturned} rows on this page are not EPUB or PDF, so there is nothing to show here.${hasNextPage ? " Try the next page." : ""}`
                       : pageData.page > 1
-                        ? "The mirrors listed more files, but this page arrived empty. Turn back a page."
-                        : "The mirrors listed more files, but this page arrived empty."}
+                        ? "The catalogues listed more files, but this page arrived empty. Turn back a page."
+                        : "The catalogues listed more files, but this page arrived empty."}
               </p>
               {pageData.filtersApplied ? (
                 <button
@@ -584,11 +619,40 @@ export function SearchView({
                 {" · "}
                 answered by {pageData.sourceMirror}
               </p>
-              {failedSources.length > 0 ? (
-                <p
-                  data-testid="search-source-note"
-                  role="status"
+              {pageData.sources.length > 0 ? (
+                <ul
+                  className="search-sources"
+                  data-testid="search-sources"
+                  aria-label="Sources"
                 >
+                  {pageData.sources.map((source) => (
+                    <li
+                      key={source.id}
+                      data-testid={`source-status-${source.id}`}
+                      data-state={source.state}
+                    >
+                      <strong>{source.label}</strong>
+                      <span>{sourceStatusText(source)}</span>
+                      {ignoredNote(source) ? (
+                        <span
+                          className="search-source-ignored"
+                          data-testid="source-ignored"
+                        >
+                          {ignoredNote(source)}
+                        </span>
+                      ) : null}
+                      {audioSourceRule(source.id) &&
+                      source.state === "ok" ? (
+                        <span className="search-source-rule">
+                          {audioSourceRule(source.id)}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {failedSources.length > 0 ? (
+                <p data-testid="search-source-note" role="status">
                   {failedSources.map((source) => source.label).join(" and ")}{" "}
                   did not answer. Showing what the other catalogue returned.
                 </p>
@@ -612,9 +676,12 @@ export function SearchView({
         ) : null}
 
         {!error && !pageData ? (
-          <p className="search-idle">
-            The desk is ready. Search by title or author, or open the advanced
-            fields for media, year, language, format, publisher, ISBN and MD5.
+          <p className="search-idle" data-testid="search-idle">
+            This desk searches Libgen for reading files, and Internet Archive
+            and the Goldenaudiobooks / HDAudiobooks network for narrations. A
+            title or an author is enough; open More options to add a year,
+            language, format or media kind. Every search is one tap, never a
+            background crawl.
           </p>
         ) : null}
       </section>
@@ -647,4 +714,3 @@ export function SearchView({
     </main>
   );
 }
-

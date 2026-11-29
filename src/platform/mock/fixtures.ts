@@ -6,7 +6,6 @@
  */
 import { SPINE_HEIGHT, SPINE_WIDTH } from "../../spineSpec";
 import type { MockAlignConfig } from "./align";
-import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import type { SavedDiagnostics, SharedDiagnostics } from "../shared";
 import type { MockCoverConfig } from "../mockCover";
 import type {
@@ -28,8 +27,6 @@ import type {
   LibraryState,
   Narration,
   ReadingStatus,
-  SearchPage,
-  SearchQuery,
   Shelf,
   SpineArtifact,
   SpineCropBox,
@@ -755,160 +752,6 @@ export function mirrorHostOf(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function mockSearch(
-  config: MockConfig,
-  query: SearchQuery,
-  motwEnabled = false,
-): SearchPage {
-  const mode = config.searchMode ?? "ok";
-  if (mode === "offline") {
-    throw {
-      code: "offline",
-      message:
-        "No network connection. Libgen search needs a connection; your shelf is still available.",
-    };
-  }
-  if (mode === "allFailed") {
-    throw {
-      code: "all_mirrors_failed",
-      message: "Every Libgen mirror refused or timed out. Try again in a moment.",
-    };
-  }
-  if (mode === "formatChanged") {
-    throw {
-      code: "mirror_format_changed",
-      message: "A Libgen mirror answered, but its results could not be read.",
-    };
-  }
-
-  const media =
-    query.media ??
-    (query.format === "audio"
-      ? "audio"
-      : query.format === "both" || query.format === "all"
-        ? "both"
-        : "books");
-  const wantsAudio = media === "audio" || media === "both";
-  const wantsBooks = media === "books" || media === "both";
-
-  const matchesFilters = (result: LibgenResult) => {
-    const audioResult = (result.media ?? "book") !== "book";
-    if (audioResult && !wantsAudio) return false;
-    if (!audioResult && !wantsBooks) return false;
-    if (
-      query.format &&
-      query.format !== "audio" &&
-      query.format !== "both" &&
-      !audioResult &&
-      result.extension !== query.format.toLowerCase()
-    ) {
-      return false;
-    }
-    if (query.language) {
-      const language = (result.language ?? "").toLowerCase();
-      if (!language.startsWith(query.language.toLowerCase())) return false;
-    }
-    if (query.yearFrom !== null || query.yearTo !== null) {
-      if (result.year === null) return false;
-      if (query.yearFrom !== null && result.year < query.yearFrom) return false;
-      if (query.yearTo !== null && result.year > query.yearTo) return false;
-    }
-    return true;
-  };
-
-  const catalogue = config.searchResults
-    ? config.searchResults
-    : wantsAudio && !wantsBooks
-      ? MOCK_AUDIO_RESULTS
-      : wantsAudio && wantsBooks
-        ? [...MOCK_SEARCH_RESULTS, ...MOCK_AUDIO_RESULTS]
-        : MOCK_SEARCH_RESULTS;
-  const total = mode === "empty" ? 0 : (config.searchTotal ?? catalogue.length);
-  const filtersApplied =
-    Boolean(query.language || query.format || query.yearFrom || query.yearTo) ||
-    media !== "books";
-  const matches =
-    mode === "empty" ? [] : catalogue.filter(matchesFilters);
-  const page = Math.max(1, query.page);
-  const perPage = 25;
-  const start = (page - 1) * perPage;
-  const results = matches.slice(start, start + perPage);
-  const motwResults =
-    motwEnabled && wantsBooks && mode !== "empty"
-      ? MOCK_MOTW_RESULTS.filter(matchesFilters)
-      : [];
-  const audioOnly = wantsAudio && !wantsBooks;
-  const sources = audioOnly
-    ? [
-        {
-          id: "archive",
-          label: "Internet Archive",
-          state: "ok" as const,
-          count: results.length,
-          error: null,
-        },
-        {
-          id: "ipaudio",
-          label: "Goldenaudiobooks / HDAudiobooks",
-          state: "ok" as const,
-          count: 0,
-          error: null,
-        },
-      ]
-    : motwEnabled
-      ? [
-          {
-            id: "libgen",
-            label: "Libgen",
-            state: "ok" as const,
-            count: results.length,
-            error: null,
-          },
-          {
-            id: "motw",
-            label: "Memory of the World",
-            state: "ok" as const,
-            count: motwResults.length,
-            error: null,
-          },
-        ]
-      : [];
-  return {
-    results: [...results, ...motwResults],
-    page,
-    perPage,
-    total: total + (motwEnabled ? MOCK_MOTW_RESULTS.length : 0),
-    totalIsExact: motwEnabled
-      ? false
-      : (config.searchTotalIsExact ?? true),
-    onPageBeforeFilters:
-      (config.searchOnPageBeforeFilters ??
-        Math.min(perPage, Math.max(0, total - start))) +
-      motwResults.length,
-    rowsReturned: Math.max(
-      config.searchRowsReturned ??
-        Math.min(perPage, Math.max(0, total - start)),
-      motwResults.length,
-    ),
-    unsupportedRows: audioOnly ? 0 : (config.searchUnsupportedRows ?? 0),
-    filtersApplied,
-    sourceMirror: audioOnly
-      ? "archive.org and goldenaudiobooks.com"
-      : motwEnabled
-        ? "libgen.li and library.memoryoftheworld.org"
-        : "libgen.li",
-    health: [
-      {
-        host: "libgen.li",
-        failures: 0,
-        coolingDown: false,
-        lastSuccess: true,
-      },
-    ],
-    sources,
-  };
 }
 
 export function validDownloadNaming(pattern: string): boolean {

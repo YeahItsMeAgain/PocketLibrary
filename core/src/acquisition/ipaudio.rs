@@ -194,7 +194,15 @@ impl IpaudioProvider {
             let Some(row) = self.probe_book(site, &host, post, urls, image).await else {
                 continue;
             };
-            if query.matches_filters(&row) {
+            // The WordPress search term is one field. A title search with an
+            // author narrows to that author here; a short song never reaches
+            // the page, however exactly its title matched.
+            if super::audio_quality::row_evidence(&row)
+                == super::audio_quality::AudioEvidence::Rejected
+            {
+                continue;
+            }
+            if query.matches_filters(&row) && self.author_matches(&row, query) {
                 results.push(row);
             }
         }
@@ -398,6 +406,20 @@ impl IpaudioProvider {
         PartProbe::default()
     }
 
+    /// True when the query's author is not asserted, or the post names them.
+    /// The ipaudio catalogue often leaves authors off entirely, so only an
+    /// asserted author is narrowed; an author-only search already used the
+    /// author as the WordPress term.
+    fn author_matches(&self, row: &LibgenResult, query: &SearchQuery) -> bool {
+        let wanted = query.author.trim().to_ascii_lowercase();
+        if wanted.is_empty() || row.authors.is_empty() {
+            return true;
+        }
+        row.authors
+            .iter()
+            .any(|author| author.to_ascii_lowercase().contains(&wanted))
+    }
+
     fn cached(&self, key: &str) -> Option<SearchPage> {
         let mut cache = self.cache.lock().ok()?;
         match cache.get(key) {
@@ -516,7 +538,7 @@ where
 }
 
 fn search_term(query: &SearchQuery) -> Option<String> {
-    [&query.title, &query.query, &query.author]
+    [&query.title, &query.author]
         .into_iter()
         .map(|value| value.trim())
         .find(|value| !value.is_empty())
@@ -775,6 +797,22 @@ mod tests {
     #[test]
     fn a_post_with_no_parts_yields_none() {
         assert!(extract_parts("<p>SEO copy only</p>").is_empty());
+    }
+
+    #[test]
+    fn one_wordpress_term_comes_from_the_title_then_the_author() {
+        let both = SearchQuery {
+            title: "  Dune ".into(),
+            author: "Frank Herbert".into(),
+            ..SearchQuery::default()
+        };
+        assert_eq!(search_term(&both).as_deref(), Some("Dune"));
+        let author_only = SearchQuery {
+            author: " Frank Herbert ".into(),
+            ..SearchQuery::default()
+        };
+        assert_eq!(search_term(&author_only).as_deref(), Some("Frank Herbert"));
+        assert_eq!(search_term(&SearchQuery::default()), None);
     }
 
     #[test]
