@@ -36,7 +36,6 @@ import {
   drawHorizontal,
   drawVertical,
   drawVerticalRun,
-  fitVertical,
   metrics,
   planToVertical,
   SANS,
@@ -166,6 +165,53 @@ function artHeadReserve(book: RenderBook): number {
     : ART_HEAD_RESERVE_UNREAD;
 }
 
+/**
+ * The author line shared by all three faces: the full name, horizontal, over
+ * two balanced lines, centred in the bottom 30% of the spine. Art draws it on
+ * the scrim; Cloth and Typography draw it on the board.
+ */
+function drawFootAuthor(
+  ctx: CanvasRenderingContext2D,
+  book: RenderBook,
+  colour: string,
+): SpineBlock | null {
+  const text = String(book.author || "").trim();
+  if (!text) return null;
+  const plan = planAuthorFoot(
+    text.toUpperCase(),
+    { width: SPINE_W - 6 },
+    canvasMeasure(SERIF, 500),
+  );
+  if (!plan) return null;
+  const fit = {
+    fs: plan.size,
+    lines: plan.lines,
+    family: SERIF,
+    weight: 500,
+    track: 0.02,
+  };
+  const height = plan.lines.length * plan.size * AUTHOR.lineHeight;
+  const footTop = ART_FOOT_TOP;
+  const y = footTop + Math.max(4, (SPINE_H - footTop - height) / 2);
+  ctx.save();
+  drawHorizontal(ctx, fit, SPINE_W / 2, y, colour, {
+    align: "center",
+    gap: AUTHOR.lineHeight,
+  });
+  ctx.restore();
+  const width = Math.max(
+    ...plan.lines.map((line) => metrics(line, SERIF, 500, 0.02).adv * plan.size),
+  );
+  return {
+    x: SPINE_W / 2,
+    y: y + height / 2,
+    width: Math.min(SPINE_W - 6, width),
+    height,
+    fs: plan.size,
+    lines: plan.lines.length,
+  };
+}
+
 export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): RenderMeta {
   const palette = paletteFor(book);
   // The cloth is derived from the sampled jacket palette, then pulled towards a
@@ -214,31 +260,7 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
   ctx.fillRect(9, SPINE_H - 15, SPINE_W - 18, 0.4);
   ctx.globalAlpha = 1;
 
-  const margin = 28;
-  const gap = 7;
-  const authorText = String(book.author || "").trim();
-  const authorFit = authorText
-    ? fitVertical(authorText, {
-        family: SERIF,
-        weight: 400,
-        track: 0.02,
-        thick: look.thick,
-        length: SPINE_H * 0.28,
-        maxSize: 4.6,
-        minSize: 2.8,
-      })
-    : null;
-  const authorLength = authorFit
-    ? Math.max(
-        ...authorFit.lines.map(
-          (line) => metrics(line, SERIF, 400, 0.02).adv,
-        ),
-      ) * authorFit.fs
-    : 0;
-  const titleArea = Math.max(
-    20,
-    SPINE_H - margin * 2 - authorLength - (authorLength ? gap : 0),
-  );
+  const titleArea = Math.max(20, ART_FOOT_TOP - look.head - 4);
   const title = planToVertical(
     planTitle(
       String(book.title || ""),
@@ -249,23 +271,13 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
     SERIF,
     400,
   );
-  const blockHeight = title.length + (authorLength ? gap + authorLength : 0);
-  const blockTop = (SPINE_H - blockHeight) / 2;
-  const titleCenter = blockTop + title.length / 2;
-  const authorCenter = blockTop + title.length + gap + authorLength / 2;
+  const titleCenter = look.head + titleArea / 2;
   drawVertical(ctx, title, look.x, titleCenter, foil, {
     family: SERIF,
     weight: 400,
     track: 0.01,
   });
-  if (authorFit) {
-    drawVertical(ctx, authorFit, look.x, authorCenter, foilDim, {
-      family: SERIF,
-      weight: 400,
-      track: 0.02,
-      lineGap: 1.1,
-    });
-  }
+  const author = drawFootAuthor(ctx, book, foilDim);
   ctx.save();
   ctx.translate(look.x, look.ornY);
   ctx.strokeStyle = foil;
@@ -292,9 +304,9 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
     contrast: contrast(foil, cloth),
     block: {
       x: look.x,
-      y: SPINE_H / 2,
+      y: titleCenter,
       width: look.thick,
-      height: blockHeight,
+      height: title.length,
     },
     title: {
       x: look.x,
@@ -305,16 +317,7 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
       lines: title.lines.length,
       track: title.tracks?.[0] ?? 0.01,
     },
-    author: authorFit
-      ? {
-          x: look.x,
-          y: authorCenter,
-          width: authorFit.thickness,
-          height: authorLength,
-          fs: authorFit.fs,
-          lines: authorFit.lines.length,
-        }
-      : null,
+    author,
     colophon: {
       x: look.x,
       y: SPINE_H - 9,
@@ -322,7 +325,7 @@ export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): Rend
       height: 4.4,
     },
     vertical: true,
-    textOrientation: "bottom-up",
+    textOrientation: "top-down",
     headReserve: hasHeadRibbon(book) ? ART_HEAD_RESERVE_RIBBON : 24,
     mark: statusMark(book),
   };
@@ -372,31 +375,7 @@ export function drawTypography(
   ctx.fillRect(9, SPINE_H - 15, SPINE_W - 18, 0.4);
   ctx.globalAlpha = 1;
 
-  const margin = 28;
-  const gap = 7;
-  const authorText = String(book.author || "").trim();
-  const authorFit = authorText
-    ? fitVertical(authorText, {
-        family: SERIF,
-        weight: 400,
-        track: 0.02,
-        thick: look.thick,
-        length: SPINE_H * 0.28,
-        maxSize: 4.6,
-        minSize: 2.8,
-      })
-    : null;
-  const authorLength = authorFit
-    ? Math.max(
-        ...authorFit.lines.map(
-          (line) => metrics(line, SERIF, 400, 0.02).adv,
-        ),
-      ) * authorFit.fs
-    : 0;
-  const titleArea = Math.max(
-    20,
-    SPINE_H - margin * 2 - authorLength - (authorLength ? gap : 0),
-  );
+  const titleArea = Math.max(20, ART_FOOT_TOP - look.head - 4);
   const title = planToVertical(
     planTitle(
       String(book.title || ""),
@@ -407,25 +386,14 @@ export function drawTypography(
     SERIF,
     400,
   );
-  const blockHeight = title.length + (authorLength ? gap + authorLength : 0);
-  const blockTop = (SPINE_H - blockHeight) / 2;
-  const titleCenter = blockTop + title.length / 2;
-  const authorCenter = blockTop + title.length + gap + authorLength / 2;
+  const titleCenter = look.head + titleArea / 2;
   drawVerticalRun(ctx, title, look.x, titleCenter, cream, {
     family: SERIF,
     weight: 400,
     track: 0.01,
     direction: book.direction,
   });
-  if (authorFit) {
-    drawVerticalRun(ctx, authorFit, look.x, authorCenter, gold, {
-      family: SERIF,
-      weight: 400,
-      track: 0.02,
-      lineGap: 1.1,
-      direction: book.direction,
-    });
-  }
+  const author = drawFootAuthor(ctx, book, gold);
   // The seal: a small diamond and dot at the head, as on the original spine.
   ctx.save();
   ctx.translate(look.x, look.ornY);
@@ -451,9 +419,9 @@ export function drawTypography(
     contrast: Math.min(contrast(cream, board.c1), contrast(cream, board.c2)),
     block: {
       x: look.x,
-      y: SPINE_H / 2,
+      y: titleCenter,
       width: look.thick,
-      height: blockHeight,
+      height: title.length,
     },
     title: {
       x: look.x,
@@ -464,16 +432,7 @@ export function drawTypography(
       lines: title.lines.length,
       track: title.tracks?.[0] ?? 0.01,
     },
-    author: authorFit
-      ? {
-          x: look.x,
-          y: authorCenter,
-          width: authorFit.thickness,
-          height: authorLength,
-          fs: authorFit.fs,
-          lines: authorFit.lines.length,
-        }
-      : null,
+    author,
     colophon: {
       x: look.x,
       y: SPINE_H - 9,

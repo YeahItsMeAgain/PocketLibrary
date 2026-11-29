@@ -14,7 +14,6 @@ import {
   STATUS_LABELS,
   shelfMark,
   shelfSpineStyle,
-  surname,
 } from "./spine";
 import {
   LABEL_CHIP,
@@ -272,7 +271,7 @@ export function SpineFace({
   // shared policy shrinks it in 0.2px steps only when a line would spill out
   // of the scrim's foot; the floor keeps it legible on the narrowest spine.
   useLayoutEffect(() => {
-    if (!isArt || !author) {
+    if (!author) {
       setAuthorPlan(null);
       return;
     }
@@ -370,7 +369,7 @@ export function SpineFace({
       {showGenerated ? (
         <span className="spine-smoke" data-testid="spine-scrim" aria-hidden="true" />
       ) : null}
-      {isArt && hasFootContent(book) ? (
+      {hasFootContent(book) ? (
         <span className="spine-foot" data-testid="spine-foot">
           {author ? (
             <span
@@ -427,9 +426,6 @@ export function SpineFace({
               ))
             : book.title}
         </span>
-        {!isArt && author ? (
-          <span className="sa">{surname(author)}</span>
-        ) : null}
       </span>
       {book.readingStatus === "finished" ? (
         <span
@@ -447,7 +443,6 @@ export function SpineFace({
           aria-hidden="true"
         />
       ) : null}
-      {!isArt ? labelBands : null}
     </>
   );
 }
