@@ -736,20 +736,6 @@ export function SpineStudio({
                       </button>
                     ))}
                   </div>
-                  <div className="spine-shelf" data-testid="spine-shelf">
-                    <div className="spine-shelf-art">
-                      <SpineCanvas
-                        book={prepared}
-                        style={style}
-                        strip
-                        testId="spine-strip-canvas"
-                      />
-                    </div>
-                    <p className="spine-shelf-copy">
-                      <b>At shelf size</b>
-                      52 × 236 spine · the shelf swaps to it when ready
-                    </p>
-                  </div>
                   <p className="spine-fine">
                     Switching styles re-renders the cached art; it does not run
                     the engine again.

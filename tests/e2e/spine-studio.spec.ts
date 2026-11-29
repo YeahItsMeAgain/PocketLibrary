@@ -181,7 +181,6 @@ test("generate shows honest progress, then a result with three style canvases", 
     "data-style",
     "art",
   );
-  await expect(page.getByTestId("spine-strip-canvas")).toBeVisible();
 });
 
 test("Art paints S1 smoked leather over a full-height strip", async ({
