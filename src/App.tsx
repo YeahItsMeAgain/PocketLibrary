@@ -28,6 +28,8 @@ import { disconnected, runScan, scanNotice } from "./library/scan";
 import { UpdateBanner } from "./updates/UpdateBanner";
 import { useUpdateCheck } from "./updates/useUpdateCheck";
 import { useDownloadService } from "./downloads/useDownloadService";
+import { DownloadsChip } from "./downloads/DownloadsChip";
+import { downloadActiveCount } from "./downloads/manager";
 import { useAutomaticEnrichment } from "./settings/useAutomaticEnrichment";
 import {
   SpineActivityProvider,
@@ -59,15 +61,22 @@ const ListenView = lazy(() =>
     default: module.ListenView,
   })),
 );
+// The delivery hatch lists every transfer; it is not first-paint content.
+const DownloadsView = lazy(() =>
+  import("./downloads/DownloadsView").then((module) => ({
+    default: module.DownloadsView,
+  })),
+);
 
 const DRAWER_HINT_KEY = "pocketlibrary.drawerHintSeen";
 const UPDATE_DISMISSED_KEY = "pocketlibrary.updateDismissedVersion";
 
-type View = "library" | "search" | "settings";
+type View = "library" | "search" | "downloads" | "settings";
 
 const NAV_ITEMS: ReadonlyArray<{ view: View; label: string; note: string }> = [
   { view: "library", label: "Library", note: "The wall" },
   { view: "search", label: "Search", note: "Front desk" },
+  { view: "downloads", label: "Downloads", note: "Delivery hatch" },
   { view: "settings", label: "Settings", note: "The study" },
 ];
 
@@ -467,6 +476,32 @@ function AppShell() {
     setDownloads(rows);
     return rows;
   }, []);
+  const cancelDownload = useCallback(
+    async (id: number) => {
+      try {
+        await platform.cancelDownload(id);
+      } catch {
+        // The next poll corrects the row.
+      }
+      await refreshDownloads().catch(() => {});
+    },
+    [refreshDownloads],
+  );
+  const retryDownload = useCallback(
+    async (id: number) => {
+      try {
+        await platform.retryDownload(id);
+      } catch {
+        // The next poll corrects the row.
+      }
+      await refreshDownloads().catch(() => {});
+    },
+    [refreshDownloads],
+  );
+  const showBook = useCallback((bookId: number) => {
+    setFocusBookId(bookId);
+    setView("library");
+  }, []);
   useEffect(() => {
     // The one download poller. Search reads the same rows, so leaving it
     // cannot lose progress, and completions still refresh and focus the wall.
@@ -525,6 +560,7 @@ function AppShell() {
   // A running torrent row is mirrored into Android's foreground service so the
   // transfer survives the screen going off (ADR 0010). A no-op elsewhere.
   useDownloadService(downloads);
+  const activeDownloads = downloadActiveCount(downloads);
 
   useEffect(() => {
     let alive = true;
@@ -631,6 +667,18 @@ function AppShell() {
           onBack={closeView}
           downloads={downloads}
           onRefreshDownloads={refreshDownloads}
+        />
+      );
+    }
+    if (view === "downloads") {
+      return (
+        <DownloadsView
+          downloads={downloads}
+          onBack={closeView}
+          onSearch={() => setView("search")}
+          onShowBook={showBook}
+          onCancel={cancelDownload}
+          onRetry={retryDownload}
         />
       );
     }
@@ -755,8 +803,18 @@ function AppShell() {
 
       <Suspense fallback={<ViewSkeleton />}>{renderMain()}</Suspense>
 
-      <SpineActivityChip />
-      <AlignActivityChip />
+      {view === "library" && !drawerOpen && status?.state === "ready" ? (
+        <DownloadsChip
+          downloads={downloads}
+          onOpen={() => setView("downloads")}
+        />
+      ) : null}
+      {!drawerOpen ? (
+        <>
+          <SpineActivityChip />
+          <AlignActivityChip />
+        </>
+      ) : null}
 
       <div
         className="edge-zone"
@@ -832,8 +890,22 @@ function AppShell() {
                     type="button"
                     className="drawer-item"
                     aria-current={view === item.view ? "page" : undefined}
+                    aria-label={
+                      item.view === "downloads" && activeDownloads > 0
+                        ? `Downloads, ${activeDownloads} active`
+                        : undefined
+                    }
                     onClick={() => navigate(item.view)}
                   >
+                    {item.view === "downloads" && activeDownloads > 0 ? (
+                      <span
+                        className="drawer-item-badge"
+                        data-testid="downloads-nav-badge"
+                        aria-hidden="true"
+                      >
+                        {activeDownloads}
+                      </span>
+                    ) : null}
                     <svg
                       width="25"
                       height="25"
@@ -850,6 +922,11 @@ function AppShell() {
                         <>
                           <circle cx="10.5" cy="10.5" r="6" stroke="currentColor" strokeWidth="1.3" />
                           <path d="M15 15l5 5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                        </>
+                      ) : item.view === "downloads" ? (
+                        <>
+                          <path d="M12 3.5v10M7.8 9.3 12 13.5l4.2-4.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                          <path d="M4 15v4.5h16V15" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                         </>
                       ) : (
                         <>
