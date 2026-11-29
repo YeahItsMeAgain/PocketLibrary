@@ -729,6 +729,7 @@ fn validate_magic(format: BookFormat, bytes: &[u8]) -> Result<()> {
     let matches = match format {
         BookFormat::Epub => bytes.starts_with(b"PK\x03\x04"),
         BookFormat::Pdf => bytes.starts_with(b"%PDF-"),
+        BookFormat::Audio => bytes.get(4..8) == Some(b"ftyp".as_slice()),
     };
     if matches {
         Ok(())
@@ -737,6 +738,7 @@ fn validate_magic(format: BookFormat, bytes: &[u8]) -> Result<()> {
             format: match format {
                 BookFormat::Epub => "EPUB".to_owned(),
                 BookFormat::Pdf => "PDF".to_owned(),
+                BookFormat::Audio => "AUDIOBOOK".to_owned(),
             },
         })
     }

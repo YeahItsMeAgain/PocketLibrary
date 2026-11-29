@@ -566,6 +566,7 @@ export function DetailPanel({
                     .join(" · ") || "Pocket Library edition"}
                 </p>
 
+                {detail.format !== "audio" ? (
                 <button
                   type="button"
                   className="btn-read"
@@ -578,6 +579,7 @@ export function DetailPanel({
                   </svg>
                   <span>{readLabel}</span>
                 </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn-return"

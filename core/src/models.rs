@@ -21,6 +21,10 @@ pub struct AppInfo {
 pub enum BookFormat {
     Epub,
     Pdf,
+    /// An audiobook file: an MP4 container holding AAC audio (`.m4b`, `.m4a`).
+    /// A folder of MP3s is a narration too, but its Book is represented the
+    /// same way; the narration's shape records which it is.
+    Audio,
 }
 
 impl BookFormat {
@@ -28,6 +32,7 @@ impl BookFormat {
         match self {
             Self::Epub => "epub",
             Self::Pdf => "pdf",
+            Self::Audio => "audio",
         }
     }
 }
@@ -43,6 +48,7 @@ impl FromSql for BookFormat {
         match value.as_str()? {
             "epub" => Ok(Self::Epub),
             "pdf" => Ok(Self::Pdf),
+            "audio" => Ok(Self::Audio),
             other => Err(FromSqlError::Other(
                 format!("unknown book format: {other}").into(),
             )),
@@ -501,6 +507,10 @@ pub enum ScanIssueReason {
     InvalidEpub,
     /// The file says PDF but its structure cannot be read.
     InvalidPdf,
+    /// The file says audio but its container is broken or is not ISO BMFF.
+    InvalidAudio,
+    /// An audio file the app will not open: a DRM-protected container.
+    DrmProtected,
 }
 
 impl ScanIssueReason {
@@ -509,6 +519,8 @@ impl ScanIssueReason {
             Self::Unreadable => "unreadable",
             Self::InvalidEpub => "invalid_epub",
             Self::InvalidPdf => "invalid_pdf",
+            Self::InvalidAudio => "invalid_audio",
+            Self::DrmProtected => "drm_protected",
         }
     }
 }
@@ -846,4 +858,49 @@ pub enum Landing {
     Duplicate {
         book_id: i64,
     },
+}
+
+/// The recording attached to a Book.
+///
+/// A Book has at most one, and it is not a Book of its own: the shelf keeps one
+/// spine, one slot and one Position. `missing` records a recording whose files
+/// left the library folder while the Book stayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Narration {
+    pub book_id: i64,
+    pub shape: NarrationShape,
+    /// Whole-file duration from the container, when it declares one.
+    pub duration_ms: Option<i64>,
+    pub missing: bool,
+}
+
+/// How a narration is stored: one MP4 container, or a folder of MP3s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NarrationShape {
+    #[serde(rename = "m4b")]
+    M4b,
+    #[serde(rename = "m4a")]
+    M4a,
+    #[serde(rename = "mp3-set")]
+    Mp3Set,
+}
+
+impl NarrationShape {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::M4b => "m4b",
+            Self::M4a => "m4a",
+            Self::Mp3Set => "mp3-set",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "m4b" => Some(Self::M4b),
+            "m4a" => Some(Self::M4a),
+            "mp3-set" => Some(Self::Mp3Set),
+            _ => None,
+        }
+    }
 }

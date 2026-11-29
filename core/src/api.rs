@@ -18,8 +18,8 @@ use crate::error::{ApiError, ApiResult, Result};
 use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
-    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, ReadingState,
-    ReadingStatus, ScanReport, Shelf, SpineStyle,
+    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
+    ReadingState, ReadingStatus, ScanReport, Shelf, SpineStyle,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -494,6 +494,11 @@ impl Api {
     /// One book by id, with its labels.
     pub fn book(&self, id: i64) -> ApiResult<Book> {
         self.service.book(id).map_err(ApiError::from)
+    }
+
+    /// The recording attached to a book, when it has one.
+    pub fn narration(&self, book_id: i64) -> ApiResult<Option<Narration>> {
+        self.service.narration(book_id).map_err(ApiError::from)
     }
 
     /// Every shelf in ordinal order.

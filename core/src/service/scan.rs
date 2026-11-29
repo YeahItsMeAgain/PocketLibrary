@@ -26,9 +26,11 @@ impl Service {
     /// finished and keep their records and spines. Running this twice changes
     /// nothing.
     pub fn scan(&self, source: &dyn FileSource) -> Result<ScanReport> {
-        let found = collect_books(source)?;
+        let collected = collect_books(source)?;
+        let found = collected.books;
         let now = unix_timestamp();
-        let mut skipped = Vec::new();
+        // Files the walker recognised but refuses, such as DRM'd audio.
+        let mut skipped = collected.rejected;
         let mut hashed = Vec::with_capacity(found.len());
 
         // Quick keys already in the catalog let an unchanged rescan skip the
@@ -232,6 +234,21 @@ impl Service {
                 },
             )?;
             let book_id = tx.last_insert_rowid();
+            if representative.scanned.format == BookFormat::Audio {
+                tx.execute(
+                    "INSERT INTO narrations (
+                         book_id, path, content_hash, shape, duration_ms, source, added_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, 'scan', ?6)",
+                    params![
+                        book_id,
+                        representative.scanned.path,
+                        hash,
+                        narration_shape(&representative.scanned.name),
+                        parsed.duration_ms,
+                        now,
+                    ],
+                )?;
+            }
             existing.insert(
                 hash.clone(),
                 ExistingBook {
@@ -295,6 +312,19 @@ impl Service {
             skipped,
             placements,
         })
+    }
+}
+
+/// Which audio shape a file is, from its extension. The scan only takes the
+/// MP4 container; a folder of MP3s is grouped into a set by its own ticket.
+fn narration_shape(name: &str) -> &'static str {
+    match name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("m4a") => "m4a",
+        _ => "m4b",
     }
 }
 

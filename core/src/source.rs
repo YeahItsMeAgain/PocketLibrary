@@ -11,7 +11,7 @@ use std::path::Path;
 
 use crate::error::{Error, Result};
 use crate::identity::QUICK_SPAN;
-use crate::models::BookFormat;
+use crate::models::{BookFormat, ScanIssue, ScanIssueReason};
 
 /// What a directory listing entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,21 +95,32 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// Recognise EPUB and PDF by extension, case-insensitively.
+/// Recognise a book by extension, case-insensitively.
 fn format_for(name: &str) -> Option<BookFormat> {
-    match Path::new(name)
-        .extension()?
-        .to_str()?
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "epub" => Some(BookFormat::Epub),
-        "pdf" => Some(BookFormat::Pdf),
+    match extension(name).as_deref() {
+        Some("epub") => Some(BookFormat::Epub),
+        Some("pdf") => Some(BookFormat::Pdf),
+        Some("m4b" | "m4a") => Some(BookFormat::Audio),
         _ => None,
     }
 }
 
-/// Walk the whole library recursively and return every EPUB/PDF file.
+/// Audio the app recognises but will not open.
+///
+/// Audible's `.aax` and `.aa` are encrypted containers: they would land on the
+/// shelf and fail on the first play, so the scan reports them instead.
+fn rejection_for(name: &str) -> Option<ScanIssueReason> {
+    match extension(name).as_deref() {
+        Some("aax" | "aa") => Some(ScanIssueReason::DrmProtected),
+        _ => None,
+    }
+}
+
+fn extension(name: &str) -> Option<String> {
+    Some(Path::new(name).extension()?.to_str()?.to_ascii_lowercase())
+}
+
+/// The files a scan found, and the ones it will not take, with a reason each.
 ///
 /// Hidden files and directories, and files with any other extension, are
 /// skipped. Results are sorted by relative path so shelf placement is stable
@@ -118,7 +129,13 @@ fn format_for(name: &str) -> Option<BookFormat> {
 /// Any failure to list a directory (including one below the root) aborts the
 /// whole scan and is reported as `library_unavailable`. Returning a partial tree
 /// would make the caller treat unlisted books as removed.
-pub(crate) fn collect_books(source: &dyn FileSource) -> Result<Vec<ScannedBook>> {
+pub(crate) struct Collected {
+    pub(crate) books: Vec<ScannedBook>,
+    /// Files recognised as audio the app refuses, such as DRM'd containers.
+    pub(crate) rejected: Vec<ScanIssue>,
+}
+
+pub(crate) fn collect_books(source: &dyn FileSource) -> Result<Collected> {
     let root = source
         .list(None)
         .map_err(|error| Error::SourceUnavailable {
@@ -126,15 +143,18 @@ pub(crate) fn collect_books(source: &dyn FileSource) -> Result<Vec<ScannedBook>>
         })?;
 
     let mut books = Vec::new();
-    walk(source, root, &mut books, 0)?;
+    let mut rejected = Vec::new();
+    walk(source, root, &mut books, &mut rejected, 0)?;
     books.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(books)
+    rejected.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(Collected { books, rejected })
 }
 
 fn walk(
     source: &dyn FileSource,
     entries: Vec<SourceEntry>,
     books: &mut Vec<ScannedBook>,
+    rejected: &mut Vec<ScanIssue>,
     depth: usize,
 ) -> Result<()> {
     // A damaged or hostile tree must not make the scan run forever.
@@ -157,18 +177,24 @@ fn walk(
                         .map_err(|error| Error::SourceUnavailable {
                             message: format!("could not list {}: {error}", entry.path),
                         })?;
-                walk(source, children, books, depth + 1)?;
+                walk(source, children, books, rejected, depth + 1)?;
             }
-            SourceKind::File => {
-                if let Some(format) = format_for(&entry.name) {
-                    books.push(ScannedBook {
-                        name: entry.name,
-                        path: entry.path,
-                        handle: entry.handle,
-                        format,
-                    });
+            SourceKind::File => match format_for(&entry.name) {
+                Some(format) => books.push(ScannedBook {
+                    name: entry.name,
+                    path: entry.path,
+                    handle: entry.handle,
+                    format,
+                }),
+                None => {
+                    if let Some(reason) = rejection_for(&entry.name) {
+                        rejected.push(ScanIssue {
+                            name: entry.name,
+                            reason,
+                        });
+                    }
                 }
-            }
+            },
         }
     }
 
@@ -186,5 +212,12 @@ mod tests {
         assert_eq!(format_for("Novel.EPUB"), Some(BookFormat::Epub));
         assert_eq!(format_for("paper.pdf"), Some(BookFormat::Pdf));
         assert_eq!(format_for("notes.txt"), None);
+        assert_eq!(format_for("Chapter 01.M4B"), Some(BookFormat::Audio));
+        assert_eq!(format_for("book.m4a"), Some(BookFormat::Audio));
+        assert_eq!(
+            rejection_for("book.aax"),
+            Some(ScanIssueReason::DrmProtected)
+        );
+        assert_eq!(rejection_for("book.epub"), None);
     }
 }

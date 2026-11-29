@@ -2,8 +2,8 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::{FakeDir, database, database_at, epub_with};
-use pocketlibrary_core::{BookFormat, ReadingStatus};
+use common::{FakeDir, database, database_at, drm_m4b, epub_with};
+use pocketlibrary_core::{BookFormat, NarrationShape, ReadingStatus, ScanIssueReason};
 
 #[test]
 fn an_empty_folder_keeps_the_grant_and_shows_no_books() {
@@ -415,4 +415,82 @@ fn a_malformed_file_is_skipped_with_a_reason_and_does_not_abort_the_scan() {
         .map(|book| book.title)
         .collect();
     assert_eq!(titles, vec!["good", "good"]);
+}
+
+#[test]
+fn an_m4b_lands_as_an_audiobook_with_its_narration() {
+    let (_dir, api) = database();
+
+    let report = api
+        .scan(&FakeDir::new().file("The Hound.m4b"))
+        .expect("scan an audiobook");
+    let books = api.list_books().expect("list books");
+
+    assert_eq!(report.added, 1);
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].format, BookFormat::Audio);
+    assert_eq!(books[0].title, "The Hound");
+    assert_eq!(books[0].slot_index, Some(0), "an audiobook is shelved");
+
+    let narration = api
+        .narration(books[0].id)
+        .expect("read narration")
+        .expect("the book has a narration");
+    assert_eq!(narration.shape, NarrationShape::M4b);
+    assert_eq!(narration.duration_ms, Some(5_400_000));
+    assert!(!narration.missing);
+}
+
+#[test]
+fn an_m4a_is_a_narration_too() {
+    let (_dir, api) = database();
+
+    api.scan(&FakeDir::new().file("chapters.m4a"))
+        .expect("scan an m4a");
+    let books = api.list_books().expect("list books");
+    let narration = api
+        .narration(books[0].id)
+        .expect("read narration")
+        .expect("narration");
+
+    assert_eq!(narration.shape, NarrationShape::M4a);
+}
+
+#[test]
+fn a_drm_container_is_refused_with_its_own_reason() {
+    let (_dir, api) = database();
+
+    let report = api
+        .scan(&FakeDir::new().file("Audible.aax"))
+        .expect("scan a DRM'd file");
+
+    assert!(api.list_books().expect("list books").is_empty());
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, ScanIssueReason::DrmProtected);
+}
+
+#[test]
+fn an_encrypted_m4b_is_refused_before_it_lands() {
+    let (_dir, api) = database();
+
+    let report = api
+        .scan(&FakeDir::new().file_with("Secret.m4b", drm_m4b("secret")))
+        .expect("scan an encrypted container");
+
+    assert!(api.list_books().expect("list books").is_empty());
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, ScanIssueReason::DrmProtected);
+}
+
+#[test]
+fn a_broken_audio_container_is_refused_as_invalid_audio() {
+    let (_dir, api) = database();
+
+    let report = api
+        .scan(&FakeDir::new().file_with("broken.m4b", b"not a container".to_vec()))
+        .expect("scan a broken container");
+
+    assert!(api.list_books().expect("list books").is_empty());
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, ScanIssueReason::InvalidAudio);
 }

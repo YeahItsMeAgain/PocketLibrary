@@ -340,6 +340,80 @@ ALTER TABLE downloads ADD COLUMN phase TEXT
         'verifying', 'landing', 'preparing'));
 "#;
 
+/// M9 gives a Book a narration. `format` gains `audio` for a title whose only
+/// file is a recording, and a narration row carries the recording's own
+/// identity, shape and duration. `books` is rebuilt for the format CHECK, as M5
+/// and M7 do; the narration table is new, so the rebuild has no child rows of
+/// its own to preserve.
+const MIGRATE_V8_TO_V9: &str = r#"
+CREATE TABLE books_new (
+    id                  INTEGER PRIMARY KEY,
+    content_hash        TEXT NOT NULL UNIQUE,
+    quick_key           TEXT,
+    path                TEXT NOT NULL,
+    format              TEXT NOT NULL CHECK (format IN ('epub', 'pdf', 'audio')),
+    title               TEXT NOT NULL,
+    authors             TEXT NOT NULL DEFAULT '[]',
+    series              TEXT,
+    language            TEXT,
+    description         TEXT,
+    publisher           TEXT,
+    published_date      TEXT,
+    identifier          TEXT,
+    page_count          INTEGER CHECK (page_count IS NULL OR page_count >= 0),
+    cover_path          TEXT,
+    cover_source        TEXT CHECK (cover_source IS NULL OR cover_source IN (
+                            'embedded', 'rendered', 'generated',
+                            'open_library', 'internet_archive', 'device')),
+    added_at            INTEGER NOT NULL,
+    shelf_id            INTEGER REFERENCES shelves(id) ON DELETE RESTRICT,
+    slot_index          INTEGER CHECK (slot_index IS NULL OR slot_index >= 0),
+    file_description    TEXT,
+    file_cover_path     TEXT,
+    file_cover_source   TEXT CHECK (file_cover_source IS NULL OR file_cover_source IN (
+                            'embedded', 'rendered', 'generated',
+                            'open_library', 'internet_archive', 'device')),
+    spine_style         TEXT CHECK (spine_style IS NULL OR spine_style IN (
+                            'art', 'cloth', 'typography')),
+    CHECK ((shelf_id IS NULL) = (slot_index IS NULL))
+);
+
+INSERT INTO books_new (
+    id, content_hash, quick_key, path, format, title, authors, series, language,
+    description, publisher, published_date, identifier, page_count, cover_path,
+    cover_source, added_at, shelf_id, slot_index,
+    file_description, file_cover_path, file_cover_source, spine_style
+)
+SELECT
+    id, content_hash, quick_key, path, format, title, authors, series, language,
+    description, publisher, published_date, identifier, page_count, cover_path,
+    cover_source, added_at, shelf_id, slot_index,
+    file_description, file_cover_path, file_cover_source, spine_style
+FROM books;
+
+DROP TABLE books;
+ALTER TABLE books_new RENAME TO books;
+
+CREATE INDEX idx_books_shelf_slot ON books (shelf_id, slot_index);
+CREATE UNIQUE INDEX idx_books_shelf_slot_unique
+    ON books (shelf_id, slot_index)
+    WHERE shelf_id IS NOT NULL;
+CREATE INDEX idx_books_quick_key ON books (quick_key) WHERE quick_key IS NOT NULL;
+CREATE INDEX idx_books_title ON books (title COLLATE NOCASE);
+
+CREATE TABLE narrations (
+    id            INTEGER PRIMARY KEY,
+    book_id       INTEGER NOT NULL UNIQUE REFERENCES books(id) ON DELETE CASCADE,
+    path          TEXT NOT NULL,
+    content_hash  TEXT NOT NULL,
+    shape         TEXT NOT NULL CHECK (shape IN ('m4b', 'm4a', 'mp3-set')),
+    duration_ms   INTEGER CHECK (duration_ms IS NULL OR duration_ms >= 0),
+    source        TEXT NOT NULL DEFAULT 'scan' CHECK (source IN ('scan', 'acquisition')),
+    missing       INTEGER NOT NULL DEFAULT 0 CHECK (missing IN (0, 1)),
+    added_at      INTEGER NOT NULL
+);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -380,7 +454,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     // the books rebuilds (v5 for `cover_source`, v7 for `spine_style`) happen
     // with enforcement off. Existing child rows are preserved and resolve the
     // new table by name.
-    let rebuild_books = version < 7;
+    let rebuild_books = version < 9;
     if rebuild_books {
         conn.pragma_update(None, "foreign_keys", "OFF")?;
     }
@@ -409,6 +483,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 8 {
         tx.execute_batch(MIGRATE_V7_TO_V8)?;
     }
+    if version < 9 {
+        tx.execute_batch(MIGRATE_V8_TO_V9)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -435,6 +512,79 @@ mod tests {
             .expect("mark as version six");
     }
 
+    /// The exact schema M8 left behind: every batch through the download phase.
+    fn version_eight(conn: &Connection) {
+        version_six(conn);
+        conn.execute_batch(MIGRATE_V6_TO_V7).expect("spine rebuild");
+        conn.execute_batch(MIGRATE_V7_TO_V8)
+            .expect("download phase");
+        conn.pragma_update(None, "user_version", 8)
+            .expect("mark as version eight");
+    }
+
+    #[test]
+    fn version_nine_adds_audio_books_and_narrations() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_eight(&conn);
+        conn.execute(
+            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
+             VALUES ('hash', 'book.epub', 'epub', 'A Book', '[]', 1)",
+            [],
+        )
+        .expect("insert a text book before the migration");
+
+        migrate(&mut conn).expect("migrate eight to nine");
+
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read version");
+        assert_eq!(version, SCHEMA_VERSION);
+
+        let format: String = conn
+            .query_row(
+                "SELECT format FROM books WHERE content_hash = 'hash'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the existing book survives");
+        assert_eq!(format, "epub");
+
+        conn.execute(
+            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
+             VALUES ('audio', 'book.m4b', 'audio', 'A Recording', '[]', 2)",
+            [],
+        )
+        .expect("audio is a valid format");
+
+        let book_id: i64 = conn
+            .query_row(
+                "SELECT id FROM books WHERE content_hash = 'audio'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("audio book id");
+        conn.execute(
+            "INSERT INTO narrations (book_id, path, content_hash, shape, duration_ms, added_at)
+             VALUES (?1, 'book.m4b', 'audio', 'm4b', 5400000, 2)",
+            [book_id],
+        )
+        .expect("insert a narration");
+
+        conn.execute(
+            "INSERT INTO narrations (book_id, path, content_hash, shape, added_at)
+             VALUES (?1, 'other.m4b', 'other', 'm4b', 3)",
+            [book_id],
+        )
+        .expect_err("a book has at most one narration");
+
+        conn.execute("DELETE FROM books WHERE id = ?1", [book_id])
+            .expect("delete the audio book");
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM narrations", [], |row| row.get(0))
+            .expect("count narrations");
+        assert_eq!(remaining, 0, "deleting a book removes its narration");
+    }
+
     #[test]
     fn version_seven_gains_the_download_phase_column() {
         let mut conn = Connection::open_in_memory().expect("in-memory database");
@@ -443,12 +593,12 @@ mod tests {
         conn.pragma_update(None, "user_version", 7)
             .expect("mark as version seven");
 
-        migrate(&mut conn).expect("migrate seven to eight");
+        migrate(&mut conn).expect("migrate seven to the current version");
 
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read version");
-        assert_eq!(version, 8);
+        assert_eq!(version, SCHEMA_VERSION);
 
         conn.execute(
             "INSERT INTO downloads (md5, title, format, created_at, updated_at)
@@ -485,7 +635,6 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read version");
         assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(version, 8);
 
         conn.execute(
             "INSERT INTO books (content_hash, path, format, title, authors, added_at)
@@ -574,12 +723,12 @@ mod tests {
         )
         .expect("book label");
 
-        migrate(&mut conn).expect("migrate six to seven");
+        migrate(&mut conn).expect("migrate six to the current version");
 
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read version");
-        assert_eq!(version, 8);
+        assert_eq!(version, SCHEMA_VERSION);
 
         let styles: Vec<Option<String>> = conn
             .prepare("SELECT spine_style FROM books ORDER BY id")

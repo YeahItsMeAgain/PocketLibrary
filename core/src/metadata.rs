@@ -29,6 +29,8 @@ pub struct ParsedMetadata {
     pub cover: Option<Vec<u8>>,
     /// Whether the cover bytes are an embedded image or a rendered page.
     pub cover_rendered: bool,
+    /// How long an audio narration runs, from its container. `None` for text.
+    pub duration_ms: Option<i64>,
 }
 
 /// Read metadata and a cover candidate from a book file.
@@ -49,6 +51,7 @@ pub fn extract(
     let mut parsed = match format {
         BookFormat::Epub => parse_epub(bytes)?,
         BookFormat::Pdf => parse_pdf(bytes)?,
+        BookFormat::Audio => parse_audio(bytes)?,
     };
 
     let embedded_title = parsed
@@ -136,6 +139,7 @@ fn parse_epub(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
             .cover_image()
             .and_then(|entry| entry.read_bytes().ok()),
         cover_rendered: false,
+        duration_ms: None,
     };
 
     // An extension-less EPUB 2 cover is common enough to be worth a second
@@ -197,7 +201,150 @@ fn parse_pdf(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
         page_count: Some(i64::from(info.page_count)),
         cover,
         cover_rendered,
+        duration_ms: None,
     })
+}
+
+/// Read what an audio container says about itself.
+///
+/// An `.m4b` is an ISO BMFF file: `ftyp` at the root, then `moov` holding an
+/// `mvhd` (duration) and the sample entries, where a DRM'd file carries an
+/// `encv`/`enca`/`drms` box. Tags are not read here; the filename supplies the
+/// title and author, exactly as it does for a book with no embedded metadata.
+fn parse_audio(bytes: &[u8]) -> Result<ParsedMetadata, ScanIssueReason> {
+    let mut has_ftyp = false;
+    let mut duration_ms = None;
+    let mut encrypted = false;
+
+    let well_formed = for_each_box(bytes, |kind, body| {
+        match &kind {
+            b"ftyp" => has_ftyp = true,
+            b"moov" => {
+                for_each_box(body, |kind, body| {
+                    match &kind {
+                        b"mvhd" => duration_ms = mvhd_duration_ms(body),
+                        b"trak" => encrypted |= holds_encryption(body, 0),
+                        _ => {}
+                    }
+                    true
+                });
+            }
+            _ => {}
+        }
+        true
+    });
+
+    if !well_formed || !has_ftyp {
+        return Err(ScanIssueReason::InvalidAudio);
+    }
+    if encrypted {
+        return Err(ScanIssueReason::DrmProtected);
+    }
+
+    Ok(ParsedMetadata {
+        title: None,
+        authors: Vec::new(),
+        series: None,
+        language: None,
+        description: None,
+        publisher: None,
+        published_date: None,
+        identifier: None,
+        page_count: None,
+        cover: None,
+        cover_rendered: false,
+        duration_ms,
+    })
+}
+
+/// Visit every ISO BMFF box in `data` in order. Returns false if the data is
+/// not a well-formed box stream, which is what tells an audio file from junk.
+fn for_each_box(data: &[u8], mut visit: impl FnMut([u8; 4], &[u8]) -> bool) -> bool {
+    let mut cursor = 0usize;
+    while cursor + 8 <= data.len() {
+        let size = u32::from_be_bytes([
+            data[cursor],
+            data[cursor + 1],
+            data[cursor + 2],
+            data[cursor + 3],
+        ]) as usize;
+        let kind = [
+            data[cursor + 4],
+            data[cursor + 5],
+            data[cursor + 6],
+            data[cursor + 7],
+        ];
+        let (header, length) = match size {
+            0 => (8, data.len() - cursor),
+            1 => {
+                if cursor + 16 > data.len() {
+                    return false;
+                }
+                let mut large = [0u8; 8];
+                large.copy_from_slice(&data[cursor + 8..cursor + 16]);
+                (16, u64::from_be_bytes(large) as usize)
+            }
+            other => (8, other),
+        };
+        if length < header || cursor + length > data.len() {
+            return false;
+        }
+        if !visit(kind, &data[cursor + header..cursor + length]) {
+            return false;
+        }
+        cursor += length;
+    }
+    cursor == data.len()
+}
+
+/// The `mvhd` duration in milliseconds, for version 0 and version 1 boxes.
+fn mvhd_duration_ms(body: &[u8]) -> Option<i64> {
+    let (timescale_at, duration_at, wide) = match body.first()? {
+        0 => (12, 16, false),
+        1 => (20, 24, true),
+        _ => return None,
+    };
+    let timescale = u32::from_be_bytes(body.get(timescale_at..timescale_at + 4)?.try_into().ok()?);
+    if timescale == 0 {
+        return None;
+    }
+    let units = if wide {
+        u64::from_be_bytes(body.get(duration_at..duration_at + 8)?.try_into().ok()?)
+    } else {
+        u64::from(u32::from_be_bytes(
+            body.get(duration_at..duration_at + 4)?.try_into().ok()?,
+        ))
+    };
+    // 0xFFFF_FFFF / 0xFFFF_FFFF_FFFF_FFFF means "unknown", not a duration.
+    let unknown = if wide {
+        units == u64::MAX
+    } else {
+        units == u64::from(u32::MAX)
+    };
+    if unknown {
+        return None;
+    }
+    i64::try_from(units.saturating_mul(1000) / u64::from(timescale)).ok()
+}
+
+/// Whether a `trak` holds an encrypted sample entry, at any depth.
+fn holds_encryption(data: &[u8], depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    let mut found = false;
+    for_each_box(data, |kind, body| {
+        if matches!(&kind, b"encv" | b"enca" | b"drms") {
+            found = true;
+            return true;
+        }
+        if holds_encryption(body, depth + 1) {
+            found = true;
+            return true;
+        }
+        true
+    });
+    found
 }
 
 /// Look up a non-standard Info dictionary entry by name, case-insensitively.

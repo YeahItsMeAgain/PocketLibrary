@@ -5,6 +5,8 @@ export const SCAN_REASON_LABELS: Record<ScanIssueReason, string> = {
   unreadable: "could not be read",
   invalid_epub: "not a valid EPUB",
   invalid_pdf: "not a valid PDF",
+  invalid_audio: "not a readable audiobook",
+  drm_protected: "DRM-protected audio",
 };
 
 export function scanNotice(report: ScanReport): string {

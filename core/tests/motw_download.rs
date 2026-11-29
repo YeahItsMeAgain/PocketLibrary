@@ -273,6 +273,7 @@ fn format_label(format: BookFormat) -> &'static str {
     match format {
         BookFormat::Epub => "EPUB",
         BookFormat::Pdf => "PDF",
+        BookFormat::Audio => unreachable!("this source does not serve audio"),
     }
 }
 
@@ -489,6 +490,7 @@ fn a_motw_row_declares_a_direct_file_so_the_queue_fetches_it_without_an_ads_page
         let expected = match download.format {
             BookFormat::Epub => EPUB,
             BookFormat::Pdf => PDF,
+            BookFormat::Audio => unreachable!("this source does not serve audio"),
         };
         assert_eq!(download.bytes, expected.len() as u64);
         let name = download.filename.clone().expect("filename");
@@ -659,10 +661,12 @@ fn plain_row(md5: &str, format: BookFormat, url: &str) -> LibgenResult {
         size_bytes: Some(match format {
             BookFormat::Epub => EPUB.len() as u64,
             BookFormat::Pdf => PDF.len() as u64,
+            BookFormat::Audio => unreachable!("this source does not serve audio"),
         }),
         extension: match format {
             BookFormat::Epub => "epub".into(),
             BookFormat::Pdf => "pdf".into(),
+            BookFormat::Audio => unreachable!("this source does not serve audio"),
         },
         file_id: None,
         cover_url: None,
@@ -777,6 +781,7 @@ fn live_motw_epub_and_pdf_download_through_the_queue() {
         let magic_ok = match download.format {
             BookFormat::Epub => landed.starts_with(b"PK\x03\x04"),
             BookFormat::Pdf => landed.starts_with(b"%PDF-"),
+            BookFormat::Audio => unreachable!("this source does not serve audio"),
         };
         assert!(magic_ok, "{name} has the wrong magic bytes");
         let declared = row.size_bytes.expect("the provider declares a size");

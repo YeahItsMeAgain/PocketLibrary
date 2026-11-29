@@ -83,7 +83,7 @@ export interface RenderBook {
    * back to the title and author when a caller has no catalogue row. */
   contentHash?: string;
   slotIndex?: number;
-  format?: "epub" | "pdf";
+  format?: "epub" | "pdf" | "audio";
   /** Labels worn by the book, for the Art foot chips. */
   labels?: ReadonlyArray<{ name: string; colour: string }>;
   /** Reading status: decides the head reserve and which mark is painted. */

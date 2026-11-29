@@ -169,11 +169,49 @@ pub fn database_at() -> (TempDir, std::path::PathBuf, Api) {
 
 /// Valid-looking fixture bytes for a path, unique per path.
 pub fn fixture_for(path: &str) -> Vec<u8> {
-    if path.to_ascii_lowercase().ends_with(".epub") {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".epub") {
         minimal_epub(path)
+    } else if lower.ends_with(".m4b") || lower.ends_with(".m4a") {
+        minimal_m4b(path, 5_400_000)
     } else {
         minimal_pdf(path)
     }
+}
+
+/// A minimal ISO BMFF audio container: `ftyp`, then `moov/mvhd` carrying the
+/// duration, then a `free` box whose bytes make each fixture hash differently.
+pub fn minimal_m4b(marker: &str, duration_ms: u64) -> Vec<u8> {
+    let mut mvhd = vec![0u8; 20];
+    mvhd[0] = 0; // version 0
+    mvhd[12..16].copy_from_slice(&1_000u32.to_be_bytes()); // timescale
+    mvhd[16..20].copy_from_slice(&(duration_ms as u32).to_be_bytes());
+    m4b_with_moov(marker, &[iso_box(b"mvhd", &mvhd)])
+}
+
+/// An MP4 container whose track holds an encrypted sample entry.
+pub fn drm_m4b(marker: &str) -> Vec<u8> {
+    let drms = iso_box(b"drms", &[]);
+    m4b_with_moov(marker, &[iso_box(b"trak", &drms)])
+}
+
+fn m4b_with_moov(marker: &str, children: &[Vec<u8>]) -> Vec<u8> {
+    let mut ftyp = Vec::new();
+    ftyp.extend_from_slice(b"M4B \0\0\0\0M4B mp42");
+    let ftyp = iso_box(b"ftyp", &ftyp);
+    let moov_body = children.concat();
+    let moov = iso_box(b"moov", &moov_body);
+    let free = iso_box(b"free", marker.as_bytes());
+    [ftyp, moov, free].concat()
+}
+
+fn iso_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(8 + body.len()).expect("fixture box fits");
+    let mut out = Vec::with_capacity(8 + body.len());
+    out.extend_from_slice(&size.to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    out
 }
 
 /// Build a minimal EPUB 3 container. The unique marker keeps hashes distinct.

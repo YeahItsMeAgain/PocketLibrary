@@ -10,7 +10,8 @@ use super::placement::{ordered_book_ids, reassign_slots};
 use super::{LABEL_PALETTE, SHELF_CAPACITY, Service, shelf_capacity, unix_timestamp};
 use crate::error::{Error, Result};
 use crate::models::{
-    Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, ReadingStatus, Shelf, SpineStyle,
+    Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationShape,
+    ReadingStatus, Shelf, SpineStyle,
 };
 use crate::source::{FileSource, collect_books};
 use crate::{cover, metadata};
@@ -43,6 +44,33 @@ impl Service {
             book.labels = labels.remove(&book.id).unwrap_or_default();
         }
         Ok(books)
+    }
+
+    /// The recording attached to a book, when it has one.
+    pub fn narration(&self, book_id: i64) -> Result<Option<Narration>> {
+        let conn = self.connection()?;
+        Ok(conn
+            .query_row(
+                "SELECT book_id, shape, duration_ms, missing
+                 FROM narrations WHERE book_id = ?1",
+                [book_id],
+                |row| {
+                    let shape: String = row.get(1)?;
+                    Ok(Narration {
+                        book_id: row.get(0)?,
+                        shape: NarrationShape::from_code(&shape).ok_or_else(|| {
+                            rusqlite::Error::InvalidColumnType(
+                                1,
+                                "shape".to_owned(),
+                                rusqlite::types::Type::Text,
+                            )
+                        })?,
+                        duration_ms: row.get(2)?,
+                        missing: row.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     /// One book by id, with its labels. The queue uses this instead of loading
@@ -119,6 +147,7 @@ impl Service {
         let extracted = source.and_then(|source| {
             let scanned = collect_books(source)
                 .ok()?
+                .books
                 .into_iter()
                 .find(|entry| entry.path == book.path)?;
             let bytes = source.read_file(&scanned.handle).ok()?;

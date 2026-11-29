@@ -19,6 +19,7 @@ pub fn proposed_filename(download: &Download, pattern: &str) -> String {
     let extension = match download.format {
         BookFormat::Epub => "epub",
         BookFormat::Pdf => "pdf",
+        BookFormat::Audio => "m4b",
     };
     let stem = substitute(pattern, author, title, year.as_deref());
     let stem = tidy_missing_year(&stem);

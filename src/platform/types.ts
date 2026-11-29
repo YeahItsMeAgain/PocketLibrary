@@ -70,9 +70,14 @@ export type UpdateDownloadEvent =
       };
     }
   | { event: "finished"; data: { bytes: number } };
-export type BookFormat = "epub" | "pdf";
+export type BookFormat = "epub" | "pdf" | "audio";
 export type ReadingStatus = "unread" | "reading" | "finished";
-export type ScanIssueReason = "unreadable" | "invalid_epub" | "invalid_pdf";
+export type ScanIssueReason =
+  | "unreadable"
+  | "invalid_epub"
+  | "invalid_pdf"
+  | "invalid_audio"
+  | "drm_protected";
 
 /** Mirrors `pocketlibrary_core::Book` (camelCase on the wire). */
 export interface Book {
