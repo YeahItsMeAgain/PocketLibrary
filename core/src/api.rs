@@ -44,6 +44,11 @@ pub struct Api {
 impl Api {
     /// Open (creating if needed) the catalog database at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        // The audio fan-out has no per-Api slot for AudiobookBay. The real
+        // application constructor installs the shared provider once; the test
+        // constructors below (`open_with_search`, `open_with_audio_sources`,
+        // and their siblings) deliberately leave it uninstalled.
+        crate::acquisition::audiobookbay::install_production();
         let path = path.as_ref();
         let cache = path
             .parent()
@@ -94,6 +99,7 @@ impl Api {
         path: impl AsRef<Path>,
         provider: Arc<dyn MetadataProvider>,
     ) -> Result<Self> {
+        crate::acquisition::audiobookbay::install_production();
         let path = path.as_ref();
         Self::build(path, LibgenProvider::new()?, Some(provider), None, None)
     }

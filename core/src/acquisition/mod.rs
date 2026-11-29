@@ -8,6 +8,7 @@
 pub(crate) mod archive;
 mod audio_cover;
 pub(crate) mod audio_quality;
+pub mod audiobookbay;
 mod cover;
 mod discovery;
 pub(crate) mod ipaudio;
@@ -119,6 +120,19 @@ pub fn ignored_fields(provider: &str, query: &SearchQuery) -> Vec<String> {
         }
         // WordPress search takes one term and no date/language facets.
         "ipaudio" => {
+            if year {
+                ignored.push("year".to_owned());
+            }
+            if language {
+                ignored.push("language".to_owned());
+            }
+            if non_audio_format {
+                ignored.push("format".to_owned());
+            }
+        }
+        // The site's search takes one term and a torrent flag, nothing else, and
+        // every result it returns is already an audiobook.
+        "audiobookbay" => {
             if year {
                 ignored.push("year".to_owned());
             }
@@ -586,6 +600,17 @@ async fn refresh_slum(
 #[cfg(test)]
 mod discovery_integration_tests {
     use super::*;
+
+    #[test]
+    fn constructing_a_libgen_provider_does_not_install_audiobookbay() {
+        // Installing the shared audio provider belongs to `Api::open`; a
+        // Libgen constructor must stay free of that side effect.
+        assert!(audiobookbay::shared().is_none());
+        let _ = LibgenProvider::new().expect("provider");
+        assert!(audiobookbay::shared().is_none());
+        let _ = LibgenProvider::with_mirrors(vec!["http://127.0.0.1:1".into()]).expect("provider");
+        assert!(audiobookbay::shared().is_none());
+    }
 
     fn provider_with_snapshot(body: &str) -> LibgenProvider {
         let provider = LibgenProvider::new().expect("provider");

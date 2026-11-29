@@ -32,105 +32,114 @@ pub(super) async fn enqueue_torrent(api: &Api, link: &str) -> ApiResult<Download
 
 pub(super) async fn search_audio(api: &Api, query: SearchQuery) -> ApiResult<SearchPage> {
     query.validate().map_err(ApiError::from)?;
-    let (archive, ipaudio) = tokio::join!(api.archive.search(&query), api.ipaudio.search(&query));
-
-    let mut reports = Vec::with_capacity(2);
-    let mut archive_error: Option<ApiError> = None;
-    let archive_page = match archive {
-        Ok(page) => {
-            reports.push(SourceReport {
-                id: crate::acquisition::archive::PROVIDER_ID.to_owned(),
-                label: crate::acquisition::archive::PROVIDER_LABEL.to_owned(),
-                state: SourceReportState::Ok,
-                count: page.results.len(),
-                error: None,
-                ignored: crate::acquisition::ignored_fields(
-                    crate::acquisition::archive::PROVIDER_ID,
-                    &query,
-                ),
-            });
-            Some(page)
+    let bay = crate::acquisition::audiobookbay::shared();
+    let (archive, ipaudio, bay) = match bay {
+        Some(provider) => {
+            let (archive, ipaudio, bay) = tokio::join!(
+                api.archive.search(&query),
+                api.ipaudio.search(&query),
+                provider.search(&query)
+            );
+            (archive, ipaudio, Some(bay))
         }
-        Err(error) => {
-            let error = ApiError::from(error);
-            reports.push(SourceReport {
-                id: crate::acquisition::archive::PROVIDER_ID.to_owned(),
-                label: crate::acquisition::archive::PROVIDER_LABEL.to_owned(),
-                state: SourceReportState::Failed,
-                count: 0,
-                error: Some(error.message.clone()),
-                ignored: crate::acquisition::ignored_fields(
-                    crate::acquisition::archive::PROVIDER_ID,
-                    &query,
-                ),
-            });
-            archive_error = Some(error);
-            None
+        None => {
+            let (archive, ipaudio) =
+                tokio::join!(api.archive.search(&query), api.ipaudio.search(&query));
+            (archive, ipaudio, None)
         }
     };
 
-    let ipaudio_page = match ipaudio {
-        Ok(page) => {
-            reports.push(SourceReport {
-                id: crate::acquisition::ipaudio::PROVIDER_ID.to_owned(),
-                label: crate::acquisition::ipaudio::PROVIDER_LABEL.to_owned(),
-                state: SourceReportState::Ok,
-                count: page.results.len(),
-                error: None,
-                ignored: crate::acquisition::ignored_fields(
-                    crate::acquisition::ipaudio::PROVIDER_ID,
-                    &query,
-                ),
-            });
-            Some(page)
-        }
-        Err(error) => {
-            let error = ApiError::from(error);
-            reports.push(SourceReport {
-                id: crate::acquisition::ipaudio::PROVIDER_ID.to_owned(),
-                label: crate::acquisition::ipaudio::PROVIDER_LABEL.to_owned(),
-                state: SourceReportState::Failed,
-                count: 0,
-                error: Some(error.message.clone()),
-                ignored: crate::acquisition::ignored_fields(
-                    crate::acquisition::ipaudio::PROVIDER_ID,
-                    &query,
-                ),
-            });
-            None
-        }
-    };
+    let mut outcomes: Vec<(&str, &str, std::result::Result<SearchPage, ApiError>)> = vec![
+        (
+            crate::acquisition::archive::PROVIDER_ID,
+            crate::acquisition::archive::PROVIDER_LABEL,
+            archive.map_err(ApiError::from),
+        ),
+        (
+            crate::acquisition::ipaudio::PROVIDER_ID,
+            crate::acquisition::ipaudio::PROVIDER_LABEL,
+            ipaudio.map_err(ApiError::from),
+        ),
+    ];
+    let bay_installed = bay.is_some();
+    if let Some(result) = bay {
+        outcomes.push((
+            crate::acquisition::audiobookbay::PROVIDER_ID,
+            crate::acquisition::audiobookbay::PROVIDER_LABEL,
+            result.map_err(ApiError::from),
+        ));
+    }
 
-    match (archive_page, ipaudio_page) {
-        (Some(mut archive), Some(ipaudio)) => {
-            archive.results.extend(ipaudio.results);
-            archive.total = archive.total.saturating_add(ipaudio.total);
-            archive.total_is_exact = false;
-            archive.on_page_before_filters = archive
-                .on_page_before_filters
-                .saturating_add(ipaudio.on_page_before_filters);
-            archive.rows_returned = archive.rows_returned.max(ipaudio.rows_returned);
-            archive.filters_applied = archive.filters_applied || ipaudio.filters_applied;
-            archive.source_mirror =
-                format!("{} and {}", archive.source_mirror, ipaudio.source_mirror);
-            rank_results(&mut archive.results, &query);
-            archive.sources = reports;
-            Ok(archive)
+    let mut reports = Vec::with_capacity(outcomes.len() + usize::from(!bay_installed));
+    let mut pages = Vec::new();
+    let mut first_error: Option<ApiError> = None;
+    for (id, label, result) in outcomes {
+        match result {
+            Ok(page) => {
+                reports.push(SourceReport {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    state: SourceReportState::Ok,
+                    count: page.results.len(),
+                    error: None,
+                    ignored: crate::acquisition::ignored_fields(id, &query),
+                });
+                pages.push(page);
+            }
+            Err(error) => {
+                reports.push(SourceReport {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    state: SourceReportState::Failed,
+                    count: 0,
+                    error: Some(error.message.clone()),
+                    ignored: crate::acquisition::ignored_fields(id, &query),
+                });
+                first_error.get_or_insert(error);
+            }
         }
-        (Some(mut archive), None) => {
-            archive.sources = reports;
-            Ok(archive)
-        }
-        (None, Some(mut ipaudio)) => {
-            ipaudio.sources = reports;
-            Ok(ipaudio)
-        }
-        (None, None) => Err(archive_error.unwrap_or(ApiError {
+    }
+    if !bay_installed {
+        // The compiled audio fan-out exists, but no provider is installed in
+        // this process. Say so instead of pretending the source answered.
+        reports.push(SourceReport {
+            id: crate::acquisition::audiobookbay::PROVIDER_ID.to_owned(),
+            label: crate::acquisition::audiobookbay::PROVIDER_LABEL.to_owned(),
+            state: SourceReportState::Skipped,
+            count: 0,
+            error: None,
+            ignored: crate::acquisition::ignored_fields(
+                crate::acquisition::audiobookbay::PROVIDER_ID,
+                &query,
+            ),
+        });
+    }
+
+    let Some(mut merged) = pages.first().cloned() else {
+        return Err(first_error.unwrap_or(ApiError {
             code: "audio_source_unavailable",
             message: "Every audiobook source refused or timed out. Try again in a moment."
                 .to_owned(),
-        })),
+        }));
+    };
+    pages.remove(0);
+    for page in pages {
+        merged.results.extend(page.results);
+        merged.total = merged.total.saturating_add(page.total);
+        merged.total_is_exact = false;
+        merged.on_page_before_filters = merged
+            .on_page_before_filters
+            .saturating_add(page.on_page_before_filters);
+        merged.rows_returned = merged.rows_returned.max(page.rows_returned);
+        merged.unsupported_rows = merged
+            .unsupported_rows
+            .saturating_add(page.unsupported_rows);
+        merged.filters_applied = merged.filters_applied || page.filters_applied;
+        merged.source_mirror = format!("{} and {}", merged.source_mirror, page.source_mirror);
     }
+    rank_results(&mut merged.results, &query);
+    merged.sources = reports;
+    Ok(merged)
 }
 
 /// Merge a text page and an audio page for a `Both` search.
