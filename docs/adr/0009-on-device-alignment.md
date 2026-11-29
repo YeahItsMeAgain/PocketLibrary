@@ -56,9 +56,11 @@ device pass for both speed and battery. The payoff is that a phone can answer
 58 of 58 sentence starts within a median 0.28 s (p95 0.88 s) at 0.97× realtime,
 beating whisper-tiny.en (0.62 s / 1.06 s, 0.52×) and whisper-base.en (0.48 s /
 1.77 s, 0.42×) for a 95 MB download and 694 MB peak host RSS. The pairing verdict
-is a separate, cheaper question: CTC must place every character, so its score
-stays high on a wrong book (0.17 against 0.04 for the Whisper candidates), and a
-whisper-tiny probe decides "does this narration match this text" before the
-aligner runs. Caveat carried forward: this rests on one five-minute chapter with
-a model-derived reference, and the hard, music and MP3-set fixtures were built
-but never measured; the device re-measure list stands.
+is a separate, cheaper question: CTC must place every character, so its forced
+score stays high on a wrong book (0.17 against 0.04 for the Whisper candidates).
+The shipped probe therefore decodes the opening minute greedily with the same
+CTC encoder and compares that transcript with the book's words; it keeps one
+model download instead of two, and the verdict threshold is re-calibrated on
+device. Caveat carried forward: this rests on one five-minute chapter with a
+model-derived reference, and the hard, music and MP3-set fixtures were built but
+never measured; the device re-measure list stands.

@@ -12,7 +12,7 @@ honestly when the book, the narration or the model changes.
 - [x] Pairing a narration enqueues alignment at the listener's current chapter, then in play order.
 - [x] The artifact holds per-sentence start, end and confidence plus a whole-book confidence, keyed by text hash, narration identity and model bundle id.
 - [x] Alignment runs as one worker, pauses while the player is running, and resumes from the last completed chapter after a kill.
-- [ ] A quiet chip shows a real stage (preparing, transcribing, matching) and can be stopped, keeping completed chapters.
+- [x] A quiet chip shows a real stage (preparing, transcribing, matching) and can be stopped, keeping completed chapters.
 - [x] Changing the text file, the narration or the model bundle invalidates the artifact rather than reusing it.
 - [x] The artifact cache is capped and evicted like the spine cache.
 - [x] The model bundle downloads once, resumable, SHA-256 verified, cancellable, with a storage guard.
@@ -34,11 +34,11 @@ with current-first persistence, playback pause, stop keeping completed
 chapters, range-resumable SHA-256-verified download with a free-space guard.
 Chapter audio decodes through symphonia over the SAF file descriptor.
 
-Still open, stated rather than faked: the chip UI itself lives in
-`src/library`/`src/platform` (the backend emits `align://queue` and
-`align://progress` and exposes `align_status`, `align_pause`, `align_stop`,
-`align_book`, `align_artifact`); the whisper-tiny pairing probe from ADR 0009
-is not implemented, so a low whole-book confidence is the only verdict today;
-and the ticket 08 device re-measures (speed, RSS, battery, negative threshold)
-still stand.
+The chip and the pairing probe followed in tickets 10 and 11. `AlignActivityChip`
+reads the same `align://queue` snapshot and can stop or resume without losing
+completed chapters. The pairing probe decodes the opening minute greedily with
+the loaded CTC model and compares its tokens with the book text; a match below
+0.45 is the mismatch verdict. This replaces the separate whisper-tiny bundle
+(one download instead of two) and the device re-measures (speed, RSS, battery,
+negative threshold, probe cost) still stand.
 

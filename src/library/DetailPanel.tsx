@@ -25,6 +25,8 @@ import { useLayerExit } from "../navigation";
 import { usePlayback } from "../player/PlaybackProvider";
 import { playbackClock } from "../player/format";
 import { useSpineActivity } from "./spineActivity";
+import { useAlignActivity } from "./alignActivity";
+import { alignmentVerdict } from "../reader/follow";
 import { STATUS_LABELS } from "./spine";
 
 // Editing and enrichment review are not on the read path. Loading them only
@@ -108,6 +110,7 @@ export function DetailPanel({
   const editRef = useRef<HTMLButtonElement>(null);
   const close = useLayerExit(true, onClose);
   const { enqueue: enqueueSpine } = useSpineActivity();
+  const { artifacts, reload: reloadAlignment } = useAlignActivity();
   const {
     state: playback,
     openListen,
@@ -163,6 +166,13 @@ export function DetailPanel({
   useEffect(() => {
     setBlurbExpanded(false);
   }, [detail?.description]);
+
+  useEffect(() => {
+    if (detail?.format !== "epub" || !narration) return;
+    // The pairing verdict is a cache read; a new job updates it through the
+    // alignment queue and this reload.
+    void reloadAlignment(bookId);
+  }, [bookId, detail?.format, narration, reloadAlignment]);
 
   useEffect(() => {
     if (!finishedPlayback || finishedPlayback.bookId !== bookId) return;
@@ -402,6 +412,9 @@ export function DetailPanel({
         ? "Read again"
         : "Read";
   const activePlayback = playback?.bookId === bookId ? playback : null;
+  const alignVerdict = narration
+    ? alignmentVerdict(artifacts[bookId] ?? null)
+    : "pending";
   const listenLabel =
     activePlayback?.status === "playing" ||
     activePlayback?.status === "buffering"
@@ -686,13 +699,28 @@ export function DetailPanel({
                 </p>
 
                 {detail.format === "epub" ? (
-                  <div className="detail-pairing" data-testid="detail-pairing">
+                  <div
+                    className="detail-pairing"
+                    data-testid="detail-pairing"
+                    data-align-verdict={alignVerdict}
+                  >
                     {narration ? (
                       <>
                         <p className="detail-note" data-testid="detail-narration">
-                          Narration paired · {narrationLength(narration)}
-                          {narration.missing ? " · missing from the folder" : ""}
+                          {narration.missing
+                            ? "This narration's files are missing from the library folder. Put them back and rescan to listen."
+                            : `Narration paired · ${narrationLength(narration)}`}
                         </p>
+                        {alignVerdict === "mismatch" ? (
+                          <p
+                            className="detail-note"
+                            role="alert"
+                            data-testid="detail-align-mismatch"
+                          >
+                            This narration does not match this text. Unpair it to
+                            choose another recording.
+                          </p>
+                        ) : null}
                         <button
                           type="button"
                           className="detail-pair-action"

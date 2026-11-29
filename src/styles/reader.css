@@ -224,6 +224,51 @@ html[data-reader-desk="open"] .reader {
   box-shadow: 0 0 6px rgba(201, 168, 106, 0.45);
 }
 
+/* A quiet line for Follow's state: off while aligning, mismatched, or waiting
+   for a sentence tap. It never covers the dock or the reading desk. */
+.reader-follow {
+  position: absolute;
+  z-index: 4;
+  right: 12px;
+  bottom: calc(var(--reader-dock-h) + var(--reader-mini-h) + 8px);
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--reader-rule) 60%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--reader-paper) 92%, transparent);
+  color: var(--reader-ink);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.reader-follow span {
+  min-width: 0;
+}
+
+.reader-follow-action {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--reader-rule);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--reader-accent);
+  font: inherit;
+  pointer-events: auto;
+}
+
+.reader-follow-notice {
+  flex-basis: 100%;
+  color: var(--reader-accent);
+}
+
+.reader[data-align="ready"][data-follow="on"] .reader-follow {
+  display: none;
+}
+
 .reader-pull:focus-visible,
 .reader-percent:focus-visible,
 .reader-desk button:focus-visible,

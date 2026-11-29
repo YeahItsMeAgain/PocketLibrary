@@ -14,6 +14,7 @@ import {
   type Annotation,
   type Book,
   type Bookmark,
+  type Narration,
 } from "../platform";
 import { useLayerExit } from "../navigation";
 import { ReportAction } from "../Diagnostics";
@@ -31,11 +32,25 @@ import {
   applyReaderSettings,
   createFoliateView,
   drawAnnotationHighlight,
+  drawFollowHighlight,
   flattenToc,
   type FoliateRelocate,
   type FoliateTocItem,
   type FoliateView,
 } from "./foliate";
+import { usePlayback } from "../player/PlaybackProvider";
+import { useAlignActivity } from "../library/alignActivity";
+import {
+  followAfterScroll,
+  followAfterTap,
+  followAvailability,
+  followExplanation,
+  initialFollowEnabled,
+  loadFollowPreference,
+  saveFollowPreference,
+  sentenceAt,
+} from "./follow";
+import { findSentenceCfi, sentenceFromPoint } from "./followDom";
 import {
   READER_FONTS,
   READER_MARGINS,
@@ -169,6 +184,40 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     () => createReadingSession(book.id, epubLocator, { store: platform }),
     [book.id],
   );
+  const playback = usePlayback();
+  const {
+    status: alignStatus,
+    artifacts,
+    reload: reloadAlignment,
+  } = useAlignActivity();
+  const artifact = artifacts[book.id] ?? null;
+  const availability = useMemo(
+    () => followAvailability(artifact, alignStatus, book.id),
+    [alignStatus, artifact, book.id],
+  );
+  const spoken = sentenceAt(
+    artifact,
+    playback.state?.bookId === book.id ? playback.state.positionMs : -1,
+  );
+  const [followEnabled, setFollowEnabled] = useState(false);
+  const [followNotice, setFollowNotice] = useState<string | null>(null);
+  const [narration, setNarration] = useState<Narration | null>(null);
+  const followPreference = useRef<boolean | null>(null);
+  const followEnabledRef = useRef(false);
+  const availabilityRef = useRef(availability);
+  const artifactRef = useRef(artifact);
+  const playbackRef = useRef(playback);
+  const followingRef = useRef(false);
+  const followReleaseTimer = useRef(0);
+  // Ignore the opening layout's own scrolls; a user scroll after the page has
+  // settled still stops Follow.
+  const followScrollArmedAt = useRef(Number.POSITIVE_INFINITY);
+  const followCfiRef = useRef<string | null>(null);
+  const sentenceCfiRef = useRef(new Map<string, string>());
+  availabilityRef.current = availability;
+  artifactRef.current = artifact;
+  playbackRef.current = playback;
+  followEnabledRef.current = followEnabled;
   const currentChapterRef = useRef<string | undefined>(undefined);
   const [settings, setSettings] = useState<ReaderSettings>(() =>
     loadReaderSettings(),
@@ -247,6 +296,23 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     }
   }, [book.id]);
 
+  const unpairFromReader = useCallback(async () => {
+    setFollowNotice(null);
+    try {
+      await platform.unpairNarration(book.id);
+      await reloadAlignment(book.id);
+      setFollowNotice(
+        "Unpaired. The narration is an Audiobook of its own; both files stay where they are.",
+      );
+    } catch (error) {
+      setFollowNotice(
+        isApiError(error)
+          ? error.message
+          : "That narration could not be unpaired.",
+      );
+    }
+  }, [book.id, reloadAlignment]);
+
   const upsertAnnotation = useCallback((next: Annotation) => {
     setAnnotations((current) => {
       const index = current.findIndex((entry) => entry.id === next.id);
@@ -301,6 +367,85 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   useEffect(() => {
     void refreshBookmarks();
   }, [refreshBookmarks]);
+
+  useEffect(() => {
+    let alive = true;
+    void platform
+      .narration(book.id)
+      .then((next) => {
+        if (alive) setNarration(next);
+      })
+      .catch(() => {
+        if (alive) setNarration(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [book.id]);
+
+  useEffect(() => {
+    followPreference.current = loadFollowPreference(book.id);
+  }, [book.id]);
+
+  useEffect(() => {
+    void reloadAlignment(book.id);
+  }, [book.id, reloadAlignment]);
+
+  useEffect(() => {
+    if (ready) followScrollArmedAt.current = performance.now() + 500;
+  }, [ready]);
+
+  useEffect(() => {
+    // Follow is on by default only once there is a usable map. The stored
+    // choice is per Book and survives closing the reader.
+    const enabled = initialFollowEnabled(availability, followPreference.current);
+    setFollowEnabled(enabled);
+    followEnabledRef.current = enabled;
+  }, [availability.state]);
+
+  useEffect(() => {
+    if (!ready || !spoken || availability.state !== "ready") return;
+    const view = viewRef.current;
+    if (!view) return;
+    let cancelled = false;
+    const chase = followEnabled;
+    (async () => {
+      const key = String(spoken.startMs);
+      let cfi = sentenceCfiRef.current.get(key);
+      if (!cfi) {
+        cfi = (await findSentenceCfi(view, spoken.text)) ?? undefined;
+        if (cfi) sentenceCfiRef.current.set(key, cfi);
+      }
+      if (!cfi || cancelled) return;
+      if (chase) {
+        followingRef.current = true;
+        try {
+          await view.goTo(cfi);
+        } catch {
+          // A structural CFI can miss after a reflow; the next tick retries.
+        } finally {
+          // foliate's container scroll event can arrive a frame after the
+          // programmatic jump. Keep the guard briefly so that scroll is ours,
+          // not the reader's; a later user scroll still stops Follow.
+          window.clearTimeout(followReleaseTimer.current);
+          followReleaseTimer.current = window.setTimeout(() => {
+            followingRef.current = false;
+          }, 600);
+        }
+        if (cancelled) return;
+      }
+      if (followCfiRef.current && followCfiRef.current !== cfi) {
+        await view
+          .addAnnotation({ value: followCfiRef.current }, true)
+          .catch(() => {});
+      }
+      followCfiRef.current = cfi;
+      await view.addAnnotation({ value: cfi, kind: "follow" }).catch(() => {});
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [availability.state, followEnabled, ready, spoken?.startMs]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -394,6 +539,22 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     viewRef.current = view;
     container.appendChild(view);
     let lastDoc: Document | null = null;
+    let rendererScroll: (() => void) | null = null;
+
+    /** A genuine user scroll: the page stops chasing and the voice stays put. */
+    const stopFollowByScroll = () => {
+      if (
+        followingRef.current ||
+        performance.now() < followScrollArmedAt.current ||
+        !followEnabledRef.current
+      ) {
+        return;
+      }
+      const enabled = followAfterScroll();
+      followEnabledRef.current = enabled;
+      setFollowEnabled(enabled);
+      saveFollowPreference(book.id, enabled);
+    };
 
     const readFraction = (detail: FoliateRelocate): number => {
       const renderer = view.renderer;
@@ -440,6 +601,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       ) {
         window.cancelAnimationFrame(restoreFrame.current);
         window.clearTimeout(restoreTimer.current);
+        stopFollowByScroll();
       }
       const fraction = readFraction(detail);
       const cfi = pointCfiFromRelocate(view, detail);
@@ -529,6 +691,31 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         const left = frame instanceof Element ? frame.getBoundingClientRect().left : 0;
         const width = window.innerWidth || 1;
         const ratio = (click.clientX + left) / width;
+        if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+          const sentences =
+            artifactRef.current?.chapters.flatMap(
+              (chapter) => chapter.sentences,
+            ) ?? [];
+          const sentence = sentenceFromPoint(
+            doc,
+            click.clientX,
+            click.clientY,
+            sentences,
+          );
+          if (sentence && availabilityRef.current.state === "ready") {
+            const enabled = followAfterTap(availabilityRef.current);
+            followEnabledRef.current = enabled;
+            setFollowEnabled(enabled);
+            saveFollowPreference(book.id, enabled);
+            const player = playbackRef.current;
+            if (player.state?.bookId === book.id) {
+              void player.seek(sentence.startMs).catch(() => {});
+            } else {
+              void player.play(book.id, sentence.startMs).catch(() => {});
+            }
+            return;
+          }
+        }
         if (ratio < 1 / 3) turn("prev");
         else if (ratio > 2 / 3) turn("next");
       });
@@ -542,6 +729,10 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     const onDrawAnnotation = (event: Event) => {
       const detail = (event as CustomEvent<AnnotationEventDetail>).detail;
       if (!detail?.draw) return;
+      if (detail.annotation.kind === "follow") {
+        detail.draw(drawFollowHighlight, { color: "#b08a45" });
+        return;
+      }
       detail.draw(drawAnnotationHighlight, {
         color: detail.annotation.colour ?? DEFAULT_ANNOTATION_COLOUR,
         marker: detail.annotation.kind === "note",
@@ -581,6 +772,11 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         });
         await view.open(file);
         if (cancelled) return;
+        // foliate drops the relocate reason, but its container's scroll event
+        // is the user taking the page back. Follow's own jumps are guarded by
+        // `followingRef` and a short ignore window.
+        rendererScroll = () => stopFollowByScroll();
+        view.renderer?.addEventListener("scroll", rendererScroll);
         setToc(flattenToc(view.book?.toc));
         applyReaderSettings(view, settingsRef.current);
         appliedSettings.current = settingsRef.current;
@@ -653,12 +849,16 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     return () => {
       cancelled = true;
       window.clearTimeout(selectionTimer.current);
+      window.clearTimeout(followReleaseTimer.current);
       session.close();
       view.removeEventListener("relocate", onRelocate);
       view.removeEventListener("load", onLoad);
       view.removeEventListener("draw-annotation", onDrawAnnotation);
       view.removeEventListener("show-annotation", onShowAnnotation);
       view.removeEventListener("create-overlay", onCreateOverlay);
+      if (rendererScroll) {
+        view.renderer?.removeEventListener("scroll", rendererScroll);
+      }
       view.close();
       view.remove();
       viewRef.current = null;
@@ -897,6 +1097,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const shownProgress = frozenReadout?.progress ?? progress;
   const shownPercent = frozenReadout?.percent ?? percent;
   const shownMeta = frozenReadout?.meta ?? deskMeta;
+  const followMessage = followExplanation(availability, followEnabled);
 
   const openDesk = useCallback(
     (tab: Exclude<Sheet, null>) => {
@@ -917,6 +1118,9 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       data-mode={settings.mode}
       data-desk={sheet ? "open" : "closed"}
       data-flow={paginated ? "reflow" : "overlay"}
+      data-align={availability.state}
+      data-follow={followEnabled ? "on" : "off"}
+      data-spoken={spoken?.text ?? ""}
       aria-label={`Reading ${book.title}`}
       style={
         {
@@ -936,6 +1140,41 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         onOpen={() => openDesk("type")}
         buttonRef={pullRef}
       />
+
+      {narration ? (
+        <div
+          className="reader-follow"
+          data-testid="reader-follow"
+          data-state={availability.state}
+          data-follow={followEnabled ? "on" : "off"}
+          role="status"
+          aria-live="polite"
+        >
+          {followMessage ? (
+            <span data-testid="reader-follow-note">{followMessage}</span>
+          ) : (
+            <span data-testid="reader-follow-note">Following the narration</span>
+          )}
+          {availability.state === "mismatch" ? (
+            <button
+              type="button"
+              className="reader-follow-action"
+              data-testid="reader-follow-unpair"
+              onClick={() => void unpairFromReader()}
+            >
+              Unpair
+            </button>
+          ) : null}
+          {followNotice ? (
+            <span
+              className="reader-follow-notice"
+              data-testid="reader-follow-notice"
+            >
+              {followNotice}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {!ready && !failed ? (
         <div className="reader-loading" data-testid="reader-loading">

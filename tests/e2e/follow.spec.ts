@@ -1,0 +1,387 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { mockAlignmentArtifact } from "../../src/platform/mock/align";
+import type {
+  AlignQueueState,
+  AlignmentArtifact,
+  Book,
+  Narration,
+} from "../../src/platform";
+
+const BOOK: Book = {
+  id: 1,
+  contentHash: "sample-hash",
+  format: "epub",
+  title: "The Lamplighter's Test",
+  authors: ["Pocket Library"],
+  series: null,
+  language: "en",
+  description: null,
+  publisher: null,
+  publishedDate: null,
+  identifier: null,
+  pageCount: null,
+  addedAt: 1_700_000_000,
+  shelfId: 1,
+  slotIndex: 0,
+  readingStatus: "unread",
+  labels: [],
+};
+
+const NARRATION: Narration = {
+  bookId: 1,
+  shape: "m4b",
+  durationMs: 40_000,
+  missing: false,
+  chapters: [
+    { title: "Chapter One", startMs: 0, durationMs: 20_000 },
+    { title: "Chapter Two", startMs: 20_000, durationMs: 20_000 },
+  ],
+};
+
+const ALIGNMENT: AlignmentArtifact = mockAlignmentArtifact(1, {
+  bookConfidence: 0.9,
+  pairing: "matched",
+  pairingConfidence: 0.94,
+  chapters: [
+    {
+      index: 0,
+      title: "Chapter One",
+      startMs: 0,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "The lamp was lit before the rain began.",
+          startMs: 0,
+          endMs: 4_000,
+          confidence: 0.92,
+        },
+        {
+          text: "It stood at the corner of the desk, throwing a small yellow circle over the papers, and beyond that circle the room kept its own counsel.",
+          startMs: 4_000,
+          endMs: 12_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+    {
+      index: 1,
+      title: "Chapter Two",
+      startMs: 20_000,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "By morning the rain had gone and the lamps were out.",
+          startMs: 20_000,
+          endMs: 28_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+  ],
+});
+
+function queue(overrides: Partial<AlignQueueState> = {}): AlignQueueState {
+  return {
+    running: false,
+    paused: false,
+    stopped: false,
+    pending: 0,
+    completed: 0,
+    failed: 0,
+    currentBookId: null,
+    currentChapter: null,
+    stage: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+async function boot(
+  page: Page,
+  options: {
+    alignment?: AlignmentArtifact | null;
+    alignQueue?: Partial<AlignQueueState>;
+    mode?: "paginated" | "scrolled";
+    narration?: boolean;
+  } = {},
+) {
+  await page.addInitScript(
+    ({ book, alignment, alignQueue, mode, narration }) => {
+      (
+        window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
+      ).__POCKETLIBRARY_MOCK__ = {
+        state: "ready",
+        folderName: "PocketLibrary",
+        books: [book],
+        bookFiles: { [book.id]: "/test-assets/sample.epub" },
+        narrations: narration ? [narration] : [],
+        align: {
+          artifacts: alignment ? { [book.id]: alignment } : {},
+          queue: alignQueue,
+        },
+      };
+      window.localStorage.setItem(
+        "pocketlibrary.readerSettings",
+        JSON.stringify({
+          mode,
+          theme: "paper",
+          font: "garamond",
+          size: 4,
+          spacing: 1,
+          margin: 1,
+        }),
+      );
+    },
+    {
+      book: BOOK,
+      alignment: options.alignment ?? null,
+      alignQueue: options.alignQueue ?? {},
+      mode: options.mode ?? "paginated",
+      narration: options.narration === false ? null : NARRATION,
+    },
+  );
+  await page.goto("/");
+}
+
+async function openDetail(page: Page) {
+  await page.getByTestId("spine").first().click();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+}
+
+async function startListening(page: Page) {
+  await openDetail(page);
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await page.getByTestId("listen-back").click();
+  await expect(page.getByTestId("listen-view")).toHaveCount(0);
+}
+
+async function openReader(page: Page) {
+  await page.getByTestId("detail-read").click();
+  await expect(page.getByTestId("reader")).toBeVisible();
+  await expect(page.getByTestId("reader-loading")).toHaveCount(0, {
+    timeout: 20_000,
+  });
+}
+
+async function advance(page: Page, ms: number) {
+  await page.evaluate((step) => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_PLAYBACK__?: { advance: (ms: number) => unknown };
+      }
+    ).__POCKETLIBRARY_PLAYBACK__?.advance(step);
+  }, ms);
+}
+
+async function scrollReader(page: Page, dy: number) {
+  await page.evaluate((distance) => {
+    const view = document.querySelector("foliate-view") as
+      | (HTMLElement & { renderer?: { scrollBy(dx: number, dy: number): void } })
+      | null;
+    view?.renderer?.scrollBy(distance, distance);
+  }, dy);
+}
+
+async function playbackPosition(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const state = (
+      window as unknown as {
+        __POCKETLIBRARY_PLAYBACK__?: { state: () => { positionMs: number } };
+      }
+    ).__POCKETLIBRARY_PLAYBACK__?.state();
+    return state?.positionMs ?? 0;
+  });
+}
+
+/** Click the exact sentence text inside foliate's iframe. */
+async function clickParagraph(page: Page, needle: string) {
+  const point = await page.evaluate((text) => {
+    const view = document.querySelector("foliate-view") as
+      | (HTMLElement & {
+          renderer?: {
+            getContents(): Array<{ doc: Document }>;
+          };
+        })
+      | null;
+    const doc = view?.renderer?.getContents()[0]?.doc;
+    if (!doc) return null;
+    const paragraph = Array.from(doc.querySelectorAll("p")).find((item) =>
+      (item.textContent ?? "").includes(text),
+    );
+    if (!paragraph) return null;
+    const walker = doc.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    const nodes: Array<{ node: Text; start: number }> = [];
+    let full = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node as Text;
+      nodes.push({ node: value, start: full.length });
+      full += value.data;
+    }
+    const index = full.indexOf(text);
+    if (index < 0) return null;
+    const locate = (offset: number) => {
+      const entry = [...nodes].reverse().find((item) => item.start <= offset);
+      return entry ? { node: entry.node, offset: offset - entry.start } : null;
+    };
+    const from = locate(index);
+    const to = locate(index + text.length);
+    if (!from || !to) return null;
+    const range = doc.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    const rect = range.getBoundingClientRect();
+    const frame = doc.defaultView?.frameElement;
+    const frameRect =
+      frame instanceof Element
+        ? frame.getBoundingClientRect()
+        : { left: 0, top: 0, width: 390, height: 844 };
+    return {
+      // Keep the tap in the page's centre zone; the sentence's own line gives
+      // the y coordinate so the caret lands on that sentence.
+      x: frameRect.left + frameRect.width / 2,
+      y: frameRect.top + rect.top + rect.height / 2,
+    };
+  }, needle);
+  if (!point) throw new Error(`No paragraph containing ${needle}`);
+  await page.mouse.click(point.x, point.y);
+}
+
+test("Follow lights the spoken sentence and keeps the page with it", async ({
+  page,
+}) => {
+  await boot(page, { alignment: ALIGNMENT });
+  await startListening(page);
+  await openReader(page);
+
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on");
+  await expect
+    .poll(() => page.getByTestId("reader").getAttribute("data-spoken"))
+    .toContain("The lamp was lit");
+
+  await advance(page, 5_000);
+  await expect
+    .poll(() => page.getByTestId("reader").getAttribute("data-spoken"))
+    .toContain("It stood at the corner");
+
+  // A later chapter must move the page, not only the highlight.
+  await advance(page, 16_000);
+  await expect
+    .poll(() => page.getByTestId("reader").getAttribute("data-spoken"))
+    .toContain("By morning the rain");
+  await expect
+    .poll(async () =>
+      Number(
+        await page
+          .getByTestId("reader-persistent-progress")
+          .getAttribute("aria-valuenow"),
+      ),
+    )
+    .toBeGreaterThan(0);
+});
+
+test("scrolling stops Follow without seeking; a sentence tap seeks and resumes", async ({
+  page,
+}) => {
+  await boot(page, { alignment: ALIGNMENT, mode: "scrolled" });
+  await startListening(page);
+  await openReader(page);
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on");
+
+  const before = await playbackPosition(page);
+  // A scroll can race the first Follow jump; keep scrolling (alternating, so
+  // every attempt really moves the container) until the reader has taken the
+  // page back, then prove the voice did not move.
+  let direction = 1;
+  await expect
+    .poll(async () => {
+      await scrollReader(page, 700 * direction);
+      direction = -direction;
+      return page.getByTestId("reader").getAttribute("data-follow");
+    })
+    .toBe("off");
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "Tap a sentence",
+  );
+  expect(await playbackPosition(page)).toBe(before);
+
+  // The voice moved on while Follow was off; return to the top and tap the
+  // first sentence, which must pull the audio back to its start.
+  await advance(page, 5_000);
+  await expect.poll(() => playbackPosition(page)).toBe(5_000);
+  await scrollReader(page, -10_000);
+  await page.waitForTimeout(80);
+  await clickParagraph(page, "The lamp was lit");
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on");
+  await expect.poll(() => playbackPosition(page)).toBe(0);
+});
+
+test("before an alignment, Follow is off and the job state is shown", async ({
+  page,
+}) => {
+  await boot(page, {
+    alignQueue: queue({
+      running: true,
+      currentBookId: 1,
+      currentChapter: 2,
+      stage: "transcribing",
+      pending: 4,
+    }),
+  });
+  await openDetail(page);
+  await expect(page.getByTestId("align-activity")).toContainText(
+    "Transcribing the chapter",
+  );
+  await openReader(page);
+  await expect(page.getByTestId("reader")).toHaveAttribute(
+    "data-follow",
+    "off",
+  );
+  await expect(page.getByTestId("reader")).toHaveAttribute(
+    "data-align",
+    "pending",
+  );
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "Follow is off while this narration aligns",
+  );
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "transcribing · chapter 3",
+  );
+});
+
+test("a mismatch is a verdict in the Flip and the reader, with Unpair offered", async ({
+  page,
+}) => {
+  const mismatch = mockAlignmentArtifact(1, {
+    complete: true,
+    bookConfidence: 0.12,
+    pairing: "mismatch",
+    pairingConfidence: 0.04,
+  });
+  await boot(page, { alignment: mismatch });
+  await openDetail(page);
+  await expect(page.getByTestId("detail-pairing")).toHaveAttribute(
+    "data-align-verdict",
+    "mismatch",
+  );
+  await expect(page.getByTestId("detail-align-mismatch")).toContainText(
+    "does not match this text",
+  );
+  await expect(page.getByTestId("detail-unpair")).toBeVisible();
+
+  await openReader(page);
+  await expect(page.getByTestId("reader")).toHaveAttribute(
+    "data-follow",
+    "off",
+  );
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "does not match this text",
+  );
+  await page.getByTestId("reader-follow-unpair").click();
+  await expect(page.getByTestId("reader-follow-notice")).toContainText(
+    "Unpaired",
+  );
+});

@@ -81,6 +81,8 @@ export interface FoliateView extends HTMLElement {
   search(options: {
     query: string;
     index?: number;
+    draw?: (rects: ArrayLike<DOMRect>, options?: unknown) => Element;
+    drawOptions?: unknown;
   }): AsyncGenerator<FoliateSearchResult | string>;
   clearSearch(): void;
   addAnnotation(
@@ -132,6 +134,32 @@ export function drawAnnotationHighlight(
     dot.setAttribute("stroke-width", "1");
     group.append(dot);
   }
+  return group;
+}
+
+/**
+ * The spoken sentence's wash. It is lighter than a saved highlight and has no
+ * wax-dot marker, so a note and the voice remain distinguishable.
+ */
+export function drawFollowHighlight(
+  rects: ArrayLike<DOMRect>,
+  options: { color?: string } = {},
+): Element {
+  const svg = "http://www.w3.org/2000/svg";
+  const group = document.createElementNS(svg, "g");
+  const wash = document.createElementNS(svg, "g");
+  wash.setAttribute("fill", options.color ?? "#b08a45");
+  wash.style.opacity = "0.2";
+  wash.style.mixBlendMode = "multiply";
+  for (const rect of Array.from(rects)) {
+    const element = document.createElementNS(svg, "rect");
+    element.setAttribute("x", String(rect.left));
+    element.setAttribute("y", String(rect.top));
+    element.setAttribute("height", String(rect.height));
+    element.setAttribute("width", String(rect.width));
+    wash.append(element);
+  }
+  group.append(wash);
   return group;
 }
 

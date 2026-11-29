@@ -1,0 +1,229 @@
+/**
+ * Follow's pure decisions: when it may run, what the reader should say when it
+ * cannot, and the per-Book preference that survives leaving the reader.
+ *
+ * The DOM work (finding a sentence in a foliate document and painting it) lives
+ * beside the reader; everything here is testable without a browser.
+ */
+import { ALIGN_CONFIDENCE_THRESHOLD, ALIGN_BUNDLE_ID } from "../alignSpec.ts";
+import type {
+  AlignStage,
+  AlignStatus,
+  AlignmentArtifact,
+  AlignmentVerdict,
+  SentenceAlignment,
+} from "../platform";
+
+export { ALIGN_BUNDLE_ID, ALIGN_CONFIDENCE_THRESHOLD };
+
+export type FollowState = "none" | "pending" | "mismatch" | "ready";
+
+export interface FollowAvailability {
+  state: FollowState;
+  /** The worker's honest state when there is no alignment yet. */
+  job: string | null;
+}
+
+/** True when the map may move the page; mismatch and partial never may. */
+export function alignmentVerdict(
+  artifact: AlignmentArtifact | null | undefined,
+): AlignmentVerdict {
+  if (!artifact) return "pending";
+  if (artifact.pairing === "mismatch") return "mismatch";
+  if (!artifact.complete) return "pending";
+  if (artifact.bookConfidence < ALIGN_CONFIDENCE_THRESHOLD) return "mismatch";
+  return "matched";
+}
+
+function stageLabel(stage: AlignStage | null): string {
+  switch (stage) {
+    case "preparing":
+      return "preparing the chapter";
+    case "transcribing":
+      return "transcribing";
+    case "matching":
+      return "matching sentences";
+    default:
+      return "working";
+  }
+}
+
+/** One line about this Book's job, or the queue's nearest honest state. */
+export function alignJobLabel(
+  status: AlignStatus | null,
+  bookId: number,
+): string | null {
+  if (!status) return null;
+  const queue = status.queue;
+  if (queue.currentBookId === bookId) {
+    return `${stageLabel(queue.stage)} · chapter ${(queue.currentChapter ?? 0) + 1}`;
+  }
+  if (queue.stopped) return "alignment was stopped";
+  if (queue.paused) return "alignment is paused";
+  if (status.model.state === "downloading") return "downloading the alignment model";
+  if (status.model.state === "missing") return "the alignment model is not installed";
+  if (status.model.state === "error") return "the alignment model failed to load";
+  if (queue.pending > 0) return "waiting to align";
+  if (queue.currentBookId !== null) return "another Book is aligning";
+  return null;
+}
+
+export function followAvailability(
+  artifact: AlignmentArtifact | null | undefined,
+  status: AlignStatus | null,
+  bookId: number,
+): FollowAvailability {
+  const verdict = alignmentVerdict(artifact);
+  if (verdict === "mismatch") {
+    return { state: "mismatch", job: null };
+  }
+  if (verdict === "matched") {
+    return { state: "ready", job: null };
+  }
+  const job = alignJobLabel(status, bookId);
+  return { state: artifact ? "pending" : job ? "pending" : "none", job };
+}
+
+/** What the reader says while Follow cannot chase the voice. */
+export function followExplanation(
+  availability: FollowAvailability,
+  enabled: boolean,
+): string | null {
+  switch (availability.state) {
+    case "mismatch":
+      return "This narration does not match this text.";
+    case "pending":
+      return availability.job
+        ? `Follow is off while this narration aligns · ${availability.job}.`
+        : "Follow is off while this narration aligns.";
+    case "none":
+      return availability.job
+        ? `Follow is off until this narration is aligned · ${availability.job}.`
+        : "Follow is off until this narration is aligned.";
+    case "ready":
+      return enabled ? null : "Follow is off. Tap a sentence to follow again.";
+  }
+}
+
+/** The sentence being spoken, or null when the map has no completed chapter. */
+export function sentenceAt(
+  artifact: AlignmentArtifact | null | undefined,
+  positionMs: number,
+): SentenceAlignment | null {
+  if (!artifact) return null;
+  for (const chapter of artifact.chapters) {
+    const end = chapter.startMs + Math.max(1, chapter.durationMs);
+    if (positionMs < chapter.startMs || positionMs >= end) continue;
+    let fallback: SentenceAlignment | null = null;
+    for (const sentence of chapter.sentences) {
+      if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
+        return sentence;
+      }
+      if (sentence.startMs <= positionMs) fallback = sentence;
+    }
+    return fallback;
+  }
+  return null;
+}
+
+/** Normalise prose for matching a click against the map's sentence text. */
+export function normaliseMatch(text: string): string {
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * The sentence a click inside a block of prose landed on.
+ *
+ * `offset` is a character offset into `blockText`. A block can hold several
+ * sentences; the one whose matched interval contains the click wins, and the
+ * nearest earlier sentence is the fallback.
+ */
+export function sentenceAtOffset(
+  blockText: string,
+  offset: number,
+  sentences: readonly SentenceAlignment[],
+): SentenceAlignment | null {
+  const haystack = normaliseMatch(blockText);
+  if (!haystack) return null;
+  let best: { sentence: SentenceAlignment; start: number; end: number } | null =
+    null;
+  for (const sentence of sentences) {
+    const needle = normaliseMatch(sentence.text);
+    if (!needle) continue;
+    let from = 0;
+    while (from <= haystack.length) {
+      const start = haystack.indexOf(needle, from);
+      if (start < 0) break;
+      const end = start + needle.length;
+      if (offset >= start && offset < end) {
+        return sentence;
+      }
+      if (!best && start <= offset) best = { sentence, start, end };
+      from = start + Math.max(1, needle.length);
+    }
+  }
+  return best?.sentence ?? null;
+}
+
+export function followStorageKey(bookId: number): string {
+  return `pocketlibrary.follow.${bookId}`;
+}
+
+type PreferenceStorage = Pick<Storage, "getItem"> & Partial<Pick<Storage, "setItem">>;
+
+function defaultStorage(): PreferenceStorage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The reader's last choice for this Book; null means "follow by default". */
+export function loadFollowPreference(
+  bookId: number,
+  storage: PreferenceStorage | null = defaultStorage(),
+): boolean | null {
+  try {
+    const value = storage?.getItem(followStorageKey(bookId));
+    return value === "on" ? true : value === "off" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveFollowPreference(
+  bookId: number,
+  enabled: boolean,
+  storage: PreferenceStorage | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(followStorageKey(bookId), enabled ? "on" : "off");
+  } catch {
+    // A private WebView may refuse storage; Follow still works this session.
+  }
+}
+
+/** Follow is on by default only once the map is usable. */
+export function initialFollowEnabled(
+  availability: FollowAvailability,
+  stored: boolean | null,
+): boolean {
+  if (availability.state !== "ready") return false;
+  return stored ?? true;
+}
+
+/** A deliberate scroll is the listener taking the page back. */
+export function followAfterScroll(): boolean {
+  return false;
+}
+
+/** A sentence tap seeks, then hands the page back to the voice. */
+export function followAfterTap(availability: FollowAvailability): boolean {
+  return availability.state === "ready";
+}

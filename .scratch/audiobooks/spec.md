@@ -224,8 +224,9 @@ quiet mini-bar over the shelf and the reader while it plays.
 Measured 2026-11-29 (ticket 08, `bench/Report.md`): `wav2vec2-base-960h` int8
 CTC, bundle `align-wav2vec2-base960h-int8-en-v1`, median 0.28 s / p95 0.88 s
 sentence-start error at 0.97× realtime on the clean fixture, ahead of
-whisper-tiny.en and whisper-base.en. Pairing confidence stays a Whisper-tiny
-probe, because a forced aligner scores highly on the wrong book. One fixture,
+whisper-tiny.en and whisper-base.en. Pairing confidence is a greedy transcript
+probe from the same CTC encoder, because a forced aligner scores highly on the
+wrong book; the separate whisper-tiny download was not shipped. One fixture,
 model-derived reference: the device pass still decides.
 
 ### Acquisition

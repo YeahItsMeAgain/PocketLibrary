@@ -237,6 +237,16 @@ impl AlignQueue {
         self.emit_queue();
     }
 
+    /// Drop a Book's remaining chapters after a terminal verdict, keeping the
+    /// artifact that records why.
+    fn drop_pending(&self, book_id: i64) {
+        if let Ok(mut core) = self.core.lock() {
+            core.remove_book(book_id);
+        }
+        self.persist();
+        self.emit_queue();
+    }
+
     fn has_work(&self) -> bool {
         self.core
             .lock()
@@ -401,6 +411,12 @@ fn run_worker(app: AppHandle) {
             Err(error) if error == "cancelled" => {
                 queue.cancel_current();
                 break;
+            }
+            Err(error) if error.starts_with(crate::align_service::MISMATCH_PREFIX) => {
+                queue.fail_current(&error);
+                // The pair is a verdict, not a retry: leave its artifact and
+                // drop the chapters that would only repeat the same probe.
+                queue.drop_pending(item.book_id);
             }
             Err(error) => queue.fail_current(&error),
         }

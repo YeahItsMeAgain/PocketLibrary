@@ -10,14 +10,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Manager};
 
-use pocketlibrary_core::align::{AlignmentChapterSource, AlignmentSource};
+use pocketlibrary_core::align::{
+    ALIGN_CONFIDENCE_THRESHOLD, AlignmentChapterSource, AlignmentSource, AlignmentVerdict,
+};
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment, alignment_key,
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub};
+use pocketlibrary_core::diagnostics::{Diagnostics, Level};
 use pocketlibrary_spine::align::{AlignPhase, Aligner, CtcAligner};
 
 use crate::align_assets::{self, BUNDLE_ID};
+
+/// The queue stops retrying a pair that the probe rejected.
+pub const MISMATCH_PREFIX: &str = "mismatch:";
 
 /// The managed model + text cache.
 pub struct AlignService {
@@ -84,7 +90,16 @@ impl AlignService {
         }
         let key = alignment_key(&text.hash, &source.identity, BUNDLE_ID);
         let cache = AlignCache::new(&self.app_data_dir);
-        if let Some(artifact) = cache.read(&key)
+        let existing = cache.read(&key);
+        if existing
+            .as_ref()
+            .is_some_and(|artifact| artifact.pairing == Some(AlignmentVerdict::Mismatch))
+        {
+            return Err(format!(
+                "{MISMATCH_PREFIX} this narration does not match this text"
+            ));
+        }
+        if let Some(artifact) = existing.as_ref()
             && let Some(done) = artifact.chapter(chapter_index)
         {
             return Ok(done.clone());
@@ -112,6 +127,62 @@ impl AlignService {
             return Err("No sentences fall inside this chapter.".to_owned());
         }
 
+        let mut artifact = existing.unwrap_or_else(|| {
+            AlignmentArtifact::new(book_id, &text.hash, &source.identity, BUNDLE_ID)
+        });
+        if artifact.pairing.is_none() {
+            let probe = aligner
+                .probe_pairing(&audio, text_slice, &mut |phase| {
+                    on_phase(phase);
+                    !cancel.load(Ordering::SeqCst)
+                })
+                .map_err(|error| {
+                    if error
+                        .downcast_ref::<pocketlibrary_spine::align::Cancelled>()
+                        .is_some()
+                    {
+                        "cancelled".to_owned()
+                    } else {
+                        error.to_string()
+                    }
+                })?;
+            artifact.record_pairing(probe.confidence);
+            cache
+                .write(&key, &artifact)
+                .map_err(|error| error.to_string())?;
+            log_align(
+                app,
+                if probe.confidence >= ALIGN_CONFIDENCE_THRESHOLD {
+                    Level::Info
+                } else {
+                    Level::Warn
+                },
+                if probe.confidence >= ALIGN_CONFIDENCE_THRESHOLD {
+                    "align.paired"
+                } else {
+                    "align.mismatch"
+                },
+                &format!(
+                    "book {book_id} chapter {chapter_index} stage=transcribing bundle={BUNDLE_ID} \
+                     confidence={:.3} threshold={ALIGN_CONFIDENCE_THRESHOLD:.3} \
+                     matched={}/{} verdict={}",
+                    probe.confidence,
+                    probe.matched_tokens,
+                    probe.book_tokens,
+                    if probe.confidence >= ALIGN_CONFIDENCE_THRESHOLD {
+                        AlignmentVerdict::Matched.as_str()
+                    } else {
+                        AlignmentVerdict::Mismatch.as_str()
+                    }
+                ),
+            );
+            if probe.confidence < ALIGN_CONFIDENCE_THRESHOLD {
+                return Err(format!(
+                    "{MISMATCH_PREFIX} this narration does not match this text"
+                ));
+            }
+        }
+
         let alignment = aligner
             .align_with_progress(&audio, text_slice, &mut |phase| {
                 on_phase(phase);
@@ -124,6 +195,15 @@ impl AlignService {
                 {
                     "cancelled".to_owned()
                 } else {
+                    log_align(
+                        app,
+                        Level::Error,
+                        "align.failed",
+                        &format!(
+                            "book {book_id} chapter {chapter_index} stage=matching \
+                             bundle={BUNDLE_ID} error={error}"
+                        ),
+                    );
                     error.to_string()
                 }
             })?;
@@ -151,20 +231,48 @@ impl AlignService {
             sentences,
         };
 
-        let mut artifact = cache.read(&key).unwrap_or_else(|| {
-            AlignmentArtifact::new(book_id, &text.hash, &source.identity, BUNDLE_ID)
-        });
         artifact.upsert_chapter(completed.clone());
         artifact.finish(units.len());
         cache
             .write(&key, &artifact)
             .map_err(|error| error.to_string())?;
         cache.trim(Some(&cache.entry_dir(&key)));
+        if artifact.complete {
+            let verdict = artifact.verdict();
+            log_align(
+                app,
+                if verdict == AlignmentVerdict::Mismatch {
+                    Level::Warn
+                } else {
+                    Level::Info
+                },
+                "align.verdict",
+                &format!(
+                    "book {book_id} stage=matching bundle={BUNDLE_ID} \
+                     confidence={:.3} sentences={} verdict={}",
+                    artifact.book_confidence,
+                    artifact
+                        .chapters
+                        .iter()
+                        .map(|chapter| chapter.sentences.len())
+                        .sum::<usize>(),
+                    verdict.as_str()
+                ),
+            );
+        }
         Ok(completed)
     }
 
     pub fn remove_book(&self, book_id: i64) {
         AlignCache::new(&self.app_data_dir).remove_book(book_id);
+    }
+}
+
+/// Record one alignment fact. Counts, stages and confidences only: never the
+/// book text or anything the aligner heard.
+fn log_align(app: &AppHandle, level: Level, event: &str, message: &str) {
+    if let Some(diagnostics) = app.try_state::<std::sync::Arc<Diagnostics>>() {
+        diagnostics.append(level, event, message);
     }
 }
 

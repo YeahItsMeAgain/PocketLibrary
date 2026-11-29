@@ -33,6 +33,8 @@ import {
   useSpineActivity,
 } from "./library/spineActivity";
 import { SpineActivityChip } from "./library/SpineActivityChip";
+import { AlignActivityProvider } from "./library/alignActivity";
+import { AlignActivityChip } from "./library/AlignActivityChip";
 import {
   PlaybackProvider,
   usePlayback,
@@ -86,9 +88,11 @@ function ViewSkeleton() {
 export default function App() {
   return (
     <SpineActivityProvider>
-      <PlaybackProvider>
-        <AppShell />
-      </PlaybackProvider>
+      <AlignActivityProvider>
+        <PlaybackProvider>
+          <AppShell />
+        </PlaybackProvider>
+      </AlignActivityProvider>
     </SpineActivityProvider>
   );
 }
@@ -747,6 +751,7 @@ function AppShell() {
       <Suspense fallback={<ViewSkeleton />}>{renderMain()}</Suspense>
 
       <SpineActivityChip />
+      <AlignActivityChip />
 
       <div
         className="edge-zone"

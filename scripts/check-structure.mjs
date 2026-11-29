@@ -70,8 +70,9 @@ const ALLOWLIST = [
     path: "src/platform/mock/platform.ts",
     // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
     // took the module from 2,665 to 1,899 lines. Narration pairing added its
-    // candidates, merge and unpair bodies on 2026-11-29.
-    baseline: 2038,
+    // candidates, merge and unpair bodies on 2026-11-29, and the alignment
+    // command group now spreads its own module into the same object.
+    baseline: 2081,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:
@@ -106,10 +107,44 @@ const ALLOWLIST = [
   },
   {
     path: "src/reader/EpubReader.tsx",
-    baseline: 1427,
+    // 2026-11-29: ticket 10 added Follow's per-Book state, sentence tapping and
+    // the lit-sentence chase alongside the existing reader lifecycle.
+    baseline: 1624,
     reason:
       "Single reader surface: epub.js lifecycle, navigation, selection and chrome in one view.",
-    followUp: "Split chrome/selection/toc into child components before adding features.",
+    followUp:
+      "Extract Follow's DOM and chrome into src/reader/FollowLayer.tsx before the next reader feature.",
+  },
+  {
+    path: "spine/src/align.rs",
+    // 2026-11-29: the pairing probe (greedy transcript, token match and its
+    // tests) joined the CTC aligner behind the same model bundle.
+    baseline: 1127,
+    reason:
+      "The model loader, CTC Viterbi, windowed fallback and the pairing probe share one acoustic-model file.",
+    followUp:
+      "Extract the pairing probe into spine/src/pairing.rs with the pure token helpers and tests.",
+  },
+  {
+    path: "core/src/download/mod.rs",
+    baseline: 1044,
+    reason:
+      "The download queue, its workers and their host tests share one module after the multi-file narration work.",
+    followUp: "Split the queue state machine from the transfer workers.",
+  },
+  {
+    path: "core/src/metadata.rs",
+    baseline: 1042,
+    reason:
+      "Filename and container metadata parsing grew with audiobook chapter detection and their tests.",
+    followUp: "Split audio container metadata from filename identity parsing.",
+  },
+  {
+    path: "core/src/models.rs",
+    baseline: 1002,
+    reason:
+      "Wire models for books, narration, playback and downloads are declared together.",
+    followUp: "Move the audio and download payloads into their own model modules.",
   },
   {
     path: "core/src/backup.rs",

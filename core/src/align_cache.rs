@@ -18,6 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::align::{ALIGN_CONFIDENCE_THRESHOLD, AlignmentVerdict};
+
 /// Total bytes allowed across all cached alignment artifacts.
 pub const ALIGN_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -87,6 +89,12 @@ pub struct AlignmentArtifact {
     pub complete: bool,
     /// Sentence-weighted mean of the chapters' confidences.
     pub book_confidence: f32,
+    /// The pairing probe's token match against the narration's opening.
+    #[serde(default)]
+    pub pairing_confidence: Option<f32>,
+    /// The probe's verdict. `None` is an artifact written before the probe.
+    #[serde(default)]
+    pub pairing: Option<AlignmentVerdict>,
     /// Completed chapters only, in listening order. Partial is the point.
     pub chapters: Vec<ChapterAlignment>,
     pub updated_at: i64,
@@ -102,6 +110,8 @@ impl AlignmentArtifact {
             bundle_id: bundle_id.to_owned(),
             complete: false,
             book_confidence: 0.0,
+            pairing_confidence: None,
+            pairing: None,
             chapters: Vec::new(),
             updated_at: unix_millis(),
         }
@@ -157,6 +167,34 @@ impl AlignmentArtifact {
         self.complete = expected_chapters > 0 && self.chapters.len() >= expected_chapters;
         self.recompute_confidence();
         self.updated_at = unix_millis();
+    }
+
+    /// Record the pairing probe's token match.
+    pub fn record_pairing(&mut self, confidence: f32) {
+        let confidence = confidence.clamp(0.0, 1.0);
+        self.pairing_confidence = Some(confidence);
+        self.pairing = Some(if confidence >= ALIGN_CONFIDENCE_THRESHOLD {
+            AlignmentVerdict::Matched
+        } else {
+            AlignmentVerdict::Mismatch
+        });
+        self.updated_at = unix_millis();
+    }
+
+    /// The pair's verdict. A failed probe wins even before every chapter is in;
+    /// a complete artifact needs both the probe (when present) and its own
+    /// confidence above the threshold.
+    pub fn verdict(&self) -> AlignmentVerdict {
+        if self.pairing == Some(AlignmentVerdict::Mismatch) {
+            return AlignmentVerdict::Mismatch;
+        }
+        if !self.complete {
+            return AlignmentVerdict::Pending;
+        }
+        if self.book_confidence < ALIGN_CONFIDENCE_THRESHOLD {
+            return AlignmentVerdict::Mismatch;
+        }
+        AlignmentVerdict::Matched
     }
 }
 
@@ -431,6 +469,73 @@ mod tests {
         assert_eq!(updated.chapters.len(), 2);
         assert!(updated.has_chapter(0));
         assert!(updated.has_chapter(1));
+    }
+
+    #[test]
+    fn the_verdict_waits_for_a_complete_book_and_rejects_low_confidence() {
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.upsert_chapter(chapter(0, 0.9));
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
+        assert!(!artifact.complete);
+
+        artifact.finish(1);
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Matched);
+
+        // A complete book below the floor is a mismatch, never approximate
+        // following.
+        let mut low = AlignmentArtifact::new(8, "text", "narration", "align-v1");
+        low.upsert_chapter(chapter(0, 0.2));
+        low.finish(1);
+        assert_eq!(low.verdict(), AlignmentVerdict::Mismatch);
+    }
+
+    #[test]
+    fn a_failed_probe_wins_even_before_the_book_is_complete() {
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.record_pairing(0.04);
+        assert_eq!(artifact.pairing, Some(AlignmentVerdict::Mismatch));
+        assert_eq!(artifact.pairing_confidence, Some(0.04));
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Mismatch);
+
+        // A probe that matches cannot rescue a forced alignment whose own
+        // confidence is below the floor.
+        let mut rescued = AlignmentArtifact::new(8, "text", "narration", "align-v1");
+        rescued.record_pairing(0.96);
+        rescued.upsert_chapter(chapter(0, 0.1));
+        rescued.finish(1);
+        assert_eq!(rescued.verdict(), AlignmentVerdict::Mismatch);
+
+        let mut good = AlignmentArtifact::new(9, "text", "narration", "align-v1");
+        good.record_pairing(0.96);
+        good.upsert_chapter(chapter(0, 0.9));
+        good.finish(1);
+        assert_eq!(good.verdict(), AlignmentVerdict::Matched);
+    }
+
+    #[test]
+    fn pairing_round_trips_and_old_artifacts_fall_back_to_alignment_confidence() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cache = AlignCache::new(temp.path());
+        let key = alignment_key("text", "narration", "align-v1");
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.record_pairing(0.2);
+        cache.write(&key, &artifact).expect("write");
+        let read = cache.read(&key).expect("read");
+        assert_eq!(read.pairing, Some(AlignmentVerdict::Mismatch));
+        assert_eq!(read.pairing_confidence, Some(0.2));
+
+        // An older document has no probe fields; its whole-book confidence is
+        // still enough to decide.
+        let mut legacy: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&artifact).expect("json")).expect("value");
+        let object = legacy.as_object_mut().expect("object");
+        object.remove("pairing");
+        object.remove("pairingConfidence");
+        object.insert("complete".to_owned(), serde_json::Value::Bool(true));
+        object.insert("bookConfidence".to_owned(), serde_json::json!(0.8));
+        let legacy: AlignmentArtifact = serde_json::from_value(legacy).expect("legacy");
+        assert_eq!(legacy.pairing, None);
+        assert_eq!(legacy.verdict(), AlignmentVerdict::Matched);
     }
 
     #[test]

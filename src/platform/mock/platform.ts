@@ -73,6 +73,7 @@ import {
   type StoredReading,
 } from "./fixtures";
 import { createMockPlayback } from "./playback";
+import { createMockAlign, mockAlignCommands } from "./align";
 
 export function createMockPlatform(config: MockConfig = {}): Platform {
   let state: LibraryState = config.state ?? "needsFolder";
@@ -92,6 +93,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       { ...narration },
     ]),
   );
+  const align = createMockAlign(config.align ?? {});
   const playback = createMockPlayback({
     narrations: () => narrations,
     onProgress: (bookId, _positionMs, finished) => {
@@ -928,6 +930,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   }
 
   const base: Platform = {
+    ...mockAlignCommands(align),
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
     searchCatalog: async (query) => mockSearch(config, query, motwEnabled),
@@ -1141,6 +1144,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       narrations.delete(source.id);
       books = applyDelete(books, shelves, source.id);
       books = books.filter((book) => book.id !== source.id);
+      // A new pair starts a fresh alignment, never the previous map.
+      align.invalidate(target.id);
       return { state: "paired", bookId: target.id } as PairNarrationOutcome;
     },
     unpairNarration: async (bookId) => {
@@ -1185,6 +1190,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       books = [...books, audio];
       narrations.set(audioId, { ...narration, bookId: audioId });
       narrations.delete(bookId);
+      // Unpairing stops text-following for the pair immediately.
+      align.invalidate(bookId);
       return audioId;
     },
     editBook: async (bookId, changes) =>

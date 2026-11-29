@@ -5,6 +5,37 @@
 //! The artifact itself is in [`crate::align_cache`], the work order in
 //! [`crate::align_queue`], and EPUB text extraction in [`crate::align_text`].
 
+use serde::{Deserialize, Serialize};
+
+/// The lowest confidence that still means "this narration is this text".
+///
+/// The probe and the forced aligner measure different things, so this is a
+/// conservative floor for both. ADR 0009 records the host measurement and the
+/// device re-calibration that still stands.
+pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
+
+/// What the pair is, once enough of it has been measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlignmentVerdict {
+    /// The artifact is not complete yet; Follow stays off.
+    Pending,
+    /// This narration matches this text; Follow may use the timings.
+    Matched,
+    /// This narration does not match this text; never use it for Follow.
+    Mismatch,
+}
+
+impl AlignmentVerdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Matched => "matched",
+            Self::Mismatch => "mismatch",
+        }
+    }
+}
+
 /// One narration chapter as the alignment worker needs it.
 ///
 /// A container supplies chapter marks; a folder set supplies one file per

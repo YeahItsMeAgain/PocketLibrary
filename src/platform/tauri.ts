@@ -5,6 +5,10 @@ import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import {
+  ALIGN_PROGRESS_EVENT,
+  ALIGN_QUEUE_EVENT,
+} from "../alignSpec";
+import {
   SPINE_PROGRESS_EVENT,
   SPINE_QUEUE_EVENT,
 } from "../spineSpec";
@@ -17,6 +21,9 @@ import {
   type SharedDiagnostics,
 } from "./shared";
 import type {
+  AlignProgress,
+  AlignStatus,
+  AlignmentArtifact,
   Annotation,
   AppInfo,
   BackupExport,
@@ -108,6 +115,20 @@ export function createTauriPlatform(call: Invoke): Platform {
     playbackState: () => call<PlaybackState>("playback_state"),
     onPlayback: (handler) =>
       listen<PlaybackState>("playback://state", (event) =>
+        handler(event.payload),
+      ),
+    alignStatus: () => call<AlignStatus>("align_status"),
+    alignPause: (paused) => call<void>("align_pause", { paused }),
+    alignStop: () => call<void>("align_stop"),
+    alignBook: (bookId) => call<void>("align_book", { bookId }),
+    alignArtifact: (bookId) =>
+      call<AlignmentArtifact | null>("align_artifact", { bookId }),
+    onAlignQueue: (handler) =>
+      listen<AlignStatus>(ALIGN_QUEUE_EVENT, (event) =>
+        handler(event.payload),
+      ),
+    onAlignProgress: (handler) =>
+      listen<AlignProgress>(ALIGN_PROGRESS_EVENT, (event) =>
         handler(event.payload),
       ),
     editBook: (bookId, changes) =>

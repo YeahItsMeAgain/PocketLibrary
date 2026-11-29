@@ -6,7 +6,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   MOCK_APP_INFO,
   createMockPlatform,
+  mockAlignmentArtifact,
   mockConfig,
+  type MockAlignConfig,
   type MockConfig,
   type MockEnrichmentConfig,
   type MockSpineConfig,
@@ -19,6 +21,8 @@ export * from "./types";
 export { createTauriPlatform };
 export {
   MOCK_APP_INFO,
+  mockAlignmentArtifact,
+  type MockAlignConfig,
   type MockConfig,
   type MockEnrichmentConfig,
   type MockSpineConfig,

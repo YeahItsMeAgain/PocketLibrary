@@ -5,6 +5,7 @@
  * so the adapter and its data can be read separately.
  */
 import { SPINE_HEIGHT, SPINE_WIDTH } from "../../spineSpec";
+import type { MockAlignConfig } from "./align";
 import type { SavedDiagnostics, SharedDiagnostics } from "../shared";
 import type { MockCoverConfig } from "../mockCover";
 import type {
@@ -240,6 +241,8 @@ export interface MockConfig extends MockCoverConfig {
   labels?: Label[];
   /** Narrations already attached to books, keyed by their book id. */
   narrations?: Narration[];
+  /** Cached alignment maps and the worker's initial state. */
+  align?: MockAlignConfig;
   /** Progress fractions for the detail sticker, keyed by book id. */
   readingProgress?: Record<number, number>;
   /** Optional EPUB fixture URL per book id (defaults to sample.epub). */

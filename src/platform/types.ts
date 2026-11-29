@@ -6,6 +6,15 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
+import type {
+  AlignProgressListener,
+  AlignQueueListener,
+  AlignStatus,
+  AlignmentArtifact,
+} from "./alignment";
+
+export * from "./alignment";
+
 export interface AppInfo {
   name: string;
   appVersion: string;
@@ -846,6 +855,20 @@ export interface Platform {
   playbackState(): Promise<PlaybackState>;
   /** Subscribe to `playback://state`; resolves to an unsubscribe function. */
   onPlayback(handler: PlaybackListener): Promise<() => void>;
+  /** The alignment worker, the model bundle and the current stage. */
+  alignStatus(): Promise<AlignStatus>;
+  /** Pause or resume the alignment worker; the player also pauses it. */
+  alignPause(paused: boolean): Promise<void>;
+  /** Stop the worker, keeping every completed chapter. */
+  alignStop(): Promise<void>;
+  /** Queue a paired Book at the chapter being listened to. */
+  alignBook(bookId: number): Promise<void>;
+  /** The cached map for this Book, when one exists. */
+  alignArtifact(bookId: number): Promise<AlignmentArtifact | null>;
+  /** Subscribe to `align://queue`; resolves to an unsubscribe function. */
+  onAlignQueue(handler: AlignQueueListener): Promise<() => void>;
+  /** Subscribe to `align://progress`; resolves to an unsubscribe function. */
+  onAlignProgress(handler: AlignProgressListener): Promise<() => void>;
   editBook(bookId: number, changes: BookEdit): Promise<BookDetail>;
   enrichmentSettings(): Promise<EnrichmentSettings>;
   setEnrichmentMode(mode: EnrichmentMode): Promise<EnrichmentSettings>;

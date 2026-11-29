@@ -9,4 +9,6 @@ export type {
   MockSpineConfig,
   MockUpdateConfig,
 } from "./fixtures";
+export type { MockAlignConfig } from "./align";
+export { mockAlignmentArtifact } from "./align";
 export { createMockPlatform } from "./platform";

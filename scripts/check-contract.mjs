@@ -36,7 +36,9 @@ function same(label, tsFile, tsValue, rustFile, rustValue) {
 
 function numberConst(source, name, file) {
   const match = source.match(
-    new RegExp(`\\b(?:export\\s+)?const\\s+${name}\\s*(?::\\s*\\w+)?\\s*=\\s*(\\d+)`),
+    new RegExp(
+      `\\b(?:export\\s+)?const\\s+${name}\\s*(?::\\s*\\w+)?\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)`,
+    ),
   );
   if (!match) {
     fail(`${file}: missing numeric constant ${name}`);
@@ -214,6 +216,42 @@ same(
   spine.progressEvent,
   shellQueueFile,
   stringConst(shellQueue, "PROGRESS_EVENT", shellQueueFile),
+);
+
+/* ------------------------------------------------------- alignment constants */
+
+const alignSpecFile = "src/alignSpec.ts";
+const alignSpec = read(alignSpecFile);
+const alignAssetsFile = "src-tauri/src/align_assets.rs";
+const alignCoreFile = "core/src/align.rs";
+const alignQueueFile = "src-tauri/src/align_queue.rs";
+same(
+  "alignment bundle id",
+  alignSpecFile,
+  stringConst(alignSpec, "ALIGN_BUNDLE_ID", alignSpecFile),
+  alignAssetsFile,
+  stringConst(read(alignAssetsFile), "BUNDLE_ID", alignAssetsFile),
+);
+same(
+  "alignment queue event",
+  alignSpecFile,
+  stringConst(alignSpec, "ALIGN_QUEUE_EVENT", alignSpecFile),
+  alignQueueFile,
+  stringConst(read(alignQueueFile), "QUEUE_EVENT", alignQueueFile),
+);
+same(
+  "alignment progress event",
+  alignSpecFile,
+  stringConst(alignSpec, "ALIGN_PROGRESS_EVENT", alignSpecFile),
+  alignQueueFile,
+  stringConst(read(alignQueueFile), "PROGRESS_EVENT", alignQueueFile),
+);
+same(
+  "alignment confidence threshold",
+  alignSpecFile,
+  numberConst(alignSpec, "ALIGN_CONFIDENCE_THRESHOLD", alignSpecFile),
+  alignCoreFile,
+  numberConst(read(alignCoreFile), "ALIGN_CONFIDENCE_THRESHOLD", alignCoreFile),
 );
 
 /* -------------------------------------------------- schema and app version */
