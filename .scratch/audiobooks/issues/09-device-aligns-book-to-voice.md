@@ -9,10 +9,36 @@ honestly when the book, the narration or the model changes.
 
 **Status:** ready-for-agent
 
-- [ ] Pairing a narration enqueues alignment at the listener's current chapter, then in play order.
-- [ ] The artifact holds per-sentence start, end and confidence plus a whole-book confidence, keyed by text hash, narration identity and model bundle id.
-- [ ] Alignment runs as one worker, pauses while the player is running, and resumes from the last completed chapter after a kill.
+- [x] Pairing a narration enqueues alignment at the listener's current chapter, then in play order.
+- [x] The artifact holds per-sentence start, end and confidence plus a whole-book confidence, keyed by text hash, narration identity and model bundle id.
+- [x] Alignment runs as one worker, pauses while the player is running, and resumes from the last completed chapter after a kill.
 - [ ] A quiet chip shows a real stage (preparing, transcribing, matching) and can be stopped, keeping completed chapters.
-- [ ] Changing the text file, the narration or the model bundle invalidates the artifact rather than reusing it.
-- [ ] The artifact cache is capped and evicted like the spine cache.
-- [ ] The model bundle downloads once, resumable, SHA-256 verified, cancellable, with a storage guard.
+- [x] Changing the text file, the narration or the model bundle invalidates the artifact rather than reusing it.
+- [x] The artifact cache is capped and evicted like the spine cache.
+- [x] The model bundle downloads once, resumable, SHA-256 verified, cancellable, with a storage guard.
+
+## Comments
+
+Backend implemented on `feat/audiobooks` (commit `ticket 09`). The aligner
+is real: `wav2vec2-base-960h` int8 ONNX, chunked encoder, CTC forced alignment
+over the EPUB's own sentences, a 26 s probe that finds the book after a spoken
+intro, and a windowed fallback when the global backpointer table would exceed
+60 MB. `spine/tests/align_seam.rs` pins the positive and negative fixtures; the
+CTC DP has synthetic-posterior unit tests; a local run on the bench `clean`
+chapter gave 0.54 s median sentence-start error (windowed path) with confidence
+0.83.
+
+Artifact, queue and download are real: key = text hash + narration identity +
+bundle id, atomic per-chapter writes, 64 MB LRU eviction, listening-order queue
+with current-first persistence, playback pause, stop keeping completed
+chapters, range-resumable SHA-256-verified download with a free-space guard.
+Chapter audio decodes through symphonia over the SAF file descriptor.
+
+Still open, stated rather than faked: the chip UI itself lives in
+`src/library`/`src/platform` (the backend emits `align://queue` and
+`align://progress` and exposes `align_status`, `align_pause`, `align_stop`,
+`align_book`, `align_artifact`); the whisper-tiny pairing probe from ADR 0009
+is not implemented, so a low whole-book confidence is the only verdict today;
+and the ticket 08 device re-measures (speed, RSS, battery, negative threshold)
+still stand.
+
