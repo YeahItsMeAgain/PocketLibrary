@@ -33,6 +33,17 @@ import {
 import { ResultDetail } from "./ResultDetail";
 import { ResultThumbnail } from "./ResultCover";
 import { sortSearchResultsByRelevance } from "./relevance";
+import {
+  DEFAULT_RESULT_FILTERS,
+  activeFilterLabels,
+  applyResultFilters,
+  effectiveSort,
+  sortOptions,
+  sortResults,
+  sourceFacets,
+  type ResultFilters,
+} from "./filters";
+import { SearchFilterBar } from "./SearchFilters";
 import { useInView } from "./useResultCover";
 import { previewSupport, type PreviewState } from "./preview";
 import { useAudioPreview } from "./useAudioPreview";
@@ -189,6 +200,8 @@ export function SearchView({
   const [selected, setSelected] = useState<LibgenResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resultFilters, setResultFilters] =
+    useState<ResultFilters>(DEFAULT_RESULT_FILTERS);
   const preview = useAudioPreview();
 
   const update = <K extends keyof SearchForm>(
@@ -339,6 +352,20 @@ export function SearchView({
     pageData !== null && pageData.filtersApplied
       ? Math.max(0, pageData.onPageBeforeFilters - pageData.results.length)
       : 0;
+  // The filter bar works on the merged page that just arrived: no new search.
+  // Source facets and counts describe the page; the sort keeps relevance as
+  // the tie-break because pageData.results is already in relevance order.
+  const pageResults = pageData?.results ?? [];
+  const facets = pageData ? sourceFacets(pageResults, pageData.sources) : [];
+  const effectiveResultSort = effectiveSort(resultFilters.sort, pageResults);
+  const barFilters = { ...resultFilters, sort: effectiveResultSort };
+  const visibleResults = pageData
+    ? sortResults(
+        applyResultFilters(pageResults, resultFilters, facets),
+        effectiveResultSort,
+      )
+    : [];
+  const shownResults = visibleResults.length;
   const failedSources =
     pageData?.sources.filter((source) => source.state === "failed") ?? [];
   const mergedCatalogues =
@@ -370,6 +397,14 @@ export function SearchView({
       void runSearch(searchQueryFrom(next, 1));
     }
   };
+  // The result filters only touch the page already on screen; clearing them
+  // never runs a search and keeps the reader's chosen sort.
+  const clearResultFilters = () =>
+    setResultFilters((current) => ({
+      ...current,
+      sources: [],
+      format: "all",
+    }));
   const pager = pageData && showPager ? (
     <nav className="search-pager" aria-label="Result pages">
       <button
@@ -609,7 +644,7 @@ export function SearchView({
                   : mergedCatalogues
                     ? "across Libgen and Memory of the World"
                     : "at Libgen"}{" "}
-                · {pageData.results.length} shown on this page
+                · {shownResults} shown on this page
                 {hiddenByFilters > 0
                   ? ` · ${hiddenByFilters} hidden by your filters`
                   : ""}
@@ -658,19 +693,54 @@ export function SearchView({
                 </p>
               ) : null}
             </div>
-            <ul className="search-list">
-              {pageData.results.map((result) => (
-                <SearchResultRow
-                  key={result.md5}
-                  result={result}
-                  onOpen={() => setSelected(result)}
-                  preview={
-                    preview.state?.key === result.md5 ? preview.state : null
-                  }
-                  onTogglePreview={() => preview.toggle(result)}
-                />
-              ))}
-            </ul>
+            <SearchFilterBar
+              filters={barFilters}
+              facets={facets}
+              sorts={sortOptions(pageResults)}
+              shown={shownResults}
+              total={pageResults.length}
+              onChange={setResultFilters}
+              onClear={clearResultFilters}
+            />
+            {shownResults === 0 ? (
+              <div
+                className="search-state search-filtered-empty"
+                data-testid="search-filtered-empty"
+                role="status"
+              >
+                <h3>No results match these filters</h3>
+                <p>
+                  Active filters:{" "}
+                  <strong>
+                    {activeFilterLabels(barFilters, facets).join(" · ")}
+                  </strong>
+                  . {pageResults.length} results arrived on this page; the
+                  search found them, the filters hid them.
+                </p>
+                <button
+                  type="button"
+                  className="search-filter-clear"
+                  data-testid="search-filtered-clear"
+                  onClick={clearResultFilters}
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <ul className="search-list">
+                {visibleResults.map((result) => (
+                  <SearchResultRow
+                    key={result.md5}
+                    result={result}
+                    onOpen={() => setSelected(result)}
+                    preview={
+                      preview.state?.key === result.md5 ? preview.state : null
+                    }
+                    onTogglePreview={() => preview.toggle(result)}
+                  />
+                ))}
+              </ul>
+            )}
             {pager}
           </section>
         ) : null}
