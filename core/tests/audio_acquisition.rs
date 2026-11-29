@@ -1434,9 +1434,13 @@ fn an_infohash_resolves_to_a_torrent_and_the_queue_calls_it_one() {
             pocketlibrary_core::diagnostics::install_global(Arc::new(
                 pocketlibrary_core::diagnostics::Diagnostics::new(&log_path),
             ));
-            let api = api(&path).with_torrent_provider(
-                TorrentProvider::with_base(stub.base.clone()).expect("provider"),
-            );
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                // The engine would open a swarm; this test covers the metadata
+                // half and the no-engine answer.
+                .without_torrent_engine();
             let sink = FakeSink::default();
             let queued = tokio::runtime::Runtime::new()
                 .expect("runtime")
