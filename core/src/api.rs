@@ -15,7 +15,7 @@ use crate::acquisition::{
     SourceReportState, SourceStatus, TorrentProvider, rank_results, torrent::parse_infohash,
 };
 use crate::backup::{BackupPreview, BackupReport, ImportMode};
-use crate::download::{DownloadManager, DownloadSink};
+use crate::download::{DownloadManager, DownloadSink, RqbitEngine};
 use crate::enrichment::{EnrichmentService, MetadataProvider};
 use crate::error::{ApiError, ApiResult, Result};
 use crate::models::{
@@ -127,7 +127,10 @@ impl Api {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
             .join("downloads");
-        let downloads = DownloadManager::new(Arc::clone(&service), temp_dir)?;
+        let downloads = DownloadManager::new(Arc::clone(&service), temp_dir.clone())?
+            // The BitTorrent engine is lazy: it opens no socket until a torrent
+            // row actually starts, and it stages under the same data directory.
+            .with_torrent_engine(Arc::new(RqbitEngine::new(temp_dir)));
         let enrichment = match provider {
             Some(provider) => EnrichmentService::new(Arc::clone(&service), provider),
             None => EnrichmentService::production(Arc::clone(&service))?,
@@ -161,6 +164,13 @@ impl Api {
     /// Replace the torrent metadata client. Tests point it at a local stub.
     pub fn with_torrent_provider(mut self, torrent: TorrentProvider) -> Self {
         self.torrent = torrent;
+        self
+    }
+
+    /// Drop the BitTorrent engine. Tests use this to keep the queue off the
+    /// swarm while they exercise the metadata half; `build` always installs one.
+    pub fn without_torrent_engine(mut self) -> Self {
+        self.downloads.remove_torrent_engine();
         self
     }
 

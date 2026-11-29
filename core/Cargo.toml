@@ -13,6 +13,21 @@ base64 = "0.22"
 blake3 = "1"
 hayro = "0.9.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Pinned exactly: open upstream PRs #667, #692 and #722 change peer-map and TLS
+# behaviour. No TLS feature is enabled on purpose (ADR 0010): the `.torrent`
+# bytes arrive through this app's own HTTPS client, and the platform verifier
+# panics on Android before its JNI initialisation. `disable-upload` is an empty
+# feature that unlocks the runtime flag, not a compile-time removal.
+librqbit = { version = "=9.1.0", default-features = false, features = ["disable-upload"] }
+# `disable-upload` alone leaves librqbit's SHA-1 support compiled out and the
+# crate refuses to build (`torrent_from_bytes` is gated on this backend, and the
+# wrapper's `assert_cfg::exactly_one!` fails). None of librqbit's features gives
+# SHA-1 without also enabling a reqwest TLS stack, and reqwest 0.13's rustls
+# pulls `rustls-platform-verifier`, which panics on Android before its JNI init
+# (ADR 0010, upstream #722). So the hashing backend is enabled here on its own;
+# cargo unifies it. The other upstream backend, `sha1-crypto-hash`, links the
+# system OpenSSL on Linux and Android, which this app does not otherwise need.
+librqbit-core = { version = "=9.1.0", default-features = false, features = ["sha1-ring"] }
 minisign-verify = "0.2"
 lopdf = "0.47.0"
 rbook = "0.7.13"
