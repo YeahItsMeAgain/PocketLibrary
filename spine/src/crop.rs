@@ -43,6 +43,15 @@ pub struct CropCand {
     pub coverage: f32,
     pub luma_std: f32,
     pub edge_density: f32,
+    /// Luma structure of the pixels the text mask leaves behind. A window
+    /// full of display type can have a high whole-window std while the art
+    /// between the letters is a flat field; this is the value that says
+    /// whether there is anything left to keep.
+    pub unmasked_luma_std: f32,
+    /// Edge density of the unmasked pixels, the non-colour companion to the
+    /// chroma-ring rank. Black-and-white cover art has little chroma but real
+    /// edges.
+    pub unmasked_edge_density: f32,
     pub non_dark: f32,
     pub salience: f32,
     pub score: f32,
@@ -85,6 +94,17 @@ pub fn find_crops(art: &RgbImage, mask: Option<&GrayImage>, min_h_frac: f32) -> 
     let ii_e = ops::Integral::new(&edges, w, h);
     let ii_nd = ops::Integral::new(&non_dark, w, h);
     let ii_s = ops::Integral::new(&sal, w, h);
+    // Structure of the pixels the mask leaves behind. Only meaningful on the
+    // inpaint route, where a text mask exists.
+    let unmasked: Vec<f32> = m.iter().map(|v| 1.0 - v).collect();
+    let unmasked_gray: Vec<f32> = unmasked.iter().zip(&gray).map(|(u, g)| u * g).collect();
+    let unmasked_gray2: Vec<f32> = unmasked.iter().zip(&g2).map(|(u, g)| u * g).collect();
+    let unmasked_edge: Vec<f32> = unmasked.iter().zip(&edges).map(|(u, e)| u * e).collect();
+    let ii_um = ops::Integral::new(&unmasked, w, h);
+    let ii_ug = ops::Integral::new(&unmasked_gray, w, h);
+    let ii_ug2 = ops::Integral::new(&unmasked_gray2, w, h);
+    let ii_ue = ops::Integral::new(&unmasked_edge, w, h);
+    let has_mask = mask.is_some();
 
     let heights: Vec<usize> = linspace(h as f32 * min_h_frac, h as f32, 14)
         .into_iter()
@@ -119,18 +139,39 @@ pub fn find_crops(art: &RgbImage, mask: Option<&GrayImage>, min_h_frac: f32) -> 
                 let edge = ii_e.sum(x0, y0, x1, y1) / area;
                 let nd = ii_nd.sum(x0, y0, x1, y1) / area;
                 let salience = ii_s.sum(x0, y0, x1, y1) / area;
+                let unmasked_count = ii_um.sum(x0, y0, x1, y1);
+                let (unmasked_std, unmasked_edge) = if unmasked_count > 0.5 {
+                    let umean = ii_ug.sum(x0, y0, x1, y1) / unmasked_count;
+                    let uvar = (ii_ug2.sum(x0, y0, x1, y1) / unmasked_count) - umean * umean;
+                    (
+                        uvar.max(0.0).sqrt(),
+                        ii_ue.sum(x0, y0, x1, y1) / unmasked_count,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
                 let size = ch as f64 / h as f64;
-                let score = -8.0 * cov
+                let mut score = -8.0 * cov
                     + 1.25 * (std / 45.0).min(1.0)
                     + 1.0 * (edge / 0.06).min(1.0)
                     + 0.45 * (salience / 18.0).min(1.0)
                     + 0.35 * size
                     + 0.3 * (nd / 0.5).min(1.0);
+                if has_mask {
+                    // A window whose unmasked pixels are a flat field has no
+                    // art to keep: the letters, not the art, supplied the
+                    // whole-window contrast. Prefer the window that still has
+                    // structure once the text is removed.
+                    score += 1.5 * (unmasked_std / 45.0).min(1.0)
+                        + 1.5 * (unmasked_edge / 0.06).min(1.0);
+                }
                 cands.push(CropCand {
                     box_: [x0 as u32, y0 as u32, cw as u32, ch as u32],
                     coverage: cov as f32,
                     luma_std: std as f32,
                     edge_density: edge as f32,
+                    unmasked_luma_std: unmasked_std as f32,
+                    unmasked_edge_density: unmasked_edge as f32,
                     non_dark: nd as f32,
                     salience: salience as f32,
                     score: score as f32,
@@ -314,4 +355,53 @@ fn linspace(a: f32, b: f32, n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| a + (b - a) * i as f32 / (n - 1) as f32)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Luma, Rgb};
+
+    #[test]
+    fn unmasked_art_beats_a_flat_field_full_of_type() {
+        // A dark cover with white display type on the left and a high-contrast
+        // black-and-white paper-doll patch on the right. The text mask covers
+        // the type. Without the unmasked-structure term the flat left window
+        // wins on low coverage and then inpaints to a plastered block.
+        let (w, h) = (240u32, 360u32);
+        let mut img = RgbImage::new(w, h);
+        let mut mask = GrayImage::new(w, h);
+        for (_, _, p) in img.enumerate_pixels_mut() {
+            *p = Rgb([12, 10, 16]);
+        }
+        for (x0, x1) in [(18u32, 38u32), (52, 74), (88, 112)] {
+            for y in 40..320 {
+                for x in x0..x1 {
+                    img.put_pixel(x, y, Rgb([235, 230, 220]));
+                    mask.put_pixel(x, y, Luma([255]));
+                }
+            }
+        }
+        for y in 0..h {
+            for x in 128..w {
+                let light = (x / 8 + y / 8) % 2 == 0;
+                let value = if light { 245 } else { 18 };
+                img.put_pixel(x, y, Rgb([value, value, value]));
+            }
+        }
+
+        let cands = find_crops(&img, Some(&mask), 0.55);
+        assert!(!cands.is_empty(), "expected crop candidates");
+        let top = &cands[0];
+        assert!(
+            top.box_[0] >= 120,
+            "top window {:?} should sit on the unmasked art, not the flat type field",
+            top.box_
+        );
+        assert!(
+            top.unmasked_luma_std > 20.0,
+            "unmasked structure {:.1} should be real art",
+            top.unmasked_luma_std
+        );
+    }
 }
