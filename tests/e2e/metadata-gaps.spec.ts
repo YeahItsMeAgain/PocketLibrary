@@ -36,11 +36,43 @@ const ALT_COVER =
     '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#294735"/></svg>',
   );
 
+const LARGE_COVER =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350"><rect width="900" height="1350" fill="#294735"/></svg>',
+  );
+
 const ATTRIBUTION = {
   label: "Open Library",
   url: "https://openlibrary.org/books/OL1M",
   fields: ["description", "cover"],
 };
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function contains(outer: Box, inner: Box): boolean {
+  const tolerance = 0.5;
+  return (
+    inner.x >= outer.x - tolerance &&
+    inner.y >= outer.y - tolerance &&
+    inner.x + inner.width <= outer.x + outer.width + tolerance &&
+    inner.y + inner.height <= outer.y + outer.height + tolerance
+  );
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  );
+}
 
 async function boot(
   page: Page,
@@ -267,6 +299,88 @@ test("automatic review lists candidate editions and applies only the chosen one"
     "Open Library",
   );
 });
+
+for (const width of [390, 320]) {
+  test(`candidate jackets stay inside their cards at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const review: EnrichmentOutcome = {
+      state: "needsReview",
+      candidates: [
+        {
+          key: "open_library:/books/OL1M",
+          source: "open_library",
+          title: "The Dispossessed",
+          authors: ["Ursula K. Le Guin"],
+          year: 1974,
+          publisher: "Harper & Row",
+          hasCover: true,
+          coverDataUrl: LARGE_COVER,
+          sourceUrl: "https://openlibrary.org/books/OL1M",
+        },
+        {
+          key: "open_library:/books/OL2M",
+          source: "open_library",
+          title: "The Dispossessed",
+          authors: ["Ursula K. Le Guin"],
+          year: 1975,
+          publisher: "Avon",
+          hasCover: true,
+          coverDataUrl: LARGE_COVER,
+          sourceUrl: "https://openlibrary.org/books/OL2M",
+        },
+      ],
+      attribution: ATTRIBUTION,
+    };
+    await boot(page, [book(1, "The Dispossessed")], {
+      lookup: { 1: review },
+    });
+    await openDetail(page);
+    await expect(page.getByTestId("enrichment-review")).toBeVisible();
+
+    const cards = page.getByTestId("enrichment-candidate");
+    await expect(cards).toHaveCount(2);
+
+    for (let index = 0; index < 2; index += 1) {
+      const card = cards.nth(index);
+      const art = card.locator(".enrichment-candidate-art");
+      const image = art.locator("img");
+      await expect(image).toBeVisible();
+
+      // The seeded jackets are 900 x 1350, the sort of cover that used to
+      // paint at its natural size and spill across the sheet.
+      expect(
+        await image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+      ).toBe(900);
+
+      const cardBox = await card.boundingBox();
+      const artBox = await art.boundingBox();
+      const imageBox = await image.boundingBox();
+      expect(cardBox).not.toBeNull();
+      expect(artBox).not.toBeNull();
+      expect(imageBox).not.toBeNull();
+      if (!cardBox || !artBox || !imageBox) return;
+
+      expect(contains(cardBox, artBox)).toBe(true);
+      expect(contains(artBox, imageBox)).toBe(true);
+      expect(imageBox.width).toBeLessThanOrEqual(cardBox.width);
+
+      const sizes = await page.evaluate(() => ({
+        document: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      expect(sizes.document).toBeLessThanOrEqual(sizes.viewport + 1);
+    }
+
+    const firstBox = await cards.nth(0).boundingBox();
+    const secondBox = await cards.nth(1).boundingBox();
+    expect(firstBox).not.toBeNull();
+    expect(secondBox).not.toBeNull();
+    if (!firstBox || !secondBox) return;
+    expect(overlaps(firstBox, secondBox)).toBe(false);
+  });
+}
 
 test("the cover chooser previews an online cover, applies it, and resets", async ({
   page,
