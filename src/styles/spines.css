@@ -321,7 +321,7 @@
   position: absolute;
   top: var(--spine-head, 24px);
   right: 1px;
-  bottom: var(--lower-reserve, 26px);
+  bottom: calc(var(--art-foot, 30%) + 4px);
   left: 1px;
   z-index: 4;
   display: flex;
@@ -370,19 +370,11 @@
     0 0 4px rgba(0, 0, 0, 0.5);
 }
 
-/* Cloth and Typography centre the title and author as one block. If the title
-   grows to absorb the free run, a short title pins to the head and the pair
-   drifts below centre; let it take its natural size and shrink if it must. */
-.spine:not([data-style="art"]) .st {
-  flex: 0 1 auto;
-}
-
-/* A short run is not tracked out to fill the box. Art centres it, as the
-   Studio canvas does; Cloth and Typography start it at the head so the title
-   and author still read as one centred block. RTL runs stay centred rather
-   than sliding to the tail. */
+/* A short run is not tracked out to fill the box. Every face centres it, as
+   the Studio canvas does, so the title reads the same on Art, Cloth and
+   Typography. RTL runs stay centred rather than sliding to the tail. */
 .spine .st.is-short {
-  text-align: start;
+  text-align: center;
 }
 
 .spine[data-style="art"] .st.is-short,

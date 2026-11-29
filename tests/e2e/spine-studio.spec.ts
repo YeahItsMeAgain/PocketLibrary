@@ -432,7 +432,7 @@ for (const width of [390, 320]) {
 }
 
 for (const width of [390, 320]) {
-  test(`Cloth and Typography centre the whole type block at ${width}px`, async ({
+  test(`Cloth and Typography keep the Art title-and-foot layout at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -459,16 +459,20 @@ for (const width of [390, 320]) {
             titleHeight: Number(data.titleHeight),
             authorCy: Number(data.authorCy),
             authorHeight: Number(data.authorHeight),
+            orientation: data.textOrientation,
           };
         });
-      const top = meta.titleCy - meta.titleHeight / 2;
-      const bottom = meta.authorCy + meta.authorHeight / 2;
-      expect(meta.blockCy).toBeCloseTo(118, 0);
-      expect(Math.abs((top + bottom) / 2 - 118)).toBeLessThanOrEqual(2);
-      expect(top).toBeGreaterThanOrEqual(20);
-      expect(bottom).toBeLessThanOrEqual(216);
+      const titleTop = meta.titleCy - meta.titleHeight / 2;
+      const titleBottom = meta.titleCy + meta.titleHeight / 2;
+      // All three faces read top-down and put the author in the bottom 30%.
+      expect(meta.orientation).toBe("top-down");
       expect(meta.titleHeight).toBeGreaterThan(0);
       expect(meta.authorHeight).toBeGreaterThan(0);
+      expect(titleTop).toBeGreaterThanOrEqual(20);
+      expect(titleBottom).toBeLessThanOrEqual(165);
+      expect(meta.authorCy - meta.authorHeight / 2).toBeGreaterThanOrEqual(165);
+      expect(meta.authorCy + meta.authorHeight / 2).toBeLessThanOrEqual(216);
+      expect(meta.blockCy).toBeCloseTo(meta.titleCy, 0);
     }
   });
 }

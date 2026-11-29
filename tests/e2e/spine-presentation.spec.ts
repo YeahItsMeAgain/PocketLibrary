@@ -411,7 +411,8 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
     if (expected === "typography") {
       await expect(ghost.locator("img.spine-generated")).toHaveCount(0);
       await expect(ghost.locator(".spine-smoke")).toHaveCount(0);
-      await expect(ghost.locator(".spine-foot")).toHaveCount(0);
+      await expect(ghost.locator(".spine-foot")).toHaveCount(1);
+      await expect(ghost.locator(".spine-foot .sa")).toBeVisible();
     } else {
       const image = ghost.locator("img.spine-generated");
       await expect(image).toBeVisible();
@@ -660,13 +661,18 @@ for (const width of [390, 320]) {
     );
     expect(empty.text!.bottom).toBeLessThanOrEqual(empty.height * 0.7 - 2);
 
-    // Cloth and Typography keep their full-face layouts.
+    // Cloth and Typography keep their full-face layouts and use the same
+    // title area and horizontal foot author as Art.
     expect(cloth.style).toBe("cloth");
     expect(cloth.image).toBeNull();
-    expect(cloth.foot).toBeNull();
+    expect(cloth.foot).not.toBeNull();
+    expect(cloth.authorInFoot).toBe(true);
+    expect(cloth.authorWriting).toBe("horizontal-tb");
     expect(typography.style).toBe("typography");
     expect(typography.image).toBeNull();
-    expect(typography.foot).toBeNull();
+    expect(typography.foot).not.toBeNull();
+    expect(typography.authorInFoot).toBe(true);
+    expect(typography.authorWriting).toBe("horizontal-tb");
 
     // The title still fills the middle run for a medium title; a short title
     // keeps its glyphs together and centres instead of stretching.
@@ -710,7 +716,7 @@ for (const width of [390, 320]) {
 }
 
 for (const width of [390, 320]) {
-  test(`Cloth and Typography centre the title and author at ${width}px`, async ({
+  test(`Cloth and Typography keep the Art title and author layout at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -814,25 +820,27 @@ for (const width of [390, 320]) {
 
     for (const meta of metrics) {
       expect(meta.style === "cloth" || meta.style === "typography").toBe(true);
-      const furnitureTop = meta.labelTop ?? Number.POSITIVE_INFINITY;
-      const expectedCenter = Number.isFinite(furnitureTop)
-        ? ((meta.text?.top ?? 0) + furnitureTop) / 2
-        : meta.height / 2;
-      const boxCenter = ((meta.text?.top ?? 0) + (meta.text?.bottom ?? 0)) / 2;
-      expect(Math.abs(boxCenter - expectedCenter)).toBeLessThanOrEqual(2);
-      const glyphTop = Math.min(
-        meta.titleGlyph?.top ?? 0,
-        meta.authorGlyph?.top ?? 0,
-      );
-      const glyphBottom = Math.max(
-        meta.titleGlyph?.bottom ?? 0,
-        meta.authorGlyph?.bottom ?? 0,
-      );
-      const glyphCenter = (glyphTop + glyphBottom) / 2;
+      const footTop = meta.height * 0.7;
+      // The title owns the top 70%; the human author sits horizontally in the
+      // bottom 30%, exactly as on Art.
       expect(
-        Math.abs(glyphCenter - expectedCenter),
-        `${meta.style} centre`,
-      ).toBeLessThanOrEqual(2.5);
+        Math.abs((meta.text?.bottom ?? 0) - (footTop - 4)),
+      ).toBeLessThanOrEqual(2);
+      expect(meta.author).not.toBeNull();
+      expect(meta.author!.top).toBeGreaterThanOrEqual(footTop - 2);
+      expect(meta.author!.bottom).toBeLessThanOrEqual(meta.height + 0.5);
+      expect(meta.authorGlyph?.top ?? 0).toBeGreaterThanOrEqual(footTop - 2);
+      expect(meta.authorGlyph?.bottom ?? 0).toBeLessThanOrEqual(
+        meta.height + 0.5,
+      );
+      if (meta.titleGlyph) {
+        expect(meta.titleGlyph.top).toBeGreaterThanOrEqual(
+          (meta.text?.top ?? 0) - 1,
+        );
+        expect(meta.titleGlyph.bottom).toBeLessThanOrEqual(
+          (meta.text?.bottom ?? 0) + 1,
+        );
+      }
       if (meta.titleScroll) {
         expect(meta.titleScroll.scroll).toBeLessThanOrEqual(
           meta.titleScroll.client + 2,
@@ -843,8 +851,9 @@ for (const width of [390, 320]) {
           meta.authorScroll.client + 2,
         );
       }
-      expect(glyphTop).toBeGreaterThanOrEqual(-0.5);
-      expect(glyphBottom).toBeLessThanOrEqual(meta.height + 0.5);
+      if (meta.labelTop !== null) {
+        expect(meta.labelTop).toBeGreaterThanOrEqual(footTop - 2);
+      }
       // Finished reserves the 28px head band on every face.
       if (meta.status === "finished") {
         expect(meta.text!.top).toBeCloseTo(28, 0);
