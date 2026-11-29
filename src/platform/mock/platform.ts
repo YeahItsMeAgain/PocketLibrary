@@ -117,8 +117,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   let nextBookId = Math.max(0, ...books.map((book) => book.id)) + 1;
   let nextShelfId = Math.max(0, ...shelves.map((shelf) => shelf.id)) + 1;
   let nextLabelId = Math.max(0, ...labels.map((label) => label.id)) + 1;
-  let downloads: Download[] = [];
-  let nextDownloadId = 1;
+  let downloads: Download[] = (config.downloads ?? []).map((download) => ({
+    ...download,
+  }));
+  let nextDownloadId =
+    Math.max(0, ...downloads.map((download) => download.id)) + 1;
   const downloadTimers = new Map<number, number>();
   const downloadFailedOnce = new Set<number>();
   const libraryDelay = () =>
@@ -2083,6 +2086,12 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     sourceStatus: async () => MOCK_SOURCE_STATUS,
     refreshSources: async () => MOCK_SOURCE_STATUS,
   };
+
+  // Seeded rows behave like real queued rows: the deterministic phase walk
+  // moves them without the UI having to start them first.
+  for (const download of downloads) {
+    if (download.state === "queued") scheduleMockDownload(download.id);
+  }
 
   return traced(base, (method, error) => {
     appendMockLog("error", "command_failed", `${method}: ${errorText(error)}`);

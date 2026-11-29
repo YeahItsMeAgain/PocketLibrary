@@ -20,6 +20,7 @@ import type {
   DeviceCoverPreview,
   DiagnosticLevel,
   DiagnosticsSummary,
+  Download,
   EnrichmentMode,
   EnrichmentOutcome,
   Label,
@@ -261,6 +262,8 @@ export interface MockConfig extends MockCoverConfig {
   searchMode?: "ok" | "offline" | "allFailed" | "formatChanged" | "empty";
   /** Start with the opt-in second catalogue enabled. */
   motwEnabled?: boolean;
+  /** Download rows already in the queue; queued rows keep their synthetic walk. */
+  downloads?: Download[];
   /** Milliseconds between mock download progress ticks. */
   downloadStepMs?: number;
   /** Hold each synthetic phase (resolving, connecting, verifying, landing) for this long. */

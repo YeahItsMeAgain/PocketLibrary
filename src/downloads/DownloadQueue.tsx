@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { Download } from "../platform";
 import { ReportAction } from "../Diagnostics";
@@ -10,60 +10,18 @@ import {
   downloadShowsProgress,
   downloadStatusText,
 } from "./format";
+import { useDownloadRate } from "./useDownloadRate";
 
-/** A smoothed bytes-per-second reading from the polled byte counter. */
-function useDownloadRate(download: Download): number | null {
-  const [rate, setRate] = useState<number | null>(null);
-  const last = useRef<{
-    id: number;
-    bytes: number;
-    at: number;
-    changedAt: number;
-  } | null>(null);
-
-  useEffect(() => {
-    if (download.state !== "running") {
-      last.current = null;
-      setRate(null);
-      return;
-    }
-    const now = performance.now();
-    const previous = last.current;
-    if (previous && previous.id === download.id) {
-      if (download.bytes > previous.bytes) {
-        const seconds = (now - previous.at) / 1000;
-        if (seconds > 0.05) {
-          const instant = (download.bytes - previous.bytes) / seconds;
-          setRate((current) =>
-            current == null ? instant : current * 0.5 + instant * 0.5,
-          );
-        }
-        last.current = {
-          id: download.id,
-          bytes: download.bytes,
-          at: now,
-          changedAt: now,
-        };
-        return;
-      }
-      // A stalled mirror has no rate to report; show bytes only.
-      if (now - previous.changedAt > 2500) setRate(null);
-      last.current = { ...previous, at: now };
-      return;
-    }
-    last.current = {
-      id: download.id,
-      bytes: download.bytes,
-      at: now,
-      changedAt: now,
-    };
-  }, [download.id, download.bytes, download.state]);
-
-  return rate;
-}
-
-export function DownloadProgress({ download }: { download: Download }) {
-  const rate = useDownloadRate(download);
+export function DownloadProgress({
+  download,
+  rate: providedRate,
+}: {
+  download: Download;
+  /** A rate already smoothed by the parent; rows read it once for the summary. */
+  rate?: number | null;
+}) {
+  const smoothed = useDownloadRate(download);
+  const rate = providedRate === undefined ? smoothed : providedRate;
   const indeterminate = downloadIsIndeterminate(download);
   const percent = downloadPercent(download);
   const label = downloadProgressLabel(download, rate);
