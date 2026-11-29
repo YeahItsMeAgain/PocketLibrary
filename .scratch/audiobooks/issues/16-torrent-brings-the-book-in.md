@@ -7,9 +7,9 @@ anyone, and the queue is honest that this download is a torrent.
 
 **Blocked by:** 01
 
-**Status:** partially done — metadata and seam landed, engine stubbed
+**Status:** partially done — metadata, catalogue, engine and scoring landed; landing, the foreground service and a device pass remain
 
-- [ ] A result with an info hash, or a pasted hash, resolves to a `.torrent` and starts a download.
+- [ ] A result with an info hash, or a pasted hash, resolves to a `.torrent` and starts a download. *(A search result does now, end to end. A pasted hash resolves through `Api::enqueue_torrent` but has no entry point in the UI yet.)*
 - [ ] Pieces stage in app-private storage; the finished files land in the library folder through the existing landing sink and are scanned and paired like any import.
 - [x] Upload is disabled and no piece is ever served: a test asserts the upload path cannot start.
 - [x] The queue shows a torrent as a torrent, with progress, cancel and retry.
@@ -37,3 +37,37 @@ seam is `core/src/download/torrent.rs`: `TorrentEngine`, `TorrentTransfer`,
 code behind that seam writes the staged audio through the same sink and calls
 the same narration landing path. Tests: `core/tests/audio_acquisition.rs`,
 including one that asserts `start_upload()` cannot succeed.
+
+### Engine, catalogue and scoring, 2026-11-29
+
+The stub is gone. `core/src/download/rqbit_engine.rs` implements `TorrentEngine`
+with one `librqbit` 9.1.0 session, created lazily on the first torrent row and
+reused: `listen: None`, `disable_upload: true`, `disable_local_service_discovery`,
+`fastresume`, explicit persistence paths, a bounded connect timeout and a peer
+limit. A plan is added with `list_only` first, the audio indices are read from the
+engine's own file list, then added for real with `only_files`, `overwrite` and the
+plan's staging folder. Cancel pauses and keeps the pieces.
+
+`disable-upload` alone does not compile — the SHA-1 backend is gated — so
+`librqbit-core` carries `sha1-ring` directly. `cargo tree` confirms no `rustls`,
+no `rustls-platform-verifier` and no OpenSSL from this graph, and
+`cargo check --release --target aarch64-linux-android -p pocketlibrary` compiles
+`aws-lc-sys`, `aws-lc-rs` and `nix` for the APK. ADR 0010 records why.
+
+AudiobookBay is now a catalogue (`core/src/acquisition/audiobookbay/`): the
+lowercased search with the `<title>` oracle, base64 card re-inflation, the detail
+page's hash and trackers, and a locally built magnet with the page's trackers
+first. Mirror scoring keeps health per **base URL**, learns TLS per base, paces
+1.2 s (6 s after a throttle, 30 s after repeated 5xx) and orders cooling hosts
+last. Open SLUM has no AudiobookBay group and no equivalent tracker exists; the
+only machine-readable list is `librarr-sources`, which is stale, so it is an
+additive hint and the compiled list stays cold-start truth
+(`.scratch/audiobooks/abb-domains.md`).
+
+Tests: 17 integration tests for the provider and 8 for the mirror scoring, plus
+the engine's offline unit tests; `check.sh` fast gate green on the integrated
+tree, `aarch64-linux-android` cross-check green.
+
+Still open: the streaming copy into the SAF tree (the sink still takes whole
+files in memory), the `dataSync` foreground service, the magnet fallback when the
+`itorrents.net` cache refuses, and a 45-minute screen-off Doze run on a device.
