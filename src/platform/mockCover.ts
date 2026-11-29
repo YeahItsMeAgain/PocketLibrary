@@ -14,6 +14,8 @@ export interface MockCoverConfig {
   resultCovers?: Record<string, "found" | "none" | "unavailable">;
   /** Delay before a mock cover answers, so the skeleton is visible. */
   resultCoverDelayMs?: number;
+  /** Extra delay for the full jacket, so the cached thumbnail is visible first. */
+  resultCoverFullDelayMs?: number;
 }
 
 const MOCK_COVER_CLOTH = ["#4a2430", "#243b33", "#3a3150", "#4d3a21"];
@@ -54,6 +56,7 @@ function coverTitleLines(title: string): string[] {
 export function mockCoverDataUrl(
   result: LibgenResult | undefined,
   md5: string,
+  dimensions: { width: number; height: number },
 ): string {
   const title = result?.title ?? "Pocket Library";
   const authors = result?.authors.join("; ") ?? "Author unknown";
@@ -69,7 +72,7 @@ export function mockCoverDataUrl(
         `<text x="162" y="${196 + index * 34}" text-anchor="middle" fill="#ecd6a6" font-family="Georgia, serif" font-size="22">${svgEscape(line)}</text>`,
     )
     .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="324" height="500" viewBox="0 0 324 500">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${dimensions.width}" height="${dimensions.height}" viewBox="0 0 324 500">
     <rect width="324" height="500" fill="${cloth}"/>
     <rect x="14" y="14" width="296" height="472" fill="none" stroke="#c9a86a" stroke-width="2"/>
     <rect x="22" y="22" width="280" height="456" fill="none" stroke="#c9a86a" stroke-width="1" opacity=".55"/>
@@ -101,7 +104,8 @@ export async function mockResultCover(
   const delay =
     mode === "loading"
       ? Math.max(config.resultCoverDelayMs ?? 0, 60_000)
-      : (config.resultCoverDelayMs ?? 0);
+      : (config.resultCoverDelayMs ?? 0) +
+        (size === "full" ? (config.resultCoverFullDelayMs ?? 0) : 0);
   if (delay > 0) {
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
@@ -130,7 +134,7 @@ export async function mockResultCover(
     size === "thumb" ? { width: 66, height: 100 } : { width: 324, height: 500 };
   return {
     state: "found",
-    dataUrl: mockCoverDataUrl(result, md5),
+    dataUrl: mockCoverDataUrl(result, md5, dims),
     source: result?.source ?? "libgen.li",
     ...dims,
   };
