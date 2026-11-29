@@ -21,12 +21,20 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::cover;
 use crate::error::{Error, Result};
-use crate::models::{BookFormat, CoverSource, DownloadState, ReadingStatus, SpineStyle};
+use crate::models::{
+    BookFormat, CoverSource, DownloadState, NarrationShape, ReadingStatus, SpineStyle,
+    StoredNarrationChapter,
+};
 
 /// Marker stored in `manifest.json` so another zip cannot be mistaken for one.
 pub const BACKUP_KIND: &str = "pocketlibrary-backup";
 /// The archive format this build writes and reads.
-pub const BACKUP_FORMAT_VERSION: i64 = 1;
+///
+/// Version 2 adds narrations. Version 1 archives still restore; a newer archive
+/// is refused rather than guessed at.
+pub const BACKUP_FORMAT_VERSION: i64 = 2;
+/// The oldest archive layout this build still understands.
+const BACKUP_MIN_FORMAT_VERSION: i64 = 1;
 /// File extension the UI should suggest in the system picker.
 pub const BACKUP_EXTENSION: &str = "pocketlibrary";
 
@@ -88,6 +96,10 @@ struct BackupManifest {
     annotations: Vec<ManifestAnnotation>,
     settings: Vec<ManifestSetting>,
     downloads: Vec<ManifestDownload>,
+    /// Version 1 archives have no narration table; the default keeps them
+    /// readable.
+    #[serde(default)]
+    narrations: Vec<ManifestNarration>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,6 +179,44 @@ struct ManifestReadingState {
     locator: Option<String>,
     last_opened_at: Option<i64>,
     finished_at: Option<i64>,
+}
+
+/// One narration, referenced by its Book's content hash.
+///
+/// The recording's own identity is `content_hash`; a folder set hashes its
+/// ordered members. Chapter paths are library-relative, like the narration
+/// path, so a restore on the same library folder can play before the next scan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestNarration {
+    /// The Book's content hash, never an internal id.
+    book: String,
+    content_hash: String,
+    #[serde(default)]
+    quick_key: Option<String>,
+    /// The file, or the folder for an MP3 set.
+    #[serde(default)]
+    path: String,
+    shape: NarrationShape,
+    duration_ms: Option<i64>,
+    #[serde(default = "default_narration_source")]
+    source: String,
+    #[serde(default = "default_true")]
+    auto_pair: bool,
+    #[serde(default)]
+    missing: bool,
+    #[serde(default)]
+    added_at: i64,
+    #[serde(default)]
+    chapters: Vec<StoredNarrationChapter>,
+}
+
+fn default_narration_source() -> String {
+    "scan".to_owned()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -538,6 +588,42 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         }
     }
 
+    let mut narrations = Vec::new();
+    {
+        let mut statement = conn.prepare(
+            "SELECT b.content_hash, n.content_hash, n.quick_key, n.path, n.shape,
+                    n.duration_ms, n.source, n.auto_pair, n.missing, n.added_at, n.chapters
+             FROM narrations n JOIN books b ON b.id = n.book_id
+             ORDER BY b.id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let shape: String = row.get(4)?;
+            let chapters_json: String = row.get(10)?;
+            Ok(ManifestNarration {
+                book: row.get(0)?,
+                content_hash: row.get(1)?,
+                quick_key: row.get(2)?,
+                path: row.get(3)?,
+                shape: NarrationShape::from_code(&shape).ok_or_else(|| {
+                    rusqlite::Error::InvalidColumnType(
+                        4,
+                        "shape".to_owned(),
+                        rusqlite::types::Type::Text,
+                    )
+                })?,
+                duration_ms: row.get(5)?,
+                source: row.get(6)?,
+                auto_pair: row.get::<_, i64>(7)? != 0,
+                missing: row.get::<_, i64>(8)? != 0,
+                added_at: row.get(9)?,
+                chapters: serde_json::from_str(&chapters_json).unwrap_or_default(),
+            })
+        })?;
+        for row in rows {
+            narrations.push(row?);
+        }
+    }
+
     Ok(BackupManifest {
         kind: BACKUP_KIND.to_owned(),
         schema_version: BACKUP_FORMAT_VERSION,
@@ -550,6 +636,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         annotations,
         settings,
         downloads,
+        narrations,
     })
 }
 
@@ -578,7 +665,7 @@ fn read_archive(bytes: &[u8]) -> Result<(BackupManifest, HashMap<String, Vec<u8>
     if header.kind != BACKUP_KIND {
         return Err(Error::ArchiveWrongSchema);
     }
-    if header.schema_version != BACKUP_FORMAT_VERSION {
+    if !(BACKUP_MIN_FORMAT_VERSION..=BACKUP_FORMAT_VERSION).contains(&header.schema_version) {
         return Err(Error::ArchiveUnsupportedVersion {
             found: header.schema_version,
             supported: BACKUP_FORMAT_VERSION,
@@ -685,7 +772,42 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
         }
     }
 
+    let mut narrated = HashSet::new();
+    for narration in &manifest.narrations {
+        if !hashes.contains(&narration.book) {
+            return Err(corrupt("a narration points at a missing book"));
+        }
+        if narration.content_hash.trim().is_empty() {
+            return Err(corrupt("a narration has no content hash"));
+        }
+        if !narrated.insert(narration.book.clone()) {
+            return Err(corrupt("a book has two narrations"));
+        }
+        if narration.duration_ms.is_some_and(|duration| duration < 0) {
+            return Err(corrupt("a narration has a negative duration"));
+        }
+        if narration.source != "scan" && narration.source != "acquisition" {
+            return Err(corrupt("a narration has an unknown source"));
+        }
+        if !is_library_relative(&narration.path) {
+            return Err(corrupt("a narration path escapes the library folder"));
+        }
+        for chapter in &narration.chapters {
+            if chapter.start_ms < 0 || chapter.duration_ms < 0 {
+                return Err(corrupt("a narration chapter has a negative timing"));
+            }
+            if !is_library_relative(&chapter.path) {
+                return Err(corrupt("a chapter path escapes the library folder"));
+            }
+        }
+    }
+
     Ok(())
+}
+
+/// Archive paths are library-relative: never absolute and never climbing out.
+fn is_library_relative(path: &str) -> bool {
+    !path.starts_with('/') && !path.split(['/', '\\']).any(|segment| segment == "..")
 }
 
 fn merge(
@@ -793,6 +915,17 @@ fn merge(
         book_ids.insert(book.content_hash.clone(), id);
     }
 
+    // A local narration always wins a merge; the archive fills a Book that has
+    // none, so merging never replaces what the reader already has.
+    for narration in &manifest.narrations {
+        let Some(book_id) = book_ids.get(&narration.book) else {
+            continue;
+        };
+        if !book_has_narration(tx, *book_id)? {
+            insert_narration(tx, *book_id, narration)?;
+        }
+    }
+
     for link in &manifest.book_labels {
         let (Some(book_id), Some(label_id)) = (
             book_ids.get(&link.book),
@@ -894,6 +1027,7 @@ fn replace(
     tx.execute("DELETE FROM reading_state", [])?;
     tx.execute("DELETE FROM book_labels", [])?;
     tx.execute("DELETE FROM downloads", [])?;
+    tx.execute("DELETE FROM narrations", [])?;
     tx.execute("DELETE FROM books", [])?;
     tx.execute("DELETE FROM labels", [])?;
     tx.execute("DELETE FROM shelves", [])?;
@@ -948,6 +1082,13 @@ fn replace(
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
+    }
+
+    for narration in &manifest.narrations {
+        let Some(book_id) = book_ids.get(&narration.book) else {
+            continue;
+        };
+        insert_narration(tx, *book_id, narration)?;
     }
 
     for link in &manifest.book_labels {
@@ -1122,6 +1263,44 @@ fn place_book(
         used: HashSet::from([0]),
     });
     Ok((id, 0))
+}
+
+fn book_has_narration(conn: &Connection, book_id: i64) -> Result<bool> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM narrations WHERE book_id = ?1",
+        [book_id],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarration) -> Result<()> {
+    let chapters = serde_json::to_string(&narration.chapters).map_err(json_error)?;
+    let added_at = if narration.added_at > 0 {
+        narration.added_at
+    } else {
+        unix_timestamp()
+    };
+    conn.execute(
+        "INSERT INTO narrations (
+             book_id, path, content_hash, shape, duration_ms, source, missing,
+             added_at, auto_pair, quick_key, chapters
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            book_id,
+            narration.path,
+            narration.content_hash,
+            narration.shape.as_str(),
+            narration.duration_ms,
+            narration.source,
+            i64::from(narration.missing as u8),
+            added_at,
+            i64::from(narration.auto_pair as u8),
+            narration.quick_key,
+            chapters,
+        ],
+    )?;
+    Ok(())
 }
 
 fn insert_book(

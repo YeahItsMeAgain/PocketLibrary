@@ -716,3 +716,136 @@ fn an_mp3_set_beside_its_epub_pairs_like_a_single_recording() {
     assert_eq!(narration.shape, NarrationShape::Mp3Set);
     assert_eq!(narration.chapters.len(), 2);
 }
+
+#[test]
+fn a_missing_narration_leaves_the_book_and_clears_when_it_returns() {
+    let (_dir, api) = database();
+    let complete = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file("The Hound/The Hound.m4b");
+
+    api.scan(&complete).expect("scan a paired book");
+    let paired = api.list_books().expect("list books");
+    assert_eq!(paired.len(), 1);
+    let book_id = paired[0].id;
+    assert_eq!(paired[0].format, BookFormat::Epub);
+    assert!(
+        !api.narration(book_id)
+            .expect("narration")
+            .expect("a narration")
+            .missing
+    );
+
+    // The recording leaves; the reading file stays. The Book stays on the
+    // shelf, keeps its reading status and says the narration is missing.
+    let text_only = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub");
+    let report = api.scan(&text_only).expect("scan without the recording");
+    assert_eq!(report.added, 0);
+    assert_eq!(
+        report.removed, 0,
+        "a missing narration is not a removed Book"
+    );
+    let books = api.list_books().expect("books after the recording left");
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].id, book_id);
+    assert_ne!(
+        books[0].reading_status,
+        ReadingStatus::Finished,
+        "the reading file is still here"
+    );
+    let missing = api
+        .narration(book_id)
+        .expect("narration")
+        .expect("the narration row stays");
+    assert!(missing.missing, "Listen is disabled while it is missing");
+
+    // Both files gone: now the Book itself is finished, per the glossary.
+    let report = api.scan(&FakeDir::new()).expect("scan an empty folder");
+    assert_eq!(report.removed, 1);
+    assert_eq!(
+        api.list_books().expect("books after both left")[0].reading_status,
+        ReadingStatus::Finished
+    );
+
+    // Turning the files back on is enough; no repair action is needed.
+    let report = api.scan(&complete).expect("scan the files back");
+    assert_eq!(report.added, 0, "the returning recording is not a new Book");
+    assert_eq!(report.relinked, 0, "the Book never lost its path");
+    assert_eq!(api.list_books().expect("books after return").len(), 1);
+    assert!(
+        !api.narration(book_id)
+            .expect("narration")
+            .expect("the pair survived")
+            .missing,
+        "returning the files clears missing by itself"
+    );
+}
+
+#[test]
+fn deleting_a_paired_book_lists_every_file_and_leaves_no_orphan_rows() {
+    let (_dir, path, api) = database_at();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3));
+    api.scan(&source).expect("scan a paired set");
+
+    let book = api.list_books().expect("books")[0].clone();
+    assert_eq!(book.format, BookFormat::Epub);
+    let label = api.create_label("Gothic", "#6e2630").expect("label");
+    api.attach_label(book.id, label.id).expect("attach label");
+    api.set_reading_state(book.id, ReadingStatus::Reading, 0.4, Some("locator"))
+        .expect("position");
+    api.add_bookmark(book.id, r#"{"cfi":"epubcfi(/6/2!)"}"#)
+        .expect("bookmark");
+
+    assert_eq!(
+        api.book_files(book.id).expect("every file of the Book"),
+        vec![
+            "The Hound/The Hound.epub".to_owned(),
+            "The Hound/01.mp3".to_owned(),
+            "The Hound/02.mp3".to_owned(),
+        ],
+        "Delete sees the reading file and every chapter of the set"
+    );
+
+    api.delete_book(book.id).expect("delete the Book");
+    assert!(api.list_books().expect("books after delete").is_empty());
+    assert!(
+        api.narration(book.id).expect("narration lookup").is_none(),
+        "the narration row went with its Book"
+    );
+
+    let conn = rusqlite::Connection::open(path).expect("open test database");
+    for table in ["narrations", "reading_state", "book_labels", "annotations"] {
+        let count: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .expect("count child rows");
+        assert_eq!(count, 0, "{table} must not keep an orphan row");
+    }
+    assert_eq!(
+        api.list_labels().expect("labels").len(),
+        1,
+        "the label itself stays"
+    );
+}
+
+#[test]
+fn deleting_a_single_file_narration_lists_its_one_file() {
+    let (_dir, api) = database();
+    api.scan(&FakeDir::new().file("The Hound.m4b"))
+        .expect("scan an audiobook");
+    let book = api.list_books().expect("books")[0].clone();
+
+    assert_eq!(
+        api.book_files(book.id).expect("files"),
+        vec!["The Hound.m4b".to_owned()],
+        "the Book path and the narration path are the same file, listed once"
+    );
+}

@@ -11,7 +11,7 @@ use super::{LABEL_PALETTE, SHELF_CAPACITY, Service, shelf_capacity, unix_timesta
 use crate::error::{Error, Result};
 use crate::models::{
     Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationShape,
-    ReadingStatus, Shelf, SpineStyle, chapters_from_json,
+    ReadingStatus, Shelf, SpineStyle, StoredNarrationChapter, chapters_from_json,
 };
 use crate::source::{FileSource, collect_books};
 use crate::{cover, metadata};
@@ -341,8 +341,59 @@ impl Service {
         Ok(())
     }
 
+    /// Every library-relative file that belongs to a Book: its reading file
+    /// and every file of its narration set, in listening order.
+    ///
+    /// The shell deletes these paths after the usual Delete confirmation, then
+    /// calls [`Self::delete_book`]. A restored Book has no reading path until
+    /// its first rescan, so empty entries are omitted rather than returned.
+    pub fn book_files(&self, book_id: i64) -> Result<Vec<String>> {
+        let conn = self.connection()?;
+        let path: String = conn
+            .query_row("SELECT path FROM books WHERE id = ?1", [book_id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or(Error::BookNotFound { id: book_id })?;
+
+        let narration: Option<(String, String, String)> = conn
+            .query_row(
+                "SELECT shape, path, chapters FROM narrations WHERE book_id = ?1",
+                [book_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+
+        let mut files: Vec<String> = Vec::new();
+        let mut push = |file: &str| {
+            if !file.is_empty() && !files.iter().any(|known| known == file) {
+                files.push(file.to_owned());
+            }
+        };
+        push(&path);
+        if let Some((shape, narration_path, chapters_json)) = narration {
+            if shape == NarrationShape::Mp3Set.as_str() {
+                let chapters: Vec<StoredNarrationChapter> =
+                    serde_json::from_str(&chapters_json).unwrap_or_default();
+                if chapters.is_empty() {
+                    push(&narration_path);
+                } else {
+                    for chapter in &chapters {
+                        push(&chapter.path);
+                    }
+                }
+            } else {
+                push(&narration_path);
+            }
+        }
+        Ok(files)
+    }
+
     /// Forget a book and compact its shelf. The shell deletes the file and
     /// cover first; this only owns the catalogue side of the operation.
+    ///
+    /// Deleting a Book also removes its narration row and every other child
+    /// record (`ON DELETE CASCADE`), so no orphan is left behind.
     pub fn delete_book(&self, book_id: i64) -> Result<()> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;

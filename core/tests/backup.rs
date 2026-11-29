@@ -5,10 +5,10 @@ mod common;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use common::{FakeDir, database, database_at};
+use common::{FakeDir, database, database_at, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BookFormat, DownloadRequest, ImportMode,
-    ReadingStatus, SpineStyle,
+    NarrationShape, ReadingStatus, SpineStyle,
 };
 use serde_json::Value;
 use zip::write::SimpleFileOptions;
@@ -550,5 +550,204 @@ fn an_archive_without_covers_restores_the_catalogue_cleanly() {
     assert!(
         restored_alpha.cover_path.is_none(),
         "a missing optional cover restores as no cached cover"
+    );
+}
+
+#[test]
+fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
+    let (_dir_a, api_a) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3));
+    api_a.scan(&source).expect("scan a paired set");
+    let original = book(&api_a, "The Hound");
+    assert_eq!(original.format, BookFormat::Epub);
+    api_a
+        .set_reading_state(
+            original.id,
+            ReadingStatus::Reading,
+            0.35,
+            Some("audio:123456"),
+        )
+        .expect("listening position");
+
+    let bytes = api_a.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    assert_eq!(manifest["schemaVersion"], BACKUP_FORMAT_VERSION);
+    let narrations = manifest["narrations"].as_array().expect("narrations");
+    assert_eq!(narrations.len(), 1, "the paired recording travels with it");
+    let archived = &narrations[0];
+    assert_eq!(archived["book"], original.content_hash.as_str());
+    assert_eq!(archived["shape"], "mp3-set");
+    assert_eq!(archived["durationMs"], mp3_duration_ms(5));
+    assert_eq!(archived["missing"], false);
+    let chapters = archived["chapters"].as_array().expect("chapters");
+    assert_eq!(
+        chapters
+            .iter()
+            .map(|chapter| chapter["title"].as_str().expect("title"))
+            .collect::<Vec<_>>(),
+        vec!["01", "02"]
+    );
+    assert_eq!(
+        chapters
+            .iter()
+            .map(|chapter| chapter["path"].as_str().expect("chapter path"))
+            .collect::<Vec<_>>(),
+        vec!["The Hound/01.mp3", "The Hound/02.mp3"],
+        "chapter paths stay library-relative"
+    );
+    assert_eq!(
+        manifest["readingStates"]
+            .as_array()
+            .expect("positions")
+            .len(),
+        1
+    );
+
+    let (_dir_b, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("fresh-install restore");
+    let pair = book(&restored, "The Hound");
+    assert_eq!(pair.content_hash, original.content_hash);
+    let narration = restored
+        .narration(pair.id)
+        .expect("narration")
+        .expect("the archive carried it");
+    assert_eq!(narration.shape, NarrationShape::Mp3Set);
+    assert_eq!(narration.duration_ms, Some(mp3_duration_ms(5)));
+    assert!(!narration.missing);
+    assert_eq!(
+        narration
+            .chapters
+            .iter()
+            .map(|chapter| (chapter.title.as_str(), chapter.start_ms))
+            .collect::<Vec<_>>(),
+        vec![("01", 0), ("02", mp3_duration_ms(2))]
+    );
+    assert_eq!(
+        restored.narration_path(pair.id).expect("narration path"),
+        Some("The Hound".to_owned())
+    );
+    let position = restored.reading_state(pair.id).expect("position");
+    assert_eq!(position.status, ReadingStatus::Reading);
+    assert_eq!(position.progress, 0.35);
+    assert_eq!(position.locator.as_deref(), Some("audio:123456"));
+
+    // The same rule re-pairs after a restore: the scan recognises both
+    // identities and leaves the one Book alone.
+    let report = restored.scan(&source).expect("scan after restore");
+    assert_eq!(report.total, 1);
+    assert_eq!(report.added, 0, "the recording is not a second Book");
+    assert_eq!(report.relinked, 1, "the pathless Book found its file");
+    let after = book(&restored, "The Hound");
+    assert_eq!(after.id, pair.id);
+    assert!(
+        !restored
+            .narration(after.id)
+            .expect("narration")
+            .expect("still paired")
+            .missing
+    );
+}
+
+#[test]
+fn merge_fills_a_narration_and_position_on_a_matched_book() {
+    let (_dir_a, api_a) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file("The Hound/The Hound.m4b");
+    api_a.scan(&source).expect("scan the full pair");
+    let archived_book = book(&api_a, "The Hound");
+    api_a
+        .set_reading_state(
+            archived_book.id,
+            ReadingStatus::Reading,
+            0.5,
+            Some("archive"),
+        )
+        .expect("archived position");
+    let bytes = api_a.export_backup().expect("export");
+
+    let (_dir_b, api_b) = database();
+    let text_only = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub");
+    api_b.scan(&text_only).expect("scan only the reading file");
+    let local = book(&api_b, "The Hound");
+    assert!(api_b.narration(local.id).expect("narration").is_none());
+
+    let report = api_b
+        .import_backup(&bytes, ImportMode::Merge)
+        .expect("merge the narration in");
+    assert_eq!(report.matched, 1);
+    assert_eq!(report.new, 0);
+    assert_eq!(report.replaced, 0);
+    let narration = api_b
+        .narration(local.id)
+        .expect("narration")
+        .expect("merge filled the missing half");
+    assert_eq!(narration.shape, NarrationShape::M4b);
+    let position = api_b.reading_state(local.id).expect("position");
+    assert_eq!(position.progress, 0.5);
+    assert_eq!(position.locator.as_deref(), Some("archive"));
+    assert_eq!(api_b.list_books().expect("books").len(), 1);
+}
+
+#[test]
+fn an_older_archive_without_narrations_still_restores() {
+    let (_dir, api) = database();
+    api.scan(
+        &FakeDir::new()
+            .dir("The Hound")
+            .file("The Hound/The Hound.epub")
+            .file("The Hound/The Hound.m4b"),
+    )
+    .expect("scan a pair");
+    let bytes = api.export_backup().expect("export");
+    let older = rewrite_manifest(&bytes, |manifest| {
+        manifest["schemaVersion"] = Value::from(1);
+        manifest
+            .as_object_mut()
+            .expect("manifest object")
+            .remove("narrations");
+    });
+
+    let (_restored_dir, restored) = database();
+    let report = restored
+        .import_backup(&older, ImportMode::Replace)
+        .expect("a version 1 archive still restores");
+    assert_eq!(report.new, 1);
+    let restored_book = book(&restored, "The Hound");
+    assert_eq!(restored_book.format, BookFormat::Epub);
+    assert!(
+        restored
+            .narration(restored_book.id)
+            .expect("narration")
+            .is_none(),
+        "an older archive simply has no narration to restore"
+    );
+}
+
+#[test]
+fn a_newer_archive_is_refused_with_the_existing_message() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let bytes = api.export_backup().expect("export");
+
+    let newer = rewrite_manifest(&bytes, |manifest| {
+        manifest["schemaVersion"] = Value::from(BACKUP_FORMAT_VERSION + 1);
+    });
+    let error = api
+        .import_backup(&newer, ImportMode::Merge)
+        .expect_err("a newer archive is refused");
+    assert_eq!(error.code, "archive_unsupported_version");
+    assert_eq!(
+        error.message,
+        "This backup was made by a different version of PocketLibrary."
     );
 }
