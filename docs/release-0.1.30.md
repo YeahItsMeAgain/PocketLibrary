@@ -12,6 +12,8 @@ same list, and there is no longer a switch to find or remember.
   explains the second catalogue and shows the discovered Libgen domains.
 - If Memory of the World is down, Libgen results still appear with a short
   note. ISBN and MD5 searches still go to Libgen only.
+- The library shelf stays upright when you turn the phone to landscape.
+- The shelf stays upright when you turn the phone to landscape.
 
 ## Before you update
 
@@ -38,6 +40,6 @@ catalogue because it has no ISBN or MD5 route.
 ## Numbers
 
 - Version 0.1.30 (versionCode 1030), Android 8.0+, arm64-v8a
-- APK: `PocketLibrary-0.1.30.apk` · 68,325,485 bytes
-- SHA-256 `cabaedb2039e3da40abcee86e4c071e21966d8098f49f35aeebbcd9bd385545e`
+- APK: `PocketLibrary-0.1.30.apk` · 68,325,501 bytes
+- SHA-256 `15423d5c9641888f6ae7db1231354abeba40f22e269d912f2d5ac4ba6e3eafcc`
 - Spine pipeline 7 and schema 8 unchanged; no spine rebuild
