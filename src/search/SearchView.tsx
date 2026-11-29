@@ -17,11 +17,14 @@ import {
   EMPTY_SEARCH_FORM,
   SEARCH_FORMATS,
   SEARCH_LANGUAGES,
+  SEARCH_MEDIA,
   type SearchForm,
+  downloadFormatFor,
+  formatDuration,
   hasSearchTerm,
+  isAudioResult,
   searchErrorCopy,
   searchQueryFrom,
-  supportedBookFormat,
 } from "./query";
 import { ResultDetail } from "./ResultDetail";
 import { ResultThumbnail } from "./ResultCover";
@@ -35,6 +38,12 @@ function SearchResultRow({
   onOpen: () => void;
 }) {
   const author = result.authors.join("; ") || "Author unknown";
+  const audio = isAudioResult(result);
+  const duration = audio ? formatDuration(result.durationSeconds) : "";
+  const parts =
+    audio && (result.parts?.length ?? 0) > 1
+      ? `${result.parts?.length} parts`
+      : "";
   const { ref, inView } = useInView<HTMLSpanElement>();
   return (
     <li>
@@ -50,7 +59,9 @@ function SearchResultRow({
           <span className="search-result-meta">
             <span>{author}</span>
             <span>{result.year ?? "Year unknown"}</span>
-            <span>{result.extension.toUpperCase()}</span>
+            <span>{audio ? "AUDIO" : result.extension.toUpperCase()}</span>
+            {duration ? <span>{duration}</span> : null}
+            {parts ? <span>{parts}</span> : null}
             <span>{result.sizeText || "Size unknown"}</span>
             <span className="search-result-source">{result.source}</span>
           </span>
@@ -80,8 +91,10 @@ export function SearchView({
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const update = (field: keyof SearchForm, value: string) =>
-    setForm((current) => ({ ...current, [field]: value }));
+  const update = <K extends keyof SearchForm>(
+    field: K,
+    value: SearchForm[K],
+  ) => setForm((current) => ({ ...current, [field]: value }));
 
   const downloadFor = (result: LibgenResult) =>
     downloads.find(
@@ -89,7 +102,7 @@ export function SearchView({
     ) ?? null;
 
   const enqueue = async (result: LibgenResult) => {
-    const format = supportedBookFormat(result.extension);
+    const format = downloadFormatFor(result);
     if (!format) {
       setError({
         code: "unsupported_format",
@@ -97,9 +110,14 @@ export function SearchView({
       });
       return;
     }
-    const mirrors = result.mirrors
-      .filter((link) => link.url.includes("ads.php"))
-      .map((link) => link.url);
+    // Audio rows use their keys and links directly: `ia:<identifier>` resolves
+    // through the metadata URL, and an ipaudio row's mirrors are its parts in
+    // listening order. Book rows keep the ads.php preference.
+    const mirrorUrls = isAudioResult(result)
+      ? result.mirrors.map((link) => link.url)
+      : result.mirrors
+          .filter((link) => link.url.includes("ads.php"))
+          .map((link) => link.url);
     const request: DownloadRequest = {
       md5: result.md5,
       title: result.title,
@@ -107,7 +125,10 @@ export function SearchView({
       year: result.year,
       format,
       source: result.source,
-      mirrorUrls: mirrors.length > 0 ? mirrors : result.mirrors.map((link) => link.url),
+      mirrorUrls:
+        mirrorUrls.length > 0
+          ? mirrorUrls
+          : result.mirrors.map((link) => link.url),
     };
     try {
       await platform.enqueueDownload(request);
@@ -208,11 +229,24 @@ export function SearchView({
     pageData?.sources.some(
       (source) => source.id === "motw" && source.state === "ok",
     ) ?? false;
+  const audioOnly =
+    pageData !== null && pageData.sources.length > 0
+      ? pageData.sources.every(
+          (source) => source.id === "archive" || source.id === "ipaudio",
+        )
+      : submitted?.media === "audio";
   const showPager =
     pageData !== null && (pageData.page > 1 || hasNextPage);
   const clearFilters = () => {
     if (busy) return;
-    const next = { ...form, format: "", language: "", yearFrom: "", yearTo: "" };
+    const next = {
+      ...form,
+      media: "books" as const,
+      format: "",
+      language: "",
+      yearFrom: "",
+      yearTo: "",
+    };
     setForm(next);
     if (hasSearchTerm(next)) void runSearch(searchQueryFrom(next, 1));
   };
@@ -256,14 +290,15 @@ export function SearchView({
           <span aria-hidden="true">←</span> Back to shelf
         </button>
         <p className="kicker">The Acquisition Desk</p>
-        <h2>Search Libgen</h2>
+        <h2>Search books and audiobooks</h2>
         <div className="rule" aria-hidden="true">
           <span>❧</span>
         </div>
         <p className="search-intro">
-          Ask the five LG+ mirrors at once. Searches cover titles and authors
-          and return books only; comics, magazines and standards are excluded.
-          Formats, language and years are filtered here, because Libgen ignores
+          Ask the five LG+ mirrors, the Internet Archive and the
+          Goldenaudiobooks / HDAudiobooks network at once. Choose Books for
+          reading files, Audiobooks for narrated editions, or both. Formats,
+          language and years are filtered here, because the catalogues ignore
           those fields.
         </p>
 
@@ -338,6 +373,22 @@ export function SearchView({
                 {SEARCH_LANGUAGES.map((language) => (
                   <option key={language} value={language}>
                     {language}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="search-field">
+              <span>Media</span>
+              <select
+                data-testid="search-media"
+                value={form.media}
+                onChange={(event) =>
+                  update("media", event.target.value as SearchForm["media"])
+                }
+              >
+                {SEARCH_MEDIA.map((media) => (
+                  <option key={media.value} value={media.value}>
+                    {media.label}
                   </option>
                 ))}
               </select>
@@ -421,7 +472,9 @@ export function SearchView({
                   ? "No EPUB or PDF on this page"
                   : total === 0
                     ? "No files found"
-                    : "0 matches on this page"}
+                    : audioOnly
+                      ? "No audiobooks on this page"
+                      : "0 matches on this page"}
               </h3>
               <p>
                 {total === 0 && unsupportedRows === 0
@@ -442,7 +495,7 @@ export function SearchView({
                   onClick={clearFilters}
                   disabled={busy}
                 >
-                  Clear format, language and year filters
+                  Clear media, format, language and year filters
                 </button>
               ) : null}
             </div>
@@ -457,9 +510,11 @@ export function SearchView({
               <p data-testid="search-counts">
                 <strong>{total}</strong>{" "}
                 {pageData.totalIsExact ? "files" : "or more files"}{" "}
-                {mergedCatalogues
-                  ? "across Libgen and Memory of the World"
-                  : "at Libgen"}{" "}
+                {audioOnly
+                  ? "at Internet Archive and the audiobook network"
+                  : mergedCatalogues
+                    ? "across Libgen and Memory of the World"
+                    : "at Libgen"}{" "}
                 · {pageData.results.length} shown on this page
                 {hiddenByFilters > 0
                   ? ` · ${hiddenByFilters} hidden by your filters`
@@ -496,7 +551,7 @@ export function SearchView({
         {!error && !pageData ? (
           <p className="search-idle">
             The desk is ready. Search by title or author, or open the advanced
-            fields for year, language, format, publisher, ISBN and MD5.
+            fields for media, year, language, format, publisher, ISBN and MD5.
           </p>
         ) : null}
       </section>

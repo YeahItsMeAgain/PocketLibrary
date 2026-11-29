@@ -4,7 +4,7 @@ import { useLayerExit } from "../navigation";
 import { useSpineActivity } from "../library/spineActivity";
 import { DownloadProgress } from "../downloads/DownloadQueue";
 import { downloadStatusText } from "../downloads/format";
-import { supportedBookFormat } from "./query";
+import { downloadFormatFor, formatDuration, isAudioResult } from "./query";
 import { ResultCoverPreview } from "./ResultCover";
 
 export function ResultDetail({
@@ -24,7 +24,10 @@ export function ResultDetail({
 }) {
   const active =
     download?.state === "queued" || download?.state === "running";
-  const supported = supportedBookFormat(result.extension) !== null;
+  const supported = downloadFormatFor(result) !== null;
+  const audio = isAudioResult(result);
+  const duration = audio ? formatDuration(result.durationSeconds) : "";
+  const parts = audio ? (result.parts?.length ?? 0) : 0;
   const { jobs } = useSpineActivity();
   const spineJob =
     download?.bookId === null || download?.bookId === undefined
@@ -150,8 +153,32 @@ export function ResultDetail({
           </div>
           <div>
             <dt>Format</dt>
-            <dd>{result.extension.toUpperCase()}</dd>
+            <dd>{audio ? "Audiobook" : result.extension.toUpperCase()}</dd>
           </div>
+          {duration ? (
+            <div>
+              <dt>Duration</dt>
+              <dd>{duration}</dd>
+            </div>
+          ) : null}
+          {parts > 1 ? (
+            <div>
+              <dt>Parts</dt>
+              <dd>{parts}</dd>
+            </div>
+          ) : null}
+          {audio && result.bitrateKbps ? (
+            <div>
+              <dt>Bitrate</dt>
+              <dd>{result.bitrateKbps} kbps</dd>
+            </div>
+          ) : null}
+          {audio && result.narrator ? (
+            <div>
+              <dt>Narrator</dt>
+              <dd>{result.narrator}</dd>
+            </div>
+          ) : null}
           <div>
             <dt>Size</dt>
             <dd>{result.sizeText || "Unknown"}</dd>

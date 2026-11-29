@@ -6,6 +6,7 @@
  */
 import { SPINE_HEIGHT, SPINE_WIDTH } from "../../spineSpec";
 import type { MockAlignConfig } from "./align";
+import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import type { SavedDiagnostics, SharedDiagnostics } from "../shared";
 import type { MockCoverConfig } from "../mockCover";
 import type {
@@ -782,8 +783,27 @@ export function mockSearch(
     };
   }
 
+  const media =
+    query.media ??
+    (query.format === "audio"
+      ? "audio"
+      : query.format === "both" || query.format === "all"
+        ? "both"
+        : "books");
+  const wantsAudio = media === "audio" || media === "both";
+  const wantsBooks = media === "books" || media === "both";
+
   const matchesFilters = (result: LibgenResult) => {
-    if (query.format && result.extension !== query.format.toLowerCase()) {
+    const audioResult = (result.media ?? "book") !== "book";
+    if (audioResult && !wantsAudio) return false;
+    if (!audioResult && !wantsBooks) return false;
+    if (
+      query.format &&
+      query.format !== "audio" &&
+      query.format !== "both" &&
+      !audioResult &&
+      result.extension !== query.format.toLowerCase()
+    ) {
       return false;
     }
     if (query.language) {
@@ -798,19 +818,62 @@ export function mockSearch(
     return true;
   };
 
-  const all = config.searchResults ?? MOCK_SEARCH_RESULTS;
-  const total = mode === "empty" ? 0 : (config.searchTotal ?? all.length);
+  const catalogue = config.searchResults
+    ? config.searchResults
+    : wantsAudio && !wantsBooks
+      ? MOCK_AUDIO_RESULTS
+      : wantsAudio && wantsBooks
+        ? [...MOCK_SEARCH_RESULTS, ...MOCK_AUDIO_RESULTS]
+        : MOCK_SEARCH_RESULTS;
+  const total = mode === "empty" ? 0 : (config.searchTotal ?? catalogue.length);
   const filtersApplied =
-    Boolean(query.language || query.format || query.yearFrom || query.yearTo);
+    Boolean(query.language || query.format || query.yearFrom || query.yearTo) ||
+    media !== "books";
   const matches =
-    mode === "empty" ? [] : all.filter(matchesFilters);
+    mode === "empty" ? [] : catalogue.filter(matchesFilters);
   const page = Math.max(1, query.page);
   const perPage = 25;
   const start = (page - 1) * perPage;
   const results = matches.slice(start, start + perPage);
   const motwResults =
-    motwEnabled && mode !== "empty"
+    motwEnabled && wantsBooks && mode !== "empty"
       ? MOCK_MOTW_RESULTS.filter(matchesFilters)
+      : [];
+  const audioOnly = wantsAudio && !wantsBooks;
+  const sources = audioOnly
+    ? [
+        {
+          id: "archive",
+          label: "Internet Archive",
+          state: "ok" as const,
+          count: results.length,
+          error: null,
+        },
+        {
+          id: "ipaudio",
+          label: "Goldenaudiobooks / HDAudiobooks",
+          state: "ok" as const,
+          count: 0,
+          error: null,
+        },
+      ]
+    : motwEnabled
+      ? [
+          {
+            id: "libgen",
+            label: "Libgen",
+            state: "ok" as const,
+            count: results.length,
+            error: null,
+          },
+          {
+            id: "motw",
+            label: "Memory of the World",
+            state: "ok" as const,
+            count: motwResults.length,
+            error: null,
+          },
+        ]
       : [];
   return {
     results: [...results, ...motwResults],
@@ -829,11 +892,13 @@ export function mockSearch(
         Math.min(perPage, Math.max(0, total - start)),
       motwResults.length,
     ),
-    unsupportedRows: config.searchUnsupportedRows ?? 0,
+    unsupportedRows: audioOnly ? 0 : (config.searchUnsupportedRows ?? 0),
     filtersApplied,
-    sourceMirror: motwEnabled
-      ? "libgen.li and library.memoryoftheworld.org"
-      : "libgen.li",
+    sourceMirror: audioOnly
+      ? "archive.org and goldenaudiobooks.com"
+      : motwEnabled
+        ? "libgen.li and library.memoryoftheworld.org"
+        : "libgen.li",
     health: [
       {
         host: "libgen.li",
@@ -842,24 +907,7 @@ export function mockSearch(
         lastSuccess: true,
       },
     ],
-    sources: motwEnabled
-      ? [
-          {
-            id: "libgen",
-            label: "Libgen",
-            state: "ok",
-            count: results.length,
-            error: null,
-          },
-          {
-            id: "motw",
-            label: "Memory of the World",
-            state: "ok",
-            count: motwResults.length,
-            error: null,
-          },
-        ]
-      : [],
+    sources,
   };
 }
 

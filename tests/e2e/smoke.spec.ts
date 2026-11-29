@@ -40,7 +40,7 @@ test("the brass drawer navigates between Library, Search and Settings", async ({
 
   await drawer.getByRole("button", { name: "Search" }).click();
   await expect(drawer).toBeHidden();
-  await expect(page.getByTestId("search-view")).toContainText("Search Libgen");
+  await expect(page.getByTestId("search-view")).toContainText("Search books and audiobooks");
 
   await pull.click();
   await page

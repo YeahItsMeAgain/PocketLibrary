@@ -157,6 +157,38 @@ test("advanced fields filter client-side and report what was hidden", async ({
   );
 });
 
+test("the media filter asks the audio catalogues and labels their rows", async ({
+  page,
+}) => {
+  await boot(page);
+
+  await page.getByTestId("search-query").fill("Ready Player One");
+  await page.getByTestId("search-advanced-toggle").click();
+  await page.getByTestId("search-media").selectOption("audio");
+  await page.getByTestId("search-submit").click();
+
+  await expect(page.getByTestId("search-result")).toHaveCount(2);
+  await expect(page.getByTestId("search-counts")).toContainText(
+    "at Internet Archive and the audiobook network",
+  );
+  await expect(page.getByTestId("search-result").first()).toContainText("AUDIO");
+  await expect(page.getByTestId("search-result").first()).toContainText(
+    "Ready Player One",
+  );
+  await expect(page.getByTestId("search-result").last()).toContainText(
+    "The Whisper Man",
+  );
+
+  await page.getByTestId("search-result").last().click();
+  const sheet = page.getByTestId("result-detail");
+  await expect(sheet).toContainText("Audiobook");
+  await expect(sheet).toContainText("9h 30m");
+  await expect(sheet).toContainText("2");
+  await expect(sheet).toContainText("64 kbps");
+  await expect(page.getByTestId("result-unsupported")).toHaveCount(0);
+  await expect(page.getByTestId("result-download")).toBeEnabled();
+});
+
 test("paging reports 25 at a time and stops at the honest total", async ({
   page,
 }) => {

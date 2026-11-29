@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+import type { LibgenResult } from "../../src/platform";
 import {
   EMPTY_SEARCH_FORM,
+  downloadFormatFor,
   hasSearchTerm,
   searchQueryFrom,
   searchYear,
@@ -40,11 +42,39 @@ test("searchQueryFrom trims fields and keeps the page", () => {
     yearTo: 1970,
     language: "",
     format: "epub",
+    media: "books",
     publisher: "",
     isbn: "",
     md5: "",
     page: 3,
   });
+});
+
+test("audio rows choose the audio queue format, books keep EPUB/PDF", () => {
+  const row = (
+    extension: string,
+    media?: LibgenResult["media"],
+  ): LibgenResult => ({
+    md5: "key",
+    title: "Title",
+    authors: [],
+    publisher: null,
+    year: null,
+    language: null,
+    pages: null,
+    sizeText: "",
+    sizeBytes: null,
+    extension,
+    fileId: null,
+    coverUrl: null,
+    source: "source",
+    mirrors: [],
+    media,
+  });
+  expect(downloadFormatFor(row("epub", "book"))).toBe("epub");
+  expect(downloadFormatFor(row("mobi"))).toBeNull();
+  expect(downloadFormatFor(row("audio", "file"))).toBe("audio");
+  expect(downloadFormatFor(row("mp3", "set"))).toBe("audio");
 });
 
 test("hasSearchTerm ignores blank fields and rejects pure filters", () => {

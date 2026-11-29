@@ -12,8 +12,10 @@ import type {
   AlignStatus,
   AlignmentArtifact,
 } from "./alignment";
+import type { LibgenResult, ResultCover, SearchQuery } from "./acquisition";
 
 export * from "./alignment";
+export * from "./acquisition";
 
 export interface AppInfo {
   name: string;
@@ -611,60 +613,6 @@ export interface ApiError {
   code: string;
   message: string;
 }
-
-/* ------------------------------------------------------------ acquisition */
-
-/** Mirrors `pocketlibrary_core::SearchQuery`. */
-export interface SearchQuery {
-  query: string;
-  title: string;
-  author: string;
-  yearFrom: number | null;
-  yearTo: number | null;
-  language: string;
-  format: string;
-  publisher: string;
-  isbn: string;
-  md5: string;
-  page: number;
-}
-
-/** Mirrors `pocketlibrary_core::MirrorLink`. */
-export interface MirrorLink {
-  label: string;
-  url: string;
-}
-
-/** Mirrors `pocketlibrary_core::LibgenResult`. */
-export interface LibgenResult {
-  md5: string;
-  title: string;
-  authors: string[];
-  publisher: string | null;
-  year: number | null;
-  language: string | null;
-  pages: number | null;
-  sizeText: string;
-  sizeBytes: number | null;
-  extension: string;
-  fileId: number | null;
-  /** Absolute jacket URL on the answering mirror; null when the row has none. */
-  coverUrl: string | null;
-  source: string;
-  mirrors: MirrorLink[];
-}
-
-/** Mirrors `pocketlibrary_core::ResultCover`. */
-export type ResultCover =
-  | {
-      state: "found";
-      dataUrl: string;
-      source: string;
-      width: number;
-      height: number;
-    }
-  | { state: "none" }
-  | { state: "unavailable"; message: string };
 
 /** Mirrors `pocketlibrary_core::MirrorHealth`. */
 export interface MirrorHealth {
