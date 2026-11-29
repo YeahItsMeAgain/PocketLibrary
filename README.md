@@ -103,7 +103,7 @@ debug APK when no release keystore is configured.
 
 ## Documentation
 
-- [Release notes](docs/release-0.1.28.md) · [Diagnostics](docs/diagnostics.md) ·
+- [Release notes](docs/release-0.1.29.md) · [Diagnostics](docs/diagnostics.md) ·
   [Updates and signing](docs/updates.md) · [Build guide](docs/build.md)
 - [Performance benchmark](docs/perf-shelf-benchmark.md) ·
   [Architecture decisions](docs/adr/) · [Contributing](CONTRIBUTING.md)
