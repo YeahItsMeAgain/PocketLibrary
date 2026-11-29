@@ -1,5 +1,10 @@
 # Audiobooks may arrive by BitTorrent, and the app uploads nothing
 
+**Status: draft, not ratified.** This record was written on `feat/audiobooks` by
+an agent and revised by another; the project owner has not approved it. The
+branch's spec already blocks a PR until their local manual pass, and nothing
+here should be cited as their decision.
+
 The prior survey rejected AudiobookBay because its download button hides behind a
 member login. That was a verdict about the button, not about the swarm: the
 post page prints the infohash and its trackers, and `itorrents.net` serves a
