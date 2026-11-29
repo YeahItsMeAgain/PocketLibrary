@@ -143,6 +143,15 @@ pub enum Error {
 
     #[error("{message}")]
     CoverNeedsAcknowledgement { message: String },
+
+    #[error("book {book_id} already has a narration")]
+    NarrationPresent { book_id: i64 },
+
+    #[error("book {book_id} has no narration")]
+    NarrationMissing { book_id: i64 },
+
+    #[error("book {book_id} cannot be paired with book {other_id}")]
+    InvalidPairing { book_id: i64, other_id: i64 },
 }
 
 impl Error {
@@ -203,6 +212,9 @@ impl Error {
             Self::CoverWriteFailed => "cover_write_failed",
             Self::CoverRejected { .. } => "cover_rejected",
             Self::CoverNeedsAcknowledgement { .. } => "cover_needs_acknowledgement",
+            Self::NarrationPresent { .. } => "narration_present",
+            Self::NarrationMissing { .. } => "narration_missing",
+            Self::InvalidPairing { .. } => "invalid_pairing",
         }
     }
 
@@ -280,6 +292,11 @@ impl Error {
             Self::CoverRejected { message } => message,
             Self::CoverNeedsAcknowledgement { .. } => {
                 "Confirm that you want to use this low-resolution or landscape image."
+            }
+            Self::NarrationPresent { .. } => "That Book already has a narration. Unpair it first.",
+            Self::NarrationMissing { .. } => "That Book has no narration to unpair.",
+            Self::InvalidPairing { .. } => {
+                "That narration cannot be paired with this Book. A PDF, a Book that is itself audio, or the same Book cannot take it."
             }
         }
     }

@@ -414,6 +414,17 @@ CREATE TABLE narrations (
 );
 "#;
 
+/// M10 remembers a pairing the reader undid.
+///
+/// Unpairing leaves both files in the library, so without a mark the next scan
+/// would find the same two rows and pair them again. `auto_pair = 0` keeps the
+/// scan from undoing an explicit choice; pairing the two again clears it.
+const MIGRATE_V9_TO_V10: &str = r#"
+ALTER TABLE narrations ADD COLUMN auto_pair INTEGER NOT NULL DEFAULT 1
+    CHECK (auto_pair IN (0, 1));
+ALTER TABLE narrations ADD COLUMN quick_key TEXT;
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -485,6 +496,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 9 {
         tx.execute_batch(MIGRATE_V8_TO_V9)?;
+    }
+    if version < 10 {
+        tx.execute_batch(MIGRATE_V9_TO_V10)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

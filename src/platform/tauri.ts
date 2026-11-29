@@ -37,6 +37,9 @@ import type {
   Label,
   LabelUsage,
   LibraryStatus,
+  Narration,
+  NarrationCandidate,
+  PairNarrationOutcome,
   Platform,
   SourceStatus,
   ReadingState,
@@ -80,6 +83,18 @@ export function createTauriPlatform(call: Invoke): Platform {
     listBooks: () => call<Book[]>("list_books"),
     listShelves: () => call<Shelf[]>("list_shelves"),
     getBookDetail: (id) => call<BookDetail>("get_book_detail", { id }),
+    narration: (bookId) =>
+      call<Narration | null>("narration", { bookId }),
+    narrationCandidates: (bookId) =>
+      call<NarrationCandidate[]>("narration_candidates", { bookId }),
+    pairNarration: (bookId, narrationBookId, confirm = false) =>
+      call<PairNarrationOutcome>("pair_narration", {
+        bookId,
+        narrationBookId,
+        confirm,
+      }),
+    unpairNarration: (bookId) =>
+      call<number>("unpair_narration", { bookId }),
     editBook: (bookId, changes) =>
       call<BookDetail>("edit_book", { bookId, changes }),
     enrichmentSettings: () =>

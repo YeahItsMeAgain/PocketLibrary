@@ -17,6 +17,8 @@ import {
   type EnrichmentMode,
   type EnrichmentOutcome,
   type Label,
+  type Narration,
+  type NarrationCandidate,
   type ReadingStatus,
 } from "../platform";
 import { useLayerExit } from "../navigation";
@@ -56,6 +58,8 @@ export interface DetailPanelProps {
   }) => void;
   onLabelsChanged: () => void;
   onDeleted: (bookId: number) => void;
+  /** The shelf changed behind the Flip (a pairing merged or split rows). */
+  onShelfChanged?: () => void;
 }
 
 export function DetailPanel({
@@ -66,8 +70,19 @@ export function DetailPanel({
   onBookChanged,
   onLabelsChanged,
   onDeleted,
+  onShelfChanged,
 }: DetailPanelProps) {
   const [detail, setDetail] = useState<BookDetail | null>(null);
+  const [narration, setNarration] = useState<Narration | null>(null);
+  const [narrationCandidates, setNarrationCandidates] = useState<
+    NarrationCandidate[]
+  >([]);
+  const [pairPicker, setPairPicker] = useState(false);
+  const [pairConfirm, setPairConfirm] = useState<NarrationCandidate | null>(
+    null,
+  );
+  const [pairBusy, setPairBusy] = useState(false);
+  const [pairNotice, setPairNotice] = useState<string | null>(null);
   const [reading, setReading] = useState<Awaited<
     ReturnType<typeof platform.readingState>
   > | null>(null);
@@ -105,17 +120,27 @@ export function DetailPanel({
     setBlurbAnnouncement("");
     setEditOpen(false);
     setCoverOpen(false);
+    setNarration(null);
+    setNarrationCandidates([]);
+    setPairPicker(false);
+    setPairConfirm(null);
+    setPairBusy(false);
+    setPairNotice(null);
     autoLookupDone.current = null;
     Promise.all([
       platform.getBookDetail(bookId),
       platform.readingState(bookId),
       platform.enrichmentSettings(),
+      platform.narration(bookId),
+      platform.narrationCandidates(bookId),
     ])
-      .then(([next, state, settings]) => {
+      .then(([next, state, settings, nextNarration, candidates]) => {
         if (!alive) return;
         setDetail(next);
         setReading(state);
         setMode(settings.mode);
+        setNarration(nextNarration);
+        setNarrationCandidates(candidates);
       })
       .catch(() => {
         if (alive) setFailed(true);
@@ -277,6 +302,74 @@ export function DetailPanel({
     // entrance animation starts rather than onto a transient shell.
     if (detail || failed) closeRef.current?.focus();
   }, [detail, failed]);
+
+  const refreshPairing = useCallback(async () => {
+    setNarration(await platform.narration(bookId));
+    setNarrationCandidates(await platform.narrationCandidates(bookId));
+  }, [bookId]);
+
+  const runPair = useCallback(
+    async (candidate: NarrationCandidate, confirm: boolean) => {
+      setPairBusy(true);
+      setPairNotice(null);
+      try {
+        const outcome = await platform.pairNarration(
+          bookId,
+          candidate.bookId,
+          confirm,
+        );
+        if (outcome.state === "needsConfirmation") {
+          setPairConfirm(candidate);
+          setPairPicker(false);
+          return;
+        }
+        setPairConfirm(null);
+        setPairPicker(false);
+        setDetail(await platform.getBookDetail(bookId));
+        await refreshPairing();
+        setPairNotice("Paired. This Book now offers Read and Listen.");
+        onShelfChanged?.();
+      } catch (error) {
+        setPairNotice(
+          isApiError(error)
+            ? error.message
+            : "That narration could not be paired. Nothing changed.",
+        );
+      } finally {
+        setPairBusy(false);
+      }
+    },
+    [bookId, onShelfChanged, refreshPairing],
+  );
+
+  const runUnpair = useCallback(async () => {
+    setPairBusy(true);
+    setPairNotice(null);
+    try {
+      await platform.unpairNarration(bookId);
+      setDetail(await platform.getBookDetail(bookId));
+      await refreshPairing();
+      setPairNotice(
+        "Unpaired. The narration is its own Audiobook again; both files stay where they are.",
+      );
+      onShelfChanged?.();
+    } catch (error) {
+      setPairNotice(
+        isApiError(error)
+          ? error.message
+          : "That narration could not be unpaired. Nothing changed.",
+      );
+    } finally {
+      setPairBusy(false);
+    }
+  }, [bookId, onShelfChanged, refreshPairing]);
+
+  const choosePair = useCallback(
+    (candidate: NarrationCandidate) => {
+      void runPair(candidate, false);
+    },
+    [runPair],
+  );
 
   const authors =
     detail && detail.authors.length > 0
@@ -566,6 +659,119 @@ export function DetailPanel({
                     .join(" · ") || "Pocket Library edition"}
                 </p>
 
+                {detail.format === "epub" ? (
+                  <div className="detail-pairing" data-testid="detail-pairing">
+                    {narration ? (
+                      <>
+                        <p className="detail-note" data-testid="detail-narration">
+                          Narration paired · {narrationLength(narration)}
+                          {narration.missing ? " · missing from the folder" : ""}
+                        </p>
+                        <button
+                          type="button"
+                          className="detail-pair-action"
+                          data-testid="detail-unpair"
+                          disabled={pairBusy}
+                          onClick={() => void runUnpair()}
+                        >
+                          Unpair
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="detail-pair-action"
+                          data-testid="detail-pair-narration"
+                          disabled={pairBusy || narrationCandidates.length === 0}
+                          title={
+                            narrationCandidates.length === 0
+                              ? "No narration was found in this library."
+                              : "Pair an audio Book with this Book."
+                          }
+                          onClick={() => {
+                            if (narrationCandidates.length === 1) {
+                              choosePair(narrationCandidates[0]);
+                            } else {
+                              setPairPicker((open) => !open);
+                            }
+                          }}
+                        >
+                          Pair narration
+                        </button>
+                        {narrationCandidates.length === 0 ? (
+                          <p className="detail-note">
+                            No narration was found in this library.
+                          </p>
+                        ) : null}
+                        {pairPicker ? (
+                          <div
+                            className="detail-pair-choices"
+                            data-testid="detail-pair-choices"
+                          >
+                            {narrationCandidates.map((candidate) => (
+                              <button
+                                key={candidate.bookId}
+                                type="button"
+                                className="detail-pair-choice"
+                                data-testid="detail-pair-choice"
+                                disabled={pairBusy}
+                                onClick={() => choosePair(candidate)}
+                              >
+                                {candidate.title}
+                                {candidate.durationMs
+                                  ? ` · ${narrationLength(candidate)}`
+                                  : ""}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                        {pairConfirm ? (
+                          <div
+                            className="detail-pair-confirm"
+                            data-testid="detail-pair-confirm"
+                          >
+                            <p className="detail-note">
+                              “{pairConfirm.title}” carries labels or a reading
+                              position of its own. Pairing removes that row and
+                              loses them.
+                            </p>
+                            <div className="detail-pair-confirm-actions">
+                              <button
+                                type="button"
+                                className="detail-pair-action"
+                                data-testid="detail-pair-confirm-yes"
+                                disabled={pairBusy}
+                                onClick={() => void runPair(pairConfirm, true)}
+                              >
+                                Pair anyway
+                              </button>
+                              <button
+                                type="button"
+                                className="detail-pair-action"
+                                data-testid="detail-pair-confirm-no"
+                                disabled={pairBusy}
+                                onClick={() => setPairConfirm(null)}
+                              >
+                                Keep separate
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                    {pairNotice ? (
+                      <p
+                        className="detail-note"
+                        role="status"
+                        data-testid="detail-pair-notice"
+                      >
+                        {pairNotice}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {detail.format !== "audio" ? (
                 <button
                   type="button"
@@ -579,6 +785,21 @@ export function DetailPanel({
                   </svg>
                   <span>{readLabel}</span>
                 </button>
+                ) : null}
+                {narration ? (
+                  <button
+                    type="button"
+                    className="btn-read btn-listen"
+                    data-testid="detail-listen"
+                    disabled
+                    title="The Listen view arrives in a later update."
+                  >
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M4 11a6 6 0 0 1 12 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                      <path d="M4 11v3.2c0 .9.7 1.6 1.6 1.6h1.1V11H4zM16 11v3.2c0 .9-.7 1.6-1.6 1.6h-1.1V11H16z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                    </svg>
+                    <span>Listen</span>
+                  </button>
                 ) : null}
                 <button
                   type="button"
@@ -634,4 +855,15 @@ export function DetailPanel({
       </Suspense>
     </>
   );
+}
+
+/** A short human duration for the Flip; a container may declare none. */
+function narrationLength(narration: { durationMs: number | null }): string {
+  const minutes = narration.durationMs
+    ? Math.max(1, Math.round(narration.durationMs / 60_000))
+    : 0;
+  if (minutes === 0) return "duration unknown";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours > 0 ? `${hours} h ${rest} min` : `${rest} min`;
 }

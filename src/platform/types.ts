@@ -113,6 +113,38 @@ export interface BookDetail extends Book {
   enrichment: BookEnrichmentState;
 }
 
+/** How a narration is stored: one MP4 container, or a folder of MP3s. */
+export type NarrationShape = "m4b" | "m4a" | "mp3-set";
+
+/** Mirrors `pocketlibrary_core::Narration`. */
+export interface Narration {
+  bookId: number;
+  shape: NarrationShape;
+  /** Whole-file duration from the container, when it declares one. */
+  durationMs: number | null;
+  missing: boolean;
+}
+
+/** An audio-only Book the Flip may offer as this Book's narration. */
+export interface NarrationCandidate {
+  bookId: number;
+  title: string;
+  authors: string[];
+  durationMs: number | null;
+  /** Pairing would discard labels or a position on the audio row. */
+  needsConfirmation: boolean;
+}
+
+/** Mirrors `pocketlibrary_core::PairNarrationOutcome`. */
+export type PairNarrationOutcome =
+  | { state: "paired"; bookId: number }
+  | {
+      state: "needsConfirmation";
+      narrationBookId: number;
+      labels: number;
+      hasPosition: boolean;
+    };
+
 /**
  * Fields the Edit layer may change. Absent fields keep their current value;
  * `pageCount: null` clears the page count. Authors are trimmed and empty
@@ -739,6 +771,18 @@ export interface Platform {
   listBooks(): Promise<Book[]>;
   listShelves(): Promise<Shelf[]>;
   getBookDetail(id: number): Promise<BookDetail>;
+  /** The recording attached to a Book, when it has one. */
+  narration(bookId: number): Promise<Narration | null>;
+  /** Audio-only Books the Flip may pair with this Book. */
+  narrationCandidates(bookId: number): Promise<NarrationCandidate[]>;
+  /** Move an audio-only Book's narration onto this Book. */
+  pairNarration(
+    bookId: number,
+    narrationBookId: number,
+    confirm?: boolean,
+  ): Promise<PairNarrationOutcome>;
+  /** Return a paired Book's narration to an audio-only Book. */
+  unpairNarration(bookId: number): Promise<number>;
   editBook(bookId: number, changes: BookEdit): Promise<BookDetail>;
   enrichmentSettings(): Promise<EnrichmentSettings>;
   setEnrichmentMode(mode: EnrichmentMode): Promise<EnrichmentSettings>;

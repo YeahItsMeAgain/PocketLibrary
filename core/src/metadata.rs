@@ -612,8 +612,31 @@ fn filename_title_extends_short_embedded(embedded: &str, hint: &str) -> bool {
         .is_some_and(|character| !character.is_alphanumeric())
 }
 
-/// The title a rescan should use for an already-indexed book, if the stored
-/// title is a truncated embedded title that the current filename completes.
+/// The title and author a filename offers for a narration.
+///
+/// Unpairing an audio file back into its own Book has no fresh container read,
+/// so these filename hints are the only identity available.
+pub(crate) struct FilenameIdentity {
+    pub title: Option<String>,
+    pub author: Option<String>,
+}
+
+pub(crate) fn filename_identity(path: &str) -> FilenameIdentity {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let hints = parse_filename(name);
+    FilenameIdentity {
+        title: hints
+            .title
+            .map(|title| clean_text(&title))
+            .filter(|title| !title.is_empty()),
+        author: hints
+            .author
+            .map(|author| clean_text(&author))
+            .filter(|author| !author.is_empty()),
+    }
+}
+
+/// The title a rescan should use for an already-indexed book, if the stored/// title is a truncated embedded title that the current filename completes.
 ///
 /// Returns `None` for normal titles so a rescan never rewrites them.
 pub(crate) fn repaired_filename_title(current_title: &str, filename: &str) -> Option<String> {

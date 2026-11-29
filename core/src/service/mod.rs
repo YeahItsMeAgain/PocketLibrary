@@ -6,6 +6,7 @@
 mod catalog;
 mod downloads;
 mod edit;
+mod pairing;
 mod placement;
 mod reading;
 mod scan;

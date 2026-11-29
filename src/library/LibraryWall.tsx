@@ -635,6 +635,9 @@ export function LibraryWall({
               setOpenBookId(null);
               void refreshWallData();
             }}
+            onShelfChanged={() => {
+              void refreshWallData();
+            }}
           />
         </Suspense>
       ) : null}

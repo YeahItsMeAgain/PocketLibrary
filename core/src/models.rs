@@ -904,3 +904,38 @@ impl NarrationShape {
         }
     }
 }
+
+/// An audio-only Book the reader may pair with the Book in the Flip.
+///
+/// This is the explicit half of the pairing rule: when the scan cannot be
+/// certain, the reader chooses the target from these rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NarrationCandidate {
+    /// The audio-only Book's id, used to name the row being merged.
+    pub book_id: i64,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub duration_ms: Option<i64>,
+    /// The source row carries labels or a reading position of its own, so
+    /// pairing it away needs an explicit confirmation.
+    pub needs_confirmation: bool,
+}
+
+/// What an explicit pair request did.
+///
+/// A merge that would throw away labels or a position answers with
+/// `NeedsConfirmation` and changes nothing, so the UI can ask before retrying
+/// with `confirm = true`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum PairNarrationOutcome {
+    Paired {
+        book_id: i64,
+    },
+    NeedsConfirmation {
+        narration_book_id: i64,
+        labels: usize,
+        has_position: bool,
+    },
+}

@@ -24,6 +24,7 @@ import type {
   Label,
   LibgenResult,
   LibraryState,
+  Narration,
   ReadingStatus,
   SearchPage,
   SearchQuery,
@@ -40,7 +41,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.1.27",
-  schemaVersion: 9,
+  schemaVersion: 10,
 };
 
 export const MOCK_COVER =
@@ -237,6 +238,8 @@ export interface MockConfig extends MockCoverConfig {
   backupScanAdds?: Book[];
   /** Labels available before any are created through the UI. */
   labels?: Label[];
+  /** Narrations already attached to books, keyed by their book id. */
+  narrations?: Narration[];
   /** Progress fractions for the detail sticker, keyed by book id. */
   readingProgress?: Record<number, number>;
   /** Optional EPUB fixture URL per book id (defaults to sample.epub). */

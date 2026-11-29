@@ -23,6 +23,8 @@ import type {
   LabelUsage,
   LibraryState,
   LibraryStatus,
+  Narration,
+  PairNarrationOutcome,
   Platform,
   ReadingStatus,
   ScanReport,
@@ -83,6 +85,12 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
   );
   let scanAdds = config.scanAdds ? [...config.scanAdds] : [];
+  let narrations = new Map<number, Narration>(
+    (config.narrations ?? []).map((narration) => [
+      narration.bookId,
+      { ...narration },
+    ]),
+  );
   const backupScanAdds = config.backupScanAdds
     ? [...config.backupScanAdds]
     : [];
@@ -1029,6 +1037,119 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         coverDataUrl: coverDataByBook.get(id) ?? MOCK_COVER,
         enrichment: { ...state, hasGap: hasGap(book, state) },
       };
+    },
+    narration: async (bookId) => {
+      const narration = narrations.get(bookId);
+      return narration ? { ...narration } : null;
+    },
+    narrationCandidates: async (bookId) =>
+      books
+        .filter(
+          (book) =>
+            book.format === "audio" &&
+            book.id !== bookId &&
+            narrations.has(book.id),
+        )
+        .map((book) => {
+          const stored = storedReading[book.id];
+          const hasPosition =
+            (stored?.progress ?? progressFor(book)) > 0 ||
+            Boolean(stored?.locator);
+          return {
+            bookId: book.id,
+            title: book.title,
+            authors: [...book.authors],
+            durationMs: narrations.get(book.id)?.durationMs ?? null,
+            needsConfirmation: book.labels.length > 0 || hasPosition,
+          };
+        }),
+    pairNarration: async (bookId, narrationBookId, confirm = false) => {
+      const target = books.find((book) => book.id === bookId);
+      const source = books.find((book) => book.id === narrationBookId);
+      if (!target || !source) {
+        throw { code: "book_not_found", message: "That book could not be found." };
+      }
+      if (
+        target.format === "audio" ||
+        source.format !== "audio" ||
+        !narrations.has(source.id)
+      ) {
+        throw {
+          code: "invalid_pairing",
+          message: "That narration cannot be paired with this Book.",
+        };
+      }
+      if (narrations.has(target.id)) {
+        throw {
+          code: "narration_present",
+          message: "That Book already has a narration. Unpair it first.",
+        };
+      }
+      const stored = storedReading[source.id];
+      const hasPosition =
+        (stored?.progress ?? progressFor(source)) > 0 ||
+        Boolean(stored?.locator);
+      const labels = source.labels.length;
+      if ((labels > 0 || hasPosition) && !confirm) {
+        return {
+          state: "needsConfirmation",
+          narrationBookId: source.id,
+          labels,
+          hasPosition,
+        } as PairNarrationOutcome;
+      }
+      const narration = narrations.get(source.id);
+      if (narration) {
+        narrations.set(target.id, { ...narration, bookId: target.id });
+      }
+      narrations.delete(source.id);
+      books = applyDelete(books, shelves, source.id);
+      books = books.filter((book) => book.id !== source.id);
+      return { state: "paired", bookId: target.id } as PairNarrationOutcome;
+    },
+    unpairNarration: async (bookId) => {
+      const target = books.find((book) => book.id === bookId);
+      const narration = narrations.get(bookId);
+      if (!target) {
+        throw { code: "book_not_found", message: "That book could not be found." };
+      }
+      if (!narration || target.format === "audio") {
+        throw {
+          code: "narration_missing",
+          message: "That Book has no narration to unpair.",
+        };
+      }
+      let shelf = shelves.find(
+        (candidate) =>
+          booksOnShelf(candidate.id).length < candidate.capacity,
+      );
+      if (!shelf) {
+        const ordinal = shelves.length;
+        shelf = { id: nextShelfId++, ordinal, capacity };
+        shelves = [...shelves, shelf];
+      }
+      const used = new Set(
+        booksOnShelf(shelf.id).map((book) => book.slotIndex ?? 0),
+      );
+      let slotIndex = 0;
+      while (used.has(slotIndex)) slotIndex += 1;
+      const audioId = nextBookId++;
+      const audio: Book = {
+        ...target,
+        id: audioId,
+        contentHash: `mock-audio-${audioId}`,
+        format: "audio",
+        pageCount: null,
+        shelfId: shelf.id,
+        slotIndex,
+        readingStatus: "unread",
+        labels: [],
+        spineStyle: "art",
+      };
+      books = [...books, audio];
+      narrations.set(audioId, { ...narration, bookId: audioId });
+      narrations.delete(bookId);
+      return audioId;
     },
     editBook: async (bookId, changes) =>
       editMockBook(bookId, changes, books, coverDataByBook, ensureEnrichment, hasGap, MOCK_COVER),

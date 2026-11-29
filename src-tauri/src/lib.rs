@@ -22,8 +22,8 @@ use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
-    EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
-    ScanReport, Shelf,
+    EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
+    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
 };
 
 #[cfg(target_os = "android")]
@@ -1515,6 +1515,57 @@ async fn library_status(app: AppHandle) -> Result<LibraryStatus, ApiError> {
 }
 
 #[tauri::command]
+fn narration(api: tauri::State<'_, Api>, book_id: i64) -> Result<Option<Narration>, ApiError> {
+    api.narration(book_id)
+}
+
+#[tauri::command]
+fn narration_candidates(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+) -> Result<Vec<NarrationCandidate>, ApiError> {
+    api.narration_candidates(book_id)
+}
+
+#[tauri::command]
+async fn pair_narration(
+    app: AppHandle,
+    book_id: i64,
+    narration_book_id: i64,
+    confirm: bool,
+) -> Result<PairNarrationOutcome, ApiError> {
+    blocking(move || {
+        let api = app.state::<Api>();
+        let outcome = api.pair_narration(book_id, narration_book_id, confirm)?;
+        if matches!(&outcome, PairNarrationOutcome::Paired { .. }) {
+            // The emptied audio row no longer has a shelf strip of its own.
+            app.state::<spine_queue::SpineQueue>()
+                .remove(narration_book_id);
+            app.state::<spine_service::SpineService>()
+                .remove_cache(narration_book_id);
+        }
+        Ok(outcome)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn unpair_narration(app: AppHandle, book_id: i64) -> Result<i64, ApiError> {
+    blocking(move || {
+        let api = app.state::<Api>();
+        let audio_book_id = api.unpair_narration(book_id)?;
+        let title = api
+            .book(audio_book_id)
+            .map(|book| book.title)
+            .unwrap_or_else(|_| "unknown title".to_owned());
+        app.state::<spine_queue::SpineQueue>()
+            .enqueue(vec![(audio_book_id, title)]);
+        Ok(audio_book_id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn choose_library_folder(app: AppHandle) -> Result<LibraryStatus, ApiError> {
     blocking(move || choose_folder(&app)).await
 }
@@ -1804,6 +1855,10 @@ pub fn run() {
             list_books,
             list_shelves,
             get_book_detail,
+            narration,
+            narration_candidates,
+            pair_narration,
+            unpair_narration,
             library_status,
             choose_library_folder,
             rescan_library,
