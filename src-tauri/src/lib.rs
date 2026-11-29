@@ -21,7 +21,7 @@ use pocketlibrary_core::diagnostics::{
 use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
-    DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
+    DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
 };
@@ -32,6 +32,7 @@ mod align_queue;
 mod align_service;
 mod audio;
 mod download_service;
+mod download_sink;
 #[cfg(target_os = "android")]
 mod saf;
 mod search;
@@ -46,7 +47,7 @@ mod updates;
 use tauri_plugin_android_fs::{AndroidFsExt, FsUri, UriPermission};
 
 #[cfg(target_os = "android")]
-use crate::saf::{SafDownloadSink, SafSource};
+use crate::saf::SafSource;
 
 /// Whole-file reads are the M1 transport; refuse files that would exhaust the
 /// WebView when Rust, IPC and PDF.js each hold a copy.
@@ -177,59 +178,6 @@ fn android_library_uri(app: &AppHandle) -> pocketlibrary_core::Result<FsUri> {
         });
     }
     Ok(uri)
-}
-
-impl DownloadSink for AppDownloadSink {
-    fn list_root(&self) -> pocketlibrary_core::Result<Vec<String>> {
-        #[cfg(target_os = "android")]
-        {
-            let uri = android_library_uri(&self.app)?;
-            let fs = self.app.android_fs();
-            SafDownloadSink::new(fs, uri).list_root()
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            Err(pocketlibrary_core::Error::SourceUnavailable {
-                message: "Downloads need the Android build.".to_owned(),
-            })
-        }
-    }
-
-    fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
-        #[cfg(target_os = "android")]
-        {
-            let uri = android_library_uri(&self.app)?;
-            let fs = self.app.android_fs();
-            SafDownloadSink::new(fs, uri).write_file(name, bytes)
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            let _ = (name, bytes);
-            Err(pocketlibrary_core::Error::SourceUnavailable {
-                message: "Downloads need the Android build.".to_owned(),
-            })
-        }
-    }
-
-    fn write_file_from_path(
-        &self,
-        name: &str,
-        source: &std::path::Path,
-    ) -> pocketlibrary_core::Result<()> {
-        #[cfg(target_os = "android")]
-        {
-            let uri = android_library_uri(&self.app)?;
-            let fs = self.app.android_fs();
-            SafDownloadSink::new(fs, uri).write_file_from_path(name, source)
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            let _ = (name, source);
-            Err(pocketlibrary_core::Error::SourceUnavailable {
-                message: "Downloads need the Android build.".to_owned(),
-            })
-        }
-    }
 }
 
 /// Start the queue worker if it is not already running. The worker drains the
