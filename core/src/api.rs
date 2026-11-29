@@ -262,30 +262,14 @@ impl Api {
             .map_err(ApiError::from)
     }
 
-    /// Whether the optional second catalogue may join a search.
-    pub fn motw_enabled(&self) -> ApiResult<bool> {
-        self.service.motw_enabled().map_err(ApiError::from)
-    }
-
-    /// Turn the second catalogue on or off. Off is the default.
-    pub fn set_motw_enabled(&self, enabled: bool) -> ApiResult<bool> {
-        self.service
-            .set_motw_enabled(enabled)
-            .map_err(ApiError::from)
-    }
-
-    /// Search every enabled catalogue and merge the pages.
+    /// Search Libgen and Memory of the World, then merge the pages.
     ///
-    /// Partial success is success: a dead Memory of the World still returns
-    /// Libgen's page with a failed source report, and a dead Libgen still
-    /// returns MOTW's page. The command only fails when every selected source
-    /// fails. When the second catalogue is off this is exactly
-    /// [`Self::search_libgen`].
+    /// Memory of the World is part of every text search; there is no setting
+    /// that removes it. Partial success is success: a dead Memory of the World
+    /// still returns Libgen's page with a failed source report, and a dead
+    /// Libgen still returns MOTW's page. The command only fails when every
+    /// selected source fails.
     pub async fn search_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {
-        if !self.motw_enabled()? {
-            return self.search_libgen(query).await;
-        }
-
         // The source has no ISBN/MD5 route and no combined text field; skipping
         // it keeps an identifier search honest instead of guessing.
         let motw_applicable = !query.is_empty()

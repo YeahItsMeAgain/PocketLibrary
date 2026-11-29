@@ -16,8 +16,8 @@ account, sync service, store or telemetry.
   labels and unread/reading/finished cues. Filters dim books without moving them.
 - **Reader.** EPUB with highlights, notes, bookmarks and position resume; PDF
   with fit-width, pinch zoom, outline and page jump.
-- **Acquisition.** Libgen search with a two-at-a-time download queue, progress,
-  cancel, retry and mirror failover.
+- **Acquisition.** Libgen and Memory of the World search with a two-at-a-time
+  download queue, progress, cancel, retry and mirror failover.
 - **Backup.** Versioned metadata archive with merge-by-default restore and an
   explicit replace option.
 - **Diagnostics.** Local rolling log and a one-tap share-sheet export.

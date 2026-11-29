@@ -27,18 +27,6 @@ pub async fn search_catalog(
     api.search_catalog(query).await
 }
 
-/// The persisted second-catalogue switch (off by default).
-#[tauri::command]
-pub fn motw_enabled(api: tauri::State<'_, Api>) -> Result<bool, ApiError> {
-    api.motw_enabled()
-}
-
-/// Turn Memory of the World on or off for user searches.
-#[tauri::command]
-pub fn set_motw_enabled(api: tauri::State<'_, Api>, enabled: bool) -> Result<bool, ApiError> {
-    api.set_motw_enabled(enabled)
-}
-
 /// Resolve one result's jacket to a data URL. The WebView never fetches a
 /// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
 #[tauri::command]

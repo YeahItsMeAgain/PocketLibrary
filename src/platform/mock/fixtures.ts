@@ -255,8 +255,11 @@ export interface MockConfig extends MockCoverConfig {
   searchTotalIsExact?: boolean;
   /** Force a front-desk state for UI tests. */
   searchMode?: "ok" | "offline" | "allFailed" | "formatChanged" | "empty";
-  /** Start with the opt-in second catalogue enabled. */
-  motwEnabled?: boolean;
+  /**
+   * Mock-only. Defaults to true because the product always searches the second
+   * catalogue; a test that isolates Libgen paging or filters may set false.
+   */
+  includeMotw?: boolean;
   /** Milliseconds between mock download progress ticks. */
   downloadStepMs?: number;
   /** Hold each synthetic phase (resolving, connecting, verifying, landing) for this long. */
@@ -394,7 +397,6 @@ export const MOCK_BOOKMARKS_KEY = "pocketlibrary.mock.bookmarks";
 export const MOCK_ANNOTATIONS_KEY = "pocketlibrary.mock.annotations";
 export const MOCK_DOWNLOAD_NAMING_KEY = "pocketlibrary.mock.downloadNaming";
 export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
-export const MOCK_MOTW_ENABLED_KEY = "pocketlibrary.mock.motwEnabled";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
@@ -572,7 +574,7 @@ export const MOCK_SEARCH_RESULTS: LibgenResult[] = [
   },
 ];
 
-/** One Memory of the World row for the opt-in second catalogue. Its key is a
+/** One Memory of the World row for the second catalogue. Its key is a
  * `motw:<uuid>:<format>` string, and its only link is a direct file URL, not
  * an `ads.php` page. */
 export const MOCK_MOTW_RESULTS: LibgenResult[] = [
@@ -751,7 +753,7 @@ export function mirrorHostOf(url: string): string | null {
 export function mockSearch(
   config: MockConfig,
   query: SearchQuery,
-  motwEnabled = false,
+  includeMotw = true,
 ): SearchPage {
   const mode = config.searchMode ?? "ok";
   if (mode === "offline") {
@@ -800,16 +802,25 @@ export function mockSearch(
   const perPage = 25;
   const start = (page - 1) * perPage;
   const results = matches.slice(start, start + perPage);
-  const motwResults =
-    motwEnabled && mode !== "empty"
-      ? MOCK_MOTW_RESULTS.filter(matchesFilters)
-      : [];
+  // Memory of the World is part of every catalog search. An identifier search
+  // (ISBN/MD5) skips it, and the report says so, matching the native command.
+  const motwApplicable =
+    includeMotw &&
+    mode !== "empty" &&
+    !query.isbn.trim() &&
+    !query.md5.trim() &&
+    Boolean(
+      query.title.trim() || query.author.trim() || query.query.trim(),
+    );
+  const motwResults = motwApplicable
+    ? MOCK_MOTW_RESULTS.filter(matchesFilters)
+    : [];
   return {
     results: [...results, ...motwResults],
     page,
     perPage,
-    total: total + (motwEnabled ? MOCK_MOTW_RESULTS.length : 0),
-    totalIsExact: motwEnabled
+    total: total + (motwApplicable ? MOCK_MOTW_RESULTS.length : 0),
+    totalIsExact: motwApplicable
       ? false
       : (config.searchTotalIsExact ?? true),
     onPageBeforeFilters:
@@ -822,8 +833,10 @@ export function mockSearch(
       motwResults.length,
     ),
     unsupportedRows: config.searchUnsupportedRows ?? 0,
-    filtersApplied,
-    sourceMirror: motwEnabled
+    filtersApplied:
+      filtersApplied ||
+      (motwApplicable && motwResults.length !== MOCK_MOTW_RESULTS.length),
+    sourceMirror: motwApplicable
       ? "libgen.li and library.memoryoftheworld.org"
       : "libgen.li",
     health: [
@@ -834,7 +847,7 @@ export function mockSearch(
         lastSuccess: true,
       },
     ],
-    sources: motwEnabled
+    sources: includeMotw
       ? [
           {
             id: "libgen",
@@ -846,7 +859,7 @@ export function mockSearch(
           {
             id: "motw",
             label: "Memory of the World",
-            state: "ok",
+            state: motwApplicable ? "ok" : "skipped",
             count: motwResults.length,
             error: null,
           },

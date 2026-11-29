@@ -256,9 +256,7 @@ fn dead_libgen() -> LibgenProvider {
 }
 
 fn api_with_motw(path: &Path, motw: MotwProvider) -> Api {
-    let api = Api::open_with_search_and_motw(path, dead_libgen(), motw).expect("api");
-    api.set_motw_enabled(true).expect("enable motw");
-    api
+    Api::open_with_search_and_motw(path, dead_libgen(), motw).expect("api")
 }
 
 fn format_of(extension: &str) -> BookFormat {

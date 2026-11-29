@@ -17,8 +17,6 @@ export function SourcesSection() {
   const [status, setStatus] = useState<SourceStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [motwEnabled, setMotwEnabled] = useState<boolean | null>(null);
-  const [savingMotw, setSavingMotw] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -30,29 +28,9 @@ export function SourcesSection() {
       .catch(() => {
         if (alive) setError("Source status could not be read.");
       });
-    platform
-      .motwEnabled()
-      .then((enabled) => {
-        if (alive) setMotwEnabled(enabled);
-      })
-      .catch(() => {
-        if (alive) setMotwEnabled(false);
-      });
     return () => {
       alive = false;
     };
-  }, []);
-
-  const toggleMotw = useCallback(async (enabled: boolean) => {
-    setSavingMotw(true);
-    setError(null);
-    try {
-      setMotwEnabled(await platform.setMotwEnabled(enabled));
-    } catch {
-      setError("The second catalogue setting could not be saved.");
-    } finally {
-      setSavingMotw(false);
-    }
   }, []);
 
   const refresh = useCallback(async () => {
@@ -94,27 +72,12 @@ export function SourcesSection() {
         down is added to it. A domain is a candidate, not a promise — downloads
         still probe the file shard.
       </p>
-      <label className="sources-toggle" htmlFor="sources-motw-toggle">
-        <input
-          id="sources-motw-toggle"
-          type="checkbox"
-          data-testid="sources-motw-toggle"
-          checked={motwEnabled ?? false}
-          disabled={motwEnabled === null || savingMotw}
-          onChange={(event) => void toggleMotw(event.target.checked)}
-        />
-        <span className="sources-toggle-body">
-          <span className="sources-toggle-title">
-            Also search Memory of the World
-          </span>
-          <span className="sources-toggle-note">
-            Adds the curated library.memoryoftheworld.org catalogue to your
-            searches. It stores EPUB and PDF editions that Libgen often lacks.
-            Off by default: the app only contacts it when you search, never in
-            the background.
-          </span>
-        </span>
-      </label>
+      <p className="settings-note">
+        Memory of the World is always searched alongside Libgen for title and
+        author searches. It stores EPUB and PDF editions that Libgen often
+        lacks, and the app only contacts it when you search, never in the
+        background.
+      </p>
       {status ? (
         <>
           <p

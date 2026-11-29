@@ -716,10 +716,8 @@ export function isLibraryUnavailable(error: unknown): error is ApiError {
 export interface Platform {
   appInfo(): Promise<AppInfo>;
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
-  /** Every enabled catalogue; identical to `searchLibgen` when MOTW is off. */
+  /** Libgen plus Memory of the World for every text search. */
   searchCatalog(query: SearchQuery): Promise<SearchPage>;
-  motwEnabled(): Promise<boolean>;
-  setMotwEnabled(enabled: boolean): Promise<boolean>;
   sourceStatus(): Promise<SourceStatus>;
   refreshSources(): Promise<SourceStatus>;
   resultCover(

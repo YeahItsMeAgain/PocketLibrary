@@ -333,9 +333,10 @@ Follow the existing pattern: no network in tests.
 
 - **Legal/ethical.** These sources serve copyrighted files. PocketLibrary's
   current stance is a user-initiated search and download with no bundled
-  catalogue. Adding more sources widens that surface; keep every source opt-in,
-  keep attribution visible, and do not add background crawling or bulk
-  downloading.
+  catalogue. Adding more sources widens that surface; keep every new source
+  opt-in, keep attribution visible, and do not add background crawling or bulk
+  downloading. Memory of the World is the one always-on second catalogue: it
+  is still only contacted for an explicit user search, never in the background.
 - **Credentials.** No source should require an account to use the app. Anna's
   key and Z-Library cookies must be optional and stored in the platform keystore.
 - **Stability.** These hosts change weekly. Each provider needs a typed

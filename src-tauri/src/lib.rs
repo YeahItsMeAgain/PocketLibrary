@@ -1792,8 +1792,6 @@ pub fn run() {
             updates::updates_install,
             search::search_libgen,
             search::search_catalog,
-            search::motw_enabled,
-            search::set_motw_enabled,
             sources::source_status,
             sources::refresh_sources,
             search::result_cover,
