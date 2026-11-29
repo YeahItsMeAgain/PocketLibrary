@@ -31,9 +31,11 @@ mod audio;
 mod filename;
 mod narration;
 mod preview;
+mod rqbit_engine;
 mod torrent;
 
 pub use filename::{proposed_filename, unique_filename};
+pub use rqbit_engine::RqbitEngine;
 pub use torrent::{TorrentEngine, TorrentTransfer};
 
 /// How many times the whole mirror list is walked for a transient failure:
@@ -134,12 +136,18 @@ impl DownloadManager {
         })
     }
 
-    /// Give the queue a BitTorrent engine. Production leaves this `None` in the
-    /// first slice; the seam exists so the engine can be added without touching
-    /// the landing path. The engine is always handed upload-disabled options.
+    /// Give the queue its BitTorrent engine. The engine is always handed
+    /// upload-disabled options; a build without one fails torrent rows with
+    /// `torrent_engine_unavailable` instead of pretending to download.
     pub fn with_torrent_engine(mut self, engine: Arc<dyn TorrentEngine>) -> Self {
         self.torrent_engine = Some(engine);
         self
+    }
+
+    /// Remove the engine again. Tests use this so a torrent row stops at the
+    /// no-engine answer without opening a swarm; production installs one once.
+    pub fn remove_torrent_engine(&mut self) {
+        self.torrent_engine = None;
     }
 
     /// Queue a result. A completed md5 is answered from download history; an

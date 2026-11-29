@@ -231,7 +231,7 @@ impl DownloadManager {
     }
 
     /// Resolve a torrent's metadata, stage its directory and hand it to the
-    /// engine seam. This build has no engine, so the row fails with a plain
+    /// engine seam. A build without the engine fails the row with a plain
     /// reason after the `.torrent` has been fetched, parsed and recorded.
     pub(super) async fn fetch_torrent_and_land(
         &self,
@@ -291,6 +291,7 @@ impl DownloadManager {
             trackers: meta.trackers.clone(),
             files: meta.files.clone(),
             total_bytes: meta.total_bytes,
+            torrent_bytes: bytes.to_vec(),
             options: TorrentOptions::new(),
         };
         assert_no_upload(&plan)?;
@@ -335,6 +336,12 @@ impl DownloadManager {
                 return Ok(());
             }
             let progress = transfer.progress();
+            // A session that never starts, or a swarm that gives up, must fail
+            // the row with an existing code instead of leaving it queued
+            // forever. Pieces already staged stay for the retry.
+            if let Some(failure) = progress.failure {
+                return Err(failure.error());
+            }
             let _ = self.service.update_download_progress(
                 download.id,
                 progress.bytes,
