@@ -60,7 +60,12 @@ impl TorrentMeta {
     }
 }
 
-fn is_audio_path(path: &str) -> bool {
+/// Whether a `/`-joined torrent path names an audio file this app can land.
+///
+/// One rule for every caller: the `.torrent`'s audio check, the engine's
+/// `only_files` selection, and the queue's fallback when a transfer reports no
+/// list. Case-insensitive, so `.M4B` is not silently skipped.
+pub fn is_audio_path(path: &str) -> bool {
     matches!(
         path.rsplit_once('.')
             .map(|(_, extension)| extension.to_ascii_lowercase())
@@ -145,6 +150,59 @@ impl TorrentProvider {
         }
         Ok(meta)
     }
+}
+
+/// Whether a link is a magnet this app may hand to the swarm.
+///
+/// Only a magnet starts with `magnet:?`; a URL never does, which is what keeps
+/// `AddTorrent::from_url` away from anything the engine would fetch itself.
+pub fn is_magnet(link: &str) -> bool {
+    link.trim_start().starts_with("magnet:?")
+}
+
+/// The trackers a magnet declares, in the order it lists them.
+///
+/// A magnet built from a page carries the page's trackers; the engine reads
+/// them from the link itself, so this is only for the announce line and the
+/// plan's record.
+pub fn magnet_trackers(link: &str) -> Vec<String> {
+    let Some(rest) = link.trim_start().strip_prefix("magnet:?") else {
+        return Vec::new();
+    };
+    let mut trackers = Vec::new();
+    for pair in rest.split('&') {
+        let Some((key, raw)) = pair.split_once('=') else {
+            continue;
+        };
+        if key != "tr" {
+            continue;
+        }
+        let tracker = percent_decode(raw).trim().to_owned();
+        if !tracker.is_empty() && !trackers.contains(&tracker) {
+            trackers.push(tracker);
+        }
+    }
+    trackers
+}
+
+/// The display name a magnet carries in its `dn`, if it has one.
+pub fn magnet_title(link: &str) -> Option<String> {
+    let rest = link.trim_start().strip_prefix("magnet:?")?;
+    for pair in rest.split('&') {
+        let Some((key, raw)) = pair.split_once('=') else {
+            continue;
+        };
+        if key != "dn" {
+            continue;
+        }
+        // The page builder writes a space as `+` in `dn`, so undo both forms.
+        let title = percent_decode(raw).replace('+', " ");
+        let title = title.trim();
+        if !title.is_empty() {
+            return Some(title.to_owned());
+        }
+    }
+    None
 }
 
 /// Accept a 40-character hex hash, a `urn:btih:` value, a 32-character base32
@@ -576,6 +634,29 @@ mod tests {
             parse_infohash(magnet).expect("magnet"),
             "fb282158d46a03cbca83e3fe655f1f3159928f2e"
         );
+    }
+
+    #[test]
+    fn a_magnet_yields_its_title_and_trackers_and_a_url_is_not_one() {
+        let magnet = "magnet:?xt=urn:btih:FB282158D46A03CBCA83E3FE655F1F3159928F2E\
+                      &dn=The+Whisper+Man%3A+Book+One\
+                      &tr=udp%3A%2F%2Ftracker.example%3A1337%2Fannounce\
+                      &tr=http%3A%2F%2Ftracker.example%2Fannounce";
+        assert!(is_magnet(magnet));
+        assert_eq!(
+            magnet_title(magnet).as_deref(),
+            Some("The Whisper Man: Book One")
+        );
+        assert_eq!(
+            magnet_trackers(magnet),
+            vec![
+                "udp://tracker.example:1337/announce",
+                "http://tracker.example/announce"
+            ]
+        );
+        assert_eq!(magnet_title("magnet:?xt=urn:btih:abc"), None);
+        assert!(!is_magnet("https://itorrents.net/torrent/abc.torrent"));
+        assert!(magnet_trackers("https://itorrents.net/torrent/abc.torrent").is_empty());
     }
 
     #[test]

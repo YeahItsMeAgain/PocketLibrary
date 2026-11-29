@@ -1,31 +1,73 @@
 //! Audio search and the torrent queue entry point.
 //!
 //! The two audio catalogues run only when a search asks for audio. A torrent is
-//! queued by hash; its `.torrent` is fetched before a row exists so the queue can
-//! show the real name and the failure happens up front.
+//! queued by hash; its `.torrent` is tried first so the row can show the real
+//! name. The public cache is Cloudflare-sensitive, so a pasted magnet stays on
+//! the row as the fallback route and the row appears even when the cache
+//! refuses.
 
 use crate::acquisition::torrent::parse_infohash;
 use crate::acquisition::{SearchPage, SearchQuery, SourceReport, SourceReportState, rank_results};
+use crate::diagnostics::{Level, log_event};
 use crate::error::{ApiError, ApiResult, Error};
 use crate::models::{BookFormat, Download, DownloadRequest};
 
 use super::Api;
 
+impl Api {
+    /// Replace the BitTorrent engine. Production installs one at open; tests
+    /// hand in a transfer that finishes on demand so the landing half runs
+    /// offline.
+    pub fn with_torrent_engine(
+        mut self,
+        engine: std::sync::Arc<dyn crate::download::TorrentEngine>,
+    ) -> Self {
+        self.downloads = self.downloads.with_torrent_engine(engine);
+        self
+    }
+}
+
 /// Turn an info hash or a magnet link into a queued torrent download.
 pub(super) async fn enqueue_torrent(api: &Api, link: &str) -> ApiResult<Download> {
     let hash = parse_infohash(link).map_err(ApiError::from)?;
-    let meta = api.torrent.fetch(&hash).await.map_err(ApiError::from)?;
-    if !meta.is_audio() {
-        return Err(ApiError::from(Error::DownloadInvalidBook));
-    }
+    // Only a magnet the person pasted can be a fallback: the app never builds
+    // one from a bare hash (ADR 0010).
+    let magnet = crate::acquisition::torrent::is_magnet(link).then(|| link.trim().to_owned());
+    let title = match api.torrent.fetch(&hash).await {
+        Ok(meta) => {
+            if !meta.is_audio() {
+                return Err(ApiError::from(Error::DownloadInvalidBook));
+            }
+            meta.name
+        }
+        Err(error) => {
+            let Some(magnet) = magnet.as_deref() else {
+                return Err(ApiError::from(error));
+            };
+            // The cache is best effort. The magnet's hash and trackers are on
+            // the row, so the engine can resolve the file list from the swarm;
+            // the failure is recorded here and costs the row nothing.
+            log_event(
+                Level::Warn,
+                "torrent.cache",
+                &format!(
+                    "torrent {hash}: the .torrent cache refused ({error}); queuing the magnet so the swarm can resolve the file list"
+                ),
+            );
+            crate::acquisition::torrent::magnet_title(magnet)
+                .unwrap_or_else(|| format!("Torrent {}", &hash[..hash.len().min(8)]))
+        }
+    };
+    let mut mirror_urls = vec![api.torrent.cache_url(&hash)];
+    mirror_urls.extend(magnet);
     let request = DownloadRequest {
         md5: format!("torrent:{hash}"),
-        title: meta.name,
+        title,
         authors: Vec::new(),
         year: None,
         format: BookFormat::Audio,
         source: "torrent".to_owned(),
-        mirror_urls: vec![api.torrent.cache_url(&hash)],
+        mirror_urls,
     };
     api.downloads.enqueue(request).map_err(ApiError::from)
 }

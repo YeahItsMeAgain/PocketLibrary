@@ -209,6 +209,26 @@ impl DownloadSink for AppDownloadSink {
             })
         }
     }
+
+    fn write_file_from_path(
+        &self,
+        name: &str,
+        source: &std::path::Path,
+    ) -> pocketlibrary_core::Result<()> {
+        #[cfg(target_os = "android")]
+        {
+            let uri = android_library_uri(&self.app)?;
+            let fs = self.app.android_fs();
+            SafDownloadSink::new(fs, uri).write_file_from_path(name, source)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (name, source);
+            Err(pocketlibrary_core::Error::SourceUnavailable {
+                message: "Downloads need the Android build.".to_owned(),
+            })
+        }
+    }
 }
 
 /// Start the queue worker if it is not already running. The worker drains the

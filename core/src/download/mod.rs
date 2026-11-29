@@ -32,11 +32,16 @@ mod filename;
 mod narration;
 mod preview;
 mod rqbit_engine;
+mod sink;
 mod torrent;
 
 pub use filename::{proposed_filename, unique_filename};
 pub use rqbit_engine::RqbitEngine;
-pub use torrent::{TorrentEngine, TorrentTransfer};
+pub use sink::{COPY_CHUNK, DownloadSink, copy_in_chunks};
+pub use torrent::{
+    TorrentEngine, TorrentFailure, TorrentPhase, TorrentPlan, TorrentProgress, TorrentSource,
+    TorrentTransfer,
+};
 
 /// How many times the whole mirror list is walked for a transient failure:
 /// the initial pass plus one retry. A second full walk rarely helps a host that
@@ -67,17 +72,6 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 struct ProgressCursor {
     completed: u64,
     total: Option<u64>,
-}
-
-/// Where validated book bytes can be written. Implemented by the Android SAF
-/// adapter; tests use a fake that can fail or pre-seed collisions.
-pub trait DownloadSink: Send + Sync {
-    /// Names already in the library folder root, for collision numbering.
-    fn list_root(&self) -> Result<Vec<String>>;
-
-    /// Write one complete, validated file. Implementations should use a
-    /// temporary name and rename when their provider supports it.
-    fn write_file(&self, name: &str, bytes: &[u8]) -> Result<()>;
 }
 
 /// The persisted queue plus the two-client resolver/downloader.

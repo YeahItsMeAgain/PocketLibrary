@@ -38,7 +38,11 @@ pub use api::Api;
 pub use backup::{
     BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BackupPreview, BackupReport, ImportMode,
 };
-pub use download::{DownloadManager, DownloadSink, proposed_filename, unique_filename};
+pub use download::{
+    COPY_CHUNK, DownloadManager, DownloadSink, TorrentEngine, TorrentFailure, TorrentPhase,
+    TorrentPlan, TorrentProgress, TorrentSource, TorrentTransfer, copy_in_chunks,
+    proposed_filename, unique_filename,
+};
 pub use enrichment::{
     BATCH_LIMIT, EnrichmentService, LookupRequest, MetadataProvider, OpenLibraryProvider,
     ProviderCandidate, ProviderError, ProviderErrorKind, ProviderResult, ProviderSupplement,

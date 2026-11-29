@@ -291,6 +291,15 @@ impl DownloadSink for FakeSink {
             .insert(name.to_owned(), bytes.to_vec());
         Ok(())
     }
+
+    fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
+        let mut bytes = Vec::new();
+        pocketlibrary_core::copy_in_chunks(source, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        self.write_file(name, &bytes)
+    }
 }
 
 struct CancelOnWriteSink {
@@ -308,6 +317,12 @@ impl DownloadSink for CancelOnWriteSink {
         let api = Api::open(&self.db).expect("open cancelling API");
         api.cancel_download(self.id).expect("cancel during write");
         self.inner.write_file(name, bytes)
+    }
+
+    fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
+        let api = Api::open(&self.db).expect("open cancelling API");
+        api.cancel_download(self.id).expect("cancel during write");
+        self.inner.write_file_from_path(name, source)
     }
 }
 

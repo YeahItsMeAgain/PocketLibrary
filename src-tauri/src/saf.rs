@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pocketlibrary_core::{
-    DownloadSink, Error, FileSource, QuickBytes, Result, SourceEntry, SourceKind,
+    COPY_CHUNK, DownloadSink, Error, FileSource, QuickBytes, Result, SourceEntry, SourceKind,
 };
 use tauri_plugin_android_fs::{Entry, FsUri};
 
@@ -189,9 +189,14 @@ impl<R: tauri::Runtime> FileSource for SafSource<'_, R> {
 
 /// Writes validated downloads into the granted library folder root.
 ///
-/// The bytes are first written to a sibling `.part` document and then renamed,
+/// Every file is first written to a sibling `.part` document and then renamed,
 /// so a failure never exposes a half-written book. Providers that refuse the
 /// rename still never expose the partial file under the book's name.
+///
+/// The streaming copy keeps one writable descriptor on that temporary document
+/// and writes it in bounded chunks. Reading the staged narration into a `Vec`
+/// would need as much memory as the book is large, and a 900 MB `.m4b` is a
+/// normal audiobook, so no byte slice ever holds the whole file.
 pub struct SafDownloadSink<'a, R: tauri::Runtime> {
     fs: &'a tauri_plugin_android_fs::api::api_sync::AndroidFs<R>,
     root: FsUri,
@@ -200,6 +205,68 @@ pub struct SafDownloadSink<'a, R: tauri::Runtime> {
 impl<'a, R: tauri::Runtime> SafDownloadSink<'a, R> {
     pub fn new(fs: &'a tauri_plugin_android_fs::api::api_sync::AndroidFs<R>, root: FsUri) -> Self {
         Self { fs, root }
+    }
+
+    /// Write one document through a temporary name and rename it.
+    ///
+    /// `write` receives the open, writable temporary document and runs once.
+    /// The temporary name is removed when the write or the rename fails, so the
+    /// library only ever gains a complete file under its real name.
+    fn write_through(
+        &self,
+        name: &str,
+        write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+    ) -> Result<()> {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let temp_name = format!(".pocketlibrary-{stamp}.part");
+        let temp = self
+            .fs
+            .create_new_file(&self.root, &temp_name, Some(document_mime(name)))
+            .map_err(|error| Error::DownloadDisk {
+                message: error.to_string(),
+            })?;
+        let result = (|| -> std::io::Result<()> {
+            let mut file = self
+                .fs
+                .open_file_writable(&temp)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            write(&mut file)?;
+            file.flush()?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let _ = self.fs.remove_file(&temp);
+            return Err(Error::DownloadDisk {
+                message: error.to_string(),
+            });
+        }
+        if let Err(error) = self.fs.rename(&temp, name) {
+            let _ = self.fs.remove_file(&temp);
+            return Err(Error::DownloadDisk {
+                message: error.to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The document type a library file is created with.
+///
+/// A torrent lands `.m4b`, `.m4a` and `.mp3` narration, and a provider that is
+/// told a narration is an EPUB can refuse it or add the wrong extension.
+fn document_mime(name: &str) -> &'static str {
+    match name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("pdf") => "application/pdf",
+        Some("m4b" | "m4a") => "audio/mp4",
+        Some("mp3") => "audio/mpeg",
+        _ => "application/epub+zip",
     }
 }
 
@@ -218,43 +285,21 @@ impl<R: tauri::Runtime> DownloadSink for SafDownloadSink<'_, R> {
     }
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let mime = if name.to_ascii_lowercase().ends_with(".pdf") {
-            "application/pdf"
-        } else {
-            "application/epub+zip"
-        };
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis())
-            .unwrap_or(0);
-        let temp_name = format!(".pocketlibrary-{stamp}.part");
-        let temp = self
-            .fs
-            .create_new_file(&self.root, &temp_name, Some(mime))
-            .map_err(|error| Error::DownloadDisk {
-                message: error.to_string(),
-            })?;
-        let write = || -> std::io::Result<()> {
-            let mut file = self
-                .fs
-                .open_file_writable(&temp)
+        self.write_through(name, |file| file.write_all(bytes))
+    }
+
+    fn write_file_from_path(&self, name: &str, source: &std::path::Path) -> Result<()> {
+        self.write_through(name, |file| {
+            let mut staged = std::fs::File::open(source)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            file.write_all(bytes)?;
-            file.flush()?;
-            Ok(())
-        };
-        if let Err(error) = write() {
-            let _ = self.fs.remove_file(&temp);
-            return Err(Error::DownloadDisk {
-                message: error.to_string(),
-            });
-        }
-        if let Err(error) = self.fs.rename(&temp, name) {
-            let _ = self.fs.remove_file(&temp);
-            return Err(Error::DownloadDisk {
-                message: error.to_string(),
-            });
-        }
-        Ok(())
+            let mut buffer = vec![0u8; COPY_CHUNK];
+            loop {
+                let read = staged.read(&mut buffer)?;
+                if read == 0 {
+                    return Ok(());
+                }
+                file.write_all(&buffer[..read])?;
+            }
+        })
     }
 }

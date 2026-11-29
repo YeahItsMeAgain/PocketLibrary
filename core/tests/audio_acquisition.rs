@@ -17,7 +17,8 @@ use common::{FakeDir, minimal_epub, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, DownloadRequest, DownloadSink,
     DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter, MediaKind,
-    NarrationShape, ResultCover, SearchQuery, TorrentProvider, parse_infohash, parse_torrent,
+    NarrationShape, ResultCover, SearchQuery, TorrentEngine, TorrentPhase, TorrentPlan,
+    TorrentProgress, TorrentProvider, TorrentTransfer, parse_infohash, parse_torrent,
 };
 use tempfile::TempDir;
 
@@ -193,6 +194,9 @@ where
 #[derive(Default)]
 struct FakeSink {
     files: Mutex<HashMap<String, Vec<u8>>>,
+    /// Chunk sizes per written name, so a test can prove the streaming copy
+    /// did not arrive in one piece.
+    chunks: Mutex<HashMap<String, Vec<usize>>>,
 }
 
 impl FakeSink {
@@ -204,6 +208,15 @@ impl FakeSink {
 
     fn file(&self, name: &str) -> Option<Vec<u8>> {
         self.files.lock().expect("files").get(name).cloned()
+    }
+
+    fn chunk_sizes(&self, name: &str) -> Vec<usize> {
+        self.chunks
+            .lock()
+            .expect("chunks")
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -217,6 +230,25 @@ impl DownloadSink for FakeSink {
             .lock()
             .expect("files")
             .insert(name.to_owned(), bytes.to_vec());
+        Ok(())
+    }
+
+    fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
+        let mut bytes = Vec::new();
+        let mut sizes = Vec::new();
+        pocketlibrary_core::copy_in_chunks(source, |chunk| {
+            sizes.push(chunk.len());
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        self.files
+            .lock()
+            .expect("files")
+            .insert(name.to_owned(), bytes);
+        self.chunks
+            .lock()
+            .expect("chunks")
+            .insert(name.to_owned(), sizes);
         Ok(())
     }
 }
@@ -1531,11 +1563,7 @@ fn an_infohash_resolves_to_a_torrent_and_the_queue_calls_it_one() {
         },
         |stub| {
             let (_dir, path) = database();
-            let log_dir = TempDir::new().expect("log dir");
-            let log_path = log_dir.path().join("diagnostics.log");
-            pocketlibrary_core::diagnostics::install_global(Arc::new(
-                pocketlibrary_core::diagnostics::Diagnostics::new(&log_path),
-            ));
+            let log_path = install_diagnostics_log();
             let api = api(&path)
                 .with_torrent_provider(
                     TorrentProvider::with_base(stub.base.clone()).expect("provider"),
@@ -1582,16 +1610,248 @@ fn a_magnet_is_accepted_but_never_generated() {
 }
 
 // ---------------------------------------------------------------------------
+// The queue against a deterministic engine: what the transfer says finished
+// ---------------------------------------------------------------------------
+
+/// A plan as the engine saw it, for the assertions the queue cannot make.
+#[derive(Debug, Clone)]
+struct SeenPlan {
+    magnet: Option<String>,
+    upload: bool,
+}
+
+/// An engine that stages the files a test names and reports them finished,
+/// without a swarm.
+struct FinishedEngine {
+    finished: Vec<&'static str>,
+    payload: Vec<u8>,
+    seen: Mutex<Vec<SeenPlan>>,
+}
+
+impl FinishedEngine {
+    fn new(finished: Vec<&'static str>, payload: Vec<u8>) -> Self {
+        Self {
+            finished,
+            payload,
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+struct FinishedTransfer {
+    staged: Vec<PathBuf>,
+    total: u64,
+}
+
+impl TorrentTransfer for FinishedTransfer {
+    fn progress(&self) -> TorrentProgress {
+        TorrentProgress {
+            bytes: self.total,
+            total_bytes: self.total,
+            finished: true,
+            phase: TorrentPhase::Finished,
+            failure: None,
+        }
+    }
+
+    fn cancel(&self) {}
+
+    fn finished_files(&self) -> Vec<PathBuf> {
+        self.staged.clone()
+    }
+}
+
+impl TorrentEngine for FinishedEngine {
+    fn start(&self, plan: &TorrentPlan) -> pocketlibrary_core::Result<Arc<dyn TorrentTransfer>> {
+        self.seen.lock().expect("seen").push(SeenPlan {
+            magnet: plan.source.magnet_link().map(str::to_owned),
+            upload: plan.upload_enabled(),
+        });
+        let mut staged = Vec::new();
+        for relative in &self.finished {
+            let path = plan.save_dir.join(relative);
+            fs::create_dir_all(path.parent().expect("staged parent")).expect("staging dir");
+            fs::write(&path, &self.payload).expect("staged file");
+            staged.push(path);
+        }
+        Ok(Arc::new(FinishedTransfer {
+            total: self.payload.len() as u64 * self.finished.len() as u64,
+            staged,
+        }))
+    }
+}
+
+#[test]
+fn a_torrent_lands_only_the_files_the_transfer_reports_finished() {
+    // Larger than the head the landing path reads, and a valid container so the
+    // duration still comes from the front of the file.
+    let payload = common::minimal_m4b(&"p".repeat(9 * 1024 * 1024), 5_400_000);
+    let torrent = torrent_bytes(
+        "Ready Player One",
+        &[("Book/01.m4b", 9_500_000), ("Book/02.m4b", 10)],
+    );
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                Reply::bytes("application/x-bittorrent", torrent.clone())
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(
+                // The `.torrent` lists two audio files; the transfer finished
+                // one. Only the transfer's answer may be landed.
+                vec!["Book/01.m4b"],
+                payload.clone(),
+            ));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine.clone());
+            let sink = FakeSink::default();
+            let request = DownloadRequest {
+                md5: format!("torrent:{hash}"),
+                title: "Ready Player One".into(),
+                authors: vec!["Ernest Cline".into()],
+                year: Some(2011),
+                format: BookFormat::Audio,
+                source: "torrent".into(),
+                mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+            };
+            let queued = api.enqueue_download(request).expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed, "{row:?}");
+            let names = sink.names();
+            assert_eq!(names.len(), 1, "only the finished file lands: {names:?}");
+            assert!(names[0].ends_with("/01.m4b"), "{names:?}");
+            assert_eq!(
+                sink.file(&names[0]).as_deref(),
+                Some(payload.as_slice()),
+                "the staged bytes arrive unchanged"
+            );
+            assert!(
+                sink.chunk_sizes(&names[0]).len() > 1,
+                "a 9 MB narration must not be copied in one write"
+            );
+            let narration = api
+                .narration(row.book_id.expect("landed book"))
+                .expect("narration")
+                .expect("narration row");
+            assert_eq!(
+                narration.duration_ms,
+                Some(5_400_000),
+                "the prefix of a long m4b still carries its moov duration"
+            );
+            let seen = engine.seen.lock().expect("seen");
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].magnet.is_none(), "a cached .torrent has no magnet");
+            assert!(!seen[0].upload, "the plan never enables upload");
+        },
+    );
+}
+
+#[test]
+fn a_refused_torrent_cache_downloads_through_the_pages_magnet() {
+    let hash = "fb282158d46a03cbca83e3fe655f1f3159928f2e";
+    let magnet = format!(
+        "magnet:?xt=urn:btih:{hash}&dn=The+Whisper+Man\
+         &tr=udp%3A%2F%2Ftracker.example%3A1337%2Fannounce"
+    );
+    let payload = common::minimal_m4b("magnet", 3_600_000);
+    let log_path = install_diagnostics_log();
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                // The cache is Cloudflare-sensitive; a refusal must not lose
+                // the row.
+                Reply::status(403, "Forbidden")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(vec!["Book/01.m4b"], payload.clone()));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine.clone());
+            let sink = FakeSink::default();
+            let queued = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(api.enqueue_torrent(&magnet))
+                .expect("the row exists even when the cache refuses");
+            assert_eq!(queued.md5, format!("torrent:{hash}"));
+            assert_eq!(queued.title, "The Whisper Man");
+            assert_eq!(queued.mirror_urls.len(), 2);
+            assert_eq!(queued.mirror_urls[1], magnet);
+
+            run(&api, &sink);
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed, "{row:?}");
+
+            let seen = engine.seen.lock().expect("seen");
+            assert_eq!(seen.len(), 1);
+            assert_eq!(seen[0].magnet.as_deref(), Some(magnet.as_str()));
+            assert!(!seen[0].upload, "a magnet obeys the same no-upload posture");
+
+            let log = fs::read_to_string(&log_path).expect("diagnostics log");
+            assert!(
+                log.contains(&format!("torrent {hash}: the .torrent cache refused")),
+                "{log}"
+            );
+        },
+    );
+}
+
+/// Install the one global diagnostics log and return the path that is actually
+/// in use. A later test cannot replace an earlier install, so every test reads
+/// the winner's log rather than its own candidate.
+fn install_diagnostics_log() -> PathBuf {
+    let path = std::env::temp_dir().join(format!(
+        "pocketlibrary-audio-tests-{}.log",
+        std::process::id()
+    ));
+    pocketlibrary_core::diagnostics::install_global(Arc::new(
+        pocketlibrary_core::diagnostics::Diagnostics::new(&path),
+    ));
+    pocketlibrary_core::diagnostics::global()
+        .expect("a global diagnostics log")
+        .path()
+        .to_path_buf()
+}
+
+// ---------------------------------------------------------------------------
 // A tiny bencode writer for the torrent fixtures
 // ---------------------------------------------------------------------------
 
 fn torrent_bytes(name: &str, files: &[(&str, i64)]) -> Vec<u8> {
     let mut list = String::from("l");
     for (path, length) in files {
-        list.push_str(&format!(
-            "d6:lengthi{length}e4:pathl{}:{path}ee",
-            path.len()
-        ));
+        // A torrent path is a list of components; `Book/01.m4b` is two.
+        let mut components = String::from("l");
+        for part in path.split('/') {
+            components.push_str(&format!("{}:{part}", part.len()));
+        }
+        components.push('e');
+        list.push_str(&format!("d6:lengthi{length}e4:path{components}e"));
     }
     list.push('e');
     let info = format!(

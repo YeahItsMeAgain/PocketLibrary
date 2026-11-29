@@ -243,6 +243,15 @@ impl DownloadSink for FakeSink {
             .insert(name.to_owned(), bytes.to_vec());
         Ok(())
     }
+
+    fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
+        let mut bytes = Vec::new();
+        pocketlibrary_core::copy_in_chunks(source, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        self.write_file(name, &bytes)
+    }
 }
 
 fn database() -> (TempDir, PathBuf) {
@@ -710,6 +719,14 @@ impl DownloadSink for FileSink {
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
         fs::write(self.dir.join(name), bytes)
+            .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))
+    }
+
+    fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
+        // A live harness lands real books into a real folder; the kernel copy is
+        // the same destination the SAF sink writes, without a whole-file Vec.
+        fs::copy(source, self.dir.join(name))
+            .map(|_| ())
             .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))
     }
 }
