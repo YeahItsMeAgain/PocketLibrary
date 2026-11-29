@@ -222,16 +222,28 @@ quiet mini-bar over the shelf and the reader while it plays.
 
 ### Acquisition
 
-- `SearchQuery` gains a media filter; a provider's result declares whether it is
-  a single audio file or a multi-file set, with per-part sizes and durations.
-- The download queue handles a narration as a set: progress is parts, mirror
-  failover is per part, and a cancelled set removes its partial files.
-- First provider: Internet Archive (search → metadata → direct download with
-  range requests), per `docs/sources/audiobooks.md`. Second: AudioAZ as an index
-  over Internet Archive. The ipaudio network is deferred; AudiobookBay is
-  rejected (torrents plus a login).
-- A downloaded narration follows the scan's pairing rule; it never creates a
-  second Book for a title already present.
+Three routes, in the order they were proven on titles from this library
+(evidence in [`sources-probe.md`](sources-probe.md), decision in ADR 0010):
+
+- **Internet Archive** — search, metadata, then a direct file with real range
+  requests. Carries *Ready Player One* as one 1.4 GB MP3 and the LibriVox
+  classics as chapter sets.
+- **The ipaudio network** through `goldenaudiobooks.com` and
+  `hdaudiobooks.com` — search returns the book, the page embeds direct
+  `ipaudio.club` MP3 parts with no login and no challenge. Roughly 80 kbps and
+  no chapter marks: the result must show its bitrate before the download, so
+  the trade is chosen rather than discovered.
+- **AudiobookBay** — via the infohash on the post page and a `.torrent` fetched
+  by hash, or a hash the person pastes. Downloaded by an in-process client with
+  upload disabled, staged in app-private storage, landed through the same sink.
+  The app never logs in and never seeds.
+
+`SearchQuery` gains a media filter; a result declares whether it is a single
+audio file, a multi-file set, or a torrent, with part sizes, durations and — for
+a torrent — the infohash. The download queue handles a narration as a set:
+progress is parts, failover is per part, and a cancelled set removes its partial
+files. A downloaded narration follows the scan's pairing rule and never creates
+a second Book for a title already present.
 
 ### Interface
 
@@ -292,7 +304,8 @@ notification while another app plays, and battery over half an hour.
 - Cross-device sync of Position; the backup archive is the only transfer.
 - DRM'd audio (Audible `.aax`, `.aa`).
 - Editing chapters, splitting or joining narrations.
-- Torrent or magnet sources.
+- Seeding. The app never uploads a piece; a torrent download runs with upload
+  disabled, though it still announces to trackers and the DHT.
 - The ipaudio network as an acquisition source (deferred in the survey).
 
 ## Further Notes
@@ -310,5 +323,10 @@ notification while another app plays, and battery over half an hour.
   catalogue is LibriVox and uploads, so acquisition is a classics shelf rather
   than a way to find the audiobook of the book you just read. That is a product
   fact worth telling the user before the feature ships.
-- Cross-check `docs/sources/audiobooks.md` against the last source commit before
-  integrating it, per the project's source-work rule.
+- Cross-check `docs/sources/audiobooks.md` and `sources-probe.md` against the
+  last source commit before integrating them, per the project's source-work
+  rule. Hosts change weekly; the probe is dated.
+- Title-level evidence: `sources-probe.md` (six shelf titles, per-source paths).
+  It overturns two lines of the earlier survey: AudiobookBay is reachable
+  without an account via its public infohash, and the ipaudio network is a
+  working route to modern titles rather than a deferred one.
