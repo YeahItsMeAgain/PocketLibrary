@@ -87,6 +87,23 @@ interface UseShelfDragOptions {
   dismissHint: () => void;
 }
 
+/**
+ * A spine's own box, without its lean. The drag ghost is placed from a
+ * rectangle measured before it is lifted, and a leaning spine's transformed
+ * bounding box is wider and offset from the spine the ghost must match.
+ */
+function ownRect(element: HTMLElement): DOMRect {
+  const style = element.style;
+  const savedTransform = style.transform;
+  const savedTransition = style.transition;
+  style.transition = "none";
+  style.transform = "none";
+  const rect = element.getBoundingClientRect();
+  style.transform = savedTransform;
+  style.transition = savedTransition;
+  return rect;
+}
+
 export function useShelfDrag({
   shelves,
   books,
@@ -226,7 +243,9 @@ export function useShelfDrag({
       const dy = start.top - end.top;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
       element.style.transition = "none";
-      element.style.transform = `translate(${dx}px, ${dy}px)`;
+      // Keep the spine's lean while sliding: replacing `transform` outright
+      // would straighten a leaning book for the duration of the move.
+      element.style.transform = `translate(${dx}px, ${dy}px) rotate(var(--lean))`;
       void element.offsetWidth;
       element.style.transition = "";
       window.requestAnimationFrame(() => {
@@ -350,7 +369,7 @@ export function useShelfDrag({
   function beginLift(gesture: DragGesture) {
     if (gesture.lifted) return;
     measureWall();
-    const rect = gesture.element.getBoundingClientRect();
+    const rect = ownRect(gesture.element);
     const shelfBooks = booksRef.current
       .filter((book) => book.shelfId === gesture.book.shelfId)
       .sort((left, right) => (left.slotIndex ?? 0) - (right.slotIndex ?? 0));
@@ -366,13 +385,12 @@ export function useShelfDrag({
     gesture.liftScrollY = window.scrollY;
     setLift({
       book: gesture.book,
+      // The source may be leaning; `rect` is its own box, without the lean,
+      // so the ghost matches the spine it lifts.
       left: rect.left,
       top: rect.top,
-      // The source may be leaning; its transformed bounding box is wider than
-      // the spine. The ghost must keep the spine's own box so its fitted title
-      // and panels match the shelf exactly.
-      width: gesture.element.offsetWidth,
-      height: gesture.element.offsetHeight,
+      width: rect.width,
+      height: rect.height,
       returning: false,
       dx: 0,
       dy: 0,
