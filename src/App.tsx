@@ -27,6 +27,7 @@ import { LibrarySkeleton } from "./library/LibrarySkeleton";
 import { disconnected, runScan, scanNotice } from "./library/scan";
 import { UpdateBanner } from "./updates/UpdateBanner";
 import { useUpdateCheck } from "./updates/useUpdateCheck";
+import { useDownloadService } from "./downloads/useDownloadService";
 import { useAutomaticEnrichment } from "./settings/useAutomaticEnrichment";
 import {
   SpineActivityProvider,
@@ -520,6 +521,10 @@ function AppShell() {
       window.clearInterval(timer);
     };
   }, [refreshDownloads, enqueueSpines]);
+
+  // A running torrent row is mirrored into Android's foreground service so the
+  // transfer survives the screen going off (ADR 0010). A no-op elsewhere.
+  useDownloadService(downloads);
 
   useEffect(() => {
     let alive = true;

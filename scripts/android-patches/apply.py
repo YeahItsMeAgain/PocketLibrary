@@ -101,6 +101,36 @@ AUDIO_SERVICE = """        <!-- The Media3 session service keeps playback alive 
         </service>
 """
 
+# A torrent download can run for hours with the screen off (ADR 0010). Each
+# permission is checked by its full `android:name` so a sibling's name that
+# starts the same way (MEDIA_PLAYBACK, DATA_SYNC) cannot stand in for it.
+DOWNLOAD_PERMISSIONS = [
+    (
+        'android:name="android.permission.FOREGROUND_SERVICE"',
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n',
+    ),
+    (
+        'android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"',
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n',
+    ),
+    (
+        'android:name="android.permission.POST_NOTIFICATIONS"',
+        '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n',
+    ),
+    (
+        'android:name="android.permission.WAKE_LOCK"',
+        '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n',
+    ),
+]
+
+DOWNLOAD_SERVICE = """        <!-- The dataSync service keeps a torrent alive with the screen off. -->
+        <service
+            android:name="app.pocketlibrary.DownloadService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
+"""
+
 MEDIA3_DEPENDENCIES = """    implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
 """
@@ -221,13 +251,30 @@ def patch_manifest() -> None:
             1,
         )
 
+    for marker, permission in DOWNLOAD_PERMISSIONS:
+        if marker in text:
+            continue
+        text = text.replace(
+            '    <uses-permission android:name="android.permission.INTERNET" />\n',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n'
+            + permission,
+            1,
+        )
+
     if "androidx.core.content.FileProvider" not in text:
         text = insert_before(text, "    </application>", FILE_PROVIDER)
 
     if "app.pocketlibrary.AudioService" not in text:
         text = insert_before(text, "    </application>", AUDIO_SERVICE)
 
-    write_text(MANIFEST, text, "install permission, FileProvider, playback service")
+    if "app.pocketlibrary.DownloadService" not in text:
+        text = insert_before(text, "    </application>", DOWNLOAD_SERVICE)
+
+    write_text(
+        MANIFEST,
+        text,
+        "install permission, FileProvider, playback and download services",
+    )
 
 
 def patch_file_paths() -> None:

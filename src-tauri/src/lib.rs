@@ -31,6 +31,7 @@ mod align_audio;
 mod align_queue;
 mod align_service;
 mod audio;
+mod download_service;
 #[cfg(target_os = "android")]
 mod saf;
 mod search;
@@ -1842,7 +1843,8 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_android_fs::init())
             .plugin(updates::android_plugin())
-            .plugin(audio::android_plugin());
+            .plugin(audio::android_plugin())
+            .plugin(download_service::android_plugin());
     }
 
     builder
@@ -1878,6 +1880,10 @@ pub fn run() {
             list_downloads,
             cancel_download,
             retry_download,
+            download_service::start_download,
+            download_service::update_progress,
+            download_service::finish_download,
+            download_service::stop_download,
             list_books,
             list_shelves,
             get_book_detail,
