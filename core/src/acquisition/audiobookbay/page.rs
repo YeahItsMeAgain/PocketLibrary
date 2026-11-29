@@ -247,10 +247,16 @@ pub fn parse_detail_page(body: &str) -> Result<Detail> {
             continue;
         }
         // The download row carries a hidden third cell, so the value is the
-        // second cell and `:last-child` is not. Jackett reads the same shape.
+        // first non-empty cell after the label, not `:last-child`. A spacer
+        // cell before the value is normal on the live table.
         let label = text_of(&cells[0]);
         let label = label.trim_end_matches(':').trim();
-        let value = text_of(&cells[1]);
+        let value = cells
+            .iter()
+            .skip(1)
+            .map(|cell| text_of(cell))
+            .find(|value| !value.is_empty())
+            .unwrap_or_default();
         if label.eq_ignore_ascii_case("Info Hash") {
             info_hash = Some(normalise_hash(&value)?);
         } else if label.eq_ignore_ascii_case("Tracker")
@@ -271,9 +277,10 @@ pub fn parse_detail_page(body: &str) -> Result<Detail> {
     let info = flatten_document(&document, "div.postInfo");
     let format = labelled(&content, "Format:").and_then(clean_format);
     let bitrate_kbps = labelled(&content, "Bitrate:").and_then(parse_bitrate);
-    let size_text = labelled(&content, "File Size:")
-        .map(str::to_owned)
-        .or(combined_size);
+    // The table's own cell is the authority: the search blurb can contain a
+    // trailing tips block whose "Combined File Size:" contains the substring
+    // "File Size:", and a naive label scan would run into it.
+    let size_text = combined_size.or_else(|| labelled(&content, "File Size:").map(str::to_owned));
     let size_bytes = size_text.as_deref().and_then(parse_size);
     let year = labelled(&content, "Posted:")
         .or_else(|| labelled(&info, "Posted:"))
@@ -387,8 +394,14 @@ fn normalize(value: &str) -> String {
 
 /// The value after a label, stopping at the next field printed on the same
 /// line. Values are wrapped in styled spans, so this works on flattened text.
+///
+/// The search is word-bounded: `File Size:` must not match the tail of
+/// `Combined File Size:`, which is what the live table prints. The stop set
+/// covers every field and download-tip marker the real pages put after a
+/// value, because the detail table sits inside `div.postContent` and a scan
+/// without those bounds swallows the whole rest of the page.
 fn labelled<'a>(text: &'a str, label: &str) -> Option<&'a str> {
-    let start = text.find(label)? + label.len();
+    let start = find_label(text, label)? + label.len();
     let rest = text[start..].trim_start();
     let end = [
         " / ",
@@ -396,13 +409,25 @@ fn labelled<'a>(text: &'a str, label: &str) -> Option<&'a str> {
         " Format:",
         " File Size:",
         " Combined File Size:",
+        " Piece Size:",
+        " Comment:",
+        " Info Hash:",
+        " Torrent Download",
+        " Direct Download",
+        " Audiobook Details",
+        " Announce URL:",
+        " Tracker:",
+        " Creation Date:",
+        " This is a",
         " Posted:",
         " Language:",
+        " Category:",
         " Keywords:",
         " Written by",
         " Read by",
         " Unabridged",
         " Abridged",
+        " Tips",
     ]
     .iter()
     .filter_map(|marker| rest.find(marker))
@@ -410,6 +435,30 @@ fn labelled<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     .unwrap_or(rest.len());
     let value = rest[..end].trim();
     (!value.is_empty()).then_some(value)
+}
+
+/// Find a label that starts a word. A label preceded by a letter or digit is
+/// part of a longer word (`Combined File Size:` contains `File Size:`) and is
+/// skipped.
+fn find_label(text: &str, label: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(offset) = text[from..].find(label) {
+        let at = from + offset;
+        let preceded_by_word = text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|character| character.is_alphanumeric());
+        // `Combined File Size:` is a different field whose label ends with
+        // `File Size:`; a plain prefix check would mistake it for the search
+        // blurb's own size label.
+        let part_of_combined = label.eq_ignore_ascii_case("File Size:")
+            && text[..at].to_ascii_lowercase().ends_with("combined ");
+        if !preceded_by_word && !part_of_combined {
+            return Some(at);
+        }
+        from = at + label.len();
+    }
+    None
 }
 
 fn clean_format(value: &str) -> Option<String> {
@@ -481,7 +530,7 @@ fn parse_year(value: &str) -> Option<u16> {
 }
 
 fn split_authors(value: &str) -> Vec<String> {
-    value
+    tidy_commas(value)
         .split([',', '&'])
         .flat_map(|part| part.split(" and "))
         .map(str::trim)
@@ -491,12 +540,27 @@ fn split_authors(value: &str) -> Vec<String> {
 }
 
 fn clean_narrator(value: &str) -> String {
-    value
-        .trim()
+    tidy_commas(value)
         .trim_end_matches("Unabridged")
         .trim_end_matches("Abridged")
         .trim()
         .to_owned()
+}
+
+/// Collapse whitespace and drop the space the live markup puts before a comma:
+/// three linked narrators read `Fitzpatrick , Imani Jade Powers , Scott Brick`
+/// because each `</a>,` is a separate text node. Authors use the same shape.
+fn tidy_commas(value: &str) -> String {
+    let collapsed = normalize(value);
+    let mut out = String::with_capacity(collapsed.len());
+    let mut characters = collapsed.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == ' ' && characters.peek() == Some(&',') {
+            continue;
+        }
+        out.push(character);
+    }
+    out
 }
 
 fn normalise_hash(value: &str) -> Result<String> {
@@ -563,4 +627,36 @@ pub(super) fn encode_component(value: &str, plus_for_space: bool) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_label_inside_a_longer_word_is_not_the_label() {
+        let text = "Combined File Size: 1.26 GBs Piece Size: 512 KBs";
+        assert_eq!(labelled(text, "File Size:"), None);
+        assert_eq!(labelled(text, "Combined File Size:"), Some("1.26 GBs"));
+        assert_eq!(
+            labelled("Posted: 1 Jan 2024 Format: MP3", "Format:"),
+            Some("MP3")
+        );
+    }
+
+    #[test]
+    fn narrator_commas_lose_the_space_before_them() {
+        assert_eq!(
+            clean_narrator("Dylan Reilly Fitzpatrick , Imani Jade Powers , Scott Brick"),
+            "Dylan Reilly Fitzpatrick, Imani Jade Powers, Scott Brick"
+        );
+    }
+
+    #[test]
+    fn author_commas_use_the_same_normalisation() {
+        assert_eq!(
+            split_authors("Frank Herbert , Brian Herbert & Kevin J. Anderson"),
+            vec!["Frank Herbert", "Brian Herbert", "Kevin J. Anderson"]
+        );
+    }
 }

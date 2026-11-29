@@ -151,6 +151,7 @@ fn the_search_fixture_carries_plain_and_base64_cards() {
     assert_eq!(rows[0].title, "The Whisper Man - Alex North");
     assert_eq!(rows[0].format.as_deref(), Some("m4b"));
     assert_eq!(rows[0].bitrate_kbps, Some(128));
+    assert_eq!(rows[0].size_text.as_deref(), Some("537.32 MBs"));
     assert_eq!(rows[0].size_bytes, Some(563_420_856));
     assert_eq!(rows[0].year, Some(2022));
     assert_eq!(rows[0].language.as_deref(), Some("English"));
@@ -165,6 +166,7 @@ fn the_search_fixture_carries_plain_and_base64_cards() {
         rows[1].url,
         "https://audiobookbay.lu/abss/thep-shadows-alex-north/"
     );
+    assert_eq!(rows[1].size_text.as_deref(), Some("538.78 MBs"));
     assert_eq!(rows[1].size_bytes, Some(564_951_777));
 }
 
@@ -223,6 +225,31 @@ fn the_detail_fixture_yields_the_hash_trackers_and_metadata() {
     assert_eq!(detail.authors, vec!["Alex North"]);
     assert_eq!(detail.narrator.as_deref(), Some("Christopher Eccleston"));
     assert_eq!(detail.language.as_deref(), Some("English"));
+}
+
+#[test]
+fn the_live_detail_table_does_not_swallow_the_tail_into_the_size() {
+    let detail =
+        parse_detail_page(include_str!("fixtures/audiobookbay-detail-table.html")).expect("detail");
+    assert_eq!(detail.title, "Dune - Frank Herbert");
+    assert_eq!(detail.size_text.as_deref(), Some("1.26 GBs"));
+    assert_eq!(detail.size_bytes, Some(1_352_914_698));
+    assert_eq!(
+        detail.narrator.as_deref(),
+        Some("Dylan Reilly Fitzpatrick, Imani Jade Powers, Scott Brick")
+    );
+    assert_eq!(detail.authors, vec!["Frank Herbert"]);
+    assert_eq!(detail.format.as_deref(), Some("m4b"));
+    assert_eq!(detail.bitrate_kbps, Some(128));
+    assert_eq!(detail.language.as_deref(), Some("English"));
+    assert_eq!(detail.info_hash, "0A5738770CA2ECB912DF757BFDF53F055F7710FB");
+    assert_eq!(
+        detail.trackers,
+        vec![
+            "udp://tracker.torrent.eu.org:451/announce".to_owned(),
+            "udp://tracker.opentrackr.org:1337/announce".to_owned(),
+        ]
+    );
 }
 
 #[test]
