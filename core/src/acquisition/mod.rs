@@ -143,10 +143,6 @@ impl LibgenProvider {
     /// Production provider: five compiled mirrors, Chrome TLS/browser
     /// impersonation, SLUM as a background hint.
     pub fn new() -> Result<Self> {
-        // The audio fan-out has no injection slot for AudiobookBay in this
-        // ticket's file scope, so the production acquisition client installs
-        // the process-wide provider. `with_mirrors` (the test form) does not.
-        audiobookbay::install_production();
         Self::build(
             BOOTSTRAP_MIRRORS
                 .iter()
@@ -533,6 +529,17 @@ async fn refresh_slum(
 #[cfg(test)]
 mod discovery_integration_tests {
     use super::*;
+
+    #[test]
+    fn constructing_a_libgen_provider_does_not_install_audiobookbay() {
+        // Installing the shared audio provider belongs to `Api::open`; a
+        // Libgen constructor must stay free of that side effect.
+        assert!(audiobookbay::shared().is_none());
+        let _ = LibgenProvider::new().expect("provider");
+        assert!(audiobookbay::shared().is_none());
+        let _ = LibgenProvider::with_mirrors(vec!["http://127.0.0.1:1".into()]).expect("provider");
+        assert!(audiobookbay::shared().is_none());
+    }
 
     fn provider_with_snapshot(body: &str) -> LibgenProvider {
         let provider = LibgenProvider::new().expect("provider");
