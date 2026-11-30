@@ -42,7 +42,26 @@ export function scanNotice(report: ScanReport): string {
           )
           .join(" · ")
       : null;
-  return [`Scan complete: ${report.total} books`, relinked, added, removed, duplicates, skipped]
+  const narration =
+    report.narrationIssues.length > 0
+      ? report.narrationIssues
+          .slice(0, 2)
+          .map((issue) =>
+            issue.reason === "ambiguous"
+              ? `Narration ambiguous: ${issue.files.join(", ")}`
+              : `Narration missing: ${issue.files.join(", ")}`,
+          )
+          .join(" · ")
+      : null;
+  return [
+    `Scan complete: ${report.total} books`,
+    relinked,
+    added,
+    removed,
+    duplicates,
+    narration,
+    skipped,
+  ]
     .filter(Boolean)
     .join(" · ");
 }

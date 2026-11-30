@@ -328,3 +328,82 @@ fn unpair_reverses_a_pairing_and_the_next_scan_leaves_it_alone() {
         "the narration stays on the audio Book"
     );
 }
+
+#[test]
+fn replacing_a_narration_keeps_the_old_recording_as_an_audio_book() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Shelf")
+        .file("Shelf/reading.epub")
+        .file("Shelf/First.m4b")
+        .file("Shelf/Second.m4b");
+    api.scan(&source)
+        .expect("scan a text Book and two recordings");
+    let books = api.list_books().expect("books");
+    let text = books
+        .iter()
+        .find(|book| book.format == BookFormat::Epub)
+        .expect("text Book");
+    assert!(api.narration(text.id).expect("narration").is_some());
+    let second = books
+        .iter()
+        .find(|book| book.format == BookFormat::Audio)
+        .expect("the unpairable second recording");
+
+    let outcome = api
+        .pair_narration(text.id, second.id, false)
+        .expect("replace the narration");
+    assert_eq!(outcome, PairNarrationOutcome::Paired { book_id: text.id });
+
+    let remaining = api.list_books().expect("books after replacement");
+    assert_eq!(
+        remaining.len(),
+        2,
+        "the text Book and the detached old recording"
+    );
+    let narration = api
+        .narration(text.id)
+        .expect("text narration")
+        .expect("the new narration is attached");
+    assert!(!narration.missing);
+    assert_eq!(
+        api.narration_path(text.id).expect("narration path"),
+        Some("Shelf/Second.m4b".to_owned())
+    );
+    let detached = remaining
+        .iter()
+        .find(|book| book.format == BookFormat::Audio)
+        .expect("the old recording still has a row");
+    assert_eq!(
+        api.narration_path(detached.id).expect("old narration path"),
+        Some("Shelf/First.m4b".to_owned())
+    );
+}
+
+#[test]
+fn an_audio_book_can_find_the_unpaired_text_book() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Audio")
+        .file("Audio/voice.m4b")
+        .dir("Texts")
+        .file("Texts/reading.epub")
+        // A second text Book keeps the library ambiguous, so the scan leaves
+        // the recording on its own audio-only Book.
+        .file("Texts/other.epub");
+    api.scan(&source).expect("scan the ambiguous rows");
+    let books = api.list_books().expect("books");
+    let audio = books
+        .iter()
+        .find(|book| book.format == BookFormat::Audio)
+        .expect("audio Book");
+
+    let candidates = api.text_candidates(audio.id).expect("text candidates");
+    assert_eq!(candidates.len(), 2, "both unpaired text Books are offered");
+    assert!(
+        candidates
+            .iter()
+            .any(|candidate| candidate.title == "reading"),
+        "{candidates:?}"
+    );
+}

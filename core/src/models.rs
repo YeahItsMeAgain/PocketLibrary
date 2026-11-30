@@ -6,6 +6,9 @@
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use serde::{Deserialize, Serialize};
 
+mod narration_issue;
+pub use narration_issue::{NarrationIssue, NarrationIssueReason};
+
 /// Identity and schema information about the running app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -687,6 +690,9 @@ pub struct ScanReport {
     pub duplicates: usize,
     /// Files skipped because they could not be read or parsed.
     pub skipped: Vec<ScanIssue>,
+    /// Narrations whose files could not be found in this scan. A relink is
+    /// attempted first; only the rows that remain broken are listed.
+    pub narration_issues: Vec<NarrationIssue>,
     /// Where this scan put each newly added book, in scan order.
     pub placements: Vec<Placement>,
 }
@@ -899,6 +905,9 @@ pub struct Narration {
     /// Whole-file duration from the container, when it declares one.
     pub duration_ms: Option<i64>,
     pub missing: bool,
+    /// File names the recording expected when it went missing, in listening
+    /// order. Empty while every file is present.
+    pub missing_files: Vec<String>,
     /// Chapters in listening order. A set has one per file; a single container
     /// has whatever marks its own container declares.
     pub chapters: Vec<NarrationChapter>,
@@ -962,15 +971,6 @@ impl NarrationFile {
     }
 }
 
-/// Read a persisted chapter list as the wire shape, dropping file paths.
-pub(crate) fn chapters_from_json(json: &str) -> Vec<NarrationChapter> {
-    serde_json::from_str::<Vec<StoredNarrationChapter>>(json)
-        .unwrap_or_default()
-        .into_iter()
-        .map(NarrationChapter::from)
-        .collect()
-}
-
 /// How a narration is stored: one MP4 container, or a folder of MP3s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NarrationShape {
@@ -1013,9 +1013,24 @@ pub struct NarrationCandidate {
     pub title: String,
     pub authors: Vec<String>,
     pub duration_ms: Option<i64>,
+    /// The audio Book's files are missing from the library folder.
+    pub missing: bool,
     /// The source row carries labels or a reading position of its own, so
     /// pairing it away needs an explicit confirmation.
     pub needs_confirmation: bool,
+}
+
+/// A text Book an audio-only Book may give its narration to.
+///
+/// The other direction of [`NarrationCandidate`]: an audiobook with no text
+/// used to have no way to find the Book it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextCandidate {
+    /// The text Book's id, the target of the merge.
+    pub book_id: i64,
+    pub title: String,
+    pub authors: Vec<String>,
 }
 
 /// What an explicit pair request did.

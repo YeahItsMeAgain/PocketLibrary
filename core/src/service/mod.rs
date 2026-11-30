@@ -11,6 +11,7 @@ mod mp3_set;
 mod pairing;
 mod placement;
 mod reading;
+mod relink;
 mod scan;
 mod settings;
 

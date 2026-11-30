@@ -240,6 +240,8 @@ export interface MockConfig extends MockCoverConfig {
   labels?: Label[];
   /** Narrations already attached to books, keyed by their book id. */
   narrations?: Narration[];
+  /** Book ids whose missing narration the mock re-links on Look again. */
+  relinkNarrations?: number[];
   /** Cached alignment maps and the worker's initial state. */
   align?: MockAlignConfig;
   /** Progress fractions for the detail sticker, keyed by book id. */

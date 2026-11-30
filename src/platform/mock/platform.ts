@@ -75,6 +75,11 @@ import { mockSearch } from "./search";
 import { mockAudioPreview, MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import { createMockPlayback, listeningReadingState } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";
+import {
+  mockNarrationCandidates,
+  mockRelinkNarration,
+  mockTextCandidates,
+} from "./pairing";
 
 export function createMockPlatform(config: MockConfig = {}): Platform {
   let state: LibraryState = config.state ?? "needsFolder";
@@ -88,6 +93,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
   );
   let scanAdds = config.scanAdds ? [...config.scanAdds] : [];
+  const relinkable = new Set(config.relinkNarrations ?? []);
   let narrations = new Map<number, Narration>(
     (config.narrations ?? []).map((narration) => [
       narration.bookId,
@@ -894,6 +900,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       removed: 0,
       duplicates: 0,
       skipped: [],
+      narrationIssues: [],
       placements: [],
     };
 
@@ -1099,26 +1106,15 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     playbackState: async () => playback.state(),
     onPlayback: async (handler) => playback.subscribe(handler),
     narrationCandidates: async (bookId) =>
-      books
-        .filter(
-          (book) =>
-            book.format === "audio" &&
-            book.id !== bookId &&
-            narrations.has(book.id),
-        )
-        .map((book) => {
-          const stored = storedReading[book.id];
-          const hasPosition =
-            (stored?.progress ?? progressFor(book)) > 0 ||
-            Boolean(stored?.locator);
-          return {
-            bookId: book.id,
-            title: book.title,
-            authors: [...book.authors],
-            durationMs: narrations.get(book.id)?.durationMs ?? null,
-            needsConfirmation: book.labels.length > 0 || hasPosition,
-          };
-        }),
+      mockNarrationCandidates(books, bookId, narrations, (book) => {
+        const stored = storedReading[book.id];
+        return (
+          (stored?.progress ?? progressFor(book)) > 0 ||
+          Boolean(stored?.locator)
+        );
+      }),
+    textCandidates: async (narrationBookId) =>
+      mockTextCandidates(books, narrationBookId, narrations),
     pairNarration: async (bookId, narrationBookId, confirm = false) => {
       const target = books.find((book) => book.id === bookId);
       const source = books.find((book) => book.id === narrationBookId);
@@ -1164,6 +1160,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       // A new pair starts a fresh alignment, never the previous map.
       align.invalidate(target.id);
       return { state: "paired", bookId: target.id } as PairNarrationOutcome;
+    },
+    relinkNarration: async (bookId) => {
+      const report = rescan();
+      report.relinked += mockRelinkNarration(narrations, bookId, relinkable);
+      return report;
     },
     unpairNarration: async (bookId) => {
       const target = books.find((book) => book.id === bookId);
