@@ -1,9 +1,10 @@
 /**
  * The listening room's compact controls.
  *
- * Speed, Sleep and (when the Book has text) Follow are one hairline row each:
- * label left, current value right. Tapping a row opens its choices in place,
- * so every speed and sleep length stays one tap away without cycling blind.
+ * Speed, Sleep and (when the Book has text) Follow share one row of thin
+ * bordered cells: label left, current value right. Tapping Speed or Sleep
+ * opens that cell's choices directly beneath the row, so every speed and
+ * sleep length stays one tap away without cycling blind.
  */
 import { useState } from "react";
 
@@ -48,7 +49,7 @@ export function ListenRows({
 
   return (
     <div className="listen-rows">
-      <div className="listen-row-group">
+      <div className="listen-row-strip">
         <button
           type="button"
           className="listen-row"
@@ -61,34 +62,8 @@ export function ListenRows({
           <span className="listen-row-value" data-testid="listen-speed-value">
             {speedLabel(speed)}
           </span>
-          <span className="listen-row-marker" aria-hidden="true">
-            ⌄
-          </span>
         </button>
-        {open === "speed" ? (
-          <div
-            className="listen-row-options"
-            id="listen-speed-options"
-            role="group"
-            aria-label="Playback speed"
-          >
-            {SPEEDS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="listen-row-option"
-                data-testid={`listen-speed-${value}`}
-                aria-pressed={Math.abs(speed - value) < 0.001}
-                onClick={() => onSpeed(value)}
-              >
-                {speedLabel(value)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
 
-      <div className="listen-row-group">
         <button
           type="button"
           className="listen-row"
@@ -106,67 +81,89 @@ export function ListenRows({
               </em>
             ) : null}
           </span>
-          <span className="listen-row-marker" aria-hidden="true">
-            ⌄
-          </span>
         </button>
-        {open === "sleep" ? (
-          <div
-            className="listen-row-options"
-            id="listen-sleep-options"
-            role="group"
-            aria-label="Sleep timer"
-          >
-            <button
-              type="button"
-              className="listen-row-option"
-              data-testid="listen-sleep-off"
-              aria-pressed={sleepMinutes === null}
-              onClick={() => onSleep(null)}
-            >
-              Off
-            </button>
-            {SLEEP_MINUTES.map((minutes) => (
-              <button
-                key={minutes}
-                type="button"
-                className="listen-row-option"
-                data-testid={`listen-sleep-${minutes}`}
-                aria-pressed={sleepMinutes === minutes}
-                onClick={() => onSleep(minutes)}
-              >
-                {minutes}m
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
 
-      {follow ? (
-        <div className="listen-row-group">
+        {follow ? (
           <button
             type="button"
             className="listen-row"
             data-testid="listen-follow"
             aria-pressed={follow.ready ? follow.enabled : undefined}
-            aria-describedby={follow.explanation ? "listen-follow-note" : undefined}
+            aria-describedby={
+              follow.explanation ? "listen-follow-note" : undefined
+            }
             disabled={!follow.ready}
             onClick={follow.onToggle}
           >
             <span className="listen-row-label">Follow</span>
-            <span className="listen-row-value" data-testid="listen-follow-value">
+            <span
+              className="listen-row-value"
+              data-testid="listen-follow-value"
+            >
               {follow.ready ? (follow.enabled ? "on" : "off") : "off"}
             </span>
           </button>
-          {follow.explanation ? (
-            <p
-              className="listen-follow-note"
-              id="listen-follow-note"
-              data-testid="listen-follow-note"
+        ) : null}
+      </div>
+
+      {follow?.explanation ? (
+        <p
+          className="listen-follow-note"
+          id="listen-follow-note"
+          data-testid="listen-follow-note"
+        >
+          {follow.explanation}
+        </p>
+      ) : null}
+
+      {open === "speed" ? (
+        <div
+          className="listen-row-options"
+          id="listen-speed-options"
+          role="group"
+          aria-label="Playback speed"
+        >
+          {SPEEDS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="listen-row-option"
+              data-testid={`listen-speed-${value}`}
+              aria-pressed={Math.abs(speed - value) < 0.001}
+              onClick={() => onSpeed(value)}
             >
-              {follow.explanation}
-            </p>
-          ) : null}
+              {speedLabel(value)}
+            </button>
+          ))}
+        </div>
+      ) : open === "sleep" ? (
+        <div
+          className="listen-row-options"
+          id="listen-sleep-options"
+          role="group"
+          aria-label="Sleep timer"
+        >
+          <button
+            type="button"
+            className="listen-row-option"
+            data-testid="listen-sleep-off"
+            aria-pressed={sleepMinutes === null}
+            onClick={() => onSleep(null)}
+          >
+            Off
+          </button>
+          {SLEEP_MINUTES.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              className="listen-row-option"
+              data-testid={`listen-sleep-${minutes}`}
+              aria-pressed={sleepMinutes === minutes}
+              onClick={() => onSleep(minutes)}
+            >
+              {minutes}m
+            </button>
+          ))}
         </div>
       ) : null}
     </div>

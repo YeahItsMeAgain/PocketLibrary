@@ -18,6 +18,7 @@ import {
 } from "../platform";
 import { useAlignActivity } from "../library/alignActivity";
 import { useLayerExit } from "../navigation";
+import { Masthead } from "../shell/Masthead";
 import {
   followAvailability,
   followExplanation,
@@ -255,6 +256,8 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
         detail ? `Listening to ${detail.title}` : "The listening room"
       }
     >
+      {/* The shell's normal frame for a destination outside the wall. */}
+      <Masthead />
       <div className="listen-head">
         <button
           type="button"
@@ -407,7 +410,6 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
               onClick={() => skip(-30_000)}
             >
               <span aria-hidden="true">↺</span>
-              <small>30</small>
             </button>
             <button
               type="button"
@@ -440,7 +442,6 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
               onClick={() => skip(30_000)}
             >
               <span aria-hidden="true">↻</span>
-              <small>30</small>
             </button>
             {/* The play/pause icon already says the state; the live region
                 keeps it audible without a trailing status line. */}
