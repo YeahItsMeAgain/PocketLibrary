@@ -70,9 +70,11 @@ const ALLOWLIST = [
     path: "src/platform/mock/platform.ts",
     // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
     // took the module from 2,665 to 1,899 lines. Narration pairing added its
-    // candidates, merge and unpair bodies on 2026-11-29, and the alignment
-    // command group now spreads its own module into the same object.
-    baseline: 2081,
+    // candidates, merge and unpair bodies on 2026-11-29, the alignment command
+    // group now spreads its own module into the same object, and the text
+    // candidates command for connecting a text Book to an audio one joined on
+    // 2026-11-30.
+    baseline: 2082,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:

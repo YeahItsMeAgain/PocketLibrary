@@ -24,7 +24,7 @@ use pocketlibrary_core::{
     DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
-    TextCandidate, TidyProgress, TidyReport,
+    TextCandidate,
 };
 
 mod align_assets;
@@ -44,6 +44,7 @@ mod spine_assets;
 mod spine_diagnostics;
 mod spine_queue;
 mod spine_service;
+mod tidy;
 mod updates;
 
 #[cfg(target_os = "android")]
@@ -159,8 +160,8 @@ impl BackupExchange {
 }
 
 /// The Android library folder as a download destination.
-struct AppDownloadSink {
-    app: AppHandle,
+pub(crate) struct AppDownloadSink {
+    pub(crate) app: AppHandle,
 }
 
 #[cfg(target_os = "android")]
@@ -247,7 +248,7 @@ fn diagnostics_of(app: &AppHandle) -> Arc<Diagnostics> {
     app.state::<Arc<Diagnostics>>().inner().clone()
 }
 
-fn log_diag(app: &AppHandle, level: Level, event: &str, message: &str) {
+pub(crate) fn log_diag(app: &AppHandle, level: Level, event: &str, message: &str) {
     diagnostics_of(app).append(level, event, message);
 }
 
@@ -1583,28 +1584,6 @@ async fn relink_narration(app: AppHandle, _book_id: i64) -> Result<ScanReport, A
 }
 
 #[tauri::command]
-async fn tidy_library(app: AppHandle) -> Result<TidyReport, ApiError> {
-    blocking(move || {
-        let api = app.state::<Api>();
-        let sink = AppDownloadSink { app: app.clone() };
-        let report = api.tidy_library(&sink, &mut |progress: TidyProgress| {
-            let _ = app.emit("library-tidy://progress", progress);
-        })?;
-        log_diag(
-            &app,
-            Level::Info,
-            "library.tidy",
-            &format!(
-                "total {} moved {} already {} failed {} pending {}",
-                report.total, report.moved, report.already, report.failed, report.pending
-            ),
-        );
-        Ok(report)
-    })
-    .await
-}
-
-#[tauri::command]
 fn move_book(
     api: tauri::State<'_, Api>,
     book_id: i64,
@@ -1919,7 +1898,7 @@ pub fn run() {
             library_status,
             choose_library_folder,
             rescan_library,
-            tidy_library,
+            tidy::tidy_library,
             move_book,
             delete_book,
             get_shelf_capacity,

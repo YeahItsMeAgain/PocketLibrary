@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod audio;
 mod library;
+mod pairing;
 
 use crate::acquisition::{
     ArchiveProvider, AudioPreview, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
@@ -23,8 +24,7 @@ use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
-    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
-    SpineStyle, TextCandidate,
+    ReadingState, ReadingStatus, ScanReport, Shelf, SpineStyle,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -648,35 +648,6 @@ impl Api {
     ) -> ApiResult<Option<crate::align::AlignmentSource>> {
         self.service
             .alignment_source(book_id)
-            .map_err(ApiError::from)
-    }
-
-    /// Audio-only Books the Flip may offer as a narration for this Book.
-    pub fn narration_candidates(&self, book_id: i64) -> ApiResult<Vec<NarrationCandidate>> {
-        self.service
-            .narration_candidates(book_id)
-            .map_err(ApiError::from)
-    }
-
-    /// Move an audio-only Book's narration onto the chosen Book.
-    pub fn pair_narration(
-        &self,
-        book_id: i64,
-        narration_book_id: i64,
-        confirm: bool,
-    ) -> ApiResult<PairNarrationOutcome> {
-        self.service
-            .pair_narration(book_id, narration_book_id, confirm)
-            .map_err(ApiError::from)
-    }
-
-    pub fn text_candidates(&self, id: i64) -> ApiResult<Vec<TextCandidate>> {
-        self.service.text_candidates(id).map_err(ApiError::from)
-    }
-    /// Return a paired Book's narration to an audio-only Book of its own.
-    pub fn unpair_narration(&self, book_id: i64) -> ApiResult<i64> {
-        self.service
-            .unpair_narration(book_id)
             .map_err(ApiError::from)
     }
 
