@@ -109,8 +109,7 @@ export default function App() {
 
 function AppShell() {
   const spineActivity = useSpineActivity();
-  const { listen, closeListen } = usePlayback();
-  const [view, setView] = useState<View>("library");
+  const { listen, closeListen, state: playback } = usePlayback();  const [view, setView] = useState<View>("library");
   const [status, setStatus] = useState<LibraryStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -122,6 +121,7 @@ function AppShell() {
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusBookId, setFocusBookId] = useState<number | null>(null);
+  const [openBookId, setOpenBookId] = useState<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerOffset, setDrawerOffset] = useState<number | null>(null);
   const [drawerDragging, setDrawerDragging] = useState(false);
@@ -754,6 +754,7 @@ function AppShell() {
         noticeFailed={noticeFailed}
         onAddBooks={chooseFolder}
         onFindBook={() => setView("search")}
+        onOpenBookChange={setOpenBookId}
       />
     );
   }
@@ -970,7 +971,16 @@ function AppShell() {
         </Suspense>
       ) : null}
 
-      <MiniBar enabled={libraryReady && !drawerOpen} />
+      {/* The Flip is another book's page: a bar for the last narration has no
+          business on top of it. Its own book's Flip keeps the bar, because the
+          transport is about the book in front of the reader. */}
+      <MiniBar
+        enabled={
+          libraryReady &&
+          !drawerOpen &&
+          (openBookId === null || openBookId === playback?.bookId)
+        }
+      />
     </div>
   );
 }

@@ -37,6 +37,29 @@ pub fn restore_this_thread() -> bool {
     unsafe { libc::sched_setscheduler(0, SCHED_OTHER_CLASS, &param) == 0 }
 }
 
+/// Put the calling thread's storage traffic in the idle class.
+///
+/// `SCHED_IDLE` covers only the CPU. A background copy through a document
+/// provider queues its reads and writes at the ordinary class, so the
+/// filesystem still serves it before the player's next chunk. `IOPRIO_CLASS_IDLE`
+/// — best effort, `ioprio_set` needs no privilege for a lower class — makes the
+/// kernel hand those bytes over only when nothing else is waiting for the
+/// device. Returns false where the call is unsupported or refused.
+#[cfg(target_os = "android")]
+pub fn idle_io() -> bool {
+    /// `IOPRIO_WHO_PROCESS`: the id names a thread, here the caller.
+    const WHO_PROCESS: libc::c_int = 1;
+    /// `IOPRIO_CLASS_IDLE`, shifted into the class bits of the priority word.
+    const CLASS_IDLE: libc::c_int = 3 << 13;
+    // SAFETY: `ioprio_set` takes three integers and touches no memory.
+    unsafe { libc::syscall(libc::SYS_ioprio_set, WHO_PROCESS, 0, CLASS_IDLE) == 0 }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn idle_io() -> bool {
+    false
+}
+
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
 pub fn idle_this_thread() -> bool {
     false

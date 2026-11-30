@@ -1,10 +1,12 @@
 /**
- * The quiet transport that sits over the shelf, the Flip and the reader.
+ * The quiet transport that sits over the shelf and the reader.
  *
  * It is one global bar (never one per surface), hidden while the Listen view
- * is open. Its position and status are the service's; the bar never animates a
- * clock of its own. While it is over the reader it also reserves the bottom of
- * the reading stage, so no line is permanently covered.
+ * is open and while a Flip covers the shelf: the Flip is another book's page,
+ * and a paused bar for the last narration has no business on top of it. Its
+ * position and status are the service's; the bar never animates a clock of its
+ * own. While it is over the reader it also reserves the bottom of the reading
+ * stage, so no line is permanently covered.
  */
 import { useEffect, useState } from "react";
 

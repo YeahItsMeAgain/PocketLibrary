@@ -103,6 +103,13 @@ export function DetailPanel({
     EnrichmentOutcome,
     { state: "needsReview" }
   > | null>(null);
+  // A lookup the app started by itself may find several editions that fit. It
+  // offers them and waits: a sheet that covers the Flip the reader opened is
+  // not an answer to anything they asked.
+  const [reviewOffer, setReviewOffer] = useState<Extract<
+    EnrichmentOutcome,
+    { state: "needsReview" }
+  > | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState<string | null>(null);
   const [blurbExpanded, setBlurbExpanded] = useState(false);
@@ -130,6 +137,7 @@ export function DetailPanel({
     setFailed(false);
     setEnrichmentNotice(null);
     setReview(null);
+    setReviewOffer(null);
     setReviewNotice(null);
     setBlurbExpanded(false);
     setBlurbOverflowing(false);
@@ -288,8 +296,13 @@ export function DetailPanel({
               .join(" and ")}.`,
           );
         } else if (outcome.state === "needsReview") {
-          setReview(outcome);
-          setReviewNotice(null);
+          if (force) {
+            setReview(outcome);
+            setReviewNotice(null);
+          } else {
+            // Started by the Flip, not by the reader: offer, never cover.
+            setReviewOffer(outcome);
+          }
         } else if (outcome.state === "noMatch") {
           setEnrichmentNotice(
             outcome.reason === "nothing_missing" ||
@@ -854,6 +867,26 @@ export function DetailPanel({
                     data-testid="detail-enrichment-notice"
                   >
                     {enrichmentNotice}
+                  </p>
+                ) : null}
+                {reviewOffer ? (
+                  <p
+                    className="detail-note detail-offer"
+                    role="status"
+                    data-testid="detail-edition-offer"
+                  >
+                    More than one edition might match.{" "}
+                    <button
+                      type="button"
+                      className="detail-offer-open"
+                      data-testid="detail-review-editions"
+                      onClick={() => {
+                        setReview(reviewOffer);
+                        setReviewOffer(null);
+                      }}
+                    >
+                      Review
+                    </button>
                   </p>
                 ) : null}
 

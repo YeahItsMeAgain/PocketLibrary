@@ -81,16 +81,33 @@ impl Service {
     /// stored paths change, then the journal marks the step done. A refused
     /// move leaves both the file and the record where they were and appears in
     /// the report. A re-run loads the journal and continues.
+    ///
+    /// The catalogue lock is held for the reads and writes of each step and for
+    /// nothing else. A move through a document provider is a copy of the whole
+    /// file followed by a delete, so a 1 GB narration is minutes of reads and
+    /// writes; holding the one connection for that long would stop every other
+    /// command — the shelf, the Flip, a page turn — behind it, which is exactly
+    /// what made the app look stuck while it filed the library.
     pub fn tidy_library(
         &self,
         files: &dyn DownloadSink,
         progress: &mut dyn FnMut(TidyProgress),
     ) -> Result<TidyReport> {
-        let mut conn = self.connection()?;
-        let mut plan = match read_plan(&conn)? {
+        let mut plan = match {
+            let conn = self.connection()?;
+            read_plan(&conn)?
+        } {
             Some(plan) => plan,
             None => {
-                let plan = build_plan(&conn, files)?;
+                // The catalogue reads only: the provider listing that follows
+                // is slow and needs no lock.
+                let mut plan = {
+                    let conn = self.connection()?;
+                    build_plan(&conn)?
+                };
+                resolve_file_collisions(&mut plan.entries, files);
+                order_entries(&mut plan.entries);
+                let conn = self.connection()?;
                 save_plan(&conn, &plan)?;
                 plan
             }
@@ -108,6 +125,10 @@ impl Service {
             }
             let entry = plan.entries[index].clone();
             let step = run_entry(files, &entry);
+            // One file at a time with a breath between them: a library of
+            // large narrations is a long copy, and the reader should never
+            // meet a burst of them.
+            std::thread::sleep(std::time::Duration::from_millis(120));
             let mut progress_now = TidyProgress {
                 done: plan.entries.iter().filter(|entry| entry.done).count(),
                 total,
@@ -121,14 +142,16 @@ impl Service {
                     moved,
                     already,
                 } => {
-                    let tx = conn.transaction()?;
-                    if actual != entry.from {
-                        update_paths(&tx, &entry.from, &actual)?;
+                    {
+                        let mut conn = self.connection()?;
+                        let tx = conn.transaction()?;
+                        if actual != entry.from {
+                            update_paths(&tx, &entry.from, &actual)?;
+                        }
+                        plan.entries[index].done = true;
+                        save_plan_tx(&tx, &plan)?;
+                        tx.commit()?;
                     }
-                    plan.entries[index].done = true;
-                    save_plan_tx(&tx, &plan)?;
-                    tx.commit()?;
-                    plan.entries[index].done = true;
                     if moved {
                         report.moved += 1;
                     }
@@ -153,11 +176,11 @@ impl Service {
                         reason,
                     });
                     if complete {
+                        let mut conn = self.connection()?;
                         let tx = conn.transaction()?;
                         plan.entries[index].done = true;
                         save_plan_tx(&tx, &plan)?;
                         tx.commit()?;
-                        plan.entries[index].done = true;
                         progress_now.done = plan.entries.iter().filter(|entry| entry.done).count();
                     }
                     progress_now.moved = report.moved;
@@ -169,6 +192,7 @@ impl Service {
 
         report.pending = plan.entries.iter().filter(|entry| !entry.done).count();
         if report.pending == 0 {
+            let conn = self.connection()?;
             conn.execute("DELETE FROM settings WHERE key = ?1", [TIDY_PLAN_SETTING])?;
         }
         Ok(report)
@@ -264,7 +288,7 @@ fn run_entry(files: &dyn DownloadSink, entry: &TidyEntry) -> Step {
     }
 }
 
-fn build_plan(conn: &Connection, files: &dyn DownloadSink) -> Result<TidyPlan> {
+fn build_plan(conn: &Connection) -> Result<TidyPlan> {
     let books = load_books(conn)?;
     let narrations = load_narrations(conn)?;
     let mut taken = Vec::new();
@@ -325,17 +349,19 @@ fn build_plan(conn: &Connection, files: &dyn DownloadSink) -> Result<TidyPlan> {
         }
     }
 
-    resolve_file_collisions(&mut entries, files);
-    // A file's path must be updated before the set folder that contains it, so
-    // the folder step runs last and its chapters already point at the new tree.
-    entries.sort_by_key(|entry| match entry.kind {
-        TidyKind::File => 0,
-        TidyKind::Folder => 1,
-    });
     Ok(TidyPlan {
         version: TIDY_PLAN_VERSION,
         entries,
     })
+}
+
+/// A file's path must be updated before the set folder that contains it, so the
+/// folder step runs last and its chapters already point at the new tree.
+fn order_entries(entries: &mut [TidyEntry]) {
+    entries.sort_by_key(|entry| match entry.kind {
+        TidyKind::File => 0,
+        TidyKind::Folder => 1,
+    });
 }
 
 fn resolve_file_collisions(entries: &mut [TidyEntry], files: &dyn DownloadSink) {
