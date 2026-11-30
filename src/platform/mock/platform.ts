@@ -1488,6 +1488,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       return status();
     },
     rescanLibrary: async () => rescan(),
+    tidyLibraryQuietly: async () => {},
     getShelfCapacity: async () => capacity,
     setShelfCapacity: async (next) => {
       if (!Number.isInteger(next) || next < 1) {

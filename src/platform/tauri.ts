@@ -180,6 +180,7 @@ export function createTauriPlatform(call: Invoke): Platform {
     chooseLibraryFolder: () =>
       call<LibraryStatus>("choose_library_folder"),
     rescanLibrary: () => call<ScanReport>("rescan_library"),
+    tidyLibraryQuietly: () => call<void>("tidy_library_quietly"),
     getShelfCapacity: () => call<number>("get_shelf_capacity"),
     setShelfCapacity: (capacity) =>
       call<number>("set_shelf_capacity", { capacity }),

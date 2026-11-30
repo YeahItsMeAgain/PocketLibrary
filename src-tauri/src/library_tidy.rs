@@ -20,7 +20,18 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Move catalogue-known files into the tree. A failure is a log line: the
 /// scan's answer stays the truth about the library, and the journal makes the
 /// next scan continue from where this one stopped.
-pub(crate) fn schedule(app: &AppHandle) {
+/// The library folders itself while the app is put away.
+///
+/// Moving a large audiobook through a document provider is a copy and a
+/// delete, so it must not compete with reading: the webview asks for this on
+/// `visibilitychange` to hidden, and the journal continues from wherever the
+/// last run stopped.
+#[tauri::command]
+pub fn tidy_library_quietly(app: AppHandle) {
+    schedule(&app);
+}
+
+fn schedule(app: &AppHandle) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }

@@ -859,6 +859,8 @@ export interface Platform {
   libraryStatus(): Promise<LibraryStatus>;
   chooseLibraryFolder(): Promise<LibraryStatus>;
   rescanLibrary(): Promise<ScanReport>;
+  /** Ask the shell to file the library while the app is in the background. */
+  tidyLibraryQuietly(): Promise<void>;
   getShelfCapacity(): Promise<number>;
   setShelfCapacity(capacity: number): Promise<number>;
   getDownloadNaming(): Promise<string>;

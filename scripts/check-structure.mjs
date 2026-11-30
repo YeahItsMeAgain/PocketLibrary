@@ -73,8 +73,8 @@ const ALLOWLIST = [
     // candidates, merge and unpair bodies on 2026-11-29, the alignment command
     // group now spreads its own module into the same object, and the text
     // candidates command for connecting a text Book to an audio one joined on
-    // 2026-11-30.
-    baseline: 2082,
+    // 2026-11-30, and the background tidy request followed the same day.
+    baseline: 2083,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:

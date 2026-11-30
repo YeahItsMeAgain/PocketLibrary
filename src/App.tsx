@@ -660,6 +660,20 @@ function AppShell() {
     firstItemRef.current?.focus();
   }, [drawerOpen]);
 
+  const shelfReady = status?.state === "ready";
+  useEffect(() => {
+    // File the library while the app is put away. A move through the
+    // document provider copies and deletes, so doing it under a reader's
+    // thumb is what made the app look stuck; backgrounded, nobody waits.
+    if (!shelfReady) return;
+    const onHidden = () => {
+      if (document.visibilityState !== "hidden") return;
+      void platform.tidyLibraryQuietly().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+  }, [shelfReady]);
+
   function renderMain() {
     if (view === "search") {
       return (

@@ -44,10 +44,15 @@ so the same Book always resolves to the same folder:
 
 New downloads land in this tree automatically. An acquisition carries the
 source's author and title, so a series that only the file's metadata knows about
-can be added by a later tidy. The migration is **silent**: it runs after every
-scan, so the library is in the tree the first time the app opens after an
-update, and stays there. There is no button and no prompt; a failure is a log
-line, not a dialog, and the next scan continues the journal.
+can be added by a later tidy. The migration is **silent**: it runs when the app
+is put away (the webview's `visibilitychange` to hidden), so the library files
+itself in the background and there is no button and no prompt. A failure is a
+log line, not a dialog, and the next run continues the journal.
+
+It does not run on a scan. Moving a large audiobook through a document provider
+is a copy and a delete, which competes with every read of that file: a tidy that
+started at launch made the Flip sit on its loading plate and the whole app feel
+stuck. Behind a hidden app nobody is waiting for those bytes.
 
 The tidy only considers paths already stored by the catalogue
 (`books.path`, `narrations.path`, each narration chapter path) and only when the
@@ -70,7 +75,7 @@ The year is metadata, not identity, and the reader's own file names are part of
 what they already own.
 
 The owner overruled the original "explicit action only" decision on 2026-11-30:
-the tidy now runs silently after each scan. The safety properties above are what
+the tidy now runs silently, in the background. The safety properties above are what
 make that acceptable - it still only moves catalogue-known files, never adopts
 or deletes an unrecognised one, and a reader who deliberately keeps a recognised
 Book outside the tree will have it filed back. That is the cost of no button.
