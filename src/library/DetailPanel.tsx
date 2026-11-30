@@ -144,37 +144,60 @@ export function DetailPanel({
     setPairBusy(false);
     setPairNotice(null);
     autoLookupDone.current = null;
-    Promise.all([
-      platform.getBookDetail(bookId),
-      platform.readingState(bookId),
-      platform.enrichmentSettings(),
-      platform.narration(bookId),
-      platform.narrationCandidates(bookId),
-      platform.textCandidates(bookId),
-    ])
-      .then(
-        ([
-          next,
-          state,
-          settings,
-          nextNarration,
-          candidates,
-          nextTextCandidates,
-        ]) => {
-          if (!alive) return;
-          setDetail(next);
-          setReading(state);
-          setMode(settings.mode);
-          setNarration(nextNarration);
-          setNarrationCandidates(candidates);
-          setTextCandidates(nextTextCandidates);
-        },
-      )
+    // The Book itself is the one thing the Flip needs: everything beside it
+    // (a reading state, a candidate list) is an extra and must never be able
+    // to leave the reader looking at an empty plate. The old all-or-nothing
+    // batch did exactly that when one side query answered slowly.
+    const timer = window.setTimeout(() => {
+      if (alive) setFailed(true);
+    }, 12_000);
+    platform
+      .getBookDetail(bookId)
+      .then((next) => {
+        if (!alive) return;
+        window.clearTimeout(timer);
+        setDetail(next);
+      })
       .catch(() => {
-        if (alive) setFailed(true);
+        if (!alive) return;
+        window.clearTimeout(timer);
+        setFailed(true);
       });
+    const extra = (attempt: () => void) => {
+      try {
+        attempt();
+      } catch {
+        // An extra that cannot be loaded is simply absent.
+      }
+    };
+    extra(() => {
+      void platform.readingState(bookId).then((state) => {
+        if (alive) setReading(state);
+      }).catch(() => {});
+    });
+    extra(() => {
+      void platform.enrichmentSettings().then((settings) => {
+        if (alive) setMode(settings.mode);
+      }).catch(() => {});
+    });
+    extra(() => {
+      void platform.narration(bookId).then((next) => {
+        if (alive) setNarration(next);
+      }).catch(() => {});
+    });
+    extra(() => {
+      void platform.narrationCandidates(bookId).then((next) => {
+        if (alive) setNarrationCandidates(next);
+      }).catch(() => {});
+    });
+    extra(() => {
+      void platform.textCandidates(bookId).then((next) => {
+        if (alive) setTextCandidates(next);
+      }).catch(() => {});
+    });
     return () => {
       alive = false;
+      window.clearTimeout(timer);
       // Leaving the Flip invalidates any in-flight lookup; a late result
       // writes nothing and cannot appear on another volume.
       void platform.cancelEnrichment(bookId).catch(() => {});
@@ -552,7 +575,6 @@ export function DetailPanel({
         aria-label="Close book detail"
         onClick={close}
       />
-      {failed || detail ? (
       <section
         className="detail d3 d4 is-open"
         role="dialog"
@@ -899,7 +921,6 @@ export function DetailPanel({
           <p className="hint">Tap outside or press Esc to close</p>
         </div>
       </section>
-      ) : null}
       <Suspense fallback={null}>
         {editOpen && detail ? (
           <EditBook

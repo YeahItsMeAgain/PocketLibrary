@@ -44,6 +44,24 @@ html[data-reader-desk="open"] .mini-bar {
   display: none;
 }
 
+/* The way out mirrors the way in: it slides down and fades before the layout
+   releases it, instead of vanishing between two frames. */
+.mini-bar.is-leaving {
+  pointer-events: none;
+  animation: mini-bar-out 180ms var(--ease-in, ease-in) forwards;
+}
+
+@keyframes mini-bar-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
 @keyframes mini-bar-in {
   from {
     opacity: 0;

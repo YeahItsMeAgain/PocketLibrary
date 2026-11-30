@@ -218,3 +218,20 @@ test("Look again relinks a narration whose files were found", async ({
     "Narration paired",
   );
 });
+
+test("a slow Book shows its plate opening, never an empty sheet", async ({
+  page,
+}) => {
+  // The Flip used to render only its scrim until the whole batch of queries
+  // answered, so a slow one left the reader staring at a dimmed shelf.
+  await boot(page, [book(1, "epub", "The Dispossessed")], {
+    config: { detailDelayMs: 900 },
+  });
+  await expect(
+    page.getByTestId("book-detail").getByRole("heading", { name: "Opening…" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("detail-title")).toHaveText(
+    "The Dispossessed",
+    { timeout: 5_000 },
+  );
+});

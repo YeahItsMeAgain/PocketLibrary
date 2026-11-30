@@ -71,6 +71,7 @@ import {
   type MockConfig,
   type MockLogEntry,
   type StoredReading,
+  mockDetailDelay,
 } from "./fixtures";
 import { mockSearch } from "./search";
 import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
@@ -1081,6 +1082,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       return shelves;
     },
     getBookDetail: async (id) => {
+      await mockDetailDelay(config);
       const book = books.find((candidate) => candidate.id === id);
       if (!book) throw { code: "book_not_found", message: "That book could not be found." };
       const state = ensureEnrichment(book);

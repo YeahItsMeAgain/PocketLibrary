@@ -42,6 +42,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
   // The bar can be put away; the next play brings it back. Without this it
   // followed every surface with no way out, including over the shelf.
   const [putAway, setPutAway] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const bookId = state?.bookId ?? null;
 
@@ -92,7 +93,11 @@ export function MiniBar({ enabled }: MiniBarProps) {
     };
   }, [visible]);
 
-  if (!visible || state === null || state.bookId === null) return null;
+  // Stay mounted for the exit animation; the bar leaves the layout only when
+  // its slide-down has finished.
+  if ((!visible && !leaving) || state === null || state.bookId === null) {
+    return null;
+  }
 
   const chapter = chapterLabel(
     narration?.chapters ?? [],
@@ -129,9 +134,16 @@ export function MiniBar({ enabled }: MiniBarProps) {
 
   return (
     <div
-      className={`mini-bar${readerOpen ? " is-over-reader" : ""}`}
+      className={`mini-bar${readerOpen ? " is-over-reader" : ""}${
+        leaving ? " is-leaving" : ""
+      }`}
       data-testid="mini-bar"
       data-status={state.status}
+      onAnimationEnd={(event) => {
+        if (!leaving || event.target !== event.currentTarget) return;
+        setLeaving(false);
+        setPutAway(true);
+      }}
     >
       <button
         type="button"
@@ -211,7 +223,8 @@ export function MiniBar({ enabled }: MiniBarProps) {
         data-testid="mini-bar-dismiss"
         aria-label="Put the player away"
         onClick={() => {
-          setPutAway(true);
+          if (leaving) return;
+          setLeaving(true);
           if (playing) void pause().catch(() => {});
         }}
       >

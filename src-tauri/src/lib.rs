@@ -452,7 +452,7 @@ fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
     // moment the whole catalogue is known, so any file still outside the tree
     // is moved now. It is silent and idempotent; a failure is logged and never
     // blocks the scan, and the journal makes the next scan continue.
-    crate::library_tidy::run_silently(&app, &api);
+    crate::library_tidy::schedule(&app);
     // A scan can auto-pair a narration; alignment starts for every pair.
     app.state::<align_queue::AlignQueue>().enqueue_paired(&api);
     log_diag(

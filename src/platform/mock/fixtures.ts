@@ -224,6 +224,13 @@ export async function buildMockSpineArtifact(
   };
 }
 
+/** Wait before answering a detail read, so a loading plate can be seen. */
+export async function mockDetailDelay(config: MockConfig): Promise<void> {
+  if (config.detailDelayMs) {
+    await new Promise((resolve) => setTimeout(resolve, config.detailDelayMs));
+  }
+}
+
 export interface MockConfig extends MockCoverConfig {
   state?: LibraryState;
   folderName?: string | null;
@@ -236,6 +243,8 @@ export interface MockConfig extends MockCoverConfig {
   scanAdds?: Book[];
   /** Files the post-import rescan finds, so the import summary can be tested. */
   backupScanAdds?: Book[];
+  /** Delay before a Book's detail answers, so a loading plate can be seen. */
+  detailDelayMs?: number;
   /** Labels available before any are created through the UI. */
   labels?: Label[];
   /** Narrations already attached to books, keyed by their book id. */
