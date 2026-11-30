@@ -24,13 +24,21 @@ import app.tauri.plugin.Plugin
 import java.io.File
 
 @InvokeArg
+class PlayItemArg {
+  var title: String = ""
+  var uri: String = ""
+  var durationMs: Long = 0
+}
+
+@InvokeArg
 class PlaybackArgs {
   var bookId: Long = 0
-  var uri: String? = null
+  /** One entry per file of the narration, in listening order. */
+  var items: List<PlayItemArg> = emptyList()
   var title: String = ""
   var author: String = ""
   var artworkPath: String? = null
-  var durationMs: Long = 0
+  var itemIndex: Int = 0
   var positionMs: Long = 0
   var speed: Double = 1.0
   var sleepTimerMinutes: Long = 0
@@ -39,6 +47,8 @@ class PlaybackArgs {
 @InvokeArg
 class SeekArgs {
   var positionMs: Long = 0
+  /** The playlist item to seek inside; -1 seeks within the current item. */
+  var itemIndex: Int = -1
 }
 
 @InvokeArg
@@ -75,7 +85,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     val resuming = current.bookId == args.bookId &&
       current.status != "idle" &&
       current.status != "ended"
-    if (!resuming && args.uri.isNullOrBlank()) {
+    if (!resuming && args.items.isEmpty()) {
       invoke.reject("The narration could not be found.", "no_narration")
       return
     }
@@ -85,33 +95,37 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
       media.setPlaybackSpeed(speed)
       AudioService.latest = AudioService.latest.copy(speed = speed.toDouble())
       if (resuming) {
-        if (args.positionMs > 0) media.seekTo(args.positionMs)
+        seekInto(media, args.itemIndex, args.positionMs)
         media.play()
-        publish(media, args.durationMs)
+        publish(media)
       } else {
         if (args.sleepTimerMinutes > 0) {
           armSleepTimer(media, args.sleepTimerMinutes)
         }
-        val uri = args.uri ?: ""
-        val item = MediaItem.Builder()
-          .setMediaId(args.bookId.toString())
-          .setUri(uri)
-          .setMediaMetadata(
-            MediaMetadata.Builder()
-              .setTitle(args.title)
-              .setArtist(args.author)
-              .setDurationMs(args.durationMs)
-              .apply {
-                args.artworkPath?.let { setArtworkUri(Uri.fromFile(File(it))) }
-              }
-              .build(),
-          )
-          .build()
-        media.setMediaItem(item)
-        if (args.positionMs > 0) media.seekTo(args.positionMs)
+        // The whole narration is one playlist. Every item carries the Book's
+        // metadata, so the notification and lock screen never show a file name.
+        val items = args.items.map { chapter ->
+          MediaItem.Builder()
+            .setMediaId(args.bookId.toString())
+            .setUri(chapter.uri)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(args.title)
+                .setArtist(args.author)
+                .setSubtitle(chapterLabel(chapter.title))
+                .setDurationMs(chapter.durationMs)
+                .apply {
+                  args.artworkPath?.let { setArtworkUri(Uri.fromFile(File(it))) }
+                }
+                .build(),
+            )
+            .build()
+        }
+        media.setMediaItems(items)
+        seekInto(media, args.itemIndex, args.positionMs)
         media.prepare()
         media.play()
-        publish(media, args.durationMs)
+        publish(media)
       }
       AudioService.latest.toJSObject()
     }
@@ -121,7 +135,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
   fun pause(invoke: Invoke) {
     withController(invoke) { media ->
       media.pause()
-      publish(media, 0)
+      publish(media)
       AudioService.latest.toJSObject()
     }
   }
@@ -135,8 +149,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     withController(invoke) { media ->
-      media.seekTo(args.positionMs.coerceAtLeast(0))
-      publish(media, 0)
+      seekInto(media, args.itemIndex, args.positionMs)
+      publish(media)
       AudioService.latest.toJSObject()
     }
   }
@@ -239,8 +253,33 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     )
   }
 
-  private fun publish(media: MediaController, fallbackDurationMs: Long) {
-    AudioService.latest = snapshotOf(media, fallbackDurationMs)
+  /**
+   * A chapter's display label without its folder or extension.
+   *
+   * A landed set stores the relative torrent path as the chapter title, which
+   * is a file name; the notification is the Book's, so only the last segment
+   * and its stem may appear here.
+   */
+  private fun chapterLabel(title: String): CharSequence? {
+    val name = title.substringAfterLast('/').substringAfterLast('\\').trim()
+    if (name.isEmpty()) return null
+    val label = name.substringBeforeLast('.', name).trim()
+    return label.ifEmpty { null }
+  }
+
+  /** Move to one position on the Book's timeline, already resolved to a file. */
+  private fun seekInto(media: MediaController, itemIndex: Int, positionMs: Long) {
+    val position = positionMs.coerceAtLeast(0)
+    val lastIndex = (media.mediaItemCount - 1).coerceAtLeast(0)
+    if (media.mediaItemCount > 0 && itemIndex in 0..lastIndex) {
+      media.seekTo(itemIndex, position)
+    } else {
+      media.seekTo(position)
+    }
+  }
+
+  private fun publish(media: MediaController) {
+    AudioService.latest = snapshotOf(media, 0)
   }
 
   private fun snapshotOf(media: MediaController, fallbackDurationMs: Long): PlaybackSnapshot {
@@ -256,7 +295,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     val duration = if (media.duration != C.TIME_UNSET && media.duration > 0) {
       media.duration
     } else {
-      fallbackDurationMs
+      media.currentMediaItem?.mediaMetadata?.durationMs ?: fallbackDurationMs
     }
     return PlaybackSnapshot(
       bookId = media.currentMediaItem?.mediaId?.toLongOrNull(),
@@ -267,6 +306,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
       speed = AudioService.latest.speed,
       sleepTimerMinutes = AudioService.latest.sleepTimerMinutes,
       sleepTimerRemainingMs = AudioService.latest.sleepTimerRemainingMs,
+      itemIndex = if (media.mediaItemCount > 0) media.currentMediaItemIndex else 0,
     )
   }
 }

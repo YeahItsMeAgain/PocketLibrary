@@ -218,8 +218,18 @@ class AudioService : MediaSessionService() {
 
   private fun seekBy(deltaMs: Long) {
     val exo = player ?: return
-    val target = (exo.currentPosition + deltaMs).coerceAtLeast(0)
-    exo.seekTo(target)
+    // A jump crosses file boundaries on the Book's one timeline. Rust owns
+    // that arithmetic; Media3's own seek stays inside the current item.
+    val target = AudioBridge.skip(exo.currentMediaItemIndex, exo.currentPosition, deltaMs)
+    if (target != null) {
+      val (index, position) = target
+      val lastIndex = (exo.mediaItemCount - 1).coerceAtLeast(0)
+      if (exo.mediaItemCount > 0 && index in 0..lastIndex) {
+        exo.seekTo(index, position.coerceAtLeast(0))
+      }
+    } else {
+      exo.seekTo((exo.currentPosition + deltaMs).coerceAtLeast(0))
+    }
     publish()
   }
 
@@ -291,6 +301,7 @@ class AudioService : MediaSessionService() {
       sleepTimerRemainingMs = sleepDeadlineMs?.let {
         (it - SystemClock.elapsedRealtime()).coerceAtLeast(0)
       },
+      itemIndex = if (exo.mediaItemCount > 0) exo.currentMediaItemIndex else 0,
     )
   }
 
