@@ -136,6 +136,12 @@ interface TitleFit {
 function measureTitle(element: HTMLElement): TitleFit {
   const title = element.querySelector<HTMLElement>(".st");
   if (!title) throw new Error("no title");
+  // A leaning spine rotates every rect inside it. Measure the untransformed
+  // layout box instead, exactly as the shelf-lean quads helper does.
+  const savedTransform = element.style.transform;
+  const savedTransition = element.style.transition;
+  element.style.transition = "none";
+  element.style.transform = "none";
   const style = getComputedStyle(title);
   const box = title.getBoundingClientRect();
   const spineRect = element.getBoundingClientRect();
@@ -166,7 +172,7 @@ function measureTitle(element: HTMLElement): TitleFit {
   const inside = glyphRects.every(
     (rect) => rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
   );
-  return {
+  const fit: TitleFit = {
     fill: minFill,
     columns: groups.length,
     columnFits,
@@ -185,6 +191,10 @@ function measureTitle(element: HTMLElement): TitleFit {
     boxBottom: box.bottom - spineRect.top,
     spineHeight: spineRect.height,
   };
+  element.style.transform = savedTransform;
+  void element.offsetWidth;
+  element.style.transition = savedTransition;
+  return fit;
 }
 
 const FILL_TITLES: Array<[string, SpineStyleName]> = [
@@ -372,6 +382,13 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
       `[data-testid="spine"][data-book-id="${bookId}"]`,
     );
     const before = await source.evaluate((element) => {
+      const spine = element as HTMLElement;
+      // The ghost is upright; compare it with the source's untransformed
+      // layout box, not the axis-aligned box of a leaned spine.
+      const savedTransform = spine.style.transform;
+      const savedTransition = spine.style.transition;
+      spine.style.transition = "none";
+      spine.style.transform = "none";
       const pick = <T extends HTMLElement>(selector: string) =>
         element.querySelector<T>(selector);
       const title = pick<HTMLElement>(".st");
@@ -384,12 +401,12 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
               bottom: node.getBoundingClientRect().bottom - frame.top,
             }
           : null;
-      return {
+      const result = {
         ink: title ? getComputedStyle(title).color : null,
         font: title ? getComputedStyle(title).fontSize : null,
         letterSpacing: title ? getComputedStyle(title).letterSpacing : null,
-        style: (element as HTMLElement).dataset.style,
-        status: (element as HTMLElement).dataset.status,
+        style: spine.dataset.style,
+        status: spine.dataset.status,
         image: box(image),
         imageFit: image ? getComputedStyle(image).objectFit : null,
         foot: box(pick<HTMLElement>(".spine-foot")),
@@ -397,6 +414,10 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
         band: Boolean(pick(".spine-band")),
         ribbon: Boolean(pick(".gold-ribbon")),
       };
+      spine.style.transform = savedTransform;
+      void spine.offsetWidth;
+      spine.style.transition = savedTransition;
+      return result;
     });
 
     await longPress(page, source);
@@ -766,6 +787,11 @@ for (const width of [390, 320]) {
     const metrics = await page.getByTestId("spine").evaluateAll((elements) =>
       elements.map((element) => {
         const spine = element as HTMLElement;
+        // Layout box, not a leaned spine's rotated rect.
+        const savedTransform = spine.style.transform;
+        const savedTransition = spine.style.transition;
+        spine.style.transition = "none";
+        spine.style.transform = "none";
         const frame = spine.getBoundingClientRect();
         const box = (node: HTMLElement | null) => {
           if (!node) return null;
@@ -794,7 +820,7 @@ for (const width of [390, 320]) {
         const ribbon = pick(".gold-ribbon");
         const titleGlyph = glyphs(title);
         const authorGlyph = glyphs(author);
-        return {
+        const result = {
           style: spine.dataset.style,
           status: spine.dataset.status,
           height: spine.offsetHeight,
@@ -815,6 +841,10 @@ for (const width of [390, 320]) {
             ? { scroll: author.scrollHeight, client: author.clientHeight }
             : null,
         };
+        spine.style.transform = savedTransform;
+        void spine.offsetWidth;
+        spine.style.transition = savedTransition;
+        return result;
       }),
     );
 
@@ -1235,9 +1265,16 @@ for (const width of [430, 390, 360, 320]) {
 
     const fits = await page.getByTestId("spine").evaluateAll((spines) =>
       spines.map((spine) => {
-        const frame = (spine as HTMLElement).getBoundingClientRect();
-        const title = spine.querySelector<HTMLElement>(".st")!;
-        const text = spine.querySelector<HTMLElement>(".spine-text")!;
+        const element = spine as HTMLElement;
+        // Compare layout boxes: a leaning spine's rotated rect would widen
+        // every axis-aligned measurement inside it.
+        const savedTransform = element.style.transform;
+        const savedTransition = element.style.transition;
+        element.style.transition = "none";
+        element.style.transform = "none";
+        const frame = element.getBoundingClientRect();
+        const title = element.querySelector<HTMLElement>(".st")!;
+        const text = element.querySelector<HTMLElement>(".spine-text")!;
         const titleBox = title.getBoundingClientRect();
         const textBox = text.getBoundingClientRect();
         const groups = [
@@ -1248,7 +1285,7 @@ for (const width of [430, 390, 360, 320]) {
           range.selectNodeContents(group);
           return range.getBoundingClientRect();
         });
-        return {
+        const result = {
           title: title.textContent,
           insideSpine:
             titleBox.top >= frame.top - 1 &&
@@ -1261,6 +1298,10 @@ for (const width of [430, 390, 360, 320]) {
           ),
           clipped: title.scrollHeight > title.clientHeight + 1,
         };
+        element.style.transform = savedTransform;
+        void element.offsetWidth;
+        element.style.transition = savedTransition;
+        return result;
       }),
     );
     for (const fit of fits) {
@@ -1344,6 +1385,12 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
   const marks = await page.getByTestId("spine").evaluateAll((spines) =>
     spines.map((spine) => {
       const element = spine as HTMLElement;
+      // Offsets already ignore the lean; the few rects below are taken from
+      // the untransformed layout box for the same reason.
+      const savedTransform = element.style.transform;
+      const savedTransition = element.style.transition;
+      element.style.transition = "none";
+      element.style.transform = "none";
       const gold = element.querySelector<HTMLElement>(".gold-ribbon");
       const reading = element.querySelector<HTMLElement>(".reading-ribbon");
       const text = element.querySelector<HTMLElement>(".spine-text")!;
@@ -1351,12 +1398,11 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
       const author = element.querySelector<HTMLElement>(".sa");
       const frame = element.getBoundingClientRect();
       const mark = gold ?? reading;
-      return {
+      const result = {
         id: element.dataset.bookId,
         status: element.dataset.status,
         gold: Boolean(gold),
         reading: Boolean(reading),
-        // Offsets, not rects: a leaning book rotates its rect.
         mark: mark
           ? {
               top: mark.offsetTop,
@@ -1381,6 +1427,10 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
           : null,
         aria: element.getAttribute("aria-label"),
       };
+      element.style.transform = savedTransform;
+      void element.offsetWidth;
+      element.style.transition = savedTransition;
+      return result;
     }),
   );
 
@@ -1441,19 +1491,45 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
   expect(spineBox).not.toBeNull();
   expect(ribbonBox).not.toBeNull();
   if (ribbonBox && spineBox) {
-    expect(ribbonBox.x).toBeGreaterThanOrEqual(spineBox.x - 1);
-    expect(ribbonBox.x + ribbonBox.width).toBeLessThanOrEqual(
-      spineBox.x + spineBox.width + 1,
-    );
-    expect(ribbonBox.y).toBeGreaterThanOrEqual(spineBox.y - 1);
-    expect(ribbonBox.y + ribbonBox.height).toBeLessThanOrEqual(
-      spineBox.y + spineBox.height + 1,
-    );
+    // Geometry is read from the untransformed layout box; the two boxes below
+    // are the rotated render, used only as the pixel clip.
+    const truth = await page.evaluate((bookId) => {
+      const spine = document.querySelector<HTMLElement>(
+        `[data-testid="spine"][data-book-id="${bookId}"]`,
+      );
+      const ribbon = spine?.querySelector<HTMLElement>(".reading-ribbon");
+      if (!spine || !ribbon) throw new Error("ribbon is missing");
+      const savedTransform = spine.style.transform;
+      const savedTransition = spine.style.transition;
+      spine.style.transition = "none";
+      spine.style.transform = "none";
+      const frame = spine.getBoundingClientRect();
+      const mark = ribbon.getBoundingClientRect();
+      spine.style.transform = savedTransform;
+      void spine.offsetWidth;
+      spine.style.transition = savedTransition;
+      return {
+        frame: {
+          left: frame.left,
+          top: frame.top,
+          right: frame.right,
+          bottom: frame.bottom,
+        },
+        mark: {
+          left: mark.left,
+          top: mark.top,
+          right: mark.right,
+          bottom: mark.bottom,
+        },
+      };
+    }, firstReading.id);
+    expect(truth.mark.left).toBeGreaterThanOrEqual(truth.frame.left - 1);
+    expect(truth.mark.right).toBeLessThanOrEqual(truth.frame.right + 1);
+    expect(truth.mark.top).toBeGreaterThanOrEqual(truth.frame.top - 1);
+    expect(truth.mark.bottom).toBeLessThanOrEqual(truth.frame.bottom + 1);
     // It is in the head, not the foot: the whole box is in the top 28px.
-    expect(ribbonBox.y).toBeLessThanOrEqual(spineBox.y + 1);
-    expect(ribbonBox.y + ribbonBox.height).toBeLessThanOrEqual(
-      spineBox.y + 28,
-    );
+    expect(truth.mark.top).toBeLessThanOrEqual(truth.frame.top + 1);
+    expect(truth.mark.bottom).toBeLessThanOrEqual(truth.frame.top + 28);
 
     const shot = decodePng(await page.screenshot({ clip: ribbonBox }));
     let red = 0;

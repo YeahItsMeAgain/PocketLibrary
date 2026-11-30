@@ -69,14 +69,6 @@ function shade(hex: string, amount: number): string {
 interface SpineStyle {
   width: number;
   height: number;
-  /**
-   * Always `0`: the shelf packs spines upright and flush. A rigid leaned spine
-   * has to either cross its neighbour (the original overlap) or open a wedge
-   * under its own foot (the "weird gap"). Kept as a field so the `--lean`
-   * custom property, and the CSS that rotates by it (hover, drag FLIP), keep
-   * one source of truth.
-   */
-  lean: number;
   c1: string;
   c2: string;
   fontSize: string;
@@ -85,7 +77,8 @@ interface SpineStyle {
 
 export function shelfSpineStyle(book: Book): SpineStyle {
   // Placement is deliberately not part of the seed: a book must keep its
-  // width, height, lean and palette when the reader moves it to another slot.
+  // width, height and palette when the reader moves it to another slot. The
+  // lean is a property of the row, planned by the shelf, not of the binding.
   const seed = hashString(
     book.contentHash || `${book.title}|${book.authors.join("|")}`,
   );
@@ -98,7 +91,6 @@ export function shelfSpineStyle(book: Book): SpineStyle {
   return {
     width,
     height,
-    lean: 0,
     c1: shade(source[0], 0.16),
     c2: shade(source[1], 0.3),
     fontSize: width < 29 ? "9.6px" : width > 33 ? "10.8px" : "10.2px",

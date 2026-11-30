@@ -2,7 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
 
-function mockBook(id: number, title: string, contentHash: string): Book {
+function mockBook(
+  id: number,
+  title: string,
+  contentHash: string,
+): Book {
   return {
     id,
     contentHash,
@@ -24,6 +28,21 @@ function mockBook(id: number, title: string, contentHash: string): Book {
   };
 }
 
+/**
+ * A row whose heights alternate enough to scatter leans. The widths sum to
+ * 225px and the strip is ~352px at the standard viewport, so every spine can
+ * keep its declared width and one can also hold a lean.
+ */
+const ROW: Array<[number, string, string]> = [
+  [1, "The Collector", "shelf-lean-824"],
+  [2, "Ready Player One", "shelf-lean-1007"],
+  [3, "Rock Paper Scissors", "shelf-lean-556"],
+  [4, "Killing Kate", "shelf-lean-466"],
+  [5, "The Lamplighter's Test", "shelf-lean-820"],
+  [6, "Needful Things", "shelf-lean-1186"],
+  [7, "The Picture of Dorian Gray", "shelf-lean-1194"],
+];
+
 async function seed(page: Page, config: MockConfig) {
   await page.addInitScript((nextConfig) => {
     (
@@ -34,7 +53,37 @@ async function seed(page: Page, config: MockConfig) {
   await page.goto("/");
 }
 
+async function seedRow(page: Page) {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    books: ROW.map(([id, title, hash]) => mockBook(id, title, hash)),
+  });
+  await page.getByTestId("spine").first().waitFor();
+  await page.waitForTimeout(150);
+}
+
 type Point = { x: number; y: number };
+
+interface SpineMeasurement {
+  id: number;
+  width: number;
+  height: number;
+  declaredWidth: number;
+  offsetWidth: number;
+  lean: number;
+  marginLeft: number;
+  marginRight: number;
+  originX: number;
+  quad: Point[];
+}
+
+interface RowMeasurement {
+  stripWidth: number;
+  stripBottom: number;
+  spines: SpineMeasurement[];
+}
 
 /** The horizontal span of a convex polygon at one height, or null. */
 function spanAt(polygon: Point[], y: number): [number, number] | null {
@@ -70,114 +119,228 @@ function minGap(left: Point[], right: Point[]): number {
   return gap;
 }
 
-async function quads(page: Page): Promise<Point[][]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-testid='spine']")].map(
-      (element) => {
-        const style = getComputedStyle(element);
-        const savedTransform = element.style.transform;
-        const savedTransition = element.style.transition;
-        // A cleared transform would animate; suspend the transition so the
-        // measured box is the untransformed layout box.
-        element.style.transition = "none";
-        element.style.transform = "none";
-        const box = element.getBoundingClientRect();
-        element.style.transform = savedTransform;
-        element.style.transition = savedTransition;
+/** Read the row's layout boxes, its leans and the rotated quads, in one pass. */
+async function measureRow(page: Page): Promise<RowMeasurement> {
+  return page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .spines',
+    );
+    if (!strip) throw new Error("shelf strip is missing");
+    const stripBox = strip.getBoundingClientRect();
+    const spines = [
+      ...strip.querySelectorAll<HTMLElement>(":scope > .spine"),
+    ].map((element) => {
+      const style = getComputedStyle(element);
+      // Read the live transform before overriding it: a computed style
+      // declaration can stay on the overridden value until the next recalc.
+      const raw = style.transform.trim();
+      const [ox, oy] = style.transformOrigin.split(/\s+/).map(parseFloat);
+      // Measure the untransformed layout box; a leaning spine's rect is
+      // rotated. The transition is suspended so the reading is the settled
+      // box, not the start of an animation.
+      const savedTransform = element.style.transform;
+      const savedTransition = element.style.transition;
+      element.style.transition = "none";
+      element.style.transform = "none";
+      const box = element.getBoundingClientRect();
+      element.style.transform = savedTransform;
+      // Commit the restored transform before re-enabling its transition, or
+      // the measurement itself starts an animation.
+      void element.offsetWidth;
+      element.style.transition = savedTransition;
 
-        const raw = style.transform.trim();
-        const nums =
+      const nums =
+        raw === "none" || !raw.includes("(")
+          ? [1, 0, 0, 1, 0, 0]
+          : raw.slice(raw.indexOf("(") + 1, -1).split(",").map(Number);
+      const [a, b, c, d] = nums;
+      const quad = [
+        [0, 0],
+        [box.width, 0],
+        [box.width, box.height],
+        [0, box.height],
+      ].map(([x, y]) => ({
+        x: box.left + ox + a * (x - ox) + c * (y - oy),
+        y: box.top + oy + b * (x - ox) + d * (y - oy),
+      }));
+      return {
+        id: Number(element.dataset.bookId),
+        width: box.width,
+        height: box.height,
+        declaredWidth: Number.parseFloat(
+          style.getPropertyValue("--w").trim(),
+        ),
+        offsetWidth: element.offsetWidth,
+        lean:
           raw === "none" || !raw.includes("(")
-            ? [1, 0, 0, 1, 0, 0]
-            : raw.slice(raw.indexOf("(") + 1, -1).split(",").map(Number);
-        const [a, b, c, d] = nums;
-        const [ox, oy] = style.transformOrigin.split(/\s+/).map(parseFloat);
-        return [
-          [0, 0],
-          [box.width, 0],
-          [box.width, box.height],
-          [0, box.height],
-        ].map(([x, y]) => ({
-          x: box.left + ox + a * (x - ox) + c * (y - oy),
-          y: box.top + oy + b * (x - ox) + d * (y - oy),
-        }));
-      },
-    ),
-  );
+            ? 0
+            : (Math.atan2(b, a) * 180) / Math.PI,
+        marginLeft: Number.parseFloat(style.marginLeft) || 0,
+        marginRight: Number.parseFloat(style.marginRight) || 0,
+        originX: ox,
+        quad,
+      };
+    });
+    return {
+      stripWidth: strip.clientWidth,
+      stripBottom: stripBox.bottom,
+      spines,
+    };
+  });
 }
 
-test("spines stay upright and flush: no crossing and no wedge gaps", async ({
-  page,
-}) => {
-  await seed(page, {
-    state: "ready",
-    folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
-    books: [
-      // Hashes that used to receive a −2.2° and a +1.3° lean. They must pack
-      // exactly like every other spine now.
-      mockBook(1, "Rock Paper Scissors", "lean-8"),
-      mockBook(2, "Ready Player One", "lean-15"),
-      mockBook(3, "The Collector", "lean-17"),
-      mockBook(4, "Killing Kate", "lean-18"),
-      mockBook(5, "The Lamplighter's Test", "lean-19"),
-    ],
-  });
-  await page.getByTestId("spine").first().waitFor();
+/** Every rule the reader can observe about the posed row. */
+function expectPosedRow(row: RowMeasurement) {
+  expect(row.spines.length).toBeGreaterThan(0);
+  let footOutTotal = 0;
+  for (const [index, spine] of row.spines.entries()) {
+    // No spine is squeezed to make room for a lean.
+    expect(spine.offsetWidth, `book ${spine.id} keeps its width`).toBe(
+      spine.declaredWidth,
+    );
 
-  const corners = await quads(page);
-  expect(corners.length).toBe(5);
-  for (let index = 0; index < corners.length - 1; index += 1) {
-    const gap = minGap(corners[index], corners[index + 1]);
-    // No spine paints over its neighbour...
-    expect(gap).toBeGreaterThanOrEqual(0.9);
-    // ...and no spine opens a wedge under its foot: the layout keeps the
-    // board's 1px spine gap, never more.
-    expect(gap).toBeLessThanOrEqual(1.6);
+    const leaning = Math.abs(spine.lean) > 0.01;
+    if (!leaning) {
+      expect(spine.marginLeft, `book ${spine.id} left margin`).toBe(0);
+      expect(spine.marginRight, `book ${spine.id} right margin`).toBe(0);
+      continue;
+    }
+
+    const direction = spine.lean > 0 ? 1 : -1;
+    const degrees = Math.abs(spine.lean);
+    expect(degrees).toBeGreaterThanOrEqual(4 - 0.01);
+    expect(degrees).toBeLessThanOrEqual(8 + 0.01);
+    // The angle is stable per book: 4 + (id * 7) % 5.
+    expect(Math.abs(degrees - (4 + ((spine.id * 7) % 5)))).toBeLessThan(0.05);
+
+    const support = row.spines[index + direction];
+    expect(support, `book ${spine.id} has a support`).toBeTruthy();
+    expect(
+      support.height,
+      `book ${spine.id} rests on a neighbour at least 8px taller`,
+    ).toBeGreaterThanOrEqual(spine.height + 8);
+
+    // Foot-out is ceil(height * sin(angle)), reserved on the lean side.
+    const footOut = Math.ceil(
+      Math.sin((degrees * Math.PI) / 180) * spine.height,
+    );
+    footOutTotal += footOut;
+    if (direction > 0) {
+      expect(spine.marginRight, `book ${spine.id} right reserve`).toBe(footOut);
+      expect(spine.marginLeft, `book ${spine.id} left margin`).toBe(0);
+      // A right lean pivots on the bottom-right corner.
+      expect(spine.originX).toBeCloseTo(spine.width, 0);
+    } else {
+      expect(spine.marginLeft, `book ${spine.id} left reserve`).toBe(footOut);
+      expect(spine.marginRight, `book ${spine.id} right margin`).toBe(0);
+      // A left lean pivots on the bottom-left corner.
+      expect(spine.originX).toBeCloseTo(0, 0);
+    }
+
+    // The pivot foot stays on the board; the other foot may lift, but no
+    // corner may dip below the shelf floor.
+    const lowest = Math.max(...spine.quad.map((point) => point.y));
+    expect(
+      Math.abs(lowest - row.stripBottom),
+      `book ${spine.id} foot on the board`,
+    ).toBeLessThanOrEqual(1.5);
+    expect(lowest).toBeLessThanOrEqual(row.stripBottom + 0.5);
   }
-});
 
-test("every spine sits upright on the board with no reserved lean room", async ({
-  page,
-}) => {
-  await seed(page, {
-    state: "ready",
-    folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
-    books: [
-      mockBook(1, "Rock Paper Scissors", "lean-8"),
-      mockBook(2, "Ready Player One", "lean-15"),
-    ],
-  });
-  await page.getByTestId("spine").first().waitFor();
-
-  const measured = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-testid='spine']")].map(
-      (element) => {
-        const style = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        const board = element
-          .closest(".v4-books")
-          ?.getBoundingClientRect();
-        return {
-          lean: style.getPropertyValue("--lean").trim(),
-          marginLeft: style.marginLeft,
-          marginRight: style.marginRight,
-          // The foot rests on the shelf floor (the bottom of the book list).
-          footOnBoard:
-            board === null ||
-            board === undefined ||
-            Math.abs(rect.bottom - board.bottom) < 1.5,
-        };
-      },
-    ),
+  // The planned row, including every lean's reserve, fits the strip.
+  const widths = row.spines.reduce(
+    (sum, spine) => sum + spine.declaredWidth,
+    0,
+  );
+  expect(widths + (row.spines.length - 1) + footOutTotal).toBeLessThanOrEqual(
+    row.stripWidth,
   );
 
-  expect(measured.length).toBe(2);
-  for (const spine of measured) {
-    expect(spine.lean).toBe("0deg");
-    expect(parseFloat(spine.marginLeft)).toBe(0);
-    expect(parseFloat(spine.marginRight)).toBe(0);
-    expect(spine.footOnBoard).toBe(true);
+  // No spine paints across its neighbour.
+  for (let index = 1; index < row.spines.length; index += 1) {
+    const gap = minGap(row.spines[index - 1].quad, row.spines[index].quad);
+    expect(gap, `gap between ${index - 1} and ${index}`).toBeGreaterThanOrEqual(
+      0.9,
+    );
   }
+}
+
+test("leans scatter onto taller neighbours without crossing", async ({
+  page,
+}) => {
+  await seedRow(page);
+
+  const wide = await measureRow(page);
+  expect(wide.spines).toHaveLength(ROW.length);
+  expectPosedRow(wide);
+
+  const leaning = wide.spines.filter((spine) => Math.abs(spine.lean) > 0.01);
+  expect(leaning.length).toBeGreaterThan(0);
+  expect(new Set(leaning.map((spine) => Math.sign(spine.lean)))).toEqual(
+    new Set([1, -1]),
+  );
+});
+
+test("a narrower shelf keeps every width and drops leans", async ({ page }) => {
+  await seedRow(page);
+  const wide = await measureRow(page);
+  const wideLeans = wide.spines.filter(
+    (spine) => Math.abs(spine.lean) > 0.01,
+  ).length;
+  expect(wideLeans).toBeGreaterThan(0);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect
+    .poll(() => measureRow(page).then((row) => row.stripWidth))
+    .toBeLessThan(wide.stripWidth);
+  await page.waitForTimeout(100);
+
+  const narrow = await measureRow(page);
+  expectPosedRow(narrow);
+  const narrowLeans = narrow.spines.filter(
+    (spine) => Math.abs(spine.lean) > 0.01,
+  ).length;
+  expect(narrowLeans).toBeLessThan(wideLeans);
+});
+
+test("the row still holds its rules after a real move", async ({ page }) => {
+  await seedRow(page);
+
+  // Press the layout box's centre, not a leaning spine's axis-aligned box.
+  const start = await page.evaluate(() => {
+    const spine = document.querySelector<HTMLElement>(
+      '[data-testid="spine"][data-book-id="1"]',
+    );
+    if (!spine) throw new Error("source spine is missing");
+    const savedTransform = spine.style.transform;
+    const savedTransition = spine.style.transition;
+    spine.style.transition = "none";
+    spine.style.transform = "none";
+    const box = spine.getBoundingClientRect();
+    spine.style.transform = savedTransform;
+    void spine.offsetWidth;
+    spine.style.transition = savedTransition;
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+
+  const last = page.getByTestId("spine").nth(ROW.length - 1);
+  const lastBox = await last.boundingBox();
+  expect(lastBox).not.toBeNull();
+  if (!lastBox) return;
+  await page.mouse.move(lastBox.x + lastBox.width + 6, lastBox.y + 40, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("spine").nth(ROW.length - 1)).toHaveText(
+    "The Collector",
+  );
+  await page.waitForTimeout(250);
+
+  const moved = await measureRow(page);
+  expectPosedRow(moved);
 });

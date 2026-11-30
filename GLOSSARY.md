@@ -64,6 +64,10 @@ _Avoid_: viewer, renderer
 The narrow strip a book shows when it sits on a shelf: either the generated spine or the typographic fallback.
 _Avoid_: side, edge
 
+**Lean**:
+A decorative tilt of a spine onto an adjacent neighbour at least 8px taller, planned from the row as laid out rather than from the book's identity. It is 4–8°, tipped toward the taller neighbour (right on a tie), pivots on its foot corner, and reserves `ceil(height × sin(angle))` on the lean side so its head rests on the neighbour without crossing it. A book that holds a lean never leans itself, and a book with no tall enough neighbour stays upright. The wedge under the lifted foot is the lean's space.
+_Avoid_: tilt, rotation, slant, skew
+
 **Spine engine**:
 The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, pre-ranks the repair windows by a cheap chroma-ring score, and turns an all-lettering or heavy-type jacket into a printed-paper board in its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
 _Avoid_: model, generator, spine service
