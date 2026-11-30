@@ -58,6 +58,17 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
+/**
+ * The binding's identity hash: the one seed for its width, palette and wear.
+ * It is built from the file's content hash, falling back to title and authors.
+ * Placement is deliberately absent, so moving a book never changes its body.
+ */
+export function spineIdentitySeed(book: Book): number {
+  return hashString(
+    book.contentHash || `${book.title}|${book.authors.join("|")}`,
+  );
+}
+
 function shade(hex: string, amount: number): string {
   const n = parseInt(hex.slice(1), 16);
   const r = Math.round(((n >> 16) & 255) * (1 - amount));
@@ -77,11 +88,10 @@ interface SpineStyle {
 
 export function shelfSpineStyle(book: Book): SpineStyle {
   // Placement is deliberately not part of the seed: a book must keep its
-  // width, height and palette when the reader moves it to another slot. The
-  // lean is a property of the row, planned by the shelf, not of the binding.
-  const seed = hashString(
-    book.contentHash || `${book.title}|${book.authors.join("|")}`,
-  );
+  // width, height, palette and wear when the reader moves it to another slot.
+  // The lean is a property of the row, planned by the shelf, not of the
+  // binding.
+  const seed = spineIdentitySeed(book);
   const palette = SPINE_PALETTES[seed % SPINE_PALETTES.length];
   const width = 27 + (seed % 8);
   const height = 198 + ((seed >>> 3) % 41);
