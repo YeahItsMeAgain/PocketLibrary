@@ -49,6 +49,19 @@ function narration(bookId: number): Narration {
   };
 }
 
+function narrated(bookId: number, titles: string[]): Narration {
+  const span = 1_800_000;
+  return {
+    ...narration(bookId),
+    durationMs: span * titles.length,
+    chapters: titles.map((title, index) => ({
+      title,
+      startMs: index * span,
+      durationMs: span,
+    })),
+  };
+}
+
 async function boot(
   page: Page,
   books: Book[],
@@ -133,6 +146,8 @@ test("Listen opens the room with jacket, title, authors and a scrubber", async (
 
   const room = page.getByTestId("listen-view");
   await expect(room).toBeVisible();
+  // The room is a shell destination, so it keeps the app's normal frame.
+  await expect(room.locator(".v4-mast")).toBeVisible();
   await expect(page.getByTestId("listen-title")).toHaveText("The Dispossessed");
   await expect(page.getByTestId("listen-authors")).toContainText(
     "Ursula K. Le Guin",
@@ -505,6 +520,69 @@ test("the compact rows keep their value and open their choices in place", async 
   await expect(page.getByTestId("listen-sleep-value")).toContainText("45m");
 });
 
+test("Speed, Sleep and Follow share one bordered row", async ({ page }) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    artifacts: { 1: mockAlignmentArtifact(1) },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  const cells = ["listen-speed", "listen-sleep", "listen-follow"].map((id) =>
+    page.getByTestId(id),
+  );
+  const [speed, sleep, follow] = await Promise.all(
+    cells.map((cell) => cell.boundingBox()),
+  );
+  if (!speed || !sleep || !follow) throw new Error("the row cells are missing");
+
+  // A stacked layout would put these at three different y values and make
+  // each one the full width of the room.
+  expect(Math.abs(speed.y - sleep.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(speed.y - follow.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(speed.width - sleep.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(speed.width - follow.width)).toBeLessThanOrEqual(1);
+  expect(speed.width).toBeGreaterThan(80);
+  expect(speed.width).toBeLessThan(354);
+
+  for (const cell of cells) {
+    const border = await cell.evaluate(
+      (element) => getComputedStyle(element).borderTopWidth,
+    );
+    expect(border).not.toBe("0px");
+  }
+});
+
+test("the chapter line names the number and the real title", async ({
+  page,
+}) => {
+  await boot(
+    page,
+    [book(1, "audio", "The Hound of the Baskervilles")],
+    [
+      narrated(1, [
+        "The Curse of the Baskervilles",
+        "A Visit to the Doctor",
+      ]),
+    ],
+  );
+  await openFlip(page, "The Hound of the Baskervilles");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await expect(page.getByTestId("listen-chapter")).toHaveText(
+    "Chapter 1 · The Curse of the Baskervilles",
+  );
+  await expect(page.getByTestId("listen-chapter")).toHaveCSS(
+    "text-transform",
+    "uppercase",
+  );
+  await page.getByTestId("listen-chapter-item-1").click();
+  await expect(page.getByTestId("listen-chapter")).toHaveText(
+    "Chapter 2 · A Visit to the Doctor",
+  );
+});
+
 test("Follow toggles the reader's preference once alignment is ready", async ({
   page,
 }) => {
@@ -607,7 +685,7 @@ test("the rows stay tappable at 320 and 390 pixels", async ({ page }) => {
       if (!box) continue;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-      expect(box.height).toBeGreaterThanOrEqual(40);
+      expect(box.height).toBeGreaterThanOrEqual(30);
     }
 
     await page.getByTestId("listen-sleep").click();
