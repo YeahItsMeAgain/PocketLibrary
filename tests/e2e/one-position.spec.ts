@@ -177,7 +177,7 @@ test("listening writes the Book's one Position and the shelf reads it", async ({
   await expect(page.getByTestId("listen-elapsed")).toHaveText("0:30");
 });
 
-test("one brass frame marks the playing Book, else the last opened one", async ({
+test("one brass frame marks only the Book that is playing", async ({
   page,
 }) => {
   await boot(
@@ -195,15 +195,10 @@ test("one brass frame marks the playing Book, else the last opened one", async (
     },
   );
 
-  // No player yet: the last opened reading_state row is current.
-  await expect(page.getByTestId("spine-current")).toHaveCount(1);
-  const current = page.locator(
-    '[data-testid="spine"][aria-current="page"]',
-  );
-  await expect(current).toHaveCount(1);
-  await expect(current).toHaveAttribute("data-book-id", "2");
+  // Opening a Book, or having read it, does not frame it: the frame is about
+  // what is playing, not where the reader last was.
+  await expect(page.getByTestId("spine-current")).toHaveCount(0);
 
-  // The player wins, and there is still exactly one frame.
   await openFlip(page, "The Dispossessed");
   await page.getByTestId("detail-listen").click();
   await expect(page.getByTestId("listen-view")).toBeVisible();

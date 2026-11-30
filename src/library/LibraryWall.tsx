@@ -179,8 +179,10 @@ export function LibraryWall({
     [displayBooks],
   );
 
-  // One current book on the wall: the player wins, otherwise the last opened
-  // reading_state row. A finished marker is not a second frame.
+  // One current book on the wall: the book the player holds, which is the one
+  // the mini-bar names. Merely opening a book does not frame it - the frame
+  // says "this is what is playing", not "this is where you were". A finished
+  // marker is not a second frame.
   const currentBookId = useMemo(() => {
     if (
       playback &&
@@ -190,15 +192,8 @@ export function LibraryWall({
     ) {
       return playback.bookId;
     }
-    let latest: Book | null = null;
-    for (const book of books) {
-      if (!book.lastOpenedAt) continue;
-      if (!latest || book.lastOpenedAt > (latest.lastOpenedAt ?? 0)) {
-        latest = book;
-      }
-    }
-    return latest?.id ?? null;
-  }, [books, playback?.bookId, playback?.status]);
+    return null;
+  }, [playback?.bookId, playback?.status]);
 
   useEffect(() => {
     // The bulk cache projection failed. Repair the visible shelf one book at
