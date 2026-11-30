@@ -93,10 +93,11 @@ impl Service {
         files: &dyn DownloadSink,
         progress: &mut dyn FnMut(TidyProgress),
     ) -> Result<TidyReport> {
-        let mut plan = match {
+        let saved = {
             let conn = self.connection()?;
             read_plan(&conn)?
-        } {
+        };
+        let mut plan = match saved {
             Some(plan) => plan,
             None => {
                 // The catalogue reads only: the provider listing that follows
