@@ -1,0 +1,44 @@
+//! Let alignment yield to the interface.
+//!
+//! Alignment is minutes of continuous inference on a phone. Running it at the
+//! same class as the webview makes taps, page turns and scrolling stutter while
+//! a window transcribes, which is exactly what a listener notices. `SCHED_IDLE`
+//! is the kernel's answer: the thread only runs when nothing else wants that
+//! CPU, so a busy interface keeps its cores and an idle phone still gets the
+//! whole machine. The session's ONNX threads are created after this call and
+//! inherit the class, so the whole encoder takes part.
+//!
+//! The class belongs to the *thread*, and Tauri's blocking pool hands the same
+//! thread other work afterwards. `restore` puts it back to `SCHED_OTHER` before
+//! the worker returns, so no unrelated command inherits idle priority.
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+const SCHED_IDLE_CLASS: libc::c_int = 5;
+
+/// Put the calling thread in the idle class. Returns false where unsupported.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub fn idle_this_thread() -> bool {
+    let param = libc::sched_param { sched_priority: 0 };
+    // SAFETY: pid 0 means the calling thread; the parameter block outlives the
+    // call and `SCHED_IDLE` requires priority 0.
+    unsafe { libc::sched_setscheduler(0, SCHED_IDLE_CLASS, &param) == 0 }
+}
+
+/// Put the calling thread back in the default class. Returns false if it would
+/// not change.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub fn restore_this_thread() -> bool {
+    let param = libc::sched_param { sched_priority: 0 };
+    // SAFETY: as above; `SCHED_OTHER` (0) is the kernel's default class.
+    unsafe { libc::sched_setscheduler(0, libc::SCHED_OTHER, &param) == 0 }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
+pub fn idle_this_thread() -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
+pub fn restore_this_thread() -> bool {
+    false
+}

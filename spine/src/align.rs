@@ -333,6 +333,10 @@ impl CtcAligner {
                 let offset = frame * classes;
                 frames.push(values[offset..offset + classes].to_vec());
             }
+            // A window is hundreds of chunks back to back. Yield between them
+            // so an interface thread waiting on this core runs now, not after
+            // the whole transcription.
+            std::thread::yield_now();
             start += step;
         }
         if frames.is_empty() {

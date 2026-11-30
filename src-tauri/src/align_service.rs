@@ -52,6 +52,15 @@ impl AlignService {
         align_assets::ensure_bundle(&self.app_data_dir, cancel, progress).map(|_| ())
     }
 
+    /// Drop the loaded model. Called when the queue empties, so a phone is not
+    /// holding the ONNX session's memory between listens; the next window loads
+    /// it again from the installed file.
+    pub fn release_aligner(&self) {
+        if let Ok(mut guard) = self.aligner.lock() {
+            *guard = None;
+        }
+    }
+
     fn text(&self, app: &AppHandle, book_id: i64) -> Result<BookText, String> {
         let bytes = read_book_bytes(app, book_id)?;
         extract_epub(&bytes).map_err(|error| error.to_string())

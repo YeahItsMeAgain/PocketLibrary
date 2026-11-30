@@ -583,6 +583,8 @@ impl AlignQueue {
 }
 
 fn run_worker(app: AppHandle) {
+    // Alignment is minutes of inference; keep the interface ahead of it.
+    let yielded = crate::priority::idle_this_thread();
     loop {
         let queue = app.state::<AlignQueue>();
         let playback = app.state::<PlaybackBridge>().snapshot();
@@ -661,6 +663,14 @@ fn run_worker(app: AppHandle) {
             }
             Err(error) => queue.fail_current(&error),
         }
+    }
+    // The window is done or there is nothing left to do: give the model's
+    // memory back and hand the thread back to the blocking pool at its normal
+    // class. A resident session would sit on a hundred megabytes between
+    // listens and make the phone behave as if it were short of memory.
+    app.state::<AlignService>().release_aligner();
+    if yielded {
+        crate::priority::restore_this_thread();
     }
     app.state::<AlignQueue>().worker_done();
 }

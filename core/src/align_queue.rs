@@ -710,11 +710,11 @@ mod tests {
     fn a_window_counts_down_and_reports_aligned_audio() {
         let progress = estimate_window_progress(window(0), 0);
         assert_eq!(progress.aligned_ms, 0);
-        assert_eq!(progress.eta_ms, 20 * 60_000, "ten minutes at the 2x floor");
+        assert_eq!(progress.eta_ms, 30 * 60_000, "ten minutes at the 3x floor");
 
         let half = estimate_window_progress(window(0), 10 * 60_000);
-        assert_eq!(half.aligned_ms, 5 * 60_000);
-        assert_eq!(half.eta_ms, 10 * 60_000);
+        assert_eq!(half.aligned_ms, 10 * 60_000 / 3);
+        assert_eq!(half.eta_ms, 20 * 60_000);
 
         let done = estimate_window_progress(window(0), 99 * 60_000);
         assert_eq!(done.aligned_ms, 10 * 60_000);

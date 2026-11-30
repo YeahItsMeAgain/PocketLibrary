@@ -34,6 +34,7 @@ mod asset_copy;
 mod audio;
 mod download_service;
 mod download_sink;
+mod priority;
 #[cfg(target_os = "android")]
 mod saf;
 mod search;

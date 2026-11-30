@@ -40,10 +40,13 @@ pub const ALIGN_WINDOW_TEXT_MARGIN: f64 = 0.5;
 
 /// Conservative wall-clock estimate: milliseconds of work per audio millisecond.
 ///
-/// ADR 0009 measured 0.97x realtime on the host; a phone is allowed to be twice
-/// that. Being pessimistic is the point: the UI shows "/ ~40s", and a shorter
-/// real run is honest, a longer one is not.
-pub const ALIGN_WINDOW_WALL_RATE: f64 = 2.0;
+/// ADR 0009 measured 0.97x realtime on the host. A phone is slower, and the
+/// worker runs in the kernel's idle class so the interface keeps its cores:
+/// under a thumb the same window takes longer than on an idle screen. Three
+/// times the host rate covers both without pretending. Being pessimistic is the
+/// point: the UI shows "/ ~40s", and a shorter real run is honest, a longer one
+/// is not.
+pub const ALIGN_WINDOW_WALL_RATE: f64 = 3.0;
 
 /// A bounded slice of a narration, in milliseconds from the narration's start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,18 +218,25 @@ impl AlignmentSource {
         }]
     }
 
-    /// True when the narration has no parsed marks and is too long for one pass.
+    /// True when the work comes in units too long to align in one pass.
     ///
-    /// This is the Dune case: a single-file m4b whose chapter marks were never
-    /// parsed. A genuinely chaptered narration, even a short one, keeps the
-    /// chapter-by-chapter path so its artifacts and progress mean what they did.
-    /// A folder set is never windowed here because its files are the units.
+    /// This is the Dune case: a 22-hour m4b whose only "chapter" covers the
+    /// whole file, whether its marks were never parsed or parsed as one. Ruling
+    /// on the unit length rather than on the mark count is what keeps it
+    /// windowed: one unit of 22 hours is the same work as no unit at all, and
+    /// aligning it whole would decode and transcribe for days before the first
+    /// sentence was known. A normally chaptered narration keeps the
+    /// chapter-by-chapter path so its artifacts and progress mean what they
+    /// did. A folder set is never windowed here because its files are the units.
     pub fn needs_windows(&self) -> bool {
         if self.shape == "mp3-set" {
             return false;
         }
-        let has_marks = self.chapters.iter().any(|chapter| chapter.duration_ms > 0);
-        !has_marks && self.duration_ms.unwrap_or(0) > ALIGN_WINDOW_MS
+        let units = self.units();
+        match units.as_slice() {
+            [only] => only.duration_ms > ALIGN_WINDOW_MS,
+            _ => false,
+        }
     }
 }
 
@@ -337,13 +347,22 @@ mod tests {
         assert!(unit().needs_windows());
 
         let mut marked = unit();
-        marked.chapters = vec![AlignmentChapterSource {
-            index: 0,
-            title: "One".to_owned(),
-            path: "book.m4b".to_owned(),
-            start_ms: 0,
-            duration_ms: 30 * MINUTE,
-        }];
+        marked.chapters = vec![
+            AlignmentChapterSource {
+                index: 0,
+                title: "One".to_owned(),
+                path: "book.m4b".to_owned(),
+                start_ms: 0,
+                duration_ms: 30 * MINUTE,
+            },
+            AlignmentChapterSource {
+                index: 1,
+                title: "Two".to_owned(),
+                path: "book.m4b".to_owned(),
+                start_ms: 30 * MINUTE,
+                duration_ms: 30 * MINUTE,
+            },
+        ];
         assert!(
             !marked.needs_windows(),
             "a parsed chapter keeps its own path"
@@ -356,5 +375,38 @@ mod tests {
         let mut folder = unit();
         folder.shape = "mp3-set".to_owned();
         assert!(!folder.needs_windows());
+    }
+
+    #[test]
+    fn one_chapter_mark_covering_the_whole_file_is_windows_too() {
+        // Dune's m4b reports a single 22-hour "chapter". Counting marks said
+        // "chaptered" and aligned the whole file in one job; the unit's length
+        // is what matters, so the same file is windowed either way.
+        let mut whole_file_as_one_chapter = unit();
+        whole_file_as_one_chapter.duration_ms = Some(22 * 60 * MINUTE);
+        whole_file_as_one_chapter.chapters = vec![AlignmentChapterSource {
+            index: 0,
+            title: "Dune".to_owned(),
+            path: "book.m4b".to_owned(),
+            start_ms: 0,
+            duration_ms: 22 * 60 * MINUTE,
+        }];
+        assert!(whole_file_as_one_chapter.needs_windows());
+        assert_eq!(whole_file_as_one_chapter.units().len(), 1);
+    }
+
+    #[test]
+    fn several_real_chapters_stay_on_the_chapter_path() {
+        let mut chaptered = unit();
+        chaptered.chapters = (0..3)
+            .map(|index| AlignmentChapterSource {
+                index,
+                title: format!("Chapter {}", index + 1),
+                path: "book.m4b".to_owned(),
+                start_ms: index as i64 * 30 * MINUTE,
+                duration_ms: 30 * MINUTE,
+            })
+            .collect();
+        assert!(!chaptered.needs_windows());
     }
 }
