@@ -558,8 +558,7 @@ impl Service {
                 // instead of COALESCE clears the synthetic "one chapter per
                 // file" list a row carried when it was recorded as a set, so
                 // the Listen view stops showing the file's ASIN as a chapter.
-                let stored_chapters = if representative.shape() == NarrationShape::Mp3Set.as_str()
-                {
+                let stored_chapters = if representative.shape() == NarrationShape::Mp3Set.as_str() {
                     refreshed_chapters.as_deref()
                 } else {
                     Some("[]")
