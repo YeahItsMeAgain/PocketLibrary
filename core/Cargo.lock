@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "pocketlibrary_core"
-version = "0.1.30"
+version = "0.1.31"
 dependencies = [
  "base64",
  "blake3",
