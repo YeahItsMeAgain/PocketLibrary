@@ -44,8 +44,10 @@ so the same Book always resolves to the same folder:
 
 New downloads land in this tree automatically. An acquisition carries the
 source's author and title, so a series that only the file's metadata knows about
-can be added by a later tidy. The migration is deliberately not automatic: it is
-the explicit **Tidy the library** action in Settings.
+can be added by a later tidy. The migration is **silent**: it runs after every
+scan, so the library is in the tree the first time the app opens after an
+update, and stays there. There is no button and no prompt; a failure is a log
+line, not a dialog, and the next scan continues the journal.
 
 The tidy only considers paths already stored by the catalogue
 (`books.path`, `narrations.path`, each narration chapter path) and only when the
@@ -65,5 +67,10 @@ collision is skipped and reported, not silently re-pointed.
 
 Rejected: putting a year in the folder, or a sanitised name in the file name.
 The year is metadata, not identity, and the reader's own file names are part of
-what they already own. Rejected also: running the tidy on every launch, which
-would surprise a reader who deliberately keeps a file outside the tree.
+what they already own.
+
+The owner overruled the original "explicit action only" decision on 2026-11-30:
+the tidy now runs silently after each scan. The safety properties above are what
+make that acceptable - it still only moves catalogue-known files, never adopts
+or deletes an unrecognised one, and a reader who deliberately keeps a recognised
+Book outside the tree will have it filed back. That is the cost of no button.

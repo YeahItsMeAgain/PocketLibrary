@@ -7,8 +7,6 @@ import {
   type AppInfo,
   type DiagnosticsSummary,
   type LibraryStatus,
-  type TidyProgress,
-  type TidyReport,
 } from "../platform";
 import {
   copyDiagnosticsSummary,
@@ -66,29 +64,6 @@ export function SettingsView({
   const [namingDraft, setNamingDraft] = useState(DEFAULT_DOWNLOAD_NAMING);
   const [namingBusy, setNamingBusy] = useState(false);
   const [namingError, setNamingError] = useState<string | null>(null);
-  const [tidyBusy, setTidyBusy] = useState(false);
-  const [tidyProgress, setTidyProgress] = useState<TidyProgress | null>(null);
-  const [tidyReport, setTidyReport] = useState<TidyReport | null>(null);
-  const [tidyError, setTidyError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    let unlisten: (() => void) | null = null;
-    platform
-      .onTidyProgress((progress) => {
-        if (alive) setTidyProgress(progress);
-      })
-      .then((stop) => {
-        if (alive) unlisten = stop;
-        else stop();
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-      unlisten?.();
-    };
-  }, []);
-
   useEffect(() => {
     if (shelfCapacity !== null) setDraftCapacity(String(shelfCapacity));
   }, [shelfCapacity]);
@@ -129,27 +104,6 @@ export function SettingsView({
       setNamingBusy(false);
     }
   }, []);
-
-  const tidyLibrary = useCallback(async () => {
-    setTidyBusy(true);
-    setTidyError(null);
-    setTidyReport(null);
-    setTidyProgress(null);
-    try {
-      const report = await platform.tidyLibrary();
-      setTidyReport(report);
-      onLibraryChanged();
-    } catch (error) {
-      setTidyError(
-        isApiError(error)
-          ? error.message
-          : "The library could not be tidied.",
-      );
-    } finally {
-      setTidyBusy(false);
-      setTidyProgress(null);
-    }
-  }, [onLibraryChanged]);
 
   useEffect(() => {
     let alive = true;
@@ -299,44 +253,7 @@ export function SettingsView({
             >
               Change library folder
             </button>
-            <button
-              type="button"
-              className="secondary-action"
-              data-testid="tidy-library"
-              onClick={() => void tidyLibrary()}
-              disabled={tidyBusy || !reachable}
-            >
-              {tidyBusy ? "Tidying…" : "Tidy the library"}
-            </button>
           </div>
-          <p className="settings-note">
-            Moves the app's own book files into Author/Title folders, keeping
-            their names. Files the app does not recognise stay where they are.
-          </p>
-          {tidyBusy && tidyProgress && (
-            <p className="settings-note" data-testid="tidy-progress">
-              Tidying… {tidyProgress.done} of {tidyProgress.total}
-              {tidyProgress.failed > 0
-                ? ` (${tidyProgress.failed} could not move)`
-                : ""}
-            </p>
-          )}
-          {tidyReport && (
-            <p className="settings-note" data-testid="tidy-report">
-              {tidyReport.total === 0
-                ? "Nothing to tidy."
-                : `${tidyReport.moved} moved, ${tidyReport.already} already in place${
-                    tidyReport.failed > 0
-                      ? `, ${tidyReport.failed} left in place`
-                      : ""
-                  }.`}
-            </p>
-          )}
-          {tidyError && (
-            <p className="settings-note" data-testid="tidy-error">
-              {tidyError}
-            </p>
-          )}
         </section>
 
         <section className="settings-section" aria-labelledby="settings-reader">

@@ -35,6 +35,8 @@ mod asset_copy;
 mod audio;
 mod download_service;
 mod download_sink;
+#[cfg(target_os = "android")]
+mod library_tidy;
 mod priority;
 #[cfg(target_os = "android")]
 mod saf;
@@ -44,7 +46,6 @@ mod spine_assets;
 mod spine_diagnostics;
 mod spine_queue;
 mod spine_service;
-mod tidy;
 mod updates;
 
 #[cfg(target_os = "android")]
@@ -447,6 +448,11 @@ fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
 
     let source = SafSource::new(app.android_fs(), uri);
     let report = api.scan(&source)?;
+    // The library keeps itself in its Author/Title tree: a scan is the one
+    // moment the whole catalogue is known, so any file still outside the tree
+    // is moved now. It is silent and idempotent; a failure is logged and never
+    // blocks the scan, and the journal makes the next scan continue.
+    crate::library_tidy::run_silently(&app, &api);
     // A scan can auto-pair a narration; alignment starts for every pair.
     app.state::<align_queue::AlignQueue>().enqueue_paired(&api);
     log_diag(
@@ -1899,7 +1905,6 @@ pub fn run() {
             library_status,
             choose_library_folder,
             rescan_library,
-            tidy::tidy_library,
             move_book,
             delete_book,
             get_shelf_capacity,
