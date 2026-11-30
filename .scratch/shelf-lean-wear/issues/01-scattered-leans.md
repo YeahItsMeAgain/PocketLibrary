@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A pure planner takes the ordered spine boxes (id, width, height) and the available width, and returns a lean per book: only onto an adjacent neighbour at least 8px taller, toward the taller neighbour (right on a tie), angle 4–8° derived from the book id, foot-out equal to the height times the sine of the angle, rounded up.
 - [ ] At most one lean per pair, and a book that holds a lean never leans itself.

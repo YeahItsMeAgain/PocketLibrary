@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A pure function derives a book's wear and fade from its existing binding identity only; wear stays between 0.4 and 1, fade is one of 0, 0.5 or 1, and neither changes when the book's slot changes.
 - [ ] Every spine renders a decorative dust layer that is hidden from assistive technology, takes no pointer events, sits above generated art and the scrim but below the title, foot and status ribbons, and leaves the title, author and status mark legible.

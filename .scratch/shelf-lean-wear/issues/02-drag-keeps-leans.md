@@ -4,7 +4,7 @@
 
 **Blocked by:** 01.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A long-press drag lifts a leaning book as an upright ghost sized to the book's own box, not its rotated bounding box.
 - [ ] Before a preview reorder, the drag captures each spine's layout offset and current lean; after the reorder it uses the Web Animations API to animate from the old lean to the new lean while sliding, never replacing the rotation with an upright transform. Positions come from layout offsets, not rotated bounding rects.

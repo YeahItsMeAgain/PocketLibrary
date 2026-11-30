@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The glossary defines **Lean** and **Wear** in the project's voice, each with the words to avoid, using the spec's rules (support, one per pair, foot-out, the wedge; deterministic, decorative, does not move a book).
 - [ ] Every "upright and flush" / "always upright" explanation and the dead identity-lean value are gone, including stale comments in the binding style and the drag hook.
