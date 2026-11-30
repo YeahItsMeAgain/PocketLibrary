@@ -86,7 +86,7 @@ spineWear(book: Book): { wear: number; fade: number };
 
 The lean is a property of the row, not of a book, so one planner runs per shelf case, after layout:
 
-- The shelf case keeps a ref to its spine strip and runs a layout effect after every change to the book list; a `ResizeObserver` on the strip re-runs it when the shelf width changes. It measures `offsetWidth`, `offsetHeight` and the gap from the mounted spines, calls `planLeans`, then writes each spine's `--lean`, `transform-origin` (`0% 100%` for a right lean, `100% 100%` for a left lean) and the margin on the lean side (`footOut`).
+- The shelf case keeps a ref to its spine strip and runs a layout effect after every change to the book list; a `ResizeObserver` on the strip re-runs it when the shelf width changes. It measures `offsetWidth`, `offsetHeight` and the gap from the mounted spines, calls `planLeans`, then writes each spine's `--lean`, its transform origin at the foot corner on the lean side (`100% 100%` for a right lean, `0% 100%` for a left lean, so the other foot corner lifts by `width × sin(angle)` and no corner dips below the board) and the margin on the lean side (`footOut`). The spine's CSS transform transition is suspended while the planner writes, so a re-plan does not animate every book; the drag's FLIP is the only motion.
 - The planner clears its previous lean and margins before measuring, so a re-plan is deterministic.
 - The individual `Spine` stops setting `--lean`; the stylesheet's default is `0deg`. `shelfSpineStyle` loses its identity-derived lean value and the "always 0" field; the planner is the single source of truth.
 - A layout effect runs before paint, so the row never flashes upright.
@@ -95,7 +95,7 @@ The lean is a property of the row, not of a book, so one planner runs per shelf 
 ### Wear
 
 - `SpineFace` renders a decorative dust layer (two grit children). It is `aria-hidden`, absolutely positioned, `pointer-events: none`, and sits above art and scrim but below the status ribbons. The title, author and status mark always stay legible.
-- `Spine` and the drag ghost set `--wear` and `--fade` from `spineWear`, so the lifted book is the same age as the one on the shelf.
+- `Spine` and the drag ghost set `--wear` and `--fade` from `spineWear`, so the lifted book is the same age as the one on the shelf. The dust sits at the scrim's stacking level and after it: above generated art and scrim, below the title, foot and status ribbons. The ghost's lift filter must fold in the wear filter rather than replace it.
 - The stylesheet layers, in order: dirt at the foot, dust on the head, the shadow the dust casts, trails running down, sun-fade, two foxing spots, foot grit clumps, crushed head corners; plus a fine grit texture with a per-book offset. The gold rules lose opacity with `wear`; cloth and art lose saturation and a little brightness.
 - Wear applies to every spine style (`art`, `cloth`, `typography`) and to every shelf. There is no `.treat-real` gate.
 - No user-visible setting and no per-book data: wear is computed, never stored on the book.
@@ -103,7 +103,8 @@ The lean is a property of the row, not of a book, so one planner runs per shelf 
 ### Interaction with the drag
 
 - The lifted source stays upright in the ghost, as it is today: its own box, no lean.
-- The drag's FLIP captures each spine's lean alongside its position before the preview reorder, and animates `translate(dx, dy) rotate(oldLean)` to `rotate(newLean)`. A plain transform replacement would straighten a leaning book during the slide, and a CSS transition on the changing custom property would re-trigger on every preview.
+- The drag moves its FLIP to the Web Animations API. It captures each spine's layout offset and current lean before the preview reorder, then animates `translate(dx, dy) rotate(oldLean)` to `rotate(newLean)`. A CSS transition re-triggers on every preview and reads as a shake; a plain transform replacement straightens a leaning book mid-slide. Positions come from layout offsets, not the rotated bounding rect.
+- The same capture runs on a cancel and on a drop, so a book returning home and the row settling use one animation path instead of snapping.
 - The source's neighbours may lean differently after the preview; that is expected. On drop the row keeps the lean the user saw.
 - Reduced motion skips the FLIP animation; leans still apply instantly.
 
@@ -137,7 +138,8 @@ Good tests assert what the reader can observe: spine boxes in the DOM, their com
 - On a shelf wide enough to hold the row, some spines lean and both directions occur; on a row too narrow for them, leans drop out while the spines keep their widths.
 - Every leaning spine's support neighbour is at least 8px taller, measured from layout boxes.
 - No spine paints over its neighbour: `minGap >= 0.9` for every adjacent pair.
-- A leaning spine's foot stays on the board (bottom within 1.5px of the strip's bottom), and its reserved margin is on the lean side; upright spines have no reserved margin.
+- A leaning spine's pivot corner rests on the board (the lowest point of its quad within 1.5px of the strip's bottom) and no corner dips below it; the other foot corner may lift by up to `width × sin(angle)`. Its reserved margin is on the lean side; upright spines have no reserved margin.
+- The arrange and presentation specs are updated where they assumed a flush row: a leaning pair's gap is the lean's space, and a rotated spine is measured from its layout box, not its transformed bounding rect.
 - No spine is squeezed to make a lean fit: each spine's `offsetWidth` equals its `--w`.
 - After a real long-press drag that changes the order, the row still satisfies every rule above.
 - Wear: every spine has the dust layer; `--wear` and `--fade` are unchanged after moving that book (extending `spine-move-stability`).
