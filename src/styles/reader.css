@@ -9,7 +9,11 @@ html.reader-open body {
 .reader {
   --reader-dock-h: calc(44px + env(safe-area-inset-bottom, 0px));
   --reader-desk-h: 48dvh;
-  /* Reserved for the playback mini-bar while it floats over the reader. */
+  /* The narrated bar and its quiet one-line notice, when either is shown. */
+  --reader-head-h: 0px;
+  --reader-notice-h: 0px;
+  /* Reserved for the playback mini-bar while it floats over the reader:
+     its 52px body plus 12px of air under the last line. */
   --reader-mini-h: 0px;
   position: fixed;
   z-index: 700;
@@ -20,11 +24,19 @@ html.reader-open body {
   transition: background 0.2s ease, color 0.2s ease;
 }
 
+/* A narrated Book keeps one quiet line under the bar even when Follow is
+   ready and the line is empty. Reserving it stops the page reflowing every
+   time Follow toggles; the text still begins below both. */
+.reader[data-narrated="on"] {
+  --reader-head-h: 44px;
+  --reader-notice-h: 22px;
+}
+
 /* The mini-bar is part of the reader's chrome budget: the text ends above
    both it and the dock, so no line is permanently covered. The bar steps
    aside for a reading desk, and the space returns to the page. */
 html[data-mini-bar="on"] .reader {
-  --reader-mini-h: 56px;
+  --reader-mini-h: 64px;
 }
 
 html[data-reader-desk="open"] .reader {
@@ -32,11 +44,15 @@ html[data-reader-desk="open"] .reader {
 }
 
 /* The reading stage ends above the dock band: chrome never floats over a
-   line. Opening the desk in a paginated EPUB shortens the stage (reflow);
-   scrolled EPUB and PDF keep the stage height and are overlaid. */
+   line. A narrated Book also starts below the slim listen bar and its
+   notice; neither reduces the page's width. Opening the desk in a paginated
+   EPUB shortens the stage (reflow); scrolled EPUB and PDF keep the stage
+   height and are overlaid. */
 .reader-stage {
   position: absolute;
-  top: env(safe-area-inset-top, 0px);
+  top: calc(
+    env(safe-area-inset-top, 0px) + var(--reader-head-h) + var(--reader-notice-h)
+  );
   right: 0;
   bottom: calc(var(--reader-dock-h) + var(--reader-mini-h));
   left: 0;
@@ -224,49 +240,143 @@ html[data-reader-desk="open"] .reader {
   box-shadow: 0 0 6px rgba(201, 168, 106, 0.45);
 }
 
-/* A quiet line for Follow's state: off while aligning, mismatched, or waiting
-   for a sentence tap. It never covers the dock or the reading desk. */
-.reader-follow {
+/* ------------------------------------------------- narrated reading bar */
+/* A slim paper band only a narrated Book gets: shelf on the left, the
+   chapter the voice or the page is in at centre, and the Follow pill on the
+   right. It is outside the stage, so it never scrolls and never narrows the
+   text, and it never overlaps the dock at the foot. */
+
+.reader-listen-bar {
   position: absolute;
-  z-index: 4;
-  right: 12px;
-  bottom: calc(var(--reader-dock-h) + var(--reader-mini-h) + 8px);
-  left: 12px;
+  z-index: 6;
+  top: env(safe-area-inset-top, 0px);
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--reader-head-h);
+  padding: 0 8px;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--reader-accent) 42%, transparent);
+  background: var(--reader-paper);
+  color: var(--reader-accent);
+}
+
+.reader-listen-back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--reader-accent);
+  font-family: var(--display);
+  font-size: 11px;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.reader-listen-back span[aria-hidden="true"] {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.reader-listen-chapter {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--reader-accent);
+  font-family: var(--display);
+  font-size: 12px;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-listen-follow {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--reader-accent) 40%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: color-mix(in srgb, var(--reader-ink) 62%, transparent);
+  font-family: var(--display);
+  font-size: 10px;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.reader-listen-follow[data-on="on"] {
+  border-color: color-mix(in srgb, var(--reader-accent) 64%, transparent);
+  background: color-mix(in srgb, var(--reader-accent) 10%, transparent);
+  color: var(--reader-accent);
+}
+
+.reader-listen-follow:disabled {
+  opacity: 0.55;
+}
+
+.reader-listen-follow-dot {
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.reader-listen-follow[data-on="on"] .reader-listen-follow-dot {
+  background: currentColor;
+}
+
+/* One quiet sentence under the bar: no card, no shadow, no border over the
+   text. It is part of the chrome budget, so the stage begins below it. */
+.reader-listen-notice {
+  position: absolute;
+  z-index: 5;
+  top: calc(env(safe-area-inset-top, 0px) + var(--reader-head-h));
+  right: 0;
+  left: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--reader-rule) 60%, transparent);
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--reader-paper) 92%, transparent);
-  color: var(--reader-ink);
+  height: var(--reader-notice-h);
+  padding: 0 14px;
+  color: color-mix(in srgb, var(--reader-ink) 68%, transparent);
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1;
   pointer-events: none;
 }
 
-.reader-follow span {
+.reader-listen-notice-text {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.reader-follow-action {
+.reader-listen-notice-action {
+  flex: 0 0 auto;
   margin-left: auto;
-  padding: 2px 8px;
-  border: 1px solid var(--reader-rule);
-  border-radius: 2px;
+  padding: 2px 0 2px 8px;
+  border: 0;
   background: transparent;
   color: var(--reader-accent);
   font: inherit;
   pointer-events: auto;
-}
-
-.reader-follow-notice {
-  flex-basis: 100%;
-  color: var(--reader-accent);
-}
-
-.reader[data-align="ready"][data-follow="on"] .reader-follow {
-  display: none;
 }
 
 .reader-pull:focus-visible,

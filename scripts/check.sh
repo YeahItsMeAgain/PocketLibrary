@@ -141,6 +141,7 @@ PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/spine-studio.spec.ts
   tests/e2e/pdf-reader.spec.ts
   tests/e2e/reader.spec.ts
+  tests/e2e/reader-listen.spec.ts
   tests/e2e/reader-csp.spec.ts
   tests/e2e/reader-layout.spec.ts
 )

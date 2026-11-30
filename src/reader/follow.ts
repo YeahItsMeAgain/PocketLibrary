@@ -305,6 +305,15 @@ export function saveFollowPreference(
   } catch {
     // A private WebView may refuse storage; Follow still works this session.
   }
+  // The listening room and the reader's bar keep one preference. Storage
+  // events only cross windows, so tell the other surface in this one too.
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("pocketlibrary:follow", {
+        detail: { bookId, enabled },
+      }),
+    );
+  }
 }
 
 /** Follow is on by default only once the map is usable. */

@@ -45,11 +45,13 @@ import {
   followAfterTap,
   followAvailability,
   followExplanation,
+  followStorageKey,
   initialFollowEnabled,
   loadFollowPreference,
   saveFollowPreference,
   sentenceAt,
 } from "./follow";
+import { ListenBar } from "./ListenBar";
 import { findSentenceCfi, sentenceFromPoint } from "./followDom";
 import {
   READER_FONTS,
@@ -198,6 +200,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     [alignStatus, artifact, book.id, positionMs],
   );
   const spoken = sentenceAt(artifact, positionMs);
+  const followReady = availability.state === "ready";
   const [followEnabled, setFollowEnabled] = useState(false);
   const [followNotice, setFollowNotice] = useState<string | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
@@ -247,6 +250,10 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     null,
   );
   const [currentHref, setCurrentHref] = useState<string | null>(null);
+  // The heading the page is in. The listen bar shows the voice's chapter
+  // instead while this Book's audio is loaded, but a text-only read still
+  // needs a stable label without reading the ref during render.
+  const [pageChapter, setPageChapter] = useState<string | undefined>(undefined);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const [externalNote, setExternalNote] = useState<string | null>(null);
@@ -384,6 +391,38 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
 
   useEffect(() => {
     followPreference.current = loadFollowPreference(book.id);
+  }, [book.id]);
+
+  useEffect(() => {
+    // The room and the bar write the same per-Book preference. `storage`
+    // carries changes from another window; the custom event carries a change
+    // from the room in this one, and focus catches a WebView that paused
+    // events while backgrounded.
+    const sync = () => {
+      const enabled = initialFollowEnabled(
+        availabilityRef.current,
+        loadFollowPreference(book.id),
+      );
+      followEnabledRef.current = enabled;
+      setFollowEnabled(enabled);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === followStorageKey(book.id)) {
+        sync();
+      }
+    };
+    const onPreference = (event: Event) => {
+      const detail = (event as CustomEvent<{ bookId?: number }>).detail;
+      if (!detail || detail.bookId === book.id) sync();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pocketlibrary:follow", onPreference);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pocketlibrary:follow", onPreference);
+      window.removeEventListener("focus", sync);
+    };
   }, [book.id]);
 
   useEffect(() => {
@@ -610,6 +649,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       setCurrentLocator(locator);
       setCurrentHref(detail.tocItem?.href ?? null);
       currentChapterRef.current = detail.tocItem?.label;
+      setPageChapter(detail.tocItem?.label);
       const liveRenderer = view.renderer;
       if (liveRenderer && settingsRef.current.mode === "paginated") {
         const total = Math.max(1, (liveRenderer.pages ?? 0) - 2);
@@ -1098,6 +1138,15 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const shownMeta = frozenReadout?.meta ?? deskMeta;
   const followMessage = followExplanation(availability, followEnabled);
 
+  const toggleFollow = useCallback(() => {
+    if (availabilityRef.current.state !== "ready") return;
+    const next = !followEnabledRef.current;
+    followEnabledRef.current = next;
+    setFollowEnabled(next);
+    setFollowNotice(null);
+    saveFollowPreference(book.id, next);
+  }, [book.id]);
+
   const openDesk = useCallback(
     (tab: Exclude<Sheet, null>) => {
       resumeLocator.current = session.current();
@@ -1119,6 +1168,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       data-flow={paginated ? "reflow" : "overlay"}
       data-align={availability.state}
       data-follow={followEnabled ? "on" : "off"}
+      data-narrated={narration ? "on" : "off"}
       data-spoken={spoken?.text ?? ""}
       aria-label={`Reading ${book.title}`}
       style={
@@ -1130,6 +1180,24 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         } as CSSProperties
       }
     >
+      {narration ? (
+        <ListenBar
+          bookTitle={book.title}
+          narration={narration}
+          artifact={artifact}
+          positionMs={positionMs}
+          pageChapter={pageChapter}
+          availability={availability}
+          followReady={followReady}
+          followEnabled={followEnabled}
+          followMessage={followMessage}
+          followNotice={followNotice}
+          onClose={close}
+          onToggleFollow={toggleFollow}
+          onUnpair={() => void unpairFromReader()}
+        />
+      ) : null}
+
       <div className="reader-stage" ref={containerRef} data-testid="reader-stage" />
 
       <ReaderPull
@@ -1139,41 +1207,6 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         onOpen={() => openDesk("type")}
         buttonRef={pullRef}
       />
-
-      {narration ? (
-        <div
-          className="reader-follow"
-          data-testid="reader-follow"
-          data-state={availability.state}
-          data-follow={followEnabled ? "on" : "off"}
-          role="status"
-          aria-live="polite"
-        >
-          {followMessage ? (
-            <span data-testid="reader-follow-note">{followMessage}</span>
-          ) : (
-            <span data-testid="reader-follow-note">Following the narration</span>
-          )}
-          {availability.state === "mismatch" ? (
-            <button
-              type="button"
-              className="reader-follow-action"
-              data-testid="reader-follow-unpair"
-              onClick={() => void unpairFromReader()}
-            >
-              Unpair
-            </button>
-          ) : null}
-          {followNotice ? (
-            <span
-              className="reader-follow-notice"
-              data-testid="reader-follow-notice"
-            >
-              {followNotice}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
 
       {!ready && !failed ? (
         <div className="reader-loading" data-testid="reader-loading">
