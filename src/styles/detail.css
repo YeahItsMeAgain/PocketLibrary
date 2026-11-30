@@ -432,6 +432,24 @@
   letter-spacing: 0.08em;
 }
 
+/* An offered match is a line the reader can open, not a sheet over the Flip. */
+.detail .detail-offer-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #d8b97f;
+  font: inherit;
+  letter-spacing: 0.08em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.detail .detail-offer-open:hover,
+.detail .detail-offer-open:focus-visible {
+  color: #f0d7a4;
+}
+
 .detail .meta-strip {
   display: flex;
   flex-wrap: wrap;

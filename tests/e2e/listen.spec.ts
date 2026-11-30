@@ -215,6 +215,30 @@ test("the mini-bar follows play and pause from the shelf", async ({
   await expect(page.getByTestId("mini-bar")).toBeVisible();
 });
 
+test("the bar steps aside for another book's Flip", async ({ page }) => {
+  await boot(
+    page,
+    [book(1, "audio", "The Dispossessed"), book(2, "epub", "The Left Hand")],
+    [narration(1)],
+  );
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await page.getByTestId("listen-back").click();
+  await expect(page.getByTestId("mini-bar")).toBeVisible();
+
+  // Another book's page: the Dune-style bar has no business on top of it.
+  await page.getByTestId("detail-back").click();
+  await openFlip(page, "The Left Hand");
+  await expect(page.getByTestId("mini-bar")).toHaveCount(0);
+  await page.getByTestId("detail-back").click();
+  await expect(page.getByTestId("mini-bar")).toBeVisible();
+
+  // Its own page keeps it: the transport is about the book in front.
+  await openFlip(page, "The Dispossessed");
+  await expect(page.getByTestId("mini-bar")).toBeVisible();
+});
+
 test("the mini-bar can be put away and comes back on the next play", async ({
   page,
 }) => {

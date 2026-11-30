@@ -247,7 +247,7 @@ test("a no-match leaves the generated plate and the honest blank blurb", async (
   await expect(page.getByTestId("detail-attribution")).toHaveCount(0);
 });
 
-test("automatic review lists candidate editions and applies only the chosen one", async ({
+test("an offered edition waits for the reader, then lists and applies only the chosen one", async ({
   page,
 }) => {
   const review: EnrichmentOutcome = {
@@ -283,6 +283,12 @@ test("automatic review lists candidate editions and applies only the chosen one"
     appliedDescription: "The chosen edition's blurb.",
   });
   await openDetail(page);
+
+  // The lookup the app starts by itself offers the match; it never covers the
+  // page the reader opened with a sheet they did not ask for.
+  await expect(page.getByTestId("detail-edition-offer")).toBeVisible();
+  await expect(page.getByTestId("enrichment-review")).toHaveCount(0);
+  await page.getByTestId("detail-review-editions").click();
 
   await expect(page.getByTestId("enrichment-review")).toBeVisible();
   await expect(page.getByTestId("enrichment-candidate")).toHaveCount(2);
@@ -337,7 +343,16 @@ for (const width of [390, 320]) {
       lookup: { 1: review },
     });
     await openDetail(page);
+    await expect(page.getByTestId("detail-review-editions")).toBeVisible();
+    await page.getByTestId("detail-review-editions").click();
     await expect(page.getByTestId("enrichment-review")).toBeVisible();
+    // The sheet slides in. Boxes measured mid-transform round differently for
+    // a parent and its child, which is not the spill this test is about.
+    await page.getByTestId("enrichment-review").evaluate(async (node) => {
+      await Promise.all(
+        node.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      );
+    });
 
     const cards = page.getByTestId("enrichment-candidate");
     await expect(cards).toHaveCount(2);

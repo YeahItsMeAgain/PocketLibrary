@@ -97,6 +97,9 @@ interface LibraryWallProps {
   noticeFailed: boolean;
   onAddBooks: () => void;
   onFindBook: () => void;
+  /// The Book whose Flip is open, or null. The player's bar steps aside for a
+  /// Flip that shows a different Book than the one it is playing.
+  onOpenBookChange: (bookId: number | null) => void;
 }
 
 export function LibraryWall({
@@ -106,6 +109,7 @@ export function LibraryWall({
   noticeFailed,
   onAddBooks,
   onFindBook,
+  onOpenBookChange,
 }: LibraryWallProps) {
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
@@ -113,6 +117,10 @@ export function LibraryWall({
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [failed, setFailed] = useState(false);
   const [openBookId, setOpenBookId] = useState<number | null>(null);
+  useEffect(() => {
+    onOpenBookChange(openBookId);
+  }, [openBookId, onOpenBookChange]);
+  useEffect(() => () => onOpenBookChange(null), [onOpenBookChange]);
   const [readerBook, setReaderBook] = useState<Book | null>(null);
   const {
     spines: generatedSpines,
