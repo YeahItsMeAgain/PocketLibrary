@@ -23,8 +23,9 @@ Compile once, in release. There is no debug artifact worth keeping on this box:
 - **Android** — `./scripts/android-build.sh` builds a signed release APK when a
   keystore is configured and falls back to a debug APK, with a notice, when
   there is none (CI); pass `--debug` only when you specifically need a
-  debuggable APK. The release APK is 65-68 MB; the debug APK is ~286 MiB and its
-  Rust `target/` is several GB larger.
+  debuggable APK. The release APK is about 133 MB (132,622,416 bytes with
+  version 0.1.27; the vendored alignment frame is most of the growth); the debug
+  APK is ~350 MiB and its Rust `target/` is several GB larger.
 - **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
   measure. `npm run dev` is for looking at the UI, not for producing artifacts.
 - **Rust host builds** — use one shared target root, not one `target/` per
@@ -142,6 +143,7 @@ these edits back:
 | `compileSdk = 36`, `targetSdk = 36` (template pins 37, which this machine's `sdkmanager` does not offer) | `app/build.gradle.kts` |
 | Environment-driven release signing (`POCKETLIBRARY_KEYSTORE*`), failing loudly if a release build has no key | `app/build.gradle.kts` |
 | `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen` | `app/build.gradle.kts` |
+| `androidResources { noCompress.add("zst") }` so the vendored alignment frame is stored, not deflated twice | `app/build.gradle.kts` |
 | `REQUEST_INSTALL_PACKAGES` permission and the `FileProvider` provider | `app/src/main/AndroidManifest.xml` |
 | `updates/` cache path exposed through the FileProvider | `app/src/main/res/xml/file_paths.xml` |
 | `UpdatesPlugin.kt` (the Kotlin side of the in-app updater) | `app/src/main/java/app/pocketlibrary/` |
@@ -170,11 +172,34 @@ npm install                     # once, if node_modules is missing
 ```
 
 The script sources `scripts/android-env.sh`, re-applies the Android patches from
-section 2, stages the spine models and ONNX Runtime, runs
+section 2, stages the spine models, ONNX Runtime and the alignment bundle, runs
 `npm run tauri android build -- --apk --target aarch64 --ci`, and then
-sanity-checks the APK (version, `assets/spine/*`, `lib/arm64-v8a/libonnxruntime.so`,
-`extractNativeLibs="true"`). It is safe to re-run; a second run applies no
-patches and rebuilds only what changed.
+sanity-checks the APK (version, `assets/spine/*`, `assets/align/*`,
+`lib/arm64-v8a/libonnxruntime.so`, `extractNativeLibs="true"`). It is safe to
+re-run; a second run applies no patches and rebuilds only what changed.
+
+### Vendored alignment bundle
+
+The aligner (`wav2vec2-base-960h`, int8 ONNX) is shipped inside the APK, not
+downloaded. `scripts/stage-align-android-assets.sh` copies it from the committed
+`.scratch/align/bundle/` into `assets/align/`, verifying every size and SHA-256
+first; the model is a zstd frame (61 MB instead of 95 MB) and is marked
+`noCompress`, so the APK stores those bytes as-is. On first use
+`src-tauri/src/align_assets.rs` copies the assets into
+`<app data>/align/models/`, decompresses and verifies the model, and records
+`verified.json`, exactly like the spine models; no network is involved.
+
+The download path in `align_assets.rs` survives only for a build that lacks the
+asset (host/dev). A present but corrupted asset is a hard error, so a broken
+build cannot quietly fetch a third-party copy. Provenance, the pinned hashes and
+the re-vendoring steps are in [`.scratch/align/README.md`](../.scratch/align/README.md);
+`scripts/release-check.sh` cross-checks the manifest, the stage script, the Rust
+pins and the APK entries.
+
+The spine models were measured for the same treatment and left alone:
+compressed they total 36.2 MB against 36.3 MB after the APK's own deflate, so
+the 134 KB difference does not justify a second path. `libonnxruntime.so` is
+never compressed: it must stay loadable from `jniLibs`.
 
 With no release keystore (for example on a CI runner), set
 `POCKETLIBRARY_ANDROID_UNSIGNED=1` to build a debug APK instead. The same
@@ -201,8 +226,9 @@ also installs the armv7/i686/x86_64 Rust targets; that is expected. Only
 
 ### Raw build (advanced)
 
-If you have already run `./scripts/android-patch.sh` and
-`./scripts/stage-spine-android-assets.sh`, the raw Tauri command is:
+If you have already run `./scripts/android-patch.sh`,
+`./scripts/stage-spine-android-assets.sh` and
+`./scripts/stage-align-android-assets.sh`, the raw Tauri command is:
 
 ```bash
 source scripts/android-env.sh
@@ -225,10 +251,12 @@ src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-rele
 ```
 
 Release builds are minified and signed with the release key. The current arm64
-APK is about 65 MB.
+APK is about 133 MB (132,622,416 bytes).
 
-That includes the ~41.2 MB spine model bundle. Use `--split-per-abi` if you
-want per-ABI release APKs.
+That includes the ~41.2 MB spine model bundle and the vendored alignment frame
+(61 MB stored; it decompresses to a 95 MB model on first use). Carrying the same
+model raw would come to about 62.5 MB deflated, so the frame saves 1.6 MB. Use
+`--split-per-abi` if you want per-ABI release APKs.
 
 Debug output, only with `--debug`:
 
@@ -253,7 +281,7 @@ APK=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-
 
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
 "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -20
-unzip -l "$APK" | grep -E 'assets/spine/|lib/arm64-v8a/libonnxruntime.so'
+unzip -l "$APK" | grep -E 'assets/spine/|assets/align/|lib/arm64-v8a/libonnxruntime.so'
 sha256sum "$APK"
 ```
 
@@ -416,5 +444,5 @@ machine with the Tauri desktop prerequisites.
   `aapt2` + Playwright, plus sideloading on a physical phone via `adb`.
 - **`adb` has no device**: expected. `tauri android dev/run` need a device;
   `init/build` do not.
-- **Debug APK is ~286 MiB**: debug builds keep Rust symbols. Release builds are
-  much smaller.
+- **Debug APK is ~350 MiB**: debug builds keep Rust symbols and store native
+  libraries uncompressed. Release builds are much smaller.

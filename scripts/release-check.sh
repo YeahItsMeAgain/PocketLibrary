@@ -6,6 +6,8 @@
 #   - every version/schema claim and the docs (via scripts/check-docs.mjs);
 #   - the APK at the expected path, its signature, alignment and badging;
 #   - assets/spine/* hashes against the model manifest;
+#   - the vendored alignment bundle: manifest, stage script and Rust pins agree,
+#     and the APK carries those exact bytes (stored, not deflated);
 #   - android:extractNativeLibs="true" and the ONNX Runtime native library;
 #   - the schema migration tests;
 #   - the download page links and quotes the current APK SHA.
@@ -27,6 +29,9 @@ DOWNLOAD_PAGE="${DOWNLOAD_PAGE:-.scratch/spine-engine/apk/index.html}"
 STAGE_SCRIPT="scripts/stage-spine-android-assets.sh"
 MANIFEST=".scratch/spine-cover-art-prototype/v8-models/MANIFEST.json"
 V8_RESULTS=".scratch/spine-cover-art-prototype/v8-app/results.json"
+ALIGN_STAGE="scripts/stage-align-android-assets.sh"
+ALIGN_MANIFEST=".scratch/align/MANIFEST.json"
+ALIGN_RUST="src-tauri/src/align_assets.rs"
 
 FAILURES=0
 passes=0
@@ -237,6 +242,85 @@ else
         bad "$label hash $actual != expected $expected_sha"
       fi
     done <<<"$EXPECTED"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+section "Bundled alignment bundle"
+ALIGN_EXPECTED="$(
+  node - "$ALIGN_STAGE" "$ALIGN_MANIFEST" "$ALIGN_RUST" <<'NODE' 2>/tmp/pocketlibrary-align-assets.err
+const fs = require("node:fs");
+const [, , stagePath, manifestPath, rustPath] = process.argv;
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+for (const path of [stagePath, manifestPath, rustPath]) {
+  if (!fs.existsSync(path)) fail(`missing ${path}`);
+}
+
+const stage = fs.readFileSync(stagePath, "utf8");
+const names = stage.match(/ALIGN_NAMES=\(([^)]*)\)/s)?.[1].trim().split(/\s+/);
+const bytes = stage.match(/ALIGN_BYTES=\(([^)]*)\)/s)?.[1].trim().split(/\s+/);
+const hashes = stage.match(/ALIGN_SHA256=\(([^)]*)\)/s)?.[1].trim().split(/\s+/);
+if (!names || !bytes || !hashes || hashes.length !== names.length) {
+  fail("cannot parse the stage script ALIGN_* arrays");
+}
+
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const byName = new Map(manifest.files.map((file) => [file.name, file]));
+const rust = fs.readFileSync(rustPath, "utf8");
+
+for (let index = 0; index < names.length; index += 1) {
+  const name = names[index];
+  const file = byName.get(name);
+  if (!file) fail(`MANIFEST.json has no ${name}`);
+  if (String(file.assetBytes) !== bytes[index]) {
+    fail(`${name}: MANIFEST assetBytes ${file.assetBytes} != stage script ${bytes[index]}`);
+  }
+  if (file.assetSha256 !== hashes[index]) {
+    fail(`${name}: MANIFEST assetSha256 ${file.assetSha256} != stage script ${hashes[index]}`);
+  }
+  if (!rust.includes(file.installedSha256)) {
+    fail(`${name}: align_assets.rs does not pin installed sha256 ${file.installedSha256}`);
+  }
+  console.log(`asset ${name} ${bytes[index]} ${hashes[index]}`);
+}
+NODE
+)"
+
+if [ -z "$ALIGN_EXPECTED" ]; then
+  bad "could not resolve the alignment manifest (see /tmp/pocketlibrary-align-assets.err)"
+else
+  ok "alignment manifest, stage script and align_assets.rs agree"
+  if [ -f "$APK" ]; then
+    ALIGN_TMP="$(mktemp)"
+    while read -r kind name bytes sha; do
+      [ -n "$kind" ] || continue
+      path="assets/align/$name"
+      if unzip -p "$APK" "$path" >"$ALIGN_TMP" 2>/dev/null; then
+        actual_sha="$(sha256_of "$ALIGN_TMP")"
+        actual_bytes="$(wc -c < "$ALIGN_TMP" | tr -d '[:space:]')"
+        if [ "$actual_sha" = "$sha" ] && [ "$actual_bytes" = "$bytes" ]; then
+          ok "$path ($actual_bytes bytes)"
+        else
+          bad "$path is $actual_bytes bytes / $actual_sha, expected $bytes / $sha"
+        fi
+      else
+        bad "$path is missing from the APK"
+      fi
+    done <<<"$ALIGN_EXPECTED"
+    rm -f "$ALIGN_TMP"
+
+    ALIGN_METHOD="$(
+      unzip -lv "$APK" | awk '$NF == "assets/align/model.onnx.zst" { print $2 }'
+    )"
+    if [ "$ALIGN_METHOD" = "Stored" ]; then
+      ok "assets/align/model.onnx.zst is stored, not deflated"
+    else
+      bad "assets/align/model.onnx.zst is ${ALIGN_METHOD:-missing}; noCompress zst is not applied"
+    fi
   fi
 fi
 

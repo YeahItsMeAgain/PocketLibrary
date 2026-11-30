@@ -18,14 +18,15 @@
 //! Host/dev builds read the same files from `SPINE_MODELS_DIR` and
 //! `SPINE_MIGAN` instead, without copying or caching.
 
-use std::any::Any;
-use std::fs::{self, File};
-use std::io::{Read, Write as _};
+use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sha2::{Digest, Sha256};
+#[cfg(not(target_os = "android"))]
+use crate::asset_copy::verify_file;
+use crate::asset_copy::{self, panic_text};
 
 /// Subdirectory under `<app_data_dir>/spine/models/` holding the verified set.
 pub const MODEL_DIR_NAME: &str = "spine-v1";
@@ -101,16 +102,6 @@ pub fn log(app_data_dir: &Path, message: &str) {
         .unwrap_or(0);
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(file, "{millis} {line}");
-    }
-}
-
-fn panic_text(payload: &(dyn Any + Send)) -> String {
-    if let Some(text) = payload.downcast_ref::<&str>() {
-        (*text).to_owned()
-    } else if let Some(text) = payload.downcast_ref::<String>() {
-        text.clone()
-    } else {
-        "non-string panic payload".to_owned()
     }
 }
 
@@ -235,52 +226,6 @@ fn cache_valid(root: &Path, entries: &[(&str, u64, &str)]) -> bool {
     })
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file =
-        File::open(path).map_err(|err| format!("open {} for hashing: {err}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buf)
-            .map_err(|err| format!("read {}: {err}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buf[..read]);
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    Ok(hex)
-}
-
-/// Verify one file's byte size and SHA-256 before it is trusted.
-fn verify_file(path: &Path, expected_bytes: u64, expected_sha: &str) -> Result<(), String> {
-    let meta = fs::metadata(path).map_err(|err| format!("missing {}: {err}", path.display()))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a file", path.display()));
-    }
-    if meta.len() != expected_bytes {
-        return Err(format!(
-            "{} size mismatch: expected {expected_bytes} bytes, got {} bytes",
-            path.display(),
-            meta.len()
-        ));
-    }
-    let actual = sha256_file(path)?;
-    if actual != expected_sha {
-        return Err(format!(
-            "{} sha256 mismatch: expected {expected_sha}, got {actual}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
 /// Atomically move `staged` to `target`, keeping the old directory until the
 /// rename has succeeded.
 fn install_dir(staged: &Path, target: &Path, tag: &str) -> Result<(), String> {
@@ -330,15 +275,30 @@ fn extract_assets(
         fs::remove_dir_all(&staged)
             .map_err(|err| format!("remove stale {}: {err}", staged.display()))?;
     }
-    fs::create_dir_all(&staged).map_err(|err| format!("create {}: {err}", staged.display()))?;
+
+    // Assets live under `assets/spine/`; the manifest keeps the bare file name
+    // so the cache directory stays flat.
+    let names: Vec<String> = entries
+        .iter()
+        .map(|(name, _, _)| format!("spine/{name}"))
+        .collect();
+    let assets: Vec<asset_copy::Asset<'_>> = entries
+        .iter()
+        .zip(names.iter())
+        .map(|((local, bytes, sha), name)| asset_copy::Asset {
+            name,
+            zstd: false,
+            bytes: *bytes,
+            sha256: sha,
+            local,
+            installed_bytes: *bytes,
+            installed_sha256: sha,
+        })
+        .collect();
 
     let extract = (|| -> Result<(), String> {
-        for (name, bytes, sha) in entries {
-            let dest = staged.join(name);
-            // Assets live under `assets/spine/`; the manifest keeps the bare
-            // file name so the cache directory stays flat.
-            copy_asset_to_file(&format!("spine/{name}"), &dest)?;
-            verify_file(&dest, *bytes, sha)?;
+        if !asset_copy::install_assets(&assets, &asset_copy::ApkAssets, &staged)? {
+            return Err("the APK has no assets/spine/ bundle".to_owned());
         }
         fs::write(
             staged.join("verified.json"),
@@ -439,6 +399,7 @@ fn set_ort_dylib(path: &Path) {
 /// jniLibs shared objects into.
 #[cfg(target_os = "android")]
 fn native_library_dir() -> Result<PathBuf, String> {
+    use crate::asset_copy::{android_context, jni_failure};
     use jni::JavaVM;
     use jni::objects::{JObject, JString};
 
@@ -470,123 +431,6 @@ fn native_library_dir() -> Result<PathBuf, String> {
         .map_err(|err| jni_failure(&mut env, "read nativeLibraryDir", err))?
         .into();
     Ok(PathBuf::from(dir))
-}
-
-/// `ndk_context::android_context()` panics when the runtime never initialised
-/// it. Turn that panic into a normal error so the process survives.
-#[cfg(target_os = "android")]
-fn android_context() -> Result<ndk_context::AndroidContext, String> {
-    std::panic::catch_unwind(ndk_context::android_context).map_err(|payload| {
-        format!(
-            "Android context is not initialised: {}",
-            panic_text(payload.as_ref())
-        )
-    })
-}
-
-/// Clear a pending Java exception left by a failed JNI call, then format the
-/// error. Leaving the exception pending would make the next JNI call fail or
-/// abort the thread.
-#[cfg(target_os = "android")]
-fn jni_failure(env: &mut jni::JNIEnv, context: &str, error: impl std::fmt::Display) -> String {
-    let pending = env.exception_check().unwrap_or(false);
-    if pending {
-        let _ = env.exception_clear();
-    }
-    if pending {
-        format!("{context}: {error} (cleared pending JNI exception)")
-    } else {
-        format!("{context}: {error}")
-    }
-}
-
-/// Copy one APK asset to `dest` through the Android AssetManager. Returns an
-/// error instead of panicking so no unwind can cross the JNI boundary.
-#[cfg(target_os = "android")]
-fn copy_asset_to_file(asset_name: &str, dest: &Path) -> Result<(), String> {
-    use jni::JavaVM;
-    use jni::objects::{JObject, JValue};
-
-    let ctx = android_context()?;
-    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }
-        .map_err(|err| format!("JNI JavaVM::from_raw: {err}"))?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|err| format!("JNI attach_current_thread: {err}"))?;
-
-    // `ndk-context` holds a global reference to the app Context.
-    let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
-    let assets = env
-        .call_method(
-            &context,
-            "getAssets",
-            "()Landroid/content/res/AssetManager;",
-            &[],
-        )
-        .and_then(|value| value.l())
-        .map_err(|err| jni_failure(&mut env, "Context.getAssets", err))?;
-
-    let java_name = env
-        .new_string(asset_name)
-        .map_err(|err| jni_failure(&mut env, "new_string", err))?;
-    let stream = env
-        .call_method(
-            &assets,
-            "open",
-            "(Ljava/lang/String;)Ljava/io/InputStream;",
-            &[(&java_name).into()],
-        )
-        .and_then(|value| value.l())
-        .map_err(|err| jni_failure(&mut env, &format!("AssetManager.open({asset_name})"), err))?;
-
-    let chunk: i32 = 64 * 1024;
-    let buffer = env
-        .new_byte_array(chunk)
-        .map_err(|err| jni_failure(&mut env, "new_byte_array", err))?;
-    let mut out = File::create(dest).map_err(|err| format!("create {}: {err}", dest.display()))?;
-
-    let read_result = (|| -> Result<(), String> {
-        loop {
-            let read = env
-                .call_method(
-                    &stream,
-                    "read",
-                    "([BII)I",
-                    &[(&buffer).into(), JValue::Int(0), JValue::Int(chunk)],
-                )
-                .and_then(|value| value.i())
-                .map_err(|err| {
-                    jni_failure(&mut env, &format!("InputStream.read({asset_name})"), err)
-                })?;
-            if read < 0 {
-                break;
-            }
-            if read == 0 {
-                continue;
-            }
-            let mut signed = vec![0i8; read as usize];
-            env.get_byte_array_region(&buffer, 0, &mut signed)
-                .map_err(|err| {
-                    jni_failure(
-                        &mut env,
-                        &format!("get_byte_array_region({asset_name})"),
-                        err,
-                    )
-                })?;
-            let bytes: Vec<u8> = signed.into_iter().map(|byte| byte as u8).collect();
-            out.write_all(&bytes)
-                .map_err(|err| format!("write {}: {err}", dest.display()))?;
-        }
-        Ok(())
-    })();
-
-    if let Err(error) = env.call_method(&stream, "close", "()V", &[]) {
-        let _ = jni_failure(&mut env, &format!("InputStream.close({asset_name})"), error);
-    }
-    read_result?;
-    out.flush()
-        .map_err(|err| format!("flush {}: {err}", dest.display()))?;
-    Ok(())
 }
 
 #[cfg(not(target_os = "android"))]
@@ -652,6 +496,7 @@ fn host_ensure_models_from(models_dir: &Path, migan: &Path) -> Result<SpineModel
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::asset_copy::verify_file;
 
     const HELLO_SHA: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
