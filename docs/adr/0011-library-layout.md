@@ -44,15 +44,15 @@ so the same Book always resolves to the same folder:
 
 New downloads land in this tree automatically. An acquisition carries the
 source's author and title, so a series that only the file's metadata knows about
-can be added by a later tidy. The migration is **silent**: it runs when the app
-is put away (the webview's `visibilitychange` to hidden), so the library files
-itself in the background and there is no button and no prompt. A failure is a
-log line, not a dialog, and the next run continues the journal.
+can be added by a later tidy. The migration is **silent** and starts straight
+after each scan, on its own guarded task, so the library files itself without a
+button or prompt. A failure is a log line, not a dialog, and the next run
+continues the journal. It also runs when the app is put away.
 
-It does not run on a scan. Moving a large audiobook through a document provider
-is a copy and a delete, which competes with every read of that file: a tidy that
-started at launch made the Flip sit on its loading plate and the whole app feel
-stuck. Behind a hidden app nobody is waiting for those bytes.
+It never competes with listening: a run does not start while audio is playing,
+it moves one file at a time with a pause between them, and the task runs in the
+kernel's idle class. A move through a document provider is a copy and a delete,
+so a burst of them is what used to make the Flip sit on its loading plate.
 
 The tidy only considers paths already stored by the catalogue
 (`books.path`, `narrations.path`, each narration chapter path) and only when the

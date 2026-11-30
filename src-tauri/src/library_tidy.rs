@@ -31,14 +31,27 @@ pub fn tidy_library_quietly(app: AppHandle) {
     schedule(&app);
 }
 
-fn schedule(app: &AppHandle) {
+pub(crate) fn schedule(app: &AppHandle) {
+    // A move is a copy and a delete of a file the player may be reading. The
+    // tidy waits for the next trigger rather than competing with audio; a
+    // paused book is fine.
+    if app
+        .state::<crate::audio::PlaybackBridge>()
+        .snapshot()
+        .status
+        == crate::audio::PlaybackStatus::Playing
+    {
+        return;
+    }
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        crate::priority::idle_this_thread();
         let api = app.state::<Api>();
         run_silently(&app, &api);
+        crate::priority::restore_this_thread();
         RUNNING.store(false, Ordering::SeqCst);
     });
 }

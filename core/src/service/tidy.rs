@@ -108,6 +108,10 @@ impl Service {
             }
             let entry = plan.entries[index].clone();
             let step = run_entry(files, &entry);
+            // One file at a time with a breath between them: a library of
+            // large narrations is a long copy, and the reader should never
+            // meet a burst of them.
+            std::thread::sleep(std::time::Duration::from_millis(120));
             let mut progress_now = TidyProgress {
                 done: plan.entries.iter().filter(|entry| entry.done).count(),
                 total,

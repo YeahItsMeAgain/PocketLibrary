@@ -448,6 +448,9 @@ fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
 
     let source = SafSource::new(app.android_fs(), uri);
     let report = api.scan(&source)?;
+    // File the library straight away, but on its own guarded task: the scan
+    // must not wait for copies, and the task steps aside while audio plays.
+    crate::library_tidy::schedule(&app);
     // A scan can auto-pair a narration; alignment starts for every pair.
     app.state::<align_queue::AlignQueue>().enqueue_paired(&api);
     log_diag(
