@@ -5,7 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.util.Log
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
@@ -48,7 +48,21 @@ class DownloadFinishArgs {
  * `startService`, which is allowed while the service is already foreground.
  */
 @TauriPlugin
-class DownloadPlugin(private val activity: Activity) : Plugin(activity) {
+class DownloadPlugin(activity: Activity) : Plugin(activity) {
+  /**
+   * The activity commands are sent from. It is replaced in [onResume] because
+   * the WebView may be recreated in a surviving process (a swipe, a rotation,
+   * low memory): the plugin instance lives on, but the old Activity is gone.
+   */
+  private var host: Activity = activity
+
+  /** Ask once per process; a queue re-arm must never re-prompt the person. */
+  private var notificationPermissionAsked = false
+
+  override fun onResume(activity: AppCompatActivity) {
+    host = activity
+  }
+
   @Command
   fun startDownload(invoke: Invoke) {
     val args = try {
@@ -58,25 +72,24 @@ class DownloadPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
 
-    if (DownloadService.exhausted) {
-      // The dataSync allowance is spent in this process. Refusing here keeps
-      // the system's refusal from surfacing as a crash out of startForeground.
-      Log.w(TAG, "start refused: the dataSync allowance is spent")
-      invoke.resolve(JSObject())
-      return
-    }
-
     requestNotificationPermission()
 
     try {
-      val intent = DownloadService.intent(activity, DownloadService.ACTION_START).apply {
+      val intent = DownloadService.intent(host, DownloadService.ACTION_START).apply {
         putExtra(DownloadService.EXTRA_DOWNLOAD_ID, args.downloadId)
         putExtra(DownloadService.EXTRA_TITLE, args.title)
         if (args.totalBytes > 0) {
           putExtra(DownloadService.EXTRA_TOTAL_BYTES, args.totalBytes)
         }
       }
-      ContextCompat.startForegroundService(activity, intent)
+      if (DownloadService.active != null) {
+        // A re-arm from the queue watcher while the service already owns the
+        // notification: a plain startService is allowed from the background
+        // and the service keeps its bytes and wake lock.
+        host.startService(intent)
+      } else {
+        ContextCompat.startForegroundService(host, intent)
+      }
       invoke.resolve(JSObject())
     } catch (error: Exception) {
       invoke.reject(
@@ -137,8 +150,8 @@ class DownloadPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     try {
-      val intent = DownloadService.intent(activity, action).apply(extras)
-      activity.startService(intent)
+      val intent = DownloadService.intent(host, action).apply(extras)
+      host.startService(intent)
       invoke.resolve(JSObject())
     } catch (error: Exception) {
       invoke.reject(
@@ -156,13 +169,14 @@ class DownloadPlugin(private val activity: Activity) : Plugin(activity) {
   private fun requestNotificationPermission() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val granted = ContextCompat.checkSelfPermission(
-      activity,
+      host,
       Manifest.permission.POST_NOTIFICATIONS,
     ) == PackageManager.PERMISSION_GRANTED
-    if (granted) return
-    activity.runOnUiThread {
+    if (granted || notificationPermissionAsked) return
+    notificationPermissionAsked = true
+    host.runOnUiThread {
       ActivityCompat.requestPermissions(
-        activity,
+        host,
         arrayOf(Manifest.permission.POST_NOTIFICATIONS),
         NOTIFICATION_REQUEST,
       )
@@ -170,7 +184,6 @@ class DownloadPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private companion object {
-    const val TAG = "PocketLibraryDownload"
     const val NOTIFICATION_REQUEST = 41_010
   }
 }

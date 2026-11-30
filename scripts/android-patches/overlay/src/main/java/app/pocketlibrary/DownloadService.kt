@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.text.format.Formatter
 import android.util.Log
@@ -35,27 +37,27 @@ import androidx.core.app.ServiceCompat
  * could do is post an empty notification over a transfer that is not running.
  * The queue is the durable record — the core pauses the engine and keeps
  * fastresume on a cancel, and `recover_downloads` requeues interrupted rows at
- * launch — so the service is disposable and is started again by the page.
+ * launch — so the service is disposable and is started again by the Rust queue
+ * watcher (the page may ask too, but it is not the owner).
  *
- * ## Why `onTaskRemoved` stops
+ * ## Why `onTaskRemoved` keeps running
  *
- * Keeping the process alive after the task is swiped is what tauri-apps/tauri
- * #15671 reports: the service holds the process, the activity is gone, and the
- * next launch draws a blank WebView because the surviving process never
- * re-initialises the page. A broken app on reopen is worse than a stopped
- * download, and the row it stops is resumable (Retry), so the task being
- * removed ends the transfer deliberately. Locking the screen or leaving the app
- * in Recents never calls this; only a swipe does.
+ * Swiping the task must not end a download. Tauri used to leave the surviving
+ * process with a blank WebView (tauri-apps/tauri#15671), so the first version
+ * stopped here as a workaround. The Rust shell now refuses that exit while a
+ * transfer runs, and [MainActivity.onResume] asks it through [WindowBridge] to
+ * attach a fresh window to the new activity, so a swipe only records a
+ * diagnostic event. The queue, the engine and the wake lock stay untouched.
  *
  * ## Android 15's dataSync cap
  *
  * `dataSync` runs for at most six hours in a twenty-four-hour window.
  * `onTimeout` is called when the quota is spent; the service cancels the row
  * through Rust and stops at once, because the system otherwise throws out of
- * the still-running service. The row is left resumable rather than requeued in
- * a loop, and [exhausted] refuses another start in this process so a new
- * enqueue cannot crash in `startForeground`. Resuming automatically once the
- * quota resets needs a scheduler this slice does not add.
+ * the still-running service. The row keeps its bytes and stays resumable; a
+ * later Retry tries the service again, and `begin` catches Android's refusal
+ * (rather than crashing) if the quota has not reset yet. Resuming automatically
+ * once the quota resets needs a scheduler this slice does not add.
  */
 class DownloadService : Service() {
   companion object {
@@ -81,17 +83,16 @@ class DownloadService : Service() {
     private const val REQUEST_CANCEL = 41_003
     /** How long the detached completion line stays in the shade. */
     private const val COMPLETION_TIMEOUT_MS = 60_000L
+    /**
+     * How often to take the wake lock again when no page is driving progress.
+     * A vendor power manager can disable a lock it considers abusive; the
+     * service must not depend on the WebView to notice.
+     */
+    private const val WAKE_LOCK_RECHECK_MS = 5 * 60_000L
 
     /** The running instance, or null; the plugin reads it to answer cheaply. */
     @Volatile
     internal var active: DownloadService? = null
-
-    /**
-     * True once Android 15's dataSync quota ran out in this process. A start
-     * would throw out of `startForeground`, so the plugin refuses instead.
-     */
-    @Volatile
-    internal var exhausted: Boolean = false
 
     internal fun intent(context: Context, action: String): Intent =
       Intent(context, DownloadService::class.java).setAction(action)
@@ -103,6 +104,11 @@ class DownloadService : Service() {
   private var totalBytes: Long? = null
   private var started = false
   private var wakeLock: PowerManager.WakeLock? = null
+  private var wakeLockLossReported = false
+  private val wakeLockHandler = Handler(Looper.getMainLooper())
+  private val wakeLockRecheck = Runnable { if (started) refreshWakeLock() }
+  private var batteryReported = false
+  private var progressTicks = 0
 
   private val notifications: NotificationManager
     get() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -152,8 +158,10 @@ class DownloadService : Service() {
         } else {
           totalBytes
         }
-        // The lock can be dropped with the process frozen; take it again.
-        holdWakeLock()
+        // The lock can be dropped or disabled with the process frozen; take
+        // it again every minute, not only when a re-arm happens to arrive.
+        progressTicks += 1
+        if (progressTicks % 60 == 0) refreshWakeLock() else holdWakeLock()
         post(notification(ongoing = true))
       }
       ACTION_FINISH -> if (started) finishDownload(intent.getStringExtra(EXTRA_MESSAGE))
@@ -169,24 +177,39 @@ class DownloadService : Service() {
   /** Android 15 calls this when the six-hour dataSync allowance is spent. */
   override fun onTimeout(startId: Int) {
     Log.w(TAG, "the dataSync quota is spent; stopping so the queue can resume")
-    exhausted = true
+    // The row keeps its bytes and the queue keeps it resumable. A later Retry
+    // starts the service again and `begin` catches Android's refusal if the
+    // quota has not reset yet, so no process-wide latch is needed here.
     DownloadBridge.notify(DownloadBridge.ACTION_TIMEOUT, downloadId)
     stopCleanly()
     super.onTimeout(startId)
   }
 
   /**
-   * A swipe ends the transfer on purpose; see the class comment on
-   * tauri-apps/tauri#15671. Force stop is a different path and kills the
-   * process, which the queue's `recover_downloads` already handles.
+   * A swipe is recorded for diagnostics and deliberately does nothing else:
+   * the process, the queue and the wake lock survive it, and the next launch
+   * attaches a window to the new activity (see the class comment). Force stop
+   * still kills the process; `recover_downloads` handles that on the next
+   * launch.
    */
   override fun onTaskRemoved(rootIntent: Intent?) {
+    Log.i(TAG, "the task was removed; keeping download $downloadId running")
     DownloadBridge.notify(DownloadBridge.ACTION_TASK_REMOVED, downloadId)
-    stopCleanly()
+    // The app just left the foreground; re-create the lock so the power
+    // manager evaluates it against the service state, not the old activity.
+    if (started) refreshWakeLock()
     super.onTaskRemoved(rootIntent)
   }
 
   override fun onDestroy() {
+    if (started) {
+      // Only a stop the service did not ask for reaches here with a live row:
+      // the system stopped the FGS, or the process is going away. The queue
+      // keeps the row and the next launch's `recover_downloads` resumes it.
+      Log.w(TAG, "the service was destroyed with download $downloadId running")
+      DownloadBridge.notify(DownloadBridge.ACTION_SERVICE_LOST, downloadId)
+    }
+    wakeLockHandler.removeCallbacks(wakeLockRecheck)
     releaseWakeLock()
     started = false
     active = null
@@ -198,7 +221,7 @@ class DownloadService : Service() {
       // The page came back and asked again; keep the bytes it already has.
       this.title = title.ifBlank { this.title }
       totalBytes = total?.takeIf { it > 0 } ?: totalBytes
-      holdWakeLock()
+      refreshWakeLock()
       post(notification(ongoing = true))
       return
     }
@@ -207,6 +230,9 @@ class DownloadService : Service() {
     this.title = title.ifBlank { "Downloading" }
     bytes = 0L
     totalBytes = total?.takeIf { it > 0 }
+    wakeLockLossReported = false
+    batteryReported = false
+    progressTicks = 0
     started = true
     try {
       // API 34+ refuses a start whose type is not declared, and Android 15
@@ -218,7 +244,8 @@ class DownloadService : Service() {
       stopCleanly()
       return
     }
-    holdWakeLock()
+    refreshWakeLock()
+    reportBatteryState()
   }
 
   private fun pauseFromNotification() {
@@ -239,6 +266,7 @@ class DownloadService : Service() {
    */
   private fun finishDownload(message: String?) {
     started = false
+    wakeLockHandler.removeCallbacks(wakeLockRecheck)
     releaseWakeLock()
     val done = baseBuilder()
       .setContentText(message?.takeIf { it.isNotBlank() } ?: "Download finished.")
@@ -254,6 +282,7 @@ class DownloadService : Service() {
 
   private fun stopCleanly() {
     started = false
+    wakeLockHandler.removeCallbacks(wakeLockRecheck)
     downloadId = null
     releaseWakeLock()
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -333,10 +362,43 @@ class DownloadService : Service() {
     }
 
   /**
+   * Drop and take the lock again.
+   *
+   * A repeated `acquire()` on the same binder keeps a lock the power manager
+   * disabled (a cached process state, deep idle or an OEM freeze) disabled; a
+   * fresh binder makes it re-evaluate. The recheck and every sixtieth progress
+   * tick use this so a disabled lock can come back on its own.
+   */
+  private fun refreshWakeLock() {
+    releaseWakeLock()
+    holdWakeLock()
+  }
+
+  /**
+   * Record whether the app is exempt from battery optimisation once per
+   * transfer. On an OEM build that is the difference between a lock the system
+   * honours and one it silently disables while the screen is off.
+   */
+  private fun reportBatteryState() {
+    if (batteryReported) return
+    batteryReported = true
+    val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+    val exempt = power.isIgnoringBatteryOptimizations(packageName)
+    DownloadBridge.notify(
+      DownloadBridge.ACTION_BATTERY,
+      downloadId,
+      if (exempt) "exempt" else "restricted",
+    )
+  }
+
+  /**
    * `PARTIAL_WAKE_LOCK` keeps the CPU running with the screen off so the
-   * engine's sockets and disk writes are not frozen. It is released on finish,
-   * stop, timeout and task removal, so it never outlives the transfer; the one
-   * leak left is a process kill, which releases it with the process.
+   * engine's sockets and disk writes are not frozen. The lock is released on
+   * finish, stop and timeout; a swipe no longer releases it. The one leak left
+   * is a process kill, which releases it with the process.
+   *
+   * A lock that still cannot be held after acquiring is reported once, so the
+   * diagnostic log says why a transfer stalled.
    */
   @SuppressLint("WakelockTimeout")
   private fun holdWakeLock() {
@@ -346,6 +408,18 @@ class DownloadService : Service() {
       .apply { setReferenceCounted(false) }
       .also { wakeLock = it }
     if (!lock.isHeld) lock.acquire()
+    if (!lock.isHeld) {
+      if (!wakeLockLossReported) {
+        wakeLockLossReported = true
+        Log.w(TAG, "the partial wake lock is not held; the CPU may sleep")
+        DownloadBridge.notify(DownloadBridge.ACTION_WAKE_LOCK_LOST, downloadId)
+      }
+    } else if (wakeLockLossReported) {
+      wakeLockLossReported = false
+      Log.i(TAG, "the partial wake lock is held again")
+    }
+    wakeLockHandler.removeCallbacks(wakeLockRecheck)
+    if (started) wakeLockHandler.postDelayed(wakeLockRecheck, WAKE_LOCK_RECHECK_MS)
   }
 
   private fun releaseWakeLock() {
