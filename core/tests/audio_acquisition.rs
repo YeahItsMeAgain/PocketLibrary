@@ -1040,6 +1040,58 @@ fn a_downloaded_narration_pairs_with_the_epub_already_on_the_shelf() {
 }
 
 #[test]
+fn a_downloaded_narration_takes_the_only_text_book_despite_a_different_title() {
+    let part = minimal_mp3("only", 5);
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/metadata/only-one") {
+                Reply::json(format!(
+                    r#"{{"files":[{{"name":"only.mp3","format":"VBR MP3","size":"{}","length":"0.36","track":"1"}}]}}"#,
+                    part.len()
+                ))
+            } else if request.path.starts_with("/download/only-one/") {
+                range_or_full(&part, request, "audio/mpeg")
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let api = api(&path);
+            let source = FakeDir::new().file("Other Book.epub");
+            api.scan(&source).expect("seed the only text Book");
+            assert_eq!(api.list_books().expect("books").len(), 1);
+
+            let sink = FakeSink::default();
+            let metadata = format!("{}/metadata/only-one", stub.base);
+            api.enqueue_download(DownloadRequest {
+                md5: "ia:only-one".to_owned(),
+                title: "A Completely Different Title".to_owned(),
+                authors: Vec::new(),
+                year: None,
+                format: BookFormat::Audio,
+                source: "archive.org".to_owned(),
+                mirror_urls: vec![metadata],
+            })
+            .expect("enqueue");
+            run(&api, &sink);
+
+            let books = api.list_books().expect("books after the download");
+            assert_eq!(
+                books.len(),
+                1,
+                "the only unpaired text Book takes the narration"
+            );
+            assert_eq!(books[0].title, "Other Book");
+            assert!(
+                api.narration(books[0].id).expect("narration").is_some(),
+                "a mismatched title does not stop the default"
+            );
+        },
+    );
+}
+
+#[test]
 fn an_audio_download_resumes_from_its_part_file() {
     let part = minimal_mp3("resume", 6);
     let half = part.len() / 2;
@@ -1757,6 +1809,183 @@ fn a_torrent_lands_only_the_files_the_transfer_reports_finished() {
             assert_eq!(seen.len(), 1);
             assert!(seen[0].magnet.is_none(), "a cached .torrent has no magnet");
             assert!(!seen[0].upload, "the plan never enables upload");
+        },
+    );
+}
+
+#[test]
+fn a_single_m4b_torrent_lands_as_its_own_narration_not_a_set() {
+    // The real report: AudiobookBay offered *Dune* as one .m4b, the queue put
+    // it in a per-download folder, and every torrent became a "folder of MP3s".
+    let payload = common::minimal_m4b("dune", 5_400_000);
+    let torrent = torrent_bytes("Dune", &[("Dune/Dune.m4b", payload.len() as i64)]);
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                Reply::bytes("application/x-bittorrent", torrent.clone())
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(vec!["Dune/Dune.m4b"], payload.clone()));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine);
+            let sink = FakeSink::default();
+            let request = DownloadRequest {
+                md5: format!("torrent:{hash}"),
+                title: "Dune".into(),
+                authors: vec!["Frank Herbert".into()],
+                year: Some(1965),
+                format: BookFormat::Audio,
+                source: "torrent".into(),
+                mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+            };
+            let queued = api.enqueue_download(request).expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed, "{row:?}");
+            let names = sink.names();
+            assert_eq!(names.len(), 1, "one file landed: {names:?}");
+            assert!(names[0].contains('/'), "the download wrote its folder");
+
+            let book_id = row.book_id.expect("landed book");
+            let books = api.list_books().expect("books");
+            assert_eq!(books.len(), 1);
+            let narration = api
+                .narration(book_id)
+                .expect("narration")
+                .expect("one narration");
+            assert_eq!(
+                narration.shape,
+                NarrationShape::M4b,
+                "one container is not a folder of MP3s"
+            );
+            assert!(
+                narration.chapters.is_empty(),
+                "a container carries no set chapters"
+            );
+            let narration_path = api
+                .narration_path(book_id)
+                .expect("narration path")
+                .expect("a path");
+            assert_eq!(
+                narration_path, names[0],
+                "the file is its own path even inside the per-download folder"
+            );
+            assert_eq!(
+                api.book_files(book_id).expect("files to delete"),
+                vec![names[0].clone()],
+                "Delete resolves the file, never the folder"
+            );
+
+            // A later scan must agree: the same Book, still a container.
+            let scanned = api
+                .scan(&sink_as_dir(&sink))
+                .expect("scan the landed folder");
+            assert_eq!(scanned.added, 0, "the landed m4b is already catalogued");
+            let narration = api
+                .narration(book_id)
+                .expect("narration after scan")
+                .expect("still one narration");
+            assert_eq!(narration.shape, NarrationShape::M4b);
+            assert!(narration.chapters.is_empty());
+            assert_eq!(
+                api.narration_path(book_id).expect("path after scan"),
+                Some(names[0].clone())
+            );
+        },
+    );
+}
+
+#[test]
+fn a_multi_file_torrent_still_lands_as_one_set_in_its_folder() {
+    let payload = minimal_mp3("set", 3);
+    let torrent = torrent_bytes(
+        "The Set",
+        &[
+            ("Book/01.mp3", payload.len() as i64),
+            ("Book/02.mp3", payload.len() as i64),
+        ],
+    );
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                Reply::bytes("application/x-bittorrent", torrent.clone())
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(
+                vec!["Book/01.mp3", "Book/02.mp3"],
+                payload.clone(),
+            ));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine);
+            let sink = FakeSink::default();
+            let request = DownloadRequest {
+                md5: format!("torrent:{hash}"),
+                title: "The Set".into(),
+                authors: vec!["A Writer".into()],
+                year: None,
+                format: BookFormat::Audio,
+                source: "torrent".into(),
+                mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+            };
+            let queued = api.enqueue_download(request).expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed, "{row:?}");
+            let names = sink.names();
+            assert_eq!(names.len(), 2, "{names:?}");
+            let folder = names[0].rsplit_once('/').expect("a folder per download").0;
+
+            let book_id = row.book_id.expect("landed book");
+            let narration = api
+                .narration(book_id)
+                .expect("narration")
+                .expect("one narration");
+            assert_eq!(narration.shape, NarrationShape::Mp3Set);
+            assert_eq!(narration.chapters.len(), 2, "one chapter per file");
+            assert_eq!(
+                api.narration_path(book_id).expect("narration path"),
+                Some(folder.to_owned()),
+                "a real set keeps the folder as its path"
+            );
+
+            let scanned = api
+                .scan(&sink_as_dir(&sink))
+                .expect("scan the landed folder");
+            assert_eq!(scanned.added, 0, "the landed set is already catalogued");
+            let narration = api
+                .narration(book_id)
+                .expect("narration after scan")
+                .expect("still one narration");
+            assert_eq!(narration.shape, NarrationShape::Mp3Set);
+            assert_eq!(narration.chapters.len(), 2);
         },
     );
 }

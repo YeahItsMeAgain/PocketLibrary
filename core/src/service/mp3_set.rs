@@ -9,7 +9,9 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::error::Result;
 use crate::identity;
 use crate::metadata;
-use crate::models::{BookFormat, ScanIssue, ScanIssueReason, StoredNarrationChapter};
+use crate::models::{
+    BookFormat, NarrationShape, ScanIssue, ScanIssueReason, StoredNarrationChapter,
+};
 use crate::source::{FileSource, QuickBytes, ScannedBook};
 
 /// An MP3 file that has been identified but not yet read whole.
@@ -48,9 +50,9 @@ pub(super) struct HashedFile {
 impl HashedFile {
     pub(super) fn shape(&self) -> &'static str {
         if self.set.is_some() {
-            "mp3-set"
+            NarrationShape::Mp3Set.as_str()
         } else {
-            narration_shape(&self.scanned.name)
+            single_shape(&self.scanned.name).as_str()
         }
     }
 
@@ -291,16 +293,20 @@ pub(super) fn natural_cmp(left: &str, right: &str) -> std::cmp::Ordering {
     left.len().cmp(&right.len()).then_with(|| left.cmp(&right))
 }
 
-/// Which audio shape a single file is, from its extension.
-fn narration_shape(name: &str) -> &'static str {
+/// Which audio shape one file is, from its extension.
+///
+/// A lone `.mp3` keeps the set shape, so it behaves as a one-chapter set like
+/// every other MP3 the scan stores; a container is a narration in itself.
+/// The landing path asks this too, so both agree on a single file.
+pub(super) fn single_shape(name: &str) -> NarrationShape {
     match name
         .rsplit_once('.')
         .map(|(_, extension)| extension.to_ascii_lowercase())
         .as_deref()
     {
-        Some("m4a") => "m4a",
-        Some("mp3") => "mp3-set",
-        _ => "m4b",
+        Some("m4a") => NarrationShape::M4a,
+        Some("mp3") => NarrationShape::Mp3Set,
+        _ => NarrationShape::M4b,
     }
 }
 

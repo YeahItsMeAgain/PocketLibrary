@@ -9,7 +9,7 @@ use super::mp3_set::{
     AudioSet, HashedFile, QuickFile, build_mp3_set, is_mp3_file, natural_cmp,
     refreshed_set_chapters, set_members, set_scanned, single_mp3_set,
 };
-use super::pairing::{folder_of, merge_narration, normalise, normalise_authors, source_extras};
+use super::pairing::{PairCandidate, folder_of, merge_narration, pick_pair_target, source_extras};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, read_setting, shelf_capacity, unix_timestamp};
 use crate::error::Result;
@@ -501,7 +501,7 @@ impl Service {
                         .set_folder()
                         .unwrap_or_else(|| folder_of(&representative.scanned.path));
                     let target = (narration.auto_pair && labels == 0 && !has_position).then(|| {
-                        pick_candidate(audio_folder, &audio_title, &audio_authors, &candidates)
+                        pick_pair_target(audio_folder, &audio_title, &audio_authors, &candidates)
                     });
                     if let Some(Some(target)) = target {
                         let target_id = candidates[target].book_id;
@@ -554,12 +554,13 @@ impl Service {
 
                 tx.execute(
                     "UPDATE narrations
-                     SET path = ?1, quick_key = ?2,
-                         chapters = COALESCE(?3, chapters), missing = 0
-                     WHERE book_id = ?4",
+                     SET path = ?1, quick_key = ?2, shape = ?3,
+                         chapters = COALESCE(?4, chapters), missing = 0
+                     WHERE book_id = ?5",
                     params![
                         representative.narration_path(),
                         representative.quick_key,
+                        representative.shape(),
                         refreshed_chapters.as_deref(),
                         narration.book_id
                     ],
@@ -638,12 +639,13 @@ impl Service {
             let chapters = chapters_json(representative, Some(&parsed));
             let shape = representative.shape();
 
-            // Co-location, or a normalised title and identical authors, and
-            // only when exactly one unpaired reading file answers.
+            // Co-location, then a normalised title and identical authors, then
+            // the only unpaired reading file in the library. See
+            // [`pick_pair_target`] for the order and its guards.
             let audio_folder = representative
                 .set_folder()
                 .unwrap_or_else(|| folder_of(&representative.scanned.path));
-            if let Some(target) = pick_candidate(
+            if let Some(target) = pick_pair_target(
                 audio_folder,
                 parsed.title.as_deref().unwrap_or_default(),
                 &parsed.authors,
@@ -840,19 +842,10 @@ fn chapters_json(representative: &HashedFile, parsed: Option<&metadata::ParsedMe
     serde_json::to_string(&stored).unwrap_or_else(|_| "[]".to_owned())
 }
 
-#[derive(Clone)]
-struct ReadingCandidate {
-    book_id: i64,
-    path: String,
-    title: String,
-    authors: Vec<String>,
-    has_narration: bool,
-}
-
 fn load_candidates(
     conn: &rusqlite::Connection,
     present_text: &HashSet<String>,
-) -> Result<Vec<ReadingCandidate>> {
+) -> Result<Vec<PairCandidate>> {
     let mut statement = conn.prepare(
         "SELECT b.id, b.content_hash, b.path, b.title, b.authors,
                 EXISTS(SELECT 1 FROM narrations n WHERE n.book_id = b.id)
@@ -864,7 +857,7 @@ fn load_candidates(
         let authors_json: String = row.get(4)?;
         Ok((
             hash,
-            ReadingCandidate {
+            PairCandidate {
                 book_id: row.get(0)?,
                 path: row.get(2)?,
                 title: row.get(3)?,
@@ -881,51 +874,6 @@ fn load_candidates(
         }
     }
     Ok(candidates)
-}
-
-/// The one reading file a narration may join, if there is exactly one.
-///
-/// Co-location wins outright when it names a single candidate. Otherwise an
-/// exact normalised title with an identical author list must name exactly one.
-/// Two answers, or none, pair nothing.
-fn pick_candidate(
-    audio_folder: &str,
-    title: &str,
-    authors: &[String],
-    candidates: &[ReadingCandidate],
-) -> Option<usize> {
-    let local: Vec<usize> = candidates
-        .iter()
-        .enumerate()
-        .filter(|(_, candidate)| {
-            !candidate.has_narration && folder_of(&candidate.path) == audio_folder
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if local.len() == 1 {
-        return Some(local[0]);
-    }
-
-    let wanted_title = normalise(title);
-    let wanted_authors = normalise_authors(authors);
-    if wanted_title.is_empty() {
-        return None;
-    }
-    let matching: Vec<usize> = candidates
-        .iter()
-        .enumerate()
-        .filter(|(_, candidate)| {
-            !candidate.has_narration
-                && normalise(&candidate.title) == wanted_title
-                && normalise_authors(&candidate.authors) == wanted_authors
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if matching.len() == 1 {
-        Some(matching[0])
-    } else {
-        None
-    }
 }
 
 #[derive(Clone)]

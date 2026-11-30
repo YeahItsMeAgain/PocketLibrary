@@ -750,6 +750,141 @@ fn an_mp3_set_beside_its_epub_pairs_like_a_single_recording() {
 }
 
 #[test]
+fn the_only_unpaired_text_book_takes_a_mismatched_narration() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Texts")
+        .file_with(
+            "Texts/reading.epub",
+            epub_with(
+                "hound-text",
+                &[
+                    "<dc:title>The Hound of the Baskervilles</dc:title>".to_owned(),
+                    "<dc:creator>Arthur Conan Doyle</dc:creator>".to_owned(),
+                ],
+                None,
+            ),
+        )
+        .dir("Recordings")
+        .file("Recordings/Dune.m4b");
+
+    api.scan(&source)
+        .expect("scan one text Book and one recording");
+    let books = api.list_books().expect("list books");
+
+    assert_eq!(books.len(), 1, "the only text Book takes the narration");
+    assert_eq!(books[0].format, BookFormat::Epub);
+    assert_eq!(books[0].title, "The Hound of the Baskervilles");
+    assert!(
+        api.narration(books[0].id)
+            .expect("read narration")
+            .is_some(),
+        "the pairing is the default even when the titles differ"
+    );
+}
+
+#[test]
+fn two_unpaired_text_books_take_no_narration() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Texts")
+        .file("Texts/first.epub")
+        .file("Texts/second.epub")
+        .dir("Recordings")
+        .file("Recordings/Dune.m4b");
+
+    api.scan(&source).expect("scan an ambiguous library");
+    let books = api.list_books().expect("list books");
+
+    assert_eq!(books.len(), 3, "two readings and the audio-only Book");
+    let audio = books
+        .iter()
+        .find(|book| book.format == BookFormat::Audio)
+        .expect("the narration stands alone");
+    assert!(api.narration(audio.id).expect("read narration").is_some());
+    for book in books.iter().filter(|book| book.format == BookFormat::Epub) {
+        assert!(
+            api.narration(book.id).expect("read narration").is_none(),
+            "more than one candidate pairs nothing"
+        );
+    }
+}
+
+#[test]
+fn a_label_or_a_position_on_the_audio_row_blocks_the_only_candidate_pair() {
+    let (_dir, api) = database();
+    let audio_only = FakeDir::new().dir("Recordings").file("Recordings/Dune.m4b");
+    api.scan(&audio_only).expect("scan the recording alone");
+    let audio = api.list_books().expect("books")[0].clone();
+    assert_eq!(audio.format, BookFormat::Audio);
+    let label = api.create_label("Keep me", "#6e2630").expect("label");
+    api.attach_label(audio.id, label.id)
+        .expect("label the audio row");
+    api.set_reading_state(audio.id, ReadingStatus::Reading, 0.2, Some("locator"))
+        .expect("give the audio row a position");
+
+    let both = FakeDir::new()
+        .dir("Recordings")
+        .file("Recordings/Dune.m4b")
+        .dir("Texts")
+        .file("Texts/other.epub");
+    api.scan(&both).expect("scan the reading file beside it");
+    let books = api.list_books().expect("books after the text arrived");
+
+    assert_eq!(books.len(), 2, "extras on the audio row wait for the Flip");
+    let audio = books
+        .iter()
+        .find(|book| book.format == BookFormat::Audio)
+        .expect("the recording keeps its Book");
+    assert!(api.narration(audio.id).expect("narration").is_some());
+    assert_eq!(
+        api.labels_for_book(audio.id).expect("labels"),
+        vec![label],
+        "the label was never merged away"
+    );
+    let text = books
+        .iter()
+        .find(|book| book.format == BookFormat::Epub)
+        .expect("the text Book");
+    assert!(api.narration(text.id).expect("narration").is_none());
+}
+
+#[test]
+fn the_only_candidate_pair_can_be_unpaired_and_stays_unpaired() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Texts")
+        .file("Texts/reading.epub")
+        .dir("Recordings")
+        .file("Recordings/Dune.m4b");
+
+    api.scan(&source).expect("scan a mismatched pair");
+    let books = api.list_books().expect("books");
+    assert_eq!(books.len(), 1, "the only candidate pairs by default");
+    let text_id = books[0].id;
+
+    let audio_id = api.unpair_narration(text_id).expect("unpair the narration");
+    let after = api.scan(&source).expect("rescan after unpair");
+    let books = api.list_books().expect("books after the rescan");
+
+    assert_eq!(after.added, 0);
+    assert_eq!(after.removed, 0);
+    assert_eq!(
+        books.len(),
+        2,
+        "an explicit unpair is not undone by the scan"
+    );
+    assert!(
+        api.narration(text_id).expect("text narration").is_none(),
+        "the text Book stays unpaired"
+    );
+    assert!(
+        api.narration(audio_id).expect("audio narration").is_some(),
+        "the recording stays on its own Book"
+    );
+}
+
+#[test]
 fn a_missing_narration_leaves_the_book_and_clears_when_it_returns() {
     let (_dir, api) = database();
     let complete = FakeDir::new()

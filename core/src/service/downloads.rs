@@ -4,7 +4,8 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::pairing::{normalise, normalise_authors};
+use super::mp3_set::single_shape;
+use super::pairing::{PairCandidate, folder_of, pick_pair_target, unpaired_text_books};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, shelf_capacity, unix_timestamp};
 use crate::error::{Error, Result};
@@ -358,9 +359,11 @@ impl Service {
 
     /// Land a narration that the download queue wrote through its sink.
     ///
-    /// The scan's pairing rule is applied here too: a single text Book with the
-    /// same normalised title and identical authors takes the narration instead
-    /// of a second Book appearing on the shelf. Everything else becomes one
+    /// The scan's pairing rule is applied here too, and comes from the same
+    /// function: a co-located text Book, an exact normalised title with
+    /// identical authors, or the only unpaired text Book in the library takes
+    /// the narration instead of a second Book appearing on the shelf. Two or
+    /// more unpaired text Books wait for the Flip. Everything else becomes one
     /// audio Book with one narration and its parts in listening order.
     pub(crate) fn land_audio_download(
         &self,
@@ -373,8 +376,16 @@ impl Service {
         let Some(first) = files.first() else {
             return Err(Error::DownloadInvalidBook);
         };
-        let is_set = files.len() > 1;
-        let content_hash = if is_set {
+        // The shape and path follow the files actually landed, exactly as the
+        // scan would read them: two or more files are a set; one file is its
+        // own narration, even when the download put it in a folder.
+        let (shape, narration_path) = narration_layout(files, folder);
+        // A set's identity is its ordered files. A single file standing on its
+        // own is identified by its own bytes, as the scan hashes a container or
+        // a loose MP3; a lone MP3 inside a folder is the scan's one-chapter set
+        // and keeps that folder's set identity.
+        let set_identity = files.len() > 1 || (shape == NarrationShape::Mp3Set && folder.is_some());
+        let content_hash = if set_identity {
             identity::set_content_hash(
                 &files
                     .iter()
@@ -384,7 +395,7 @@ impl Service {
         } else {
             first.content_hash.clone()
         };
-        let quick_key = if is_set {
+        let quick_key = if set_identity {
             identity::set_quick_key(
                 &files
                     .iter()
@@ -411,8 +422,7 @@ impl Service {
             return Ok(Landing::Duplicate { book_id });
         }
 
-        let shape = narration_shape(files, folder.is_some());
-        let duration_ms = if is_set {
+        let duration_ms = if set_identity {
             files
                 .iter()
                 .map(|file| file.duration_ms.unwrap_or(0))
@@ -420,46 +430,16 @@ impl Service {
         } else {
             first.duration_ms.unwrap_or(0)
         };
-        let narration_path = folder
-            .map(str::to_owned)
-            .unwrap_or_else(|| first.path.clone());
         let chapters = chapters_for(files, &shape);
 
-        // Pair with a text Book only when exactly one carries the same title and
-        // author list. Anything else stays a separate audio Book.
-        let wanted_title = normalise(title);
-        let wanted_authors = normalise_authors(authors);
-        let target = if wanted_title.is_empty() {
-            None
-        } else {
-            let mut statement = tx.prepare(
-                "SELECT b.id, b.title, b.authors FROM books b
-                 WHERE b.format = 'epub'
-                   AND NOT EXISTS (SELECT 1 FROM narrations n WHERE n.book_id = b.id)",
-            )?;
-            let rows = statement
-                .query_map([], |row| {
-                    let authors_json: String = row.get(2)?;
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        serde_json::from_str::<Vec<String>>(&authors_json).unwrap_or_default(),
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let matching: Vec<i64> = rows
-                .into_iter()
-                .filter(|(_, existing_title, existing_authors)| {
-                    normalise(existing_title) == wanted_title
-                        && normalise_authors(existing_authors) == wanted_authors
-                })
-                .map(|(id, _, _)| id)
-                .collect();
-            if matching.len() == 1 {
-                Some(matching[0])
-            } else {
-                None
-            }
+        // The scan's pairing rule, shared rather than copied: a co-located text
+        // Book, an exact title with identical authors, or the only unpaired
+        // text Book in the library. Two or more unpaired Books wait for the
+        // Flip instead of guessing.
+        let target = {
+            let candidates: Vec<PairCandidate> = unpaired_text_books(&tx)?;
+            pick_pair_target(folder_of(&narration_path), title, authors, &candidates)
+                .map(|index| candidates[index].book_id)
         };
 
         if let Some(book_id) = target {
@@ -561,20 +541,32 @@ pub(crate) struct LandedAudioFile {
     pub title: Option<String>,
 }
 
-fn narration_shape(files: &[LandedAudioFile], has_folder: bool) -> NarrationShape {
-    if has_folder || files.len() > 1 {
-        return NarrationShape::Mp3Set;
+/// The shape and narration path the landed files make.
+///
+/// More than one file is a set whose path is the folder the download wrote.
+/// One file is its own narration even when it sits in that folder: a container
+/// has no set to belong to, and its own path is what playback and Delete can
+/// resolve. A lone `.mp3` keeps the set shape and the folder, matching how the
+/// scan stores any MP3 in a folder as a one-chapter set.
+fn narration_layout(files: &[LandedAudioFile], folder: Option<&str>) -> (NarrationShape, String) {
+    if files.is_empty() {
+        return (NarrationShape::Mp3Set, String::new());
     }
-    match files[0]
-        .name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("m4a") => NarrationShape::M4a,
-        Some("mp3") => NarrationShape::Mp3Set,
-        _ => NarrationShape::M4b,
+    let first = &files[0];
+    let shape = if files.len() > 1 {
+        NarrationShape::Mp3Set
+    } else {
+        single_shape(&first.name)
+    };
+    if shape == NarrationShape::Mp3Set {
+        return (
+            shape,
+            folder
+                .map(str::to_owned)
+                .unwrap_or_else(|| first.path.clone()),
+        );
     }
+    (shape, first.path.clone())
 }
 
 fn chapters_for(files: &[LandedAudioFile], shape: &NarrationShape) -> String {
