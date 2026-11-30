@@ -1,12 +1,13 @@
 /**
  * The listening room: the prototype's chosen Listen view.
  *
- * Jacket, title, authors, chapter, scrubber with elapsed and remaining, and
- * the transport. Every number comes from the service's report; playing,
- * pausing, seeking and the end of the Book all follow it. The mini-bar is
- * hidden while this view is open.
+ * Jacket, title, byline, chapter, scrubber with elapsed and remaining, the
+ * transport, and the compact speed / sleep / follow rows above the chapter
+ * list. Every number comes from the service's report; playing, pausing,
+ * seeking and the end of the Book all follow it. The mini-bar is hidden while
+ * this view is open.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   isApiError,
@@ -15,21 +16,24 @@ import {
   type Narration,
   type PlaybackStatus,
 } from "../platform";
+import { useAlignActivity } from "../library/alignActivity";
 import { useLayerExit } from "../navigation";
 import {
+  followAvailability,
+  followExplanation,
+  initialFollowEnabled,
+  loadFollowPreference,
+  saveFollowPreference,
+} from "../reader/follow";
+import {
   chapterAt,
-  chapterLabel,
+  chapterHeading,
   clampSeek,
   playbackClock,
   remainingClock,
-  speedLabel,
 } from "./format";
+import { ListenRows } from "./ListenRows";
 import { usePlayback } from "./PlaybackProvider";
-
-/** The speed steps the room offers. */
-const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
-/** The sleep-timer lengths the room offers, in minutes. */
-const SLEEP_MINUTES = [15, 30, 45, 60] as const;
 
 interface ListenViewProps {
   bookId: number;
@@ -50,11 +54,21 @@ function statusText(status: PlaybackStatus | null): string {
 
 export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
   const { state, play, pause, seek, setSpeed, setSleepTimer } = usePlayback();
+  const {
+    status: alignStatus,
+    artifacts,
+    reload: reloadAlignment,
+  } = useAlignActivity();
   const [detail, setDetail] = useState<BookDetail | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [followChoice, setFollowChoice] = useState<boolean | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const autoplayLeft = useRef(autoplay);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const chaptersRef = useRef<HTMLElement>(null);
   const close = useLayerExit(true, onClose);
 
   useEffect(() => {
@@ -76,6 +90,41 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
     };
   }, [bookId]);
 
+  useEffect(() => {
+    setFollowChoice(loadFollowPreference(bookId));
+  }, [bookId]);
+
+  useEffect(() => {
+    // The queue only loads a Book's map when a surface asks for it; opening
+    // the room is that ask.
+    void reloadAlignment(bookId);
+  }, [bookId, reloadAlignment]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        menuRef.current?.contains(target) ||
+        moreRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      moreRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menuOpen]);
+
   const active = state?.bookId === bookId ? state : null;
   const playing =
     active?.status === "playing" || active?.status === "buffering";
@@ -89,7 +138,7 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
     // A finished Book starts over; a paused one resumes where it stopped.
     const restart = active?.status === "ended";
     play(bookId, restart ? 0 : undefined).catch(() => {
-      /* The status line reports the service's error state. */
+      /* The live status region reports the service's error state. */
     });
   }, [detail, playing, active?.status, bookId, play]);
 
@@ -162,12 +211,38 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
 
   const chapters = narration?.chapters ?? [];
   const currentChapter = chapterAt(chapters, position);
-  const chapter = chapterLabel(chapters, position);
+  const chapter = chapterHeading(chapters, position);
   const status = statusText(active?.status ?? null);
   const scrubMax = Math.max(1, duration);
   const speed = state?.speed ?? 1;
   const sleepMinutes = state?.sleepTimerMinutes ?? null;
   const sleepRemaining = state?.sleepTimerRemainingMs ?? null;
+
+  const artifact = artifacts[bookId] ?? null;
+  const availability = useMemo(
+    () => followAvailability(artifact, alignStatus, bookId),
+    [alignStatus, artifact, bookId],
+  );
+  const followReady = availability.state === "ready";
+  const followEnabled = initialFollowEnabled(availability, followChoice);
+  const followNote = followReady
+    ? null
+    : followExplanation(availability, false);
+  const showFollow = detail !== null && detail.format !== "audio";
+
+  const toggleFollow = useCallback(() => {
+    if (!followReady) return;
+    const next = !followEnabled;
+    saveFollowPreference(bookId, next);
+    setFollowChoice(next);
+  }, [bookId, followEnabled, followReady]);
+
+  // The stored narration carries no narrator field yet, so the authors stand
+  // in as the byline. A narrator, once the model has one, wins here.
+  const byline =
+    detail && detail.authors.length > 0
+      ? `By ${detail.authors.join(" · ")}`
+      : "By an unknown author";
 
   return (
     <section
@@ -192,7 +267,50 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
           <span aria-hidden="true">←</span>
         </button>
         <span className="listen-kicker">Now listening</span>
-        <span className="listen-head-space" aria-hidden="true" />
+        <button
+          ref={moreRef}
+          type="button"
+          className="listen-more"
+          data-testid="listen-more"
+          aria-label="More"
+          aria-expanded={menuOpen}
+          aria-controls="listen-more-menu"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+        {menuOpen ? (
+          <div
+            ref={menuRef}
+            className="listen-menu"
+            id="listen-more-menu"
+            role="group"
+            aria-label="More actions"
+          >
+            {chapters.length > 0 ? (
+              <button
+                type="button"
+                data-testid="listen-more-chapters"
+                onClick={() => {
+                  setMenuOpen(false);
+                  chaptersRef.current?.scrollIntoView();
+                }}
+              >
+                Chapters
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-testid="listen-more-back"
+              onClick={() => {
+                setMenuOpen(false);
+                close();
+              }}
+            >
+              Back to the Flip
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {failed ? (
@@ -229,9 +347,7 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
             {detail?.title ?? "Opening…"}
           </h2>
           <p className="listen-by" data-testid="listen-authors">
-            {detail
-              ? detail.authors.join(" · ") || "Unknown author"
-              : "Unknown author"}
+            {byline}
           </p>
           {/* A container with no chapter marks has nothing to name here; the
               row used to fall back to "Narration", and a stale set list named
@@ -326,72 +442,38 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
               <span aria-hidden="true">↻</span>
               <small>30</small>
             </button>
+            {/* The play/pause icon already says the state; the live region
+                keeps it audible without a trailing status line. */}
+            <p
+              className="listen-status visually-hidden"
+              data-testid="listen-status"
+              role="status"
+            >
+              {status}
+            </p>
           </div>
 
-          <div className="listen-options">
-            <div className="listen-option" data-testid="listen-speed">
-              <span className="listen-option-label">Speed</span>
-              <div
-                className="listen-chips"
-                role="group"
-                aria-label="Playback speed"
-              >
-                {SPEEDS.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="listen-chip"
-                    data-testid={`listen-speed-${value}`}
-                    aria-pressed={Math.abs(speed - value) < 0.001}
-                    onClick={() => void changeSpeed(value)}
-                  >
-                    {speedLabel(value)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="listen-option" data-testid="listen-sleep">
-              <span className="listen-option-label">
-                Sleep
-                {sleepRemaining !== null ? (
-                  <em data-testid="listen-sleep-remaining">
-                    {playbackClock(sleepRemaining)}
-                  </em>
-                ) : null}
-              </span>
-              <div
-                className="listen-chips"
-                role="group"
-                aria-label="Sleep timer"
-              >
-                <button
-                  type="button"
-                  className="listen-chip"
-                  data-testid="listen-sleep-off"
-                  aria-pressed={sleepMinutes === null}
-                  onClick={() => void chooseSleep(null)}
-                >
-                  Off
-                </button>
-                {SLEEP_MINUTES.map((minutes) => (
-                  <button
-                    key={minutes}
-                    type="button"
-                    className="listen-chip"
-                    data-testid={`listen-sleep-${minutes}`}
-                    aria-pressed={sleepMinutes === minutes}
-                    onClick={() => void chooseSleep(minutes)}
-                  >
-                    {minutes}m
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+          <ListenRows
+            speed={speed}
+            sleepMinutes={sleepMinutes}
+            sleepRemainingMs={sleepRemaining}
+            onSpeed={(value) => void changeSpeed(value)}
+            onSleep={(minutes) => void chooseSleep(minutes)}
+            follow={
+              showFollow
+                ? {
+                    ready: followReady,
+                    enabled: followEnabled,
+                    explanation: followNote,
+                    onToggle: toggleFollow,
+                  }
+                : null
+            }
+          />
 
           {chapters.length > 0 ? (
             <section
+              ref={chaptersRef}
               className="listen-chapters"
               aria-labelledby="listen-chapters-title"
               data-testid="listen-chapters"
@@ -411,6 +493,12 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
                       }
                       onClick={() => void seekTo(item.startMs)}
                     >
+                      <span
+                        className="listen-chapter-number"
+                        aria-hidden="true"
+                      >
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
                       <span className="listen-chapter-name">
                         {item.title.trim() || `Chapter ${index + 1}`}
                       </span>
@@ -424,9 +512,6 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
             </section>
           ) : null}
 
-          <p className="listen-state" data-testid="listen-status" role="status">
-            {status}
-          </p>
           {notice ? (
             <p className="listen-notice" data-testid="listen-notice">
               {notice}

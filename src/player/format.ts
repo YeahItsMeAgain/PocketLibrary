@@ -42,7 +42,7 @@ export function chapterAt(
   return { index, title: chapters[index].title };
 }
 
-/** A compact chapter label for the mini-bar and the Listen view. */
+/** A compact chapter label for the mini-bar. */
 export function chapterLabel(
   chapters: ReadonlyArray<NarrationChapter>,
   positionMs: number,
@@ -52,6 +52,24 @@ export function chapterLabel(
   const title = chapter.title.trim();
   if (!title) return `Chapter ${chapter.index + 1}`;
   return title;
+}
+
+/**
+ * The listening room's chapter line: "Chapter 7 · The Stapletons of Merripit
+ * House". A title that already numbers itself is left alone rather than
+ * becoming "Chapter 7 · Chapter 7".
+ */
+export function chapterHeading(
+  chapters: ReadonlyArray<NarrationChapter>,
+  positionMs: number,
+): string | null {
+  const chapter = chapterAt(chapters, positionMs);
+  if (!chapter) return null;
+  const title = chapter.title.trim();
+  const number = chapter.index + 1;
+  if (!title) return `Chapter ${number}`;
+  if (/^chapter\b/i.test(title)) return title;
+  return `Chapter ${number} · ${title}`;
 }
 
 /**
