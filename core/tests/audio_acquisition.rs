@@ -222,7 +222,27 @@ impl FakeSink {
 
 impl DownloadSink for FakeSink {
     fn list_root(&self) -> pocketlibrary_core::Result<Vec<String>> {
-        Ok(self.names())
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter(|name| !name.contains('/'))
+            .cloned()
+            .collect())
+    }
+
+    fn list_dir(&self, dir: &str) -> pocketlibrary_core::Result<Vec<String>> {
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter_map(|name| {
+                let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+                (parent == dir).then(|| leaf.to_owned())
+            })
+            .collect())
     }
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
@@ -823,8 +843,10 @@ fn an_archive_mp3_lands_as_an_audiobook_with_its_duration() {
             assert_eq!(narration.duration_ms, Some(mp3_duration_ms(6)));
             assert_eq!(narration.chapters.len(), 1);
             assert!(
-                sink.file("Alice Feeney - Ready Player One (2021).mp3")
-                    .is_some()
+                sink.file(
+                    "Alice Feeney/Ready Player One/Alice Feeney - Ready Player One (2021).mp3"
+                )
+                .is_some()
             );
         },
     );
@@ -892,8 +914,8 @@ fn an_archive_set_lands_as_one_narration_in_track_order() {
             assert_eq!(
                 sink.names(),
                 vec![
-                    "Alice Feeney - Big Book (2021)/02.mp3",
-                    "Alice Feeney - Big Book (2021)/10.mp3",
+                    "Alice Feeney/Big Book/02.mp3",
+                    "Alice Feeney/Big Book/10.mp3",
                 ]
             );
             assert!(sink.names()[0].contains("/02.mp3"));
@@ -1164,7 +1186,7 @@ fn an_audio_download_resumes_from_its_part_file() {
             assert_eq!(row.state, DownloadState::Completed);
             assert_eq!(row.bytes, part.len() as u64);
             assert_eq!(
-                sink.file("Alice Feeney - Resume (2021).mp3")
+                sink.file("Alice Feeney/Resume/Alice Feeney - Resume (2021).mp3")
                     .expect("landed file"),
                 part
             );
@@ -1383,13 +1405,13 @@ fn a_failed_part_fails_over_to_the_item_server_without_restarting_completed_part
             assert_eq!(
                 sink.names(),
                 vec![
-                    "Alice Feeney - Big Book (2021)/01.mp3",
-                    "Alice Feeney - Big Book (2021)/02.mp3",
-                    "Alice Feeney - Big Book (2021)/03.mp3",
+                    "Alice Feeney/Big Book/01.mp3",
+                    "Alice Feeney/Big Book/02.mp3",
+                    "Alice Feeney/Big Book/03.mp3",
                 ]
             );
             assert_eq!(
-                sink.file("Alice Feeney - Big Book (2021)/02.mp3")
+                sink.file("Alice Feeney/Big Book/02.mp3")
                     .expect("part 2 landed"),
                 expected_two
             );
@@ -1520,7 +1542,7 @@ fn resuming_a_set_continues_partial_parts_and_accepts_a_complete_one() {
                 "the complete part is confirmed by the 416 total and the partial by a range"
             );
             assert_eq!(
-                sink.file("Alice Feeney - Resume Set (2021)/02.mp3")
+                sink.file("Alice Feeney/Resume Set/02.mp3")
                     .expect("part 2 landed"),
                 two
             );

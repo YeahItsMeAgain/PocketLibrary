@@ -138,28 +138,6 @@ pub(crate) fn audio_filename(download: &Download, pattern: &str, extension: &str
     format!("{stem}.{extension}")
 }
 
-/// A collision-free folder name for a set, from the same naming pattern.
-pub(crate) fn audio_folder(existing: Vec<String>, download: &Download, pattern: &str) -> String {
-    let proposed = proposed_filename(download, pattern);
-    let stem = proposed
-        .rsplit_once('.')
-        .map_or(proposed.as_str(), |(stem, _)| stem);
-    let taken: Vec<String> = existing
-        .into_iter()
-        .map(|name| name.trim().to_ascii_lowercase())
-        .collect();
-    if !taken.contains(&stem.to_ascii_lowercase()) {
-        return stem.to_owned();
-    }
-    for number in 2..1000 {
-        let candidate = format!("{stem} ({number})");
-        if !taken.contains(&candidate.to_ascii_lowercase()) {
-            return candidate;
-        }
-    }
-    stem.to_owned()
-}
-
 /// A safe file name for one part, from a source title such as `disc1/01.mp3`.
 pub(crate) fn part_filename(title: Option<&str>, index: usize, extension: &str) -> String {
     let base = title

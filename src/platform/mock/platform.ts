@@ -9,6 +9,7 @@ import { errorText, shareOrSaveDiagnostics, traced } from "../shared";
 import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
 import { DEFAULT_DOWNLOAD_NAMING, LABEL_PALETTE } from "../types";
+import { tidyMock } from "./tidy";
 import type {
   Annotation,
   Book,
@@ -1486,6 +1487,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       return status();
     },
     rescanLibrary: async () => rescan(),
+    ...tidyMock,
     getShelfCapacity: async () => capacity,
     setShelfCapacity: async (next) => {
       if (!Number.isInteger(next) || next < 1) {

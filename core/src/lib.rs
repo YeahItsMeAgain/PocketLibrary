@@ -17,6 +17,7 @@ mod download;
 mod enrichment;
 mod error;
 mod identity;
+pub mod library_layout;
 mod metadata;
 mod migrations;
 mod models;
@@ -54,6 +55,7 @@ pub use error::{ApiError, ApiResult, Error, Result};
 pub use identity::{
     QUICK_SPAN, content_hash, quick_key, quick_key_from_parts, set_content_hash, set_quick_key,
 };
+pub use library_layout::{TidyFailure, TidyProgress, TidyReport};
 pub use models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, BookEnrichmentState,
     BookFormat, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption, CoverSource,

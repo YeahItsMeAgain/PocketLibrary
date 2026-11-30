@@ -14,6 +14,7 @@ mod reading;
 mod relink;
 mod scan;
 mod settings;
+mod tidy;
 
 use std::fs;
 use std::path::{Path, PathBuf};

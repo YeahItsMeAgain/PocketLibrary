@@ -410,17 +410,20 @@ impl DownloadManager {
         let _ = self
             .service
             .update_download_phase(download.id, DownloadPhase::Landing);
-        let filename = {
+        let path = {
             // Hold the lock across the write so two concurrent downloads
             // cannot both choose the same free name.
             let _guard = self.write_lock.lock().map_err(|_| Error::LockPoisoned)?;
-            let filename =
-                unique_filename(sink.list_root()?, &proposed_filename(download, &pattern));
-            sink.write_file(&filename, &bytes)?;
-            filename
+            let folder = self
+                .service
+                .download_folder(&download.authors, &download.title)?;
+            let taken = sink.list_dir(&folder).unwrap_or_default();
+            let name = unique_filename(taken, &proposed_filename(download, &pattern));
+            let path = crate::library_layout::join(&folder, &name);
+            sink.write_file_at(&path, &bytes)?
         };
 
-        let landing = match self.service.land_download(&filename, &bytes) {
+        let landing = match self.service.land_download(&path, &bytes) {
             Ok(landing) => landing,
             Err(error @ Error::DownloadInvalidBook) => {
                 self.remove_part(download.id);
@@ -431,11 +434,11 @@ impl DownloadManager {
         match landing {
             Landing::Added { book_id, .. } => {
                 self.service
-                    .complete_download(download.id, book_id, &filename, false)?;
+                    .complete_download(download.id, book_id, &path, false)?;
             }
             Landing::Duplicate { book_id } => {
                 self.service
-                    .complete_download(download.id, book_id, &filename, true)?;
+                    .complete_download(download.id, book_id, &path, true)?;
             }
         }
         self.remove_part(download.id);

@@ -18,8 +18,9 @@ use crate::error::{Error, Result};
 /// write for a real book.
 pub const COPY_CHUNK: usize = 1024 * 1024;
 
-/// Where validated book bytes can be written. Implemented by the Android SAF
-/// adapter; tests use a fake that can fail or pre-seed collisions.
+/// Where validated book bytes can be written, and where the layout migration
+/// can list, create and move files. Implemented by the Android SAF adapter;
+/// tests use fakes that can fail or pre-seed collisions.
 pub trait DownloadSink: Send + Sync {
     /// Names already in the library folder root, for collision numbering.
     fn list_root(&self) -> Result<Vec<String>>;
@@ -36,6 +37,59 @@ pub trait DownloadSink: Send + Sync {
     /// [`DownloadSink::write_file`] still applies: a crash may leave a staging
     /// copy behind, never a half-written book under its real name.
     fn write_file_from_path(&self, name: &str, source: &Path) -> Result<()>;
+
+    /// Write and return the path the provider actually created.
+    ///
+    /// A provider may sanitise a component or add a collision suffix. The
+    /// default keeps the old whole-file contract for in-memory fakes; the SAF
+    /// sink overrides it with the real path.
+    fn write_file_at(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        self.write_file(name, bytes)?;
+        Ok(name.to_owned())
+    }
+
+    /// Copy and return the path the provider actually created.
+    fn write_file_from_path_at(&self, name: &str, source: &Path) -> Result<String> {
+        self.write_file_from_path(name, source)?;
+        Ok(name.to_owned())
+    }
+
+    /// Immediate child names of a library-relative directory. `""` is the
+    /// root. A missing directory reads as empty so collision checks stay cheap.
+    fn list_dir(&self, dir: &str) -> Result<Vec<String>> {
+        if dir.is_empty() {
+            self.list_root()
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Create a directory and its parents. A path that already exists is fine.
+    fn create_dir(&self, _dir: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Move one file, returning the path it actually landed at.
+    ///
+    /// A provider that refuses must leave the source in place and return an
+    /// error; the caller then leaves the catalog record untouched.
+    fn move_file(&self, from: &str, to: &str) -> Result<String> {
+        let _ = (from, to);
+        Err(Error::LibraryFile {
+            message: "this file store cannot move files".to_owned(),
+        })
+    }
+
+    /// Whether a library-relative file or directory exists.
+    fn exists(&self, _path: &str) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Remove a directory only when it is empty. A non-empty directory is left
+    /// alone; this is used to clear a folder a narration has just left.
+    fn remove_empty_dir(&self, _dir: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Read `source` in [`COPY_CHUNK`] slices and hand each one to `write`.

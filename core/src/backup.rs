@@ -42,8 +42,13 @@ const MANIFEST_NAME: &str = "manifest.json";
 const COVERS_DIR: &str = "covers";
 const DEFAULT_SHELF_CAPACITY: i64 = 12;
 
-/// Two device-local SAF tokens that must never travel between devices.
-const DEVICE_LOCAL_SETTINGS: &[&str] = &["library_folder_uri", "library_folder_name"];
+/// Device-local settings that must never travel between devices: the SAF
+/// grant, and an unfinished tidy plan whose paths belong to this device.
+const DEVICE_LOCAL_SETTINGS: &[&str] = &[
+    "library_folder_uri",
+    "library_folder_name",
+    crate::library_layout::TIDY_PLAN_SETTING,
+];
 
 /// How an imported archive treats the current catalogue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

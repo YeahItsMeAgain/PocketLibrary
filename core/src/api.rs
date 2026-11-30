@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 mod audio;
+mod library;
 
 use crate::acquisition::{
     ArchiveProvider, AudioPreview, CoverCache, CoverSize, IpaudioProvider, LibgenProvider,
