@@ -6,17 +6,31 @@
 /** The real stages the alignment worker reports. */
 export type AlignStage = "preparing" | "transcribing" | "matching";
 
+/** Mirrors `pocketlibrary_core::align_queue::AlignWindowProgress`. */
+export interface AlignWindowProgress {
+  startMs: number;
+  durationMs: number;
+  /** Audio the conservative rate says is behind us. */
+  alignedMs: number;
+  /** Conservative wall time left for this window; the UI shows "/ ~40s". */
+  etaMs: number;
+}
+
 /** Mirrors `pocketlibrary_core::align_queue::AlignQueueState`. */
 export interface AlignQueueState {
   running: boolean;
   paused: boolean;
   stopped: boolean;
   pending: number;
+  /** Playhead windows that jump ahead of background work. */
+  priority: number;
   completed: number;
   failed: number;
   currentBookId: number | null;
   currentChapter: number | null;
   stage: AlignStage | null;
+  /** The bounded window in flight, when this is a windowed narration. */
+  window: AlignWindowProgress | null;
   error: string | null;
 }
 

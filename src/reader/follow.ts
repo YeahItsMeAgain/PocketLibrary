@@ -16,7 +16,13 @@ import type {
 
 export { ALIGN_BUNDLE_ID, ALIGN_CONFIDENCE_THRESHOLD };
 
-export type FollowState = "none" | "pending" | "mismatch" | "ready";
+export type FollowState =
+  | "none"
+  | "pending"
+  | "mismatch"
+  | "ready"
+  /** The voice has reached the end of the aligned text; the next window is due. */
+  | "ahead";
 
 export interface FollowAvailability {
   state: FollowState;
@@ -35,6 +41,62 @@ export function alignmentVerdict(
   return "matched";
 }
 
+/** The completed entry covering this Position, window or chapter alike. */
+function chapterAt(
+  artifact: AlignmentArtifact,
+  positionMs: number,
+): AlignmentArtifact["chapters"][number] | null {
+  return (
+    artifact.chapters.find(
+      (chapter) =>
+        positionMs >= chapter.startMs &&
+        positionMs < chapter.startMs + Math.max(1, chapter.durationMs),
+    ) ?? null
+  );
+}
+
+/**
+ * Whether Follow may move the page at this Position.
+ *
+ * A partial map is usable where a confident window covers the Position. The
+ * whole-book rule stays for a complete artifact, so a fully aligned book reads
+ * exactly as it did before.
+ */
+export function alignedAt(
+  artifact: AlignmentArtifact | null | undefined,
+  positionMs: number,
+): boolean {
+  if (!artifact) return false;
+  if (artifact.pairing === "mismatch") return false;
+  if (artifact.complete) {
+    return artifact.bookConfidence >= ALIGN_CONFIDENCE_THRESHOLD;
+  }
+  const chapter = chapterAt(artifact, positionMs);
+  if (
+    chapter === null ||
+    chapter.confidence < ALIGN_CONFIDENCE_THRESHOLD ||
+    chapter.sentences.length === 0
+  ) {
+    return false;
+  }
+  const first = chapter.sentences[0].startMs;
+  const last = chapter.sentences[chapter.sentences.length - 1].endMs;
+  // The window's clock may lead the first sentence and trail the last one.
+  // Follow is ready only inside the sentences that actually matched.
+  return positionMs >= first - 1_000 && positionMs < last;
+}
+
+/** The far edge of the aligned *text*, or null before anything is aligned. */
+export function alignedEnd(
+  artifact: AlignmentArtifact | null | undefined,
+): number | null {
+  if (!artifact) return null;
+  const ends = artifact.chapters
+    .filter((chapter) => chapter.sentences.length > 0)
+    .map((chapter) => chapter.sentences[chapter.sentences.length - 1].endMs);
+  return ends.length > 0 ? Math.max(...ends) : null;
+}
+
 function stageLabel(stage: AlignStage | null): string {
   switch (stage) {
     case "preparing":
@@ -48,6 +110,15 @@ function stageLabel(stage: AlignStage | null): string {
   }
 }
 
+/** "40s", "2m 30s": what the UI shows after "/ ~" or "~". */
+export function formatEta(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
+}
+
 /** One line about this Book's job, or the queue's nearest honest state. */
 export function alignJobLabel(
   status: AlignStatus | null,
@@ -56,6 +127,9 @@ export function alignJobLabel(
   if (!status) return null;
   const queue = status.queue;
   if (queue.currentBookId === bookId) {
+    if (queue.window) {
+      return `${stageLabel(queue.stage)} · ~${formatEta(queue.window.etaMs)} left`;
+    }
     return `${stageLabel(queue.stage)} · chapter ${(queue.currentChapter ?? 0) + 1}`;
   }
   if (queue.stopped) return "alignment was stopped";
@@ -72,15 +146,25 @@ export function followAvailability(
   artifact: AlignmentArtifact | null | undefined,
   status: AlignStatus | null,
   bookId: number,
+  positionMs = 0,
 ): FollowAvailability {
   const verdict = alignmentVerdict(artifact);
   if (verdict === "mismatch") {
     return { state: "mismatch", job: null };
   }
-  if (verdict === "matched") {
+  if (alignedAt(artifact, positionMs)) {
     return { state: "ready", job: null };
   }
   const job = alignJobLabel(status, bookId);
+  if (artifact && artifact.chapters.length > 0) {
+    const end = alignedEnd(artifact);
+    // Past the edge the page should stop with an honest "ahead" note rather
+    // than the blanket "still aligning" refusal.
+    if (end !== null && positionMs >= end - 1_000) {
+      return { state: "ahead", job };
+    }
+    return { state: "pending", job };
+  }
   return { state: artifact ? "pending" : job ? "pending" : "none", job };
 }
 
@@ -100,6 +184,10 @@ export function followExplanation(
       return availability.job
         ? `Follow is off until this narration is aligned · ${availability.job}.`
         : "Follow is off until this narration is aligned.";
+    case "ahead":
+      return availability.job
+        ? `Follow has reached the end of the aligned text · ${availability.job}.`
+        : "Follow has reached the end of the aligned text and is still aligning ahead.";
     case "ready":
       return enabled ? null : "Follow is off. Tap a sentence to follow again.";
   }
@@ -115,13 +203,23 @@ export function sentenceAt(
     const end = chapter.startMs + Math.max(1, chapter.durationMs);
     if (positionMs < chapter.startMs || positionMs >= end) continue;
     let fallback: SentenceAlignment | null = null;
+    let last: SentenceAlignment | null = null;
     for (const sentence of chapter.sentences) {
       if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
         return sentence;
       }
       if (sentence.startMs <= positionMs) fallback = sentence;
+      last = sentence;
     }
-    return fallback;
+    // Hold a sentence through a pause between sentences, but stop at the last
+    // one of a partial map: past it the aligned region has ended. A complete
+    // map keeps the old behaviour through a chapter's trailing silence.
+    if (
+      fallback &&
+      (fallback !== last || positionMs < fallback.endMs || artifact.complete)
+    ) {
+      return fallback;
+    }
   }
   return null;
 }

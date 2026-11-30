@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::align::{ALIGN_CONFIDENCE_THRESHOLD, AlignmentVerdict};
+use crate::align::{ALIGN_CONFIDENCE_THRESHOLD, AlignWindow, AlignmentVerdict};
 
 /// Total bytes allowed across all cached alignment artifacts.
 pub const ALIGN_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
@@ -128,6 +128,48 @@ impl AlignmentArtifact {
 
     pub fn has_chapter(&self, index: usize) -> bool {
         self.chapter(index).is_some()
+    }
+
+    /// The completed entry for this exact audio window, when there is one.
+    ///
+    /// Windows are identified by their range, not by the unit's chapter index,
+    /// because one unmarked file can produce many of them.
+    pub fn window(&self, window: AlignWindow) -> Option<&ChapterAlignment> {
+        self.chapters.iter().find(|chapter| {
+            chapter.start_ms == window.start_ms && chapter.duration_ms == window.duration_ms
+        })
+    }
+
+    /// The completed entry that covers a position, whatever its index is.
+    pub fn chapter_at(&self, position_ms: i64) -> Option<&ChapterAlignment> {
+        self.chapters.iter().find(|chapter| {
+            position_ms >= chapter.start_ms
+                && position_ms < chapter.start_ms.saturating_add(chapter.duration_ms.max(1))
+        })
+    }
+
+    /// True when the map has a confident entry at this position.
+    ///
+    /// A partial artifact is usable where it covers; elsewhere Follow waits at
+    /// the edge rather than guessing. A complete artifact keeps the old
+    /// whole-book confidence rule so fully aligned books report as before.
+    pub fn aligned_at(&self, position_ms: i64) -> bool {
+        if self.pairing == Some(AlignmentVerdict::Mismatch) {
+            return false;
+        }
+        if self.complete {
+            return self.book_confidence >= ALIGN_CONFIDENCE_THRESHOLD;
+        }
+        self.chapter_at(position_ms).is_some_and(|chapter| {
+            if chapter.confidence < ALIGN_CONFIDENCE_THRESHOLD {
+                return false;
+            }
+            let (Some(first), Some(last)) = (chapter.sentences.first(), chapter.sentences.last())
+            else {
+                return false;
+            };
+            position_ms >= first.start_ms.saturating_sub(1_000) && position_ms < last.end_ms
+        })
     }
 
     /// Replace or append one completed chapter, then recompute the confidence.
@@ -510,6 +552,42 @@ mod tests {
         good.upsert_chapter(chapter(0, 0.9));
         good.finish(1);
         assert_eq!(good.verdict(), AlignmentVerdict::Matched);
+    }
+
+    #[test]
+    fn a_partial_window_is_usable_only_where_it_covers() {
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.record_pairing(0.96);
+        artifact.upsert_chapter(ChapterAlignment {
+            index: 600_000,
+            title: "Part 2".to_owned(),
+            start_ms: 600_000,
+            duration_ms: 120_000,
+            confidence: 0.8,
+            sentences: vec![SentenceAlignment {
+                text: "A windowed sentence.".to_owned(),
+                start_ms: 610_000,
+                end_ms: 620_000,
+                confidence: 0.8,
+            }],
+        });
+        assert!(!artifact.complete);
+        assert!(
+            artifact
+                .window(AlignWindow {
+                    start_ms: 600_000,
+                    duration_ms: 120_000
+                })
+                .is_some()
+        );
+        assert!(artifact.aligned_at(615_000));
+        assert!(
+            !artifact.aligned_at(650_000),
+            "past the last matched sentence"
+        );
+        assert!(!artifact.aligned_at(100_000), "outside the aligned edge");
+        // A completed book still uses the whole-book rule.
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
     }
 
     #[test]

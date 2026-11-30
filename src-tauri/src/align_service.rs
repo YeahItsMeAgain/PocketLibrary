@@ -11,19 +11,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
 
 use pocketlibrary_core::align::{
-    ALIGN_CONFIDENCE_THRESHOLD, AlignmentChapterSource, AlignmentSource, AlignmentVerdict,
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_WINDOW_TEXT_MARGIN, AlignWindow, AlignmentChapterSource,
+    AlignmentSource, AlignmentVerdict, text_window,
 };
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment, alignment_key,
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub};
 use pocketlibrary_core::diagnostics::{Diagnostics, Level};
-use pocketlibrary_spine::align::{AlignPhase, Aligner, CtcAligner};
+use pocketlibrary_spine::align::{AlignPhase, AlignedSentence, Aligner, CtcAligner};
 
 use crate::align_assets::{self, BUNDLE_ID};
 
 /// The queue stops retrying a pair that the probe rejected.
 pub const MISMATCH_PREFIX: &str = "mismatch:";
+
+/// A queue file from before windowing asked for a whole unmarked book; the
+/// worker drops that job and queues the playhead window instead.
+pub const WINDOWED_PREFIX: &str = "windowed:";
 
 /// The managed model + text cache.
 pub struct AlignService {
@@ -66,24 +71,34 @@ impl AlignService {
         Ok(AlignCache::new(&self.app_data_dir).read(&key))
     }
 
-    /// Align one chapter and write it into the artifact. Returns the chapter,
-    /// whether it came from the cache or was just produced.
+    /// Align one chapter, or one bounded window of an unmarked narration, and
+    /// write it into the artifact. Returns the completed entry, whether it came
+    /// from the cache or was just produced.
     pub fn align_chapter(
         &self,
         app: &AppHandle,
         book_id: i64,
         chapter_index: usize,
+        window: Option<AlignWindow>,
         cancel: &AtomicBool,
         on_phase: &mut dyn FnMut(AlignPhase),
     ) -> Result<ChapterAlignment, String> {
         let source = alignment_source(app, book_id)?
             .ok_or_else(|| "This Book has no narration to align.".to_owned())?;
+        if window.is_none() && source.needs_windows() {
+            return Err(format!(
+                "{WINDOWED_PREFIX} this narration is aligned in bounded windows"
+            ));
+        }
         let units = source.units();
         let chapter = units
             .iter()
             .find(|chapter| chapter.index == chapter_index)
             .cloned()
             .ok_or_else(|| format!("narration chapter {chapter_index} does not exist"))?;
+        let window = window
+            .map(|window| clamp_window(window, &chapter))
+            .transpose()?;
         let text = self.text(app, book_id)?;
         if text.is_empty() {
             return Err("The book has no readable text to align.".to_owned());
@@ -99,10 +114,14 @@ impl AlignService {
                 "{MISMATCH_PREFIX} this narration does not match this text"
             ));
         }
-        if let Some(artifact) = existing.as_ref()
-            && let Some(done) = artifact.chapter(chapter_index)
-        {
-            return Ok(done.clone());
+        if let Some(artifact) = existing.as_ref() {
+            let done = match window {
+                Some(window) => artifact.window(window),
+                None => artifact.chapter(chapter_index),
+            };
+            if let Some(done) = done {
+                return Ok(done.clone());
+            }
         }
 
         let Some(paths) = align_assets::model_paths(&self.app_data_dir) else {
@@ -120,19 +139,59 @@ impl AlignService {
         let aligner = guard.as_mut().expect("aligner");
 
         on_phase(AlignPhase::Transcribing);
-        let (start_ms, duration_ms) = decode_span(&source, &chapter);
+        let (start_ms, duration_ms) = match window {
+            Some(window) => (window.start_ms, window.duration_ms),
+            None => decode_span(&source, &chapter),
+        };
         let audio = crate::align_audio::decode_chapter(app, &chapter.path, start_ms, duration_ms)?;
-        let text_slice = chapter_text(&text, &source, &units, &chapter);
+        let window_seconds = audio.duration_s();
+        let text_slice: &[String] = match window {
+            Some(window) => {
+                let (start, end) = text_window(
+                    chapter.start_ms,
+                    chapter.duration_ms,
+                    window,
+                    ALIGN_WINDOW_TEXT_MARGIN,
+                );
+                text.chapter_slice(start, end)
+            }
+            None => chapter_text(&text, &source, &units, &chapter),
+        };
         if text_slice.is_empty() {
-            return Err("No sentences fall inside this chapter.".to_owned());
+            return Err("No sentences fall inside this chapter window.".to_owned());
         }
 
         let mut artifact = existing.unwrap_or_else(|| {
             AlignmentArtifact::new(book_id, &text.hash, &source.identity, BUNDLE_ID)
         });
         if artifact.pairing.is_none() {
+            // The probe listens to the narration's opening, not the window's.
+            // A first window deep in a 21-hour file must still compare the pair
+            // against the words the book itself starts with; the text margin is
+            // there for alignment, not for the probe.
+            let opening_audio = match window {
+                Some(_) => {
+                    let opening_ms = 60_000.min(chapter.duration_ms.max(1));
+                    Some(crate::align_audio::decode_chapter(
+                        app,
+                        &chapter.path,
+                        chapter.start_ms,
+                        opening_ms,
+                    )?)
+                }
+                None => None,
+            };
+            let probe_audio = opening_audio.as_ref().unwrap_or(&audio);
+            let probe_text: &[String] = match window {
+                Some(_) => {
+                    let mut opening = chapter.clone();
+                    opening.duration_ms = 60_000.min(chapter.duration_ms.max(1));
+                    chapter_text(&text, &source, &units, &opening)
+                }
+                None => text_slice,
+            };
             let probe = aligner
-                .probe_pairing(&audio, text_slice, &mut |phase| {
+                .probe_pairing(probe_audio, probe_text, &mut |phase| {
                     on_phase(phase);
                     !cancel.load(Ordering::SeqCst)
                 })
@@ -211,9 +270,25 @@ impl AlignService {
             return Err("cancelled".to_owned());
         }
 
-        let chapter_start = chapter.start_ms;
-        let sentences = alignment
-            .sentences
+        // A window's text slice is deliberately wider than its audio. Keep only
+        // the longest contiguous run of sentences the aligner actually placed
+        // with confidence, so the margin costs time but never invents text.
+        let kept: &[AlignedSentence] = match window {
+            Some(_) => {
+                let run = matched_run(&alignment.sentences, window_seconds);
+                if run.len() < 2.min(text_slice.len()) {
+                    return Err(
+                        "The text estimate for this alignment window did not match the audio."
+                            .to_owned(),
+                    );
+                }
+                run
+            }
+            None => &alignment.sentences,
+        };
+
+        let chapter_start = window.map_or(chapter.start_ms, |window| window.start_ms);
+        let sentences = kept
             .iter()
             .map(|sentence| SentenceAlignment {
                 text: sentence.text.clone(),
@@ -222,17 +297,30 @@ impl AlignService {
                 confidence: sentence.confidence,
             })
             .collect::<Vec<_>>();
+        let confidence = if sentences.is_empty() {
+            0.0
+        } else {
+            sentences
+                .iter()
+                .map(|sentence| sentence.confidence)
+                .sum::<f32>()
+                / sentences.len() as f32
+        };
         let completed = ChapterAlignment {
-            index: chapter_index,
+            // A window is identified by its start time; a chapter keeps its
+            // unit index, as it always did.
+            index: window.map_or(chapter_index, |window| window.start_ms as usize),
             title: chapter.title.clone(),
             start_ms: chapter_start,
-            duration_ms: chapter.duration_ms,
-            confidence: alignment.confidence,
+            duration_ms: window.map_or(chapter.duration_ms, |window| window.duration_ms),
+            confidence,
             sentences,
         };
 
         artifact.upsert_chapter(completed.clone());
-        artifact.finish(units.len());
+        if window.is_none() {
+            artifact.finish(units.len());
+        }
         cache
             .write(&key, &artifact)
             .map_err(|error| error.to_string())?;
@@ -289,6 +377,51 @@ fn decode_span(source: &AlignmentSource, chapter: &AlignmentChapterSource) -> (i
     } else {
         (chapter.start_ms.max(0), chapter.duration_ms)
     }
+}
+
+/// Keep a queued window inside its unit; a stale queue must not seek past it.
+fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<AlignWindow, String> {
+    let unit_end = unit.start_ms.saturating_add(unit.duration_ms.max(0));
+    let start = window.start_ms.max(unit.start_ms).min(unit_end);
+    let end = window.end_ms().max(start).min(unit_end);
+    let duration = end - start;
+    if duration <= 0 {
+        return Err("The alignment window is empty.".to_owned());
+    }
+    Ok(AlignWindow {
+        start_ms: start,
+        duration_ms: duration,
+    })
+}
+
+/// The longest contiguous run of confident, in-window sentences.
+///
+/// Isolated matches in the margin are discarded along with anything the
+/// aligner could not place; the longest run is the stretch the window's audio
+/// actually covers.
+fn matched_run<'a>(sentences: &'a [AlignedSentence], window_seconds: f32) -> &'a [AlignedSentence] {
+    let mut best_start = 0usize;
+    let mut best_len = 0usize;
+    let mut run_start = 0usize;
+    let mut run_len = 0usize;
+    for (index, sentence) in sentences.iter().enumerate() {
+        let matched = sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+            && sentence.end_s > sentence.start_s
+            && sentence.start_s < window_seconds;
+        if matched {
+            if run_len == 0 {
+                run_start = index;
+            }
+            run_len += 1;
+            if run_len > best_len {
+                best_start = run_start;
+                best_len = run_len;
+            }
+        } else {
+            run_len = 0;
+        }
+    }
+    &sentences[best_start..best_start + best_len]
 }
 
 /// The chapter's share of the audio selects the same share of the text.

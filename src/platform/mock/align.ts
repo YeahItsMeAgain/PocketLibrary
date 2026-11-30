@@ -45,11 +45,13 @@ function emptyQueue(overrides: Partial<AlignQueueState> = {}): AlignQueueState {
     paused: false,
     stopped: false,
     pending: 0,
+    priority: 0,
     completed: 0,
     failed: 0,
     currentBookId: null,
     currentChapter: null,
     stage: null,
+    window: null,
     error: null,
     ...overrides,
   };
