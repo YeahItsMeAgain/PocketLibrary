@@ -26,7 +26,7 @@ import {
   type TitlePlan,
   type TypeMeasure,
 } from "./spine/layout";
-import { planLeans } from "./spine/dressing";
+import { planLeans, spineWear } from "./spine/dressing";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
 
@@ -158,9 +158,10 @@ export function spineReserveVars(book: Book): CSSProperties {
   } as CSSProperties;
 }
 
-/** The ink and board variables shared by a shelf spine and its drag ghost. */
+/** The ink, board and age variables shared by a shelf spine and its drag ghost. */
 export function spinePaletteVars(book: Book): CSSProperties {
   const style = shelfSpineStyle(book);
+  const wear = spineWear(book);
   const spineStyle = spineStyleName(book);
   const foil = "#ecd7a4";
   // Art's scrim standardises the strip, so its ink is always cream. Cloth has
@@ -177,6 +178,10 @@ export function spinePaletteVars(book: Book): CSSProperties {
     "--spine-ink": ink,
     "--spine-ink-dim": inkDim,
     "--foil": foil,
+    // Wear is seeded from the same binding identity as the palette, so the
+    // lifted copy is exactly as old as the one on the shelf.
+    "--wear": String(wear.wear),
+    "--fade": String(wear.fade),
     // The scrim's stops have one home in the layout module; the canvas and
     // this gradient both read them.
     "--scrim-gradient": artScrimCss(),
@@ -434,6 +439,10 @@ export function SpineFace({
       {showGenerated ? (
         <span className="spine-smoke" data-testid="spine-scrim" aria-hidden="true" />
       ) : null}
+      <span className="dust" data-testid="spine-dust" aria-hidden="true">
+        <i className="dh" />
+        <i className="df" />
+      </span>
       {hasFootContent(book) ? (
         <span className="spine-foot" data-testid="spine-foot">
           {author ? (
