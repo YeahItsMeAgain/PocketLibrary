@@ -65,11 +65,11 @@ The narrow strip a book shows when it sits on a shelf: either the generated spin
 _Avoid_: side, edge
 
 **Lean**:
-A decorative tilt of a spine onto an adjacent neighbour at least 8px taller, planned from the row as laid out rather than from the book's identity. It is 4–8°, tipped toward the taller neighbour (right on a tie), pivots on its foot corner, and reserves `ceil(height × sin(angle))` on the lean side so its head rests on the neighbour without crossing it. A book that holds a lean never leans itself, and a book with no tall enough neighbour stays upright. The wedge under the lifted foot is the lean's space.
+A decorative tilt of a spine onto an adjacent neighbour at least 8px taller, planned from the row as laid out rather than from the book's identity. It is 4–8°, tipped toward the taller neighbour (right on a tie), pivots on its foot corner, and reserves `ceil(height × sin(angle))` on the lean side so its head rests on the neighbour without crossing it. A book that holds a lean never leans itself, and a book with no tall enough neighbour stays upright. The angle comes from the book's id, so the same row leans the same way every time. The wedge under the lifted foot is the lean's space. Lean changes no book's width, height, order or drag behaviour.
 _Avoid_: tilt, rotation, slant, skew
 
 **Wear**:
-The age a binding shows on the shelf: a pale dust cap and grit on its head, dirt clumped at its foot, trails, two foxing spots, sun-fade, gold rules that dull with age, and a chipped head corner on the more faded books. It is decoration only: hidden from assistive technology, it takes no pointer events and never moves or covers the title, author or status mark. Wear comes from the book's binding identity (`contentHash`, else title and authors), never from its slot, so the same book ages the same way wherever it sits and the drag ghost carries the same value.
+The age a binding shows on the shelf: a pale dust cap and grit on its head, dirt clumped at its foot, trails, two foxing spots, sun-fade, gold rules that dull with age, and a chipped head corner on the more faded books. It is decoration only: hidden from assistive technology, it takes no pointer events and never moves or covers the title, author or status mark. Wear comes from the book's binding identity (`contentHash`, else title and authors), never from its slot, so the same book ages the same way wherever it sits and the drag ghost carries the same value. It changes no book's width, height, place or hit area.
 _Avoid_: grime, texture, dirt effect
 
 **Spine engine**:

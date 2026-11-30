@@ -831,9 +831,18 @@ test("the shelf shows the generated strip only for Art", async ({
         const title = spine.querySelector<HTMLElement>(".st")!;
         const author = spine.querySelector<HTMLElement>(".sa")!;
         const scrim = spine.querySelector<HTMLElement>(".spine-smoke");
+        // The row may lean. Measure the spine's layout box with the lean
+        // transform off, not its rotated bounding rect, so this asserts the
+        // title's centring rule rather than the lean's geometry.
+        const savedTransform = spine.style.transform;
+        const savedTransition = spine.style.transition;
+        spine.style.transition = "none";
+        spine.style.transform = "none";
         const rect = spine.getBoundingClientRect();
         const titleRect = title.getBoundingClientRect();
         const authorRect = author.getBoundingClientRect();
+        spine.style.transform = savedTransform;
+        spine.style.transition = savedTransition;
         return {
           centre: rect.width / 2,
           titleCentre: titleRect.x + titleRect.width / 2 - rect.x,
