@@ -52,7 +52,7 @@ pub fn set_motw_enabled(api: tauri::State<'_, Api>, enabled: bool) -> Result<boo
     api.set_motw_enabled(enabled)
 }
 
-/// Resolve one result's jacket to a data URL. The WebView never fetches a
+/// Resolve one result's cover to a data URL. The WebView never fetches a
 /// mirror URL itself; Rust owns the cache, the Referer header and the timeout.
 #[tauri::command]
 pub async fn result_cover(

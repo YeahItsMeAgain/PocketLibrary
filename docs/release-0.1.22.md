@@ -3,7 +3,7 @@
 Android-only, arm64-v8a, package `app.pocketlibrary`, version `0.1.22`
 (versionCode `1022`), Android 8.0+ (API 24, targets API 36).
 
-0.1.22 is a combined release: honest download phases, LibGen result jackets, a
+0.1.22 is a combined release: honest download phases, LibGen result covers, a
 fixed and redesigned change-cover flow, short-title spine tracking, and the
 chroma-ring spine window prior with printed-paper boards. The database schema
 moves to **8** (nullable `downloads.phase`, in-place migration). Signing is
@@ -33,18 +33,18 @@ unchanged, so this installs over 0.1.x.
   author was a hard requirement (Alex North is filed as Steve Mosby).
 - The chooser now searches the cleaned title, falls back from a missing ISBN or
   edition key to title+author, retries title alone with a title-similarity
-  guard, and includes the matched work's edition jackets. It reports “the
-  service lists no jacket” separately from “jackets came back and none was
+  guard, and includes the matched work's edition covers. It reports “the
+  service lists no cover” separately from “covers came back and none was
   usable”, and a cancelled search no longer looks like silence.
-- **Four jackets now come back for *Everyone in My Family Has Killed Someone***:
+- **Four covers now come back for *Everyone in My Family Has Killed Someone***:
   US Mariner, German Ullstein, UK HarperCollins and a US alternate. The four
   are the same for the plain title, the series parenthetical and an ISBN Open
   Library does not hold.
-- **Direction A redesign.** One hero jacket, one results grid, clear empty /
+- **Direction A redesign.** One hero cover, one results grid, clear empty /
   loading / refused / no-match states, 44 px targets, a focus trap, and the
-  current jacket is not repeated as a tile. Tapping the jacket on the Flip
+  current cover is not repeated as a tile. Tapping the cover on the Flip
   opens the chooser. LibGen results now show the fetched/validated/cached
-  jacket thumbnail in the result row and the sheet, with a sticky Download
+  cover thumbnail in the result row and the sheet, with a sticky Download
   button and mirrors collapsed.
 
 ## Spine
@@ -57,16 +57,16 @@ unchanged, so this installs over 0.1.x.
 - **Chroma-ring window prior.** The 24 repair candidates are scored by CIELAB
   chroma std in a 5 px ring around the removal mask (no extra model run). A
   switch needs all of: a 2.0 margin over the incumbent, a winner ring <= 5.0, a
-  spread <= 5.0 and an incumbent >= 0.9 x median. On the 30-jacket calibration
+  spread <= 5.0 and an incumbent >= 0.9 x median. On the 30-cover calibration
   the spread gate fired 6 times and the full rule switched **one**: Ready Player
   One UK, whose orange blob is gone. Project Hail Mary and The Midnight Library
   keep their incumbent window.
 - **Printed-paper board.** All-type (coverage > 0.60, unmasked luma std < 30)
-  and slab (coverage > 0.25, unmasked luma std < 15) jackets get a board in the
-  jacket's own colour with a gentle ramp, mottle, vignette and grain. The US red
+  and slab (coverage > 0.25, unmasked luma std < 15) covers get a board in the
+  cover's own colour with a gentle ramp, mottle, vignette and grain. The US red
   Ready Player One, Sapiens and Atomic Habits are board; 1984 keeps its
   structured border/chair art rather than a board. No readable cover text
-  remained on 30 calibrated jackets.
+  remained on 30 calibrated covers.
 - **Not included in 0.1.22:** a general blob gate after MI-GAN (The Midnight
   Library's low-spread blue/orange oval remains; it is pre-existing), and a
   second MI-GAN pass or 24-window scan (both measured as smearing or far too

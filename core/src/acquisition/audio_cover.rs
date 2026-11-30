@@ -1,4 +1,4 @@
-//! Jackets for the two audio catalogues.
+//! Covers for the two audio catalogues.
 //!
 //! The audio providers do not use Libgen's cover paths: an Internet Archive
 //! row points at `/services/img/<identifier>` and an ipaudio page embeds the
@@ -7,7 +7,7 @@
 //!
 //! Two rules mirror the book path: a missing image is `none`, never an error,
 //! and a transport failure is `unavailable` so the reader may retry. Catalogue
-//! artwork is often smaller than a printed jacket (165x257 on ipaudio, 180x45
+//! artwork is often smaller than a printed cover (165x257 on ipaudio, 180x45
 //! for an Archive item with no art), so both preview sizes use the thumbnail
 //! gate: the shop window should show the provider's own image rather than
 //! refuse it for being under a book-cover floor.
@@ -24,7 +24,7 @@ const COVER_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const COVER_CACHE_MAX: usize = 128;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const UNAVAILABLE_MESSAGE: &str =
-    "The catalogue did not answer for this jacket. Search still works; try the cover again.";
+    "The catalogue did not answer for this cover. Search still works; try again.";
 
 /// A per-provider, in-memory cover cache keyed by result key and size.
 #[derive(Debug, Default)]
@@ -100,7 +100,7 @@ pub(crate) async fn fetch(client: &wreq::Client, url: &str, source: &str) -> Res
         .as_deref()
         .is_some_and(|value| !value.to_ascii_lowercase().starts_with("image/"))
     {
-        // A challenge page is not a jacket, but it is not proof of absence.
+        // A challenge page is not a cover, but it is not proof of absence.
         return ResultCover::Unavailable {
             message: UNAVAILABLE_MESSAGE.to_owned(),
         };
@@ -111,14 +111,14 @@ pub(crate) async fn fetch(client: &wreq::Client, url: &str, source: &str) -> Res
         };
     };
     // Both sizes use the thumbnail floor: provider artwork is often smaller
-    // than a printed book jacket, and `AsIs` keeps the provider's own image.
+    // than a printed book cover, and `AsIs` keeps the provider's own image.
     let policy = gate::Policy::Preview(gate::PreviewSize::Thumb);
     match gate::admit(&bytes, policy, content_type.as_deref()) {
-        Ok(jacket) => ResultCover::Found {
-            data_url: gate::data_url(&jacket.bytes),
+        Ok(cover) => ResultCover::Found {
+            data_url: gate::data_url(&cover.bytes),
             source: source.to_owned(),
-            width: jacket.width,
-            height: jacket.height,
+            width: cover.width,
+            height: cover.height,
         },
         Err(gate::CoverRejection::Incomplete | gate::CoverRejection::UnsupportedFormat) => {
             ResultCover::Unavailable {

@@ -62,7 +62,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
         setNarration(nextNarration);
       })
       .catch(() => {
-        // The bar can still show the service's time without a jacket.
+        // The bar can still show the service's time without a cover.
       });
     return () => {
       alive = false;

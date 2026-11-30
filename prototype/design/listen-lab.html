@@ -180,7 +180,7 @@ body[data-variant="C"] .spine.playing { transform: translateY(-6px); }
 
 /* ---------------- flip ---------------- */
 .flip { padding: 22px 18px 8px; }
-.flip .jacket { width: 148px; height: 214px; margin: 0 auto; border-radius: 2px; background-size: cover; background-position: center; box-shadow: 0 18px 38px rgba(0,0,0,.7), 0 0 0 1px rgba(201,168,106,.22); }
+.flip .cover { width: 148px; height: 214px; margin: 0 auto; border-radius: 2px; background-size: cover; background-position: center; box-shadow: 0 18px 38px rgba(0,0,0,.7), 0 0 0 1px rgba(201,168,106,.22); }
 .flip h2 { margin: 18px 0 2px; font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.15; text-align: center; }
 .flip .by { text-align: center; font-family: var(--display); font-style: italic; font-size: 12px; color: var(--paper-dim); }
 .flip .facts { text-align: center; margin-top: 8px; font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-lo); }
@@ -346,7 +346,7 @@ body[data-variant="C"] .spine.playing { transform: translateY(-6px); }
 
   <!-- ============ FLIP ============ -->
   <section id="scene-flip" class="flip hidden">
-    <div class="jacket" id="flip-jacket"></div>
+    <div class="cover" id="flip-cover"></div>
     <h2 id="flip-title">The Hound of the Baskervilles</h2>
     <div class="by">Arthur Conan Doyle</div>
     <div class="facts" id="flip-facts">Narration · 5h 42m · 6 chapters · EPUB paired</div>
@@ -613,7 +613,7 @@ document.getElementById('case1').innerHTML = BOOKS.slice(0,3).map(spineHtml).joi
 document.getElementById('case2').innerHTML = BOOKS.slice(3).map(spineHtml).join('');
 
 const HOUND = BOOKS.find(b => b.id === 'hw');
-document.getElementById('flip-jacket').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('flip-cover').style.backgroundImage = `url('${HOUND.cover}')`;
 document.getElementById('play-art').style.backgroundImage = `url('${HOUND.cover}')`;
 document.getElementById('record-label').style.backgroundImage = `url('${HOUND.cover}')`;
 document.getElementById('mini-thumb').style.backgroundImage = `url('${HOUND.cover}')`;

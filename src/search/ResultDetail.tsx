@@ -39,7 +39,7 @@ export function ResultDetail({
   const close = useLayerExit(true, onClose);
 
   // One control only: the button, or the live download state. It sits in a
-  // sticky bar between the jacket and the metadata, so the decision is never
+  // sticky bar between the cover and the metadata, so the decision is never
   // below the fold. MD5, source and raw mirrors are diagnostics, below it.
   const action = !supported ? (
     <p

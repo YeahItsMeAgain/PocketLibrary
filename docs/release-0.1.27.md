@@ -35,7 +35,7 @@ type. The same Rock Paper Scissors cover now selects the paper-doll window and
 keeps the result.
 
 The edition chooser rendered `.enrichment-candidates` and its cover frame with
-no styles at all: only the card width was defined, so a fetched 900×1350 jacket
+no styles at all: only the card width was defined, so a fetched 900×1350 cover
 painted at full size and overlapped the sheet. The missing grid, card, frame and
 image rules are now in `covers.css`, with the image contained in a fixed
 two-thirds frame.

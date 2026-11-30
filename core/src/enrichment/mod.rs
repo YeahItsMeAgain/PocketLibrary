@@ -98,7 +98,7 @@ pub struct EnrichmentService {
     generations: Mutex<HashMap<i64, u64>>,
     /// Cover-chooser generations, kept apart from `generations` on purpose.
     /// The chooser writes nothing, so an automatic lookup that starts while the
-    /// reader is waiting for jackets must not invalidate the explicit request
+    /// reader is waiting for covers must not invalidate the explicit request
     /// and turn it into a silent "nothing happened".
     cover_generations: Mutex<HashMap<i64, u64>>,
     retry_delays: Vec<Duration>,

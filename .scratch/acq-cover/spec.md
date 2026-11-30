@@ -10,12 +10,12 @@ names a cover in the search response once the request carries `covers=on`: the
 table gains a leading cover cell with the mirror's own `<img>` reference.
 Measured on the audit's 498-row / 20-search sample: **472/498 = 94.8%** of rows
 have a cover, at a cost of **~4.8 KB of markup per 25-row page** and no extra
-round trip. The inline thumbnail is decoration; the full jacket is one small GET
+round trip. The inline thumbnail is decoration; the full cover is one small GET
 away when a row is selected.
 
 The implementation follows that source: search with `covers=on`, tolerate both
 the 9- and 10-cell row shapes, render the mirror's thumbnail reference in the
-list, and fetch the full jacket on selection in Rust with a `Referer`, a decode,
+list, and fetch the full cover on selection in Rust with a `Referer`, a decode,
 a completeness check and an md5 cache.
 
 ## What changed versus the original plan
@@ -26,7 +26,7 @@ a completeness check and an md5 cache.
 | Parser keeps reading `cells[0]` as title | Parser detects 9 vs 10 cells and offsets the nine fields. A 10-cell page without the offset would return **zero results**, so both shapes have fixtures and tests. |
 | Hit-rate estimate from a 20-row derived-URL probe | Audit's **498 rows**: 94.8% inline covers; 96/100 full covers fetched in the deep sample; 95/96 decode; 95/96 pass the manual gate. |
 | Cache 200 entries / 32 MB | **1,000 entries / 50 MB / 7-day TTL**, matching the origin's `max-age=604800`; 2 MB/image. |
-| Validate the full cover like an automatic enrichment cover | **Manual gate** for the full jacket (≥200×300); thumbnails only need ≥40×40. The automatic ≥300×450 gate rejects real 292×500 jackets. |
+| Validate the full cover like an automatic enrichment cover | **Manual gate** for the full cover (≥200×300); thumbnails only need ≥40×40. The automatic ≥300×450 gate rejects real 292×500 covers. |
 | Treat a non-empty 200 as a valid image | Reject truncated bodies by their trailer (JPEG EOI, PNG IEND, WebP RIFF length) and retry/fail over. |
 | Open Library as a possible fallback | Measured at **+2 pp** (ISBN only). Not built: it adds an ISBN parse and a rate-limited (100/5 min/IP) third-party request for a marginal gain. If it is ever added, it must be on demand, never per search. |
 
@@ -48,7 +48,7 @@ Each row gains a **leading** `<td>`:
 ```
 
 The parser reads that `<img src>`, makes it absolute and normalises
-`<md5>_small.jpg` to `<md5>.jpg`, so `cover_url` names the jacket and the
+`<md5>_small.jpg` to `<md5>.jpg`, so `cover_url` names the cover and the
 preview command chooses `_small` or full itself.
 
 Without the flag, the table has 9 cells and no cover reference: 0/498 rows in
@@ -210,7 +210,7 @@ the URL pins the folder and topic.
   Eviction is LRU by mtime; `get` touches the file. TTL is measured from the
   fetch timestamp, not from last use.
 - 2 MB ceiling. Empty/oversized/invalid bodies are refused.
-- Full jackets must pass the **manual gate ≥200×300**; thumbnails only need
+- Full covers must pass the **manual gate ≥200×300**; thumbnails only need
   ≥40×40 (the mirror's `_small` is ~64×100). This is deliberately not
   `validate_online`, which would reject real 292×500 covers and all thumbnails.
 - `none` is remembered in memory for 5 minutes so a no-cover row does not cycle
@@ -221,7 +221,7 @@ the URL pins the folder and topic.
 - No badge and no cover cell: `none`, no request.
 - 404/410/empty 200/too small/not an image: `none`.
 - Timeout, connection failure, 5xx, HTML challenge, **truncated body**:
-  `unavailable` with "The mirror did not answer for this jacket. Search still
+  `unavailable` with "The mirror did not answer for this cover. Search still
   works; try the cover again." The UI shows a Retry button, not an error banner.
 - Fetch order: the answering mirror, one retry of it, then up to three other
   mirrors.
@@ -239,26 +239,26 @@ the URL pins the folder and topic.
   the visible dozen, not all 25 (asserted).
 - The detail sheet opens immediately with a shimmer skeleton. It also asks for
   the thumbnail in parallel when the full is still loading, so the mirror's
-  0.6-second thumbnail can stand in while the 4.7-second (p50) full jacket
+  0.6-second thumbnail can stand in while the 4.7-second (p50) full cover
   arrives. Exactly one `<img>` appears in the sheet, with
   `alt="Cover of <title> by <authors>"`.
-- **Sheet order is decision-first:** jacket and caption, then the action bar,
+- **Sheet order is decision-first:** cover and caption, then the action bar,
   then the visible metadata (year, publisher, language, pages, format, size),
   then diagnostics (source and MD5), then a **closed `<details>` disclosure**
   "Mirrors · N", then the acquisition note. The action bar sits directly under
-  the jacket and is `position: sticky` at the top, so Download is visible on
+  the cover and is `position: sticky` at the top, so Download is visible on
   open at 390 and 320 and stays reachable while scrolling. It holds exactly one
   thing: the Download button, or the live download state with progress/cancel,
   or Retry/Report after a failure - never a second control.
 - Why: the request was to see the cover before downloading, and the original
-  sheet put MD5 and two raw mirror URLs between the jacket and the button. Those
+  sheet put MD5 and two raw mirror URLs between the cover and the button. Those
   are diagnostic, not decisions. Collapsing them also keeps the sheet short
   enough that the action is visible without scrolling at 320x620.
 - States: loading skeleton; a quiet hatched plate with a brass fleuron for
   `none`; a red-hatched plate plus a 44 px "Try the cover again" for
   `unavailable`; a failed `<img>` becomes the unavailable plate, so there is
   never a broken-image icon.
-- Caption gives the source: "Jacket from libgen.li". Reduced motion disables the
+- Caption gives the source: "Cover from libgen.li". Reduced motion disables the
   shimmer.
 
 ## Evidence
@@ -266,8 +266,8 @@ the URL pins the folder and topic.
 `.scratch/acq-cover/evidence/` (PNG; 780×1688 = 390×844 at DPR 2, 640×1440 =
 320×720 at DPR 2; the scroll check is 640×1240 = 320×620 at DPR 2):
 
-- `results-390.png`, `results-320.png` — rows with jackets and rows without.
-- `detail-390.png`, `detail-320.png` — sheet with the jacket, the Download
+- `results-390.png`, `results-320.png` — rows with covers and rows without.
+- `detail-390.png`, `detail-320.png` — sheet with the cover, the Download
   action above the metadata, the diagnostics and the collapsed Mirrors row.
 - `downloading-390.png` — the sticky action showing Queued/progress/Cancel.
 - `failed-390.png` — the same area showing the failure and Retry/Report.
@@ -277,8 +277,8 @@ the URL pins the folder and topic.
 - `loading-390.png`, `loading-320.png` — sheet skeleton.
 - `unavailable-390.png` — retry state.
 
-The screenshots use the deterministic mock jacket (SVG), not a live mirror. The
-live path is covered by the ignored `live_cover_preview_returns_the_flatiron_jacket`
+The screenshots use the deterministic mock cover (SVG), not a live mirror. The
+live path is covered by the ignored `live_cover_preview_returns_the_flatiron_cover`
 test, which ran on 2026-11-28: `cover url Some("…/fictioncovers/3913000/a142….jpg")`,
 full **324×500** / 37,183-byte data URL, thumbnail **65×100** / 4,595-byte data
 URL, search+cover+thumb in 2.5–6.9 s across runs.
@@ -307,9 +307,9 @@ public internet except the two explicitly ignored live smoke tests.
 
 ## Legal and technical caveats
 
-- LibGen is a shadow library. Jacket images are publisher/artist artwork, not
+- LibGen is a shadow library. Cover images are publisher/artist artwork, not
   public domain except old editions. The app already downloads files from these
-  mirrors; previewing the same rows' jackets is the same relationship, with no
+  mirrors; previewing the same rows' covers is the same relationship, with no
   new rights claimed.
 - Covers are cached only on the user's device, in bounded app data. They are
   never bundled, re-hosted, published or shared. The WebView gets data URLs, so

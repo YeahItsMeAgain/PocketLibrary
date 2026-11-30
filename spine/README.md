@@ -21,7 +21,7 @@ is chosen with a cheap chroma-ring pre-ranker: score the 24 candidates by the
 CIELAB chroma std in a 5 px ring around the removal mask and switch only on a
 decisive margin (see the rule in `engine.rs`). The final
 52 × 236 strip is gated by DBNet probability plus PP-OCR; a failed window is
-reviewed, never switched to Cloth. The repaired window keeps the jacket's own
+reviewed, never switched to Cloth. The repaired window keeps the cover's own
 art; the printed-paper board in `qa.rs` is no longer selected, because it
 flattened covers whose type sits over a field but whose window still had art.
 
@@ -102,7 +102,7 @@ models when the repo's `.scratch` evidence tree is present, and skip cleanly
 otherwise. They assert the seven-file contract, `final.crop_box_work`,
 `final.strip`, `final.strip_text` and `final.attempts`, the spine/fallback
 dimensions, `crop` + `pass` for the Hound cover, and `inpaint` + `pass` with a
-non-zero MI-GAN timing for Rock Paper Scissors. A generated synthetic jacket
+non-zero MI-GAN timing for Rock Paper Scissors. A generated synthetic cover
 with baked-in display type asserts that removal stays inside the painted window
 (the regression that the old whole-cover pass failed).
 

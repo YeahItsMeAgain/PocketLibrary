@@ -658,12 +658,12 @@ fn live_search_returns_the_acceptance_epub() {
     );
 }
 
-/// Manual smoke test for the live jacket path. Ignored so CI stays offline.
+/// Manual smoke test for the live cover path. Ignored so CI stays offline.
 /// Run with:
 /// `cargo test --test acquisition live_cover -- --ignored --nocapture`
 #[test]
 #[ignore = "network: run manually before a release"]
-fn live_cover_preview_returns_the_flatiron_jacket() {
+fn live_cover_preview_returns_the_flatiron_cover() {
     let (_dir, path) = database();
     let api = Api::open(&path).expect("api");
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
@@ -695,7 +695,7 @@ fn live_cover_preview_returns_the_flatiron_jacket() {
             assert!(data_url.starts_with("data:image/jpeg;base64,"));
             assert!(width >= 200 && height >= 300);
         }
-        other => panic!("expected the live jacket, got {other:?}"),
+        other => panic!("expected the live cover, got {other:?}"),
     }
 
     let thumb = runtime

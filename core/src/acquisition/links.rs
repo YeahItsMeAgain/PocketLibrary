@@ -1,8 +1,8 @@
-//! Portable-md5 link expansion and jacket URLs for LG+ search rows.
+//! Portable-md5 link expansion and cover URLs for LG+ search rows.
 //!
 //! A search page prints the `ads.php` link only for the mirror that answered.
 //! The md5 is portable, so [`expand_libgen_mirrors`] rewrites that link into the
-//! active failover order and the cover helpers derive a jacket URL from the same
+//! active failover order and the cover helpers derive a cover URL from the same
 //! row. This lives beside `parse` so the page parser and the link policy can
 //! change separately, and every helper stays testable without a network.
 
@@ -79,7 +79,7 @@ fn cover_prefix(topic: char) -> Option<&'static str> {
     }
 }
 
-/// Derive the jacket URL from the topic badge in the title cell.
+/// Derive the cover URL from the topic badge in the title cell.
 ///
 /// The badge is `<span class="badge badge-secondary">f 2848661</span>`, where
 /// the letter is the topic and the number is the record id. Covers live at
@@ -110,7 +110,7 @@ pub(crate) fn row_cover_url(
 /// Read the mirror's own cover reference from the leading `covers=on` cell.
 ///
 /// The table points at the thumbnail (`<md5>_small.jpg`); strip the suffix so
-/// `cover_url` names the jacket and the preview command can ask for either
+/// `cover_url` names the cover and the preview command can ask for either
 /// size.
 pub(crate) fn inline_cover_url(
     cell: &scraper::ElementRef<'_>,

@@ -1087,7 +1087,7 @@ fn manual_cover_provenance_survives_a_backup_round_trip() {
 }
 
 #[test]
-fn a_cover_search_that_found_only_unusable_jackets_says_so() {
+fn a_cover_search_that_found_only_unusable_covers_says_so() {
     // The covers were fetched and rejected, not missing. The chooser must be
     // able to tell the reader which happened.
     let provider =

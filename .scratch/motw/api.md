@@ -98,7 +98,7 @@ the queue's existing resume path works on these files.
 
 A cover was `image/jpeg`, 147,438 bytes; the source note's 31–110 KB range is
 plausible for the thumbnails the UI actually asks for, but this probe got a
-full jacket. The cover gate therefore screens dimensions as usual.
+full cover. The cover gate therefore screens dimensions as usual.
 
 ## User-Agent
 

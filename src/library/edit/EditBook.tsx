@@ -142,7 +142,7 @@ export function EditBook({
       const choices = await platform.coverChoices(bookId);
       coverBeforeRef.current = choices.current;
     } catch {
-      // Undo falls back to the original jacket.
+      // Undo falls back to the original cover.
     }
     setCoverOpen(true);
   }, [bookId]);
@@ -161,7 +161,7 @@ export function EditBook({
           }
         } catch {
           // The previous device image cannot be replayed; the original
-          // jacket is the honest fallback the platform supports.
+          // cover is the honest fallback the platform supports.
           await platform.resetCover(bookId);
         }
         const restored = await platform.getBookDetail(bookId);

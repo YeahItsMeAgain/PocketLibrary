@@ -4,11 +4,11 @@ import { Section } from "./Section";
 const SOURCE_COPY: Record<string, string> = {
   embedded: "The cover embedded in this book.",
   rendered: "The cover rendered from this PDF.",
-  generated: "The plain jacket used when no cover exists.",
-  open_library: "A jacket chosen from Open Library.",
-  internet_archive: "A jacket chosen from a linked Internet Archive scan.",
-  device: "A jacket chosen from this device.",
-  audiobookbay: "The jacket AudiobookBay printed for this audiobook.",
+  generated: "The generated cover used when a book has no image.",
+  open_library: "A cover chosen from Open Library.",
+  internet_archive: "A cover chosen from a linked Internet Archive scan.",
+  device: "A cover chosen from this device.",
+  audiobookbay: "The cover AudiobookBay printed for this audiobook.",
 };
 
 interface CoverSectionProps {
@@ -57,8 +57,8 @@ export function CoverSection({
           </p>
           <p>
             {detail.enrichment.coverManual
-              ? "Your chosen jacket is protected from refreshes."
-              : "Find a jacket online, choose an image from this device, or go back to the original."}
+              ? "Your chosen cover is protected from refreshes."
+              : "Find a cover online, choose an image from this device, or go back to the original."}
           </p>
           <button
             type="button"

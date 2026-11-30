@@ -38,13 +38,13 @@ export function ResultThumbnail({
 }
 
 /**
- * The one jacket in the detail sheet. It opens instantly: the cached row
+ * The one cover in the detail sheet. It opens instantly: the cached row
  * thumbnail stands in while the full image arrives, and neither ever shows a
  * broken-image icon.
  */
 export function ResultCoverPreview({ result }: { result: LibgenResult }) {
   const { cover, retry } = useResultCover(result, "full");
-  // The full jacket is slow (p50 ~4.7 s, p95 ~34 s); ask for the row thumbnail
+  // The full cover is slow (p50 ~4.7 s, p95 ~34 s); ask for the row thumbnail
   // in parallel so the sheet can show it while the full image lands.
   const thumbCover = useResultCover(result, "thumb", cover.state === "loading");
   const thumb =
@@ -63,7 +63,7 @@ export function ResultCoverPreview({ result }: { result: LibgenResult }) {
     setBroken(false);
   }, [identity]);
   const shown: CoverState = broken
-    ? { state: "unavailable", message: "The jacket image could not be read." }
+    ? { state: "unavailable", message: "The cover image could not be read." }
     : display;
   const alt = `Cover of ${result.title}${
     result.authors.length > 0 ? ` by ${result.authors.join("; ")}` : ""
@@ -71,22 +71,22 @@ export function ResultCoverPreview({ result }: { result: LibgenResult }) {
 
   return (
     <figure
-      className="search-detail-jacket"
+      className="search-detail-cover"
       data-testid="result-cover-preview"
       data-state={shown.state}
       aria-busy={shown.state === "loading"}
     >
-      <div className="search-detail-jacket-frame">
+      <div className="search-detail-cover-frame">
         <CoverArt cover={shown} alt={alt} onFail={() => setBroken(true)} />
       </div>
-      <figcaption className="search-detail-jacket-caption">
+      <figcaption className="search-detail-cover-caption">
         {shown.state === "found"
-          ? `Jacket from ${shown.source}`
+          ? `Cover from ${shown.source}`
           : shown.state === "loading"
-            ? "Looking for a jacket…"
+            ? "Looking for a cover…"
             : shown.state === "none"
-              ? "No jacket for this edition"
-              : "Jacket unavailable"}
+              ? "No cover for this edition"
+              : "Cover unavailable"}
       </figcaption>
       {shown.state === "unavailable" ? (
         <button

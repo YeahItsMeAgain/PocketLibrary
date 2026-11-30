@@ -137,7 +137,7 @@ async function scrubTo(page: Page, positionMs: number): Promise<void> {
   }, positionMs);
 }
 
-test("Listen opens the room with jacket, title, authors and a scrubber", async ({
+test("Listen opens the room with cover, title, authors and a scrubber", async ({
   page,
 }) => {
   await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)]);

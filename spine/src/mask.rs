@@ -6,7 +6,7 @@
 //! itself calls text, grown to the word's line box.
 //!
 //! This replaces the per-box CIELAB segmentation. A box is a rectangle around a
-//! whole display word; on the Ready Player One jacket one such rectangle is 24%
+//! whole display word; on the Ready Player One cover one such rectangle is 24%
 //! of the cover, and the old line-colour completion pushed a naive union to 69%
 //! and produced MI-GAN mush. The probability map follows the text region itself,
 //! so the same title costs ~20-30% and keeps the art between words.
@@ -92,7 +92,7 @@ pub fn build_mask_multiscale(det: &mut Detector, img: &RgbImage) -> Result<MaskR
         .map(|p| if *p > MASK_PROB_THRESH { 255 } else { 0 })
         .collect();
 
-    // DBNet predicts a *shrunken* text region: on the RPO jacket the
+    // DBNet predicts a *shrunken* text region: on the RPO cover the
     // probability blob covers the middle of each 170 px display word but not
     // its top/bottom strokes, so a strip through the word still shows "R" and
     // "PL". Grow every text component to its line box before filling, which
@@ -118,7 +118,7 @@ pub fn build_mask_multiscale(det: &mut Detector, img: &RgbImage) -> Result<MaskR
 }
 
 /// YCrCb's Cr plane, as an RGB image the detector can read. A coloured
-/// display outline (an orange stroke on a pale jacket) is a strong red
+/// display outline (an orange stroke on a pale cover) is a strong red
 /// difference and survives here even when its hollow interior reads as
 /// background in the luminance image.
 fn cr_plate(img: &RgbImage) -> RgbImage {

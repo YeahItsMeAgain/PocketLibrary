@@ -10,7 +10,7 @@ two failure classes remained:
 
 1. The repaired window can carry a small hallucinated object (RPO UK's orange
    teardrop) even when the final strip measures text-free.
-2. A type-only jacket has no art behind the letters; the repair leaves a cream
+2. A type-only cover has no art behind the letters; the repair leaves a cream
    or black slab (Sapiens, Atomic Habits, and the research's 1984 window).
 
 ## Window pre-ranker
@@ -34,7 +34,7 @@ also requires all of:
 | distribution is not wild | spread <= **5.0** | Hail Mary 15.65, To Kill 17.89: the min is an outlier, not a representative clean window |
 | incumbent is not already in the low tail | incumbent >= **0.9 × median** | Hail Mary's incumbent 7.08 vs median 18.68; a lower min is not evidence of a better window |
 
-If the winner fails any test, the crop-score pick is kept. On the 30-jacket
+If the winner fails any test, the crop-score pick is kept. On the 30-cover
 corpus the spread gate fired on 6 and the full rule re-ranked **one**:
 Ready Player One UK (`[383,0,87,396]` → `[279,0,87,396]`, blob gone). Project
 Hail Mary, The Midnight Library, To Kill a Mockingbird, Normal People, It and
@@ -69,7 +69,7 @@ hidden.
 
 ## Calibration
 
-30 jackets: the seven 0.1.21 shelf jackets plus 23 popular Open Library jackets
+30 covers: the seven 0.1.21 shelf covers plus 23 popular Open Library covers
 (normalised 600x900). Full table `evidence/calibration-30.csv`; contact sheet
 `evidence/calibration-30.png`.
 
@@ -117,4 +117,4 @@ remains future work.
 - `rpo-us-red-board.jpg`, `sapiens-board.jpg`, `atomic-habits-board.jpg`
 - `1984-strip.jpg` (kept art; no board)
 
-Jackets: `/tmp/opencode/spine-rerank/corpus` and `popular` (not committed).
+Covers: `/tmp/opencode/spine-rerank/corpus` and `popular` (not committed).

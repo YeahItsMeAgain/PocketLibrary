@@ -104,7 +104,7 @@ Files:
   ordering; SLUM-specific code removed.
 - `core/src/acquisition/mod.rs` — fetch, merge, background refresh, diagnostics.
 - `core/src/acquisition/cover.rs` — covers now use the merged candidate list,
-  so a discovered mirror can serve a jacket too.
+  so a discovered mirror can serve a cover too.
 
 ### 2.1 Rules
 

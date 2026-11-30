@@ -17,7 +17,7 @@ maintain. **A narration attached to the Book** was chosen: the Book is the title
 on the shelf and carries a reading file, a narration, or both.
 
 The cost is real and lands in the schema. `books.format` gains `audio`, so an
-audio-only title is still a Book and still takes a slot, a jacket and a status.
+audio-only title is still a Book and still takes a slot, a cover and a status.
 A narration is a child of the Book carrying its own identity (a whole-file hash
 for one `.m4b`, an ordered hash of the set for a folder of chapter MP3s), its
 duration, its chapter marks and the shape it arrived in. Placement, labels and

@@ -41,7 +41,7 @@ storage, sharing and reader gestures are only covered here.
       off: the Book turns Finished and wears the gold ribbon on the shelf after
       the app returns; Listen again starts it over.
 - [ ] With the screen locked, confirm the media notification and lock screen show
-      the jacket, title and author, and that play/pause and the ±30 s skip
+      the cover, title and author, and that play/pause and the ±30 s skip
       buttons work from both surfaces.
 - [ ] Start another audio app while listening and confirm PocketLibrary pauses on
       the focus loss, then resumes when focus comes back.

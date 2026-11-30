@@ -1,9 +1,9 @@
 /**
- * Deterministic mock jackets for the acquisition preview.
+ * Deterministic mock covers for the acquisition preview.
  *
  * Kept out of `mock/platform.ts` so the mock adapter stays under its structure
  * budget. The real path returns mirror JPEGs through Rust; this only gives
- * Playwright and `vite dev` a jacket to look at.
+ * Playwright and `vite dev` a cover to look at.
  */
 import type { LibgenResult, ResultCover } from "./types";
 
@@ -14,7 +14,7 @@ export interface MockCoverConfig {
   resultCovers?: Record<string, "found" | "none" | "unavailable">;
   /** Delay before a mock cover answers, so the skeleton is visible. */
   resultCoverDelayMs?: number;
-  /** Extra delay for the full jacket, so the cached thumbnail is visible first. */
+  /** Extra delay for the full cover, so the cached thumbnail is visible first. */
   resultCoverFullDelayMs?: number;
 }
 
@@ -52,7 +52,7 @@ function coverTitleLines(title: string): string[] {
   return lines.slice(0, 4);
 }
 
-/** A deterministic mock jacket, so preview screenshots look like books. */
+/** A deterministic mock cover, so preview screenshots look like books. */
 export function mockCoverDataUrl(
   result: LibgenResult | undefined,
   md5: string,
@@ -114,7 +114,7 @@ export async function mockResultCover(
     return {
       state: "unavailable",
       message:
-        "The mirror did not answer for this jacket. Search still works; try the cover again.",
+        "The mirror did not answer for this cover. Search still works; try again.",
     };
   }
   const override = config.resultCovers?.[md5];
@@ -123,7 +123,7 @@ export async function mockResultCover(
     return {
       state: "unavailable",
       message:
-        "The mirror did not answer for this jacket. Search still works; try the cover again.",
+        "The mirror did not answer for this cover. Search still works; try again.",
     };
   }
   if (override !== "found" && !coverUrl) return { state: "none" };

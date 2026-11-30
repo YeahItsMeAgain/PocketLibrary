@@ -503,7 +503,7 @@ pub fn minimal_pdf(marker: &str) -> Vec<u8> {
 
 /// A text-only PDF standing in for the acquired *Needful Things* copy.
 ///
-/// The page has no jacket-like ink or colour, so cover extraction falls back to
+/// The page has no cover-like ink or colour, so cover extraction falls back to
 /// the generated plate: that is the "missing cover" the online path must fill.
 /// `identifier` lets a test model the same file with or without an ISBN.
 pub fn needful_things_pdf(identifier: Option<&str>) -> Vec<u8> {
@@ -553,7 +553,7 @@ pub fn needful_things_pdf(identifier: Option<&str>) -> Vec<u8> {
 }
 
 /// A two-page PDF whose first page is a text-like title page and whose second
-/// page is a coloured jacket. Used to verify that cover extraction does not
+/// page is a coloured cover. Used to verify that cover extraction does not
 /// blindly choose page one.
 pub fn pdf_with_title_page_then_cover(marker: &str) -> Vec<u8> {
     use lopdf::{Document, Object, Stream, dictionary};

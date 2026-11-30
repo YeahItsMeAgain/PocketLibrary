@@ -53,7 +53,7 @@ function requestCover(result: LibgenResult, size: CoverSize): Promise<CoverState
     .catch(
       (): CoverState => ({
         state: "unavailable",
-        message: "The jacket could not be loaded.",
+        message: "The cover could not be loaded.",
       }),
     )
     .then((outcome) => {
@@ -80,7 +80,7 @@ function invalidateCover(md5: string, size: CoverSize) {
 }
 
 /**
- * Resolve one result's jacket. Pass `enabled: false` until the row is near the
+ * Resolve one result's cover. Pass `enabled: false` until the row is near the
  * viewport, so a page of 25 rows fetches only what the reader can see.
  */
 export function useResultCover(

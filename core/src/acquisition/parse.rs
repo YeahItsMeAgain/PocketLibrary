@@ -2,7 +2,7 @@
 //!
 //! The live mirrors serve the same nine-column `#tablelibgen` table. Keeping
 //! this module pure makes every parser and pagination test run without a
-//! network. Link expansion and jacket URLs live in [`super::links`]; this
+//! network. Link expansion and cover URLs live in [`super::links`]; this
 //! module only turns one page into rows.
 
 use scraper::{Html, Selector};
@@ -79,7 +79,7 @@ pub struct LibgenResult {
     pub size_bytes: Option<u64>,
     pub extension: String,
     pub file_id: Option<u64>,
-    /// Absolute URL of the jacket on the answering mirror.
+    /// Absolute URL of the cover on the answering mirror.
     ///
     /// LG+ search results carry no cover by default, but `covers=on` adds a
     /// leading cover cell with the mirror's own reference (94.8% of rows in the
@@ -526,7 +526,7 @@ pub(crate) fn parse_search_page(body: &str, base: &str, active_mirrors: &[Mirror
         };
         expand_libgen_mirrors(&mut links, base, &md5, active_mirrors);
         // Prefer the mirror's own cover reference; fall back to the badge path
-        // when the cover cell is empty (the row may still have a jacket whose
+        // when the cover cell is empty (the row may still have a cover whose
         // record simply was not rendered with one).
         let cover_url = if offset == 1 {
             inline_cover_url(&cells[0], &image_selector, base)
@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(
             first.cover_url.as_deref(),
             Some("https://libgen.li/fictioncovers/3913000/a1423442916f2f3def9517a3bf4dee48.jpg"),
-            "the inline _small reference is normalised to the full jacket"
+            "the inline _small reference is normalised to the full cover"
         );
 
         // An empty cover cell still uses the badge's predictable path.

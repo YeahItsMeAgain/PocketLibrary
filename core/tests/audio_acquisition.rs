@@ -655,7 +655,7 @@ fn a_post_with_no_player_is_skipped_instead_of_returned_empty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_archive_thumbnail_becomes_a_jacket_and_a_missing_one_is_none() {
+fn an_archive_thumbnail_becomes_a_cover_and_a_missing_one_is_none() {
     with_handler(
         |request| {
             if request.path.starts_with("/services/img/ready-player-one") {
@@ -691,7 +691,7 @@ fn an_archive_thumbnail_becomes_a_jacket_and_a_missing_one_is_none() {
                     assert!(data_url.starts_with("data:image/jpeg;base64,"));
                     assert!(source.starts_with("127.0.0.1:"), "source was {source}");
                 }
-                other => panic!("expected a jacket, got {other:?}"),
+                other => panic!("expected a cover, got {other:?}"),
             }
 
             let absent = format!("{}/services/img/absent", stub.base);
@@ -712,7 +712,7 @@ fn an_archive_thumbnail_becomes_a_jacket_and_a_missing_one_is_none() {
 }
 
 #[test]
-fn an_ipaudio_post_image_becomes_the_row_jacket() {
+fn an_ipaudio_post_image_becomes_the_row_cover() {
     let part = minimal_mp3("one", 3);
     let fixture = part.clone();
     with_handler(

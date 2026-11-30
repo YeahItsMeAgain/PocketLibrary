@@ -16,7 +16,7 @@ lazily when a term or decision actually gets resolved; do not propose them upfro
 
 ```
 /
-├── GLOSSARY.md      ← Library, Book, Shelf, Placement, Jacket, Spine, …
+├── GLOSSARY.md      ← Library, Book, Shelf, Placement, Cover, Spine, …
 ├── docs/adr/        ← one decision per file, numbered
 └── src/
 ```

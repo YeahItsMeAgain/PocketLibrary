@@ -1,4 +1,4 @@
-//! The one answer to "is this image a usable Jacket?".
+//! The one answer to "is this image a usable cover?".
 //!
 //! A caller hands over bytes, names the [`Policy`] it is asking under and says
 //! what type the transport declared. The gate sniffs the magic, decodes only as
@@ -16,15 +16,15 @@ use base64::Engine as _;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, Rgb, RgbImage};
 
-/// Fitted Jackets are 600x900 JPEGs at this quality.
+/// Fitted covers are 600x900 JPEGs at this quality.
 pub(crate) const COVER_WIDTH: u32 = 600;
 pub(crate) const COVER_HEIGHT: u32 = 900;
 const COVER_QUALITY: u8 = 80;
-/// A hard ceiling for any Jacket response, before any decode.
+/// A hard ceiling for any cover response, before any decode.
 pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
 const PLATE: Rgb<u8> = Rgb([26, 13, 28]);
-/// The ratio band every Jacket is expected to sit in.
+/// The ratio band every cover is expected to sit in.
 const MIN_RATIO: f64 = 1.25;
 const MAX_RATIO: f64 = 1.9;
 
@@ -40,7 +40,7 @@ pub(crate) enum Policy {
     Preview(PreviewSize),
 }
 
-/// The two preview shapes: the row thumbnail and the sheet's full jacket.
+/// The two preview shapes: the row thumbnail and the sheet's full cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PreviewSize {
     Thumb,
@@ -49,7 +49,7 @@ pub(crate) enum PreviewSize {
 
 /// A usable image, with the bytes the caller should keep.
 #[derive(Debug)]
-pub(crate) struct Jacket<'a> {
+pub(crate) struct Cover<'a> {
     /// A fitted JPEG for the policies that store a normalised cover, or the
     /// caller's own bytes for a preview that must stay as the mirror sent it.
     pub bytes: Cow<'a, [u8]>,
@@ -60,7 +60,7 @@ pub(crate) struct Jacket<'a> {
     pub warning: Option<String>,
 }
 
-/// Why an image was not usable as a Jacket.
+/// Why an image was not usable as a cover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CoverRejection {
     Empty,
@@ -91,7 +91,7 @@ impl CoverRejection {
             Self::Animated => "Animated images cannot be used as a cover.",
             Self::Corrupt => "The cover image was damaged and could not be read.",
             Self::TooSmall { .. } => "The cover image was too small to use.",
-            Self::Landscape { .. } => "That cover is landscape rather than a jacket.",
+            Self::Landscape { .. } => "That image is landscape rather than a book cover.",
         }
     }
 }
@@ -126,7 +126,7 @@ enum Output {
 struct Rules {
     min_width: u32,
     min_height: u32,
-    /// Must the magic sniff as a Jacket format before decoding?
+    /// Must the magic sniff as a cover format before decoding?
     sniff: bool,
     /// Is animation refused?
     animation: bool,
@@ -134,7 +134,7 @@ struct Rules {
     ratio: Ratio,
     /// After the minimum, below what size does the reader get a soft warning?
     soft_below: Option<(u32, u32)>,
-    /// Must the transport's declared type name a Jacket image?
+    /// Must the transport's declared type name a cover image?
     declared: bool,
     output: Output,
 }
@@ -177,7 +177,7 @@ fn rules(policy: Policy) -> Rules {
         },
         Policy::Preview(PreviewSize::Full) => Rules {
             // The same floor the manual chooser uses: the automatic gate's
-            // 300px width refuses real 292x500 jackets that preview perfectly.
+            // 300px width refuses real 292x500 covers that preview perfectly.
             min_width: 200,
             min_height: 300,
             sniff: true,
@@ -199,7 +199,7 @@ pub(crate) fn admit<'a>(
     bytes: &'a [u8],
     policy: Policy,
     declared: Option<&str>,
-) -> Result<Jacket<'a>, CoverRejection> {
+) -> Result<Cover<'a>, CoverRejection> {
     let rules = rules(policy);
     if bytes.is_empty() {
         return Err(CoverRejection::Empty);
@@ -207,7 +207,7 @@ pub(crate) fn admit<'a>(
     if bytes.len() > MAX_BYTES {
         return Err(CoverRejection::TooLarge);
     }
-    if rules.declared && !declared_is_jacket(declared) {
+    if rules.declared && !declared_is_cover(declared) {
         return Err(CoverRejection::UnsupportedFormat);
     }
     let mime = sniff(bytes);
@@ -235,13 +235,13 @@ pub(crate) fn admit<'a>(
     if width < rules.min_width || height < rules.min_height {
         return Err(CoverRejection::TooSmall { width, height });
     }
-    let jacket_shaped = (MIN_RATIO..=MAX_RATIO).contains(&(f64::from(height) / f64::from(width)));
+    let cover_shaped = (MIN_RATIO..=MAX_RATIO).contains(&(f64::from(height) / f64::from(width)));
     let warning = match rules.ratio {
-        Ratio::Reject if !jacket_shaped => {
+        Ratio::Reject if !cover_shaped => {
             return Err(CoverRejection::Landscape { width, height });
         }
-        Ratio::Warn if !jacket_shaped => Some(format!(
-            "This image is {width}×{height} and not jacket-shaped. It will be fitted with a plain border."
+        Ratio::Warn if !cover_shaped => Some(format!(
+            "This image is {width}×{height} and not cover-shaped. It will be fitted with a plain border."
         )),
         Ratio::Warn
             if rules.soft_below.is_some_and(|(soft_width, soft_height)| {
@@ -262,7 +262,7 @@ pub(crate) fn admit<'a>(
         }
         Output::AsIs => Cow::Borrowed(bytes),
     };
-    Ok(Jacket {
+    Ok(Cover {
         bytes,
         width,
         height,
@@ -270,7 +270,7 @@ pub(crate) fn admit<'a>(
     })
 }
 
-/// Fit and re-encode image bytes as a JPEG Jacket. Returns `None` when the
+/// Fit and re-encode image bytes as a JPEG cover. Returns `None` when the
 /// bytes are not a decodable image.
 pub(crate) fn normalise(bytes: &[u8]) -> Option<Vec<u8>> {
     fit(image::load_from_memory(bytes).ok()?)
@@ -291,7 +291,7 @@ pub(crate) fn fit(image: DynamicImage) -> Option<Vec<u8>> {
     encode_jpeg(&DynamicImage::ImageRgb8(plate))
 }
 
-/// Encode a decoded image as a JPEG Jacket.
+/// Encode a decoded image as a JPEG cover.
 pub(crate) fn encode_jpeg(image: &DynamicImage) -> Option<Vec<u8>> {
     let rgb = image.to_rgb8();
     let mut out = Vec::new();
@@ -339,7 +339,7 @@ fn sniff(bytes: &[u8]) -> Option<Mime> {
     }
 }
 
-fn declared_is_jacket(declared: Option<&str>) -> bool {
+fn declared_is_cover(declared: Option<&str>) -> bool {
     let Some(declared) = declared else {
         return true;
     };
@@ -467,9 +467,9 @@ mod tests {
         }
     }
 
-    fn verdict(result: Result<Jacket<'_>, CoverRejection>) -> Expected {
+    fn verdict(result: Result<Cover<'_>, CoverRejection>) -> Expected {
         match result {
-            Ok(jacket) if jacket.warning.is_some() => Expected::Warn,
+            Ok(cover) if cover.warning.is_some() => Expected::Warn,
             Ok(_) => Expected::Pass,
             Err(CoverRejection::Empty) => Expected::Empty,
             Err(CoverRejection::TooLarge) => Expected::TooLarge,
@@ -492,7 +492,7 @@ mod tests {
 
         let cases = [
             case(
-                "portrait jacket",
+                "portrait cover",
                 png(400, 600),
                 Expected::Pass,
                 Expected::Pass,
@@ -500,7 +500,7 @@ mod tests {
                 Expected::Pass,
             ),
             case(
-                "real 292x500 jacket rejected by the automatic gate",
+                "real 292x500 cover rejected by the automatic gate",
                 png(292, 500),
                 Expected::TooSmall,
                 Expected::Warn,
@@ -630,11 +630,11 @@ mod tests {
     }
 
     #[test]
-    fn fitted_jackets_come_back_as_full_plate_jpegs() {
+    fn fitted_covers_come_back_as_full_plate_jpegs() {
         let source = png(500, 750);
-        let jacket = admit(&source, Policy::Automatic, Some("image/png")).expect("valid");
-        assert_eq!((jacket.width, jacket.height), (500, 750));
-        let decoded = image::load_from_memory(&jacket.bytes).expect("jpeg");
+        let cover = admit(&source, Policy::Automatic, Some("image/png")).expect("valid");
+        assert_eq!((cover.width, cover.height), (500, 750));
+        let decoded = image::load_from_memory(&cover.bytes).expect("jpeg");
         assert_eq!(
             (decoded.width(), decoded.height()),
             (COVER_WIDTH, COVER_HEIGHT)
@@ -644,12 +644,12 @@ mod tests {
     #[test]
     fn previews_keep_the_mirrors_bytes_and_an_off_ratio_image_is_warned() {
         let source = png(500, 750);
-        let jacket = admit(&source, Policy::Preview(PreviewSize::Full), None).expect("valid");
-        assert_eq!(jacket.bytes.as_ref(), source.as_slice());
+        let cover = admit(&source, Policy::Preview(PreviewSize::Full), None).expect("valid");
+        assert_eq!(cover.bytes.as_ref(), source.as_slice());
 
         let source = png(800, 300);
-        let jacket = admit(&source, Policy::Manual, None).expect("landscape");
-        assert!(jacket.warning.is_some());
+        let cover = admit(&source, Policy::Manual, None).expect("landscape");
+        assert!(cover.warning.is_some());
     }
 
     #[test]

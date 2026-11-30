@@ -135,7 +135,7 @@ fn pdf_metadata_page_count_and_rendered_cover_are_read() {
 }
 
 #[test]
-fn pdf_cover_skips_a_text_title_page_for_the_coloured_jacket() {
+fn pdf_cover_skips_a_text_title_page_for_the_coloured_cover() {
     use image::GenericImageView;
 
     let (_dir, api) = database();

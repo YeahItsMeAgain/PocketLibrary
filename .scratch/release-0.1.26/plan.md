@@ -1,12 +1,12 @@
 # Release 0.1.26
 
-**Status:** cut from `master` after the Art-spine and download-jacket fixes.
+**Status:** cut from `master` after the Art-spine and download-cover fixes.
 
 ## What ships
 
 - Art spines always keep the cover art: the engine no longer selects the
   printed-paper board, and the spine pipeline is 6 so cached boards regenerate.
-- The search result detail keeps one jacket frame while the row thumbnail is
+- The search result detail keeps one cover frame while the row thumbnail is
   replaced by the full cover. No size jump during a download.
 
 ## Build

@@ -12,7 +12,7 @@
 //! * Search pages are cached for [`CACHE_TTL`] and the provider never re-asks
 //!   for the same term on a trivial repeat (page turn, reopening a sheet).
 //! * Requests are sequential with a small gap; covers use their own gate so an
-//!   opened jacket cannot delay the next search.
+//!   opened cover cannot delay the next search.
 //! * A failure is typed, short-lived and never fatal to a Libgen search: the
 //!   caller merges whatever answered and reports the rest.
 //! * The User-Agent is honest. The host refuses the literal `Mozilla/5.0`
@@ -185,7 +185,7 @@ impl MotwProvider {
         key.starts_with("motw:")
     }
 
-    /// Resolve one result's jacket. Only a URL on the configured host under
+    /// Resolve one result's cover. Only a URL on the configured host under
     /// `/files/` is fetched; anything else answers `none`, because the WebView
     /// supplies this value.
     pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
@@ -322,14 +322,14 @@ impl MotwProvider {
             CoverSize::Full => gate::PreviewSize::Full,
         });
         match gate::admit(&bytes, policy, content_type.as_deref()) {
-            Ok(jacket) => ResultCover::Found {
-                data_url: gate::data_url(&jacket.bytes),
+            Ok(cover) => ResultCover::Found {
+                data_url: gate::data_url(&cover.bytes),
                 source: self.host.clone(),
-                width: jacket.width,
-                height: jacket.height,
+                width: cover.width,
+                height: cover.height,
             },
             // A cut-off or oddly typed body is a transport problem, not proof
-            // that the jacket is absent; allow a retry.
+            // that the cover is absent; allow a retry.
             Err(gate::CoverRejection::Incomplete | gate::CoverRejection::UnsupportedFormat) => {
                 ResultCover::Unavailable {
                     message: UNAVAILABLE_MESSAGE.to_owned(),
@@ -462,7 +462,7 @@ impl Failure {
 }
 
 const UNAVAILABLE_MESSAGE: &str =
-    "Memory of the World did not answer for this cover. Search still works; try the cover again.";
+    "Memory of the World did not answer for this cover. Search still works; try again.";
 
 fn size_label(size: CoverSize) -> &'static str {
     match size {

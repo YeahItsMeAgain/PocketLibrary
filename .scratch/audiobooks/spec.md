@@ -61,7 +61,7 @@ plays.
 1. As a listener, I want a book I own as both EPUB and audiobook to appear once
    on the shelf, so that the library describes my books and not my files.
 2. As a listener, I want an audiobook with no text at all to be a normal Book —
-   spine, jacket, slot, labels, status — so that it lives where my other books
+   spine, cover, slot, labels, status — so that it lives where my other books
    live.
 3. As a listener, I want the scan to find `.m4b`, `.m4a` and `.mp3` files in my
    library folder, so that I do not import them by hand.
@@ -265,7 +265,7 @@ a second Book for a title already present.
 
 ### Interface
 
-- **Listen view** (prototype A): jacket, chapter list, scrubber, transport,
+- **Listen view** (prototype A): cover, chapter list, scrubber, transport,
   speed, sleep timer, and a Follow indicator when the Book has text.
 - **Mini-bar** over the shelf and the reader while playing; hidden inside the
   Listen view.

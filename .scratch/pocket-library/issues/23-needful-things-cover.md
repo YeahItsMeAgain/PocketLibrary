@@ -13,17 +13,17 @@
 
 - The book was acquired as a PDF (`download.completed: Needful Things (2) landed`).
 - PDF covers are currently page 1 rendered by `hayro`; there is no embedded-cover or online-cover lookup for PDFs.
-- The wrong image could therefore be a title page, a watermark page, an embedded image that is not the jacket, or a mislabelled source file. Those need different fixes.
+- The wrong image could therefore be a title page, a watermark page, an embedded image that is not the cover, or a mislabelled source file. Those need different fixes.
 
 **What we still need from you (@reporter):**
 
-- The PDF itself, if you are comfortable sharing it, or a screenshot of the wrong cover and a description of what should be there (e.g. the jacket with the red type).
+- The PDF itself, if you are comfortable sharing it, or a screenshot of the wrong cover and a description of what should be there (e.g. the cover with the red type).
 - Whether the *title page inside the PDF* looks like the image being shown, or whether the image is from a different edition/book entirely.
 
 ## Agent Brief (provisional)
 
-Once the artifact is available, make PDF cover selection choose a jacket-like page/image instead of blindly rendering page 1, and add a fixture-based regression test for the chosen rule. Do not add online cover fetching without a separate decision.
+Once the artifact is available, make PDF cover selection choose a cover-like page/image instead of blindly rendering page 1, and add a fixture-based regression test for the chosen rule. Do not add online cover fetching without a separate decision.
 
 ## Resolution
 
-PDF cover extraction now samples the first four pages and skips text-only title pages, choosing a jacket-like page by ink and colour or falling back to the generated plate. Fixture test covers a white text page followed by a coloured jacket. See issue 26.
+PDF cover extraction now samples the first four pages and skips text-only title pages, choosing a cover-like page by ink and colour or falling back to the generated plate. Fixture test covers a white text page followed by a coloured cover. See issue 26.

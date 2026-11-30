@@ -19,9 +19,9 @@ progress.
   filename when the catalogue opens. Existing libraries are fixed on the next
   launch — no rescan required.
 - **PDF covers skip the title page.** Cover extraction now samples the first
-  few pages and picks the first jacket-like page instead of blindly rendering
+  few pages and picks the first cover-like page instead of blindly rendering
   page one. Cached PDF covers are regenerated once on the next launch scan, so
-  an existing “page of words” cover is replaced too. If no jacket page is
+  an existing “page of words” cover is replaced too. If no cover page is
   found, the app falls back to its generated plate.
 - **Moving a pile of books stays reliable.** A shelf move is painted
   immediately and clears the drag preview before the command finishes, so a
@@ -59,7 +59,7 @@ APK: `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universa
 
 ## Known gaps
 
-- **PDF cover choice is heuristic.** A jacket-like page is chosen from the
+- **PDF cover choice is heuristic.** A cover-like page is chosen from the
   first four pages by ink and colour; a PDF with only text pages gets the
   generated plate rather than an unrelated page of words. A scanned cover that
   looks exactly like a text page cannot be distinguished.

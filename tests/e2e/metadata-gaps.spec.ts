@@ -301,7 +301,7 @@ test("automatic review lists candidate editions and applies only the chosen one"
 });
 
 for (const width of [390, 320]) {
-  test(`candidate jackets stay inside their cards at ${width}px`, async ({
+  test(`candidate covers stay inside their cards at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -348,7 +348,7 @@ for (const width of [390, 320]) {
       const image = art.locator("img");
       await expect(image).toBeVisible();
 
-      // The seeded jackets are 900 x 1350, the sort of cover that used to
+      // The seeded covers are 900 x 1350, the sort of cover that used to
       // paint at its natural size and spill across the sheet.
       expect(
         await image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
@@ -411,13 +411,13 @@ test("the cover chooser previews an online cover, applies it, and resets", async
   await openDetail(page);
   const original = await page.getByTestId("detail-cover").getAttribute("src");
 
-  // The jacket itself is the second way in; it opens the same sheet as Edit.
+  // The cover itself is the second way in; it opens the same sheet as Edit.
   await page.getByTestId("detail-change-cover").click();
   await expect(page.getByTestId("cover-chooser")).toBeVisible();
-  // The hero shows the jacket in use exactly once, marked as current.
+  // The hero shows the cover in use exactly once, marked as current.
   await expect(page.getByTestId("cover-preview")).toBeVisible();
-  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
-  // Opening the sheet makes no request and shows no online jacket yet.
+  await expect(page.getByTestId("cover-current")).toHaveText("Current cover");
+  // Opening the sheet makes no request and shows no online cover yet.
   await expect(page.getByTestId("cover-find")).toBeVisible();
   await expect(page.getByTestId("cover-candidates")).toHaveCount(0);
 
@@ -434,7 +434,7 @@ test("the cover chooser previews an online cover, applies it, and resets", async
     original ?? "",
   );
 
-  // The new jacket is attributed and protected in Edit.
+  // The new cover is attributed and protected in Edit.
   await openBookMenu(page);
   await expect(page.getByTestId("edit-attribution")).toContainText(
     "Open Library",
@@ -443,7 +443,7 @@ test("the cover chooser previews an online cover, applies it, and resets", async
     "Cover chosen by you",
   );
 
-  // Going back to the file's own jacket is an action, not a second tile.
+  // Going back to the file's own cover is an action, not a second tile.
   await page.getByTestId("edit-change-cover").click();
   await expect(page.getByTestId("cover-reset")).toBeEnabled();
   await page.getByTestId("cover-reset").click();
@@ -456,13 +456,13 @@ test("the cover chooser previews an online cover, applies it, and resets", async
   );
 });
 
-test("Edit opens the same cover sheet as the jacket", async ({ page }) => {
+test("Edit opens the same cover sheet as the detail cover", async ({ page }) => {
   await boot(page, [book(1, "The Dispossessed")], { fileCoverIds: [1] });
   await openDetail(page);
   await openBookMenu(page);
   await page.getByTestId("edit-change-cover").click();
   await expect(page.getByTestId("cover-chooser")).toBeVisible();
-  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
+  await expect(page.getByTestId("cover-current")).toHaveText("Current cover");
   await page.getByTestId("cover-close").click();
   await expect(page.getByTestId("cover-chooser")).toHaveCount(0);
   await expect(page.getByTestId("edit-book")).toBeVisible();
@@ -491,10 +491,10 @@ test("a device image can be previewed and applied without leaving the app", asyn
   );
 });
 
-test("a jacket that needs acknowledgement cannot be used unchecked", async ({
+test("a cover that needs acknowledgement cannot be used unchecked", async ({
   page,
 }) => {
-  const warning = "This image is 800 × 300 and not jacket-shaped.";
+  const warning = "This image is 800 × 300 and not cover-shaped.";
   await boot(page, [book(1, "The Dispossessed")], {
     fileCoverIds: [1],
     devicePreview: {
@@ -528,10 +528,10 @@ test("a jacket that needs acknowledgement cannot be used unchecked", async ({
   );
 });
 
-test("a found jacket that is already the current one is marked, not duplicated", async ({
+test("a found cover that is already the current one is marked, not duplicated", async ({
   page,
 }) => {
-  // The cache is content-addressed, so the same bytes mean the same jacket.
+  // The cache is content-addressed, so the same bytes mean the same cover.
   const shared = ALT_COVER;
   const candidate: CoverOption = {
     key: "online:open_library:id:123",
@@ -557,9 +557,9 @@ test("a found jacket that is already the current one is marked, not duplicated",
   const tile = page.getByTestId("cover-option-online-open-library-id-123");
   await expect(tile).toContainText("Current");
   await tile.click();
-  // Choosing it changes nothing: the hero stays on the current jacket and no
+  // Choosing it changes nothing: the hero stays on the current cover and no
   // commit bar appears.
-  await expect(page.getByTestId("cover-current")).toHaveText("Current jacket");
+  await expect(page.getByTestId("cover-current")).toHaveText("Current cover");
   await expect(page.getByTestId("cover-use")).toHaveCount(0);
 });
 
@@ -658,7 +658,7 @@ test("revert removes online details and restores the file's blank", async ({
   await expect(page.getByTestId("detail-attribution")).toHaveCount(0);
 });
 
-test("a cover lookup with no jacket says the book is known but has none", async ({
+test("a cover lookup with no cover says the book is known but has none", async ({
   page,
 }) => {
   await boot(page, [book(1, "The Dispossessed")], {
@@ -672,7 +672,7 @@ test("a cover lookup with no jacket says the book is known but has none", async 
 
   const state = page.getByTestId("cover-state");
   await expect(state).toContainText(
-    "Open Library knows this book but lists no jacket.",
+    "Open Library knows this book but lists no cover.",
   );
   await expect(state).not.toContainText("no record");
   // The spinner ends and the reader can try again.
@@ -681,7 +681,7 @@ test("a cover lookup with no jacket says the book is known but has none", async 
   await expect(page.getByTestId("cover-count")).toHaveText("");
 });
 
-test("jackets that were fetched and rejected are not reported as no match", async ({
+test("covers that were fetched and rejected are not reported as no match", async ({
   page,
 }) => {
   await boot(page, [book(1, "The Dispossessed")], {
@@ -699,9 +699,9 @@ test("jackets that were fetched and rejected are not reported as no match", asyn
 
   const state = page.getByTestId("cover-state");
   await expect(state).toContainText(
-    "Jackets came back, but none could be used.",
+    "Covers came back, but none could be used.",
   );
-  await expect(state).not.toContainText("lists no jacket");
+  await expect(state).not.toContainText("lists no cover");
   await expect(page.getByTestId("cover-retry")).toBeEnabled();
 });
 
@@ -745,7 +745,7 @@ test("a failed cover lookup shows a retryable error instead of an empty state", 
 
   const state = page.getByTestId("cover-state");
   await expect(state).toHaveText(new RegExp(message.slice(0, 32)));
-  await expect(state).not.toContainText("lists no jacket");
+  await expect(state).not.toContainText("lists no cover");
   await expect(page.getByTestId("cover-find")).toBeEnabled();
   await expect(page.getByTestId("cover-retry")).toBeEnabled();
 });
@@ -826,7 +826,7 @@ test("the cover chooser shows the online cover found for Rock Paper Scissors", a
     expect(overflow.grid).toBeLessThanOrEqual(overflow.gridClient + 1);
     await page.getByTestId("cover-cancel").click();
     await expect(page.getByTestId("cover-current")).toHaveText(
-      "Current jacket",
+      "Current cover",
     );
     await page.getByTestId("cover-close").click();
   }
