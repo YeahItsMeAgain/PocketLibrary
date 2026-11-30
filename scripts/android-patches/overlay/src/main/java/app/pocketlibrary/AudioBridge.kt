@@ -8,8 +8,9 @@ import org.json.JSONObject
  * One report from the native service to Rust, in the camelCase wire shape the
  * shell's `PlaybackState` expects.
  *
- * `positionMs` is the listener's place in the narration, not the page's. The
- * service writes it; Rust mirrors it and the UI subscribes.
+ * `positionMs` and `durationMs` are Media3's per-file numbers for the item at
+ * `itemIndex`; Rust folds them into the Book's one Position through the
+ * narration's timeline. For a single file the two are the same.
  */
 data class PlaybackSnapshot(
   val bookId: Long?,
@@ -20,6 +21,7 @@ data class PlaybackSnapshot(
   val speed: Double = 1.0,
   val sleepTimerMinutes: Long? = null,
   val sleepTimerRemainingMs: Long? = null,
+  val itemIndex: Int = 0,
 ) {
   fun toJson(): String {
     val json = JSONObject()
@@ -27,6 +29,7 @@ data class PlaybackSnapshot(
     json.put("status", status)
     json.put("positionMs", positionMs)
     json.put("durationMs", durationMs)
+    json.put("itemIndex", itemIndex)
     error?.let { json.put("error", it) }
     json.put("speed", speed)
     sleepTimerMinutes?.let { json.put("sleepTimerMinutes", it) }
@@ -40,6 +43,7 @@ data class PlaybackSnapshot(
     result.put("status", status)
     result.put("positionMs", positionMs)
     result.put("durationMs", durationMs)
+    result.put("itemIndex", itemIndex)
     error?.let { result.put("error", it) }
     result.put("speed", speed)
     sleepTimerMinutes?.let { result.put("sleepTimerMinutes", it) }
@@ -65,6 +69,30 @@ object AudioBridge {
 
   @JvmStatic
   external fun onPlayback(stateJson: String)
+
+  /**
+   * The `(file, offset)` for a jump of `deltaMs` from the service's current
+   * place, resolved by Rust against the Book's one timeline.
+   *
+   * Null when no timeline is loaded (or the native library is older): the
+   * service then falls back to a jump inside the current file.
+   */
+  @JvmStatic
+  external fun skipTarget(itemIndex: Int, itemPositionMs: Long, deltaMs: Long): LongArray?
+
+  fun skip(itemIndex: Int, itemPositionMs: Long, deltaMs: Long): Pair<Int, Long>? {
+    return try {
+      skipTarget(itemIndex, itemPositionMs, deltaMs)
+        ?.takeIf { it.size == 2 }
+        ?.let { it[0].toInt() to it[1] }
+    } catch (error: UnsatisfiedLinkError) {
+      Log.w(TAG, "the skip target was not resolved natively", error)
+      null
+    } catch (error: RuntimeException) {
+      Log.w(TAG, "the skip target was not resolved natively", error)
+      null
+    }
+  }
 
   fun publish(snapshot: PlaybackSnapshot) {
     try {
