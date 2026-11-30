@@ -21,11 +21,12 @@ import {
   labelChipReserve,
   planAuthorFoot,
   planLabelChips,
-  planTitle,
   type AuthorPlan,
   type TitlePlan,
-  type TypeMeasure,
 } from "./spine/layout";
+import { spineWear } from "./spine/dressing";
+import { poseShelfLeans } from "./spine/shelfLeans";
+import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
 
@@ -93,9 +94,10 @@ export function spineReserveVars(book: Book): CSSProperties {
   } as CSSProperties;
 }
 
-/** The ink and board variables shared by a shelf spine and its drag ghost. */
+/** The ink, board and age variables shared by a shelf spine and its drag ghost. */
 export function spinePaletteVars(book: Book): CSSProperties {
   const style = shelfSpineStyle(book);
+  const wear = spineWear(book);
   const spineStyle = spineStyleName(book);
   const foil = "#ecd7a4";
   // Art's scrim standardises the strip, so its ink is always cream. Cloth has
@@ -112,6 +114,10 @@ export function spinePaletteVars(book: Book): CSSProperties {
     "--spine-ink": ink,
     "--spine-ink-dim": inkDim,
     "--foil": foil,
+    // Wear is seeded from the same binding identity as the palette, so the
+    // lifted copy is exactly as old as the one on the shelf.
+    "--wear": String(wear.wear),
+    "--fade": String(wear.fade),
     // The scrim's stops have one home in the layout module; the canvas and
     // this gradient both read them.
     "--scrim-gradient": artScrimCss(),
@@ -147,78 +153,6 @@ function sameAuthorPlan(
     left.lines.length === right.lines.length &&
     left.lines.every((line, index) => line === right.lines[index])
   );
-}
-
-/**
- * The DOM face's `TypeMeasure` adapter: a detached, unwrapped probe at 100px
- * in the node's own font, measured on the axis the run is painted on. The
- * space itself (clientHeight/clientWidth) is measured by the caller; the
- * policy is the layout module's.
- */
-function domTypeMeasure(
-  element: HTMLElement,
-  axis: "vertical" | "horizontal",
-): { measure: TypeMeasure; dispose: () => void } {
-  const style = getComputedStyle(element);
-  // A detached probe measures the unwrapped run at any candidate size without
-  // disturbing the rendered title (and works before the columns exist).
-  const probe = document.createElement("span");
-  probe.setAttribute("aria-hidden", "true");
-  probe.style.position = "absolute";
-  probe.style.top = "0";
-  probe.style.left = "-9999px";
-  probe.style.visibility = "hidden";
-  probe.style.pointerEvents = "none";
-  probe.style.writingMode =
-    axis === "vertical" ? "vertical-rl" : "horizontal-tb";
-  probe.style.textOrientation = "mixed";
-  probe.style.whiteSpace = "nowrap";
-  probe.style.fontFamily = style.fontFamily;
-  probe.style.fontSize = "100px";
-  probe.style.fontWeight = style.fontWeight;
-  probe.style.fontStyle = style.fontStyle;
-  probe.style.fontVariantCaps = style.fontVariantCaps;
-  probe.style.direction = style.direction === "rtl" ? "rtl" : "ltr";
-  probe.style.unicodeBidi = "isolate";
-  probe.style.letterSpacing = "0px";
-  document.body.appendChild(probe);
-  return {
-    measure: {
-      advance(text: string): number {
-        probe.textContent = text;
-        const range = document.createRange();
-        range.selectNodeContents(probe);
-        const rect = range.getBoundingClientRect();
-        return (axis === "vertical" ? rect.height : rect.width) / 100;
-      },
-    },
-    dispose: () => probe.remove(),
-  };
-}
-
-/**
- * Measure the rendered title box, then let the shared policy decide the run.
- * The DOM face still measures real space; the rule is not duplicated here.
- */
-function fitSpineTitle(
-  element: HTMLSpanElement,
-  title: string,
-  fillRun: boolean,
-): TitleLayout | null {
-  const spine = element.closest<HTMLElement>(".spine");
-  if (!spine) return null;
-  const run = element.clientHeight;
-  if (run < 24) return null;
-  const width = spine.clientWidth || 30;
-  // The shelf rhythm is measured against the title element's full box, which is
-  // taller than its content box (padding/line height).
-  const boxRun = element.getBoundingClientRect().height || run;
-  const { measure, dispose } = domTypeMeasure(element, "vertical");
-  try {
-    return planTitle(title, { run, boxRun, width, fillRun }, measure);
-  } finally {
-    dispose();
-  }
 }
 
 export function SpineFace({
@@ -369,6 +303,10 @@ export function SpineFace({
       {showGenerated ? (
         <span className="spine-smoke" data-testid="spine-scrim" aria-hidden="true" />
       ) : null}
+      <span className="dust" data-testid="spine-dust" aria-hidden="true">
+        <i className="dust-head" />
+        <i className="dust-foot" />
+      </span>
       {hasFootContent(book) ? (
         <span className="spine-foot" data-testid="spine-foot">
           {author ? (
@@ -514,7 +452,6 @@ export const Spine = memo(function Spine({
           ...spineFurnitureVars(book),
           "--w": `${style.width}px`,
           "--h": `${style.height}px`,
-          "--lean": `${style.lean}deg`,
         } as CSSProperties
       }
       onPointerDown={(event) => onPress(book, event)}
@@ -556,6 +493,27 @@ export const ShelfCase = memo(function ShelfCase({
   const mark = shelfMark(shelf.ordinal);
   const empty = books.length === 0;
   const full = books.length >= shelf.capacity && shelf.ordinal > 0;
+  const stripRef = useRef<HTMLUListElement>(null);
+
+  // Lean is planned from the laid-out row, never from a book's identity. A
+  // layout effect runs before paint, so the shelf never flashes upright.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (strip) poseShelfLeans(strip);
+  }, [books]);
+
+  // A shelf case can be recycled at a new width (rotation, a window resize);
+  // the row re-settles then, but never on scroll.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const current = stripRef.current;
+      if (current) poseShelfLeans(current);
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [empty]);
 
   return (
     <section
@@ -581,7 +539,7 @@ export const ShelfCase = memo(function ShelfCase({
               <span className="e2">Awaiting its first volume</span>
             </div>
           ) : (
-            <ul className="spines v4-books">
+            <ul className="spines v4-books" ref={stripRef}>
               {books.map((book, slot) => (
                 // Slot keys are deliberate: a recycled case updates its
                 // existing spine nodes in place instead of replacing eleven

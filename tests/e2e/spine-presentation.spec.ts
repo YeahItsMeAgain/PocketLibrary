@@ -4,6 +4,7 @@ import { inflateSync } from "node:zlib";
 import type { Book, MockSpineConfig, SpineArtifact } from "../../src/platform";
 import { shelfSpineStyle } from "../../src/library/spine";
 import { TITLE } from "../../src/library/spine/layout";
+import { installLayoutHelpers } from "./layout-helpers";
 
 type SpineStyleName = "art" | "cloth" | "typography" | "full-bleed";
 
@@ -72,6 +73,7 @@ async function boot(
   spine: Partial<MockSpineConfig> = {},
   strips: Record<number, string> = {},
 ) {
+  await installLayoutHelpers(page);
   const artifacts = Object.fromEntries(
     books.map((book) => {
       const strip = strips[book.id];
@@ -136,55 +138,60 @@ interface TitleFit {
 function measureTitle(element: HTMLElement): TitleFit {
   const title = element.querySelector<HTMLElement>(".st");
   if (!title) throw new Error("no title");
-  const style = getComputedStyle(title);
-  const box = title.getBoundingClientRect();
-  const spineRect = element.getBoundingClientRect();
-  const columnNodes = [...title.querySelectorAll<HTMLElement>(":scope > .st-col")];
-  const groups = columnNodes.length > 0 ? columnNodes : [title];
-  const columnFits = groups.map((group) => {
-    const range = document.createRange();
-    range.selectNodeContents(group);
-    const rect = range.getBoundingClientRect();
-    const top = rect.top - box.top;
-    const bottom = rect.bottom - box.top;
+  // A leaning spine rotates every rect inside it. Measure the untransformed
+  // layout box instead, exactly as the shelf-lean quads helper does.
+  return window.__pocketLibraryLayout!.untransformed(element, (spineRect) => {
+    const style = getComputedStyle(title);
+    const box = title.getBoundingClientRect();
+    const columnNodes = [
+      ...title.querySelectorAll<HTMLElement>(":scope > .st-col"),
+    ];
+    const groups = columnNodes.length > 0 ? columnNodes : [title];
+    const columnFits = groups.map((group) => {
+      const range = document.createRange();
+      range.selectNodeContents(group);
+      const rect = range.getBoundingClientRect();
+      const top = rect.top - box.top;
+      const bottom = rect.bottom - box.top;
+      return {
+        fill: (bottom - top) / box.height,
+        gap: (box.height - (bottom - top)) / box.height,
+        text: group.textContent ?? "",
+        tracking:
+          getComputedStyle(group).letterSpacing === "normal"
+            ? 0
+            : Number.parseFloat(getComputedStyle(group).letterSpacing),
+      };
+    });
+    const minFill = Math.min(...columnFits.map((column) => column.fill));
+    const glyphRects = groups.map((group) => {
+      const range = document.createRange();
+      range.selectNodeContents(group);
+      return range.getBoundingClientRect();
+    });
+    const inside = glyphRects.every(
+      (rect) => rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+    );
     return {
-      fill: (bottom - top) / box.height,
-      gap: (box.height - (bottom - top)) / box.height,
-      text: group.textContent ?? "",
-      tracking:
-        getComputedStyle(group).letterSpacing === "normal"
+      fill: minFill,
+      columns: groups.length,
+      columnFits,
+      overflowY: title.scrollHeight - title.clientHeight,
+      font: Number.parseFloat(style.fontSize),
+      letterSpacing:
+        style.letterSpacing === "normal"
           ? 0
-          : Number.parseFloat(getComputedStyle(group).letterSpacing),
+          : Number.parseFloat(style.letterSpacing),
+      inside,
+      glyphTop: Math.min(...glyphRects.map((rect) => rect.top - spineRect.top)),
+      glyphBottom: Math.max(
+        ...glyphRects.map((rect) => rect.bottom - spineRect.top),
+      ),
+      boxTop: box.top - spineRect.top,
+      boxBottom: box.bottom - spineRect.top,
+      spineHeight: spineRect.height,
     };
   });
-  const minFill = Math.min(...columnFits.map((column) => column.fill));
-  const glyphRects = groups.map((group) => {
-    const range = document.createRange();
-    range.selectNodeContents(group);
-    return range.getBoundingClientRect();
-  });
-  const inside = glyphRects.every(
-    (rect) => rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
-  );
-  return {
-    fill: minFill,
-    columns: groups.length,
-    columnFits,
-    overflowY: title.scrollHeight - title.clientHeight,
-    font: Number.parseFloat(style.fontSize),
-    letterSpacing:
-      style.letterSpacing === "normal"
-        ? 0
-        : Number.parseFloat(style.letterSpacing),
-    inside,
-    glyphTop: Math.min(...glyphRects.map((rect) => rect.top - spineRect.top)),
-    glyphBottom: Math.max(
-      ...glyphRects.map((rect) => rect.bottom - spineRect.top),
-    ),
-    boxTop: box.top - spineRect.top,
-    boxBottom: box.bottom - spineRect.top,
-    spineHeight: spineRect.height,
-  };
 }
 
 const FILL_TITLES: Array<[string, SpineStyleName]> = [
@@ -372,31 +379,35 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
       `[data-testid="spine"][data-book-id="${bookId}"]`,
     );
     const before = await source.evaluate((element) => {
-      const pick = <T extends HTMLElement>(selector: string) =>
-        element.querySelector<T>(selector);
-      const title = pick<HTMLElement>(".st");
-      const image = pick<HTMLImageElement>("img.spine-generated");
-      const frame = element.getBoundingClientRect();
-      const box = (node: HTMLElement | null) =>
-        node
-          ? {
-              top: node.getBoundingClientRect().top - frame.top,
-              bottom: node.getBoundingClientRect().bottom - frame.top,
-            }
-          : null;
-      return {
-        ink: title ? getComputedStyle(title).color : null,
-        font: title ? getComputedStyle(title).fontSize : null,
-        letterSpacing: title ? getComputedStyle(title).letterSpacing : null,
-        style: (element as HTMLElement).dataset.style,
-        status: (element as HTMLElement).dataset.status,
-        image: box(image),
-        imageFit: image ? getComputedStyle(image).objectFit : null,
-        foot: box(pick<HTMLElement>(".spine-foot")),
-        scrim: Boolean(pick(".spine-smoke")),
-        band: Boolean(pick(".spine-band")),
-        ribbon: Boolean(pick(".gold-ribbon")),
-      };
+      const spine = element as HTMLElement;
+      // The ghost is upright; compare it with the source's untransformed
+      // layout box, not the axis-aligned box of a leaned spine.
+      return window.__pocketLibraryLayout!.untransformed(spine, (frame) => {
+        const pick = <T extends HTMLElement>(selector: string) =>
+          element.querySelector<T>(selector);
+        const title = pick<HTMLElement>(".st");
+        const image = pick<HTMLImageElement>("img.spine-generated");
+        const box = (node: HTMLElement | null) =>
+          node
+            ? {
+                top: node.getBoundingClientRect().top - frame.top,
+                bottom: node.getBoundingClientRect().bottom - frame.top,
+              }
+            : null;
+        return {
+          ink: title ? getComputedStyle(title).color : null,
+          font: title ? getComputedStyle(title).fontSize : null,
+          letterSpacing: title ? getComputedStyle(title).letterSpacing : null,
+          style: spine.dataset.style,
+          status: spine.dataset.status,
+          image: box(image),
+          imageFit: image ? getComputedStyle(image).objectFit : null,
+          foot: box(pick<HTMLElement>(".spine-foot")),
+          scrim: Boolean(pick(".spine-smoke")),
+          band: Boolean(pick(".spine-band")),
+          ribbon: Boolean(pick(".gold-ribbon")),
+        };
+      });
     });
 
     await longPress(page, source);
@@ -696,12 +707,18 @@ for (const width of [390, 320]) {
     expect(medium.overflowY).toBeLessThanOrEqual(2);
     expect(medium.inside).toBe(true);
 
-    // No CSS filter or blend mode anywhere in the case.
+    // Wear is the one allowed filter: it lives on each spine (and its ghost)
+    // and comes from the binding's identity. Nothing else in the case may add
+    // a filter or blend mode.
     const effects = await page.getByTestId("shelf").evaluate((shelf) => {
       const offenders: string[] = [];
       for (const node of [shelf, ...shelf.querySelectorAll<HTMLElement>("*")]) {
         const style = getComputedStyle(node);
-        if (style.filter !== "none") offenders.push(`filter:${style.filter}`);
+        const wear =
+          node.classList.contains("spine") && style.filter.includes("saturate(");
+        if (style.filter !== "none" && !wear) {
+          offenders.push(`filter:${style.filter}`);
+        }
         if (
           style.mixBlendMode !== "normal" ||
           style.backgroundBlendMode !== "normal"
@@ -766,55 +783,57 @@ for (const width of [390, 320]) {
     const metrics = await page.getByTestId("spine").evaluateAll((elements) =>
       elements.map((element) => {
         const spine = element as HTMLElement;
-        const frame = spine.getBoundingClientRect();
-        const box = (node: HTMLElement | null) => {
-          if (!node) return null;
-          const rect = node.getBoundingClientRect();
-          return {
-            top: rect.top - frame.top,
-            bottom: rect.bottom - frame.top,
+        // Layout box, not a leaned spine's rotated rect.
+        return window.__pocketLibraryLayout!.untransformed(spine, (frame) => {
+          const box = (node: HTMLElement | null) => {
+            if (!node) return null;
+            const rect = node.getBoundingClientRect();
+            return {
+              top: rect.top - frame.top,
+              bottom: rect.bottom - frame.top,
+            };
           };
-        };
-        const glyphs = (node: HTMLElement | null) => {
-          if (!node) return null;
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          const rect = range.getBoundingClientRect();
-          return {
-            top: rect.top - frame.top,
-            bottom: rect.bottom - frame.top,
+          const glyphs = (node: HTMLElement | null) => {
+            if (!node) return null;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rect = range.getBoundingClientRect();
+            return {
+              top: rect.top - frame.top,
+              bottom: rect.bottom - frame.top,
+            };
           };
-        };
-        const pick = (selector: string) =>
-          spine.querySelector<HTMLElement>(selector);
-        const text = pick(".spine-text");
-        const title = pick(".st");
-        const author = pick(".sa");
-        const labels = [...spine.querySelectorAll<HTMLElement>(".lb")];
-        const ribbon = pick(".gold-ribbon");
-        const titleGlyph = glyphs(title);
-        const authorGlyph = glyphs(author);
-        return {
-          style: spine.dataset.style,
-          status: spine.dataset.status,
-          height: spine.offsetHeight,
-          text: box(text),
-          title: box(title),
-          author: box(author),
-          labelTop:
-            labels.length > 0
-              ? Math.min(...labels.map((label) => box(label)!.top))
+          const pick = (selector: string) =>
+            spine.querySelector<HTMLElement>(selector);
+          const text = pick(".spine-text");
+          const title = pick(".st");
+          const author = pick(".sa");
+          const labels = [...spine.querySelectorAll<HTMLElement>(".lb")];
+          const ribbon = pick(".gold-ribbon");
+          const titleGlyph = glyphs(title);
+          const authorGlyph = glyphs(author);
+          return {
+            style: spine.dataset.style,
+            status: spine.dataset.status,
+            height: spine.offsetHeight,
+            text: box(text),
+            title: box(title),
+            author: box(author),
+            labelTop:
+              labels.length > 0
+                ? Math.min(...labels.map((label) => box(label)!.top))
+                : null,
+            ribbonTop: ribbon ? ribbon.offsetTop : null,
+            titleGlyph,
+            authorGlyph,
+            titleScroll: title
+              ? { scroll: title.scrollHeight, client: title.clientHeight }
               : null,
-          ribbonTop: ribbon ? ribbon.offsetTop : null,
-          titleGlyph,
-          authorGlyph,
-          titleScroll: title
-            ? { scroll: title.scrollHeight, client: title.clientHeight }
-            : null,
-          authorScroll: author
-            ? { scroll: author.scrollHeight, client: author.clientHeight }
-            : null,
-        };
+            authorScroll: author
+              ? { scroll: author.scrollHeight, client: author.clientHeight }
+              : null,
+          };
+        });
       }),
     );
 
@@ -1235,32 +1254,36 @@ for (const width of [430, 390, 360, 320]) {
 
     const fits = await page.getByTestId("spine").evaluateAll((spines) =>
       spines.map((spine) => {
-        const frame = (spine as HTMLElement).getBoundingClientRect();
-        const title = spine.querySelector<HTMLElement>(".st")!;
-        const text = spine.querySelector<HTMLElement>(".spine-text")!;
-        const titleBox = title.getBoundingClientRect();
-        const textBox = text.getBoundingClientRect();
-        const groups = [
-          ...title.querySelectorAll<HTMLElement>(".st-col"),
-        ];
-        const ranges = (groups.length > 0 ? groups : [title]).map((group) => {
-          const range = document.createRange();
-          range.selectNodeContents(group);
-          return range.getBoundingClientRect();
+        const element = spine as HTMLElement;
+        // Compare layout boxes: a leaning spine's rotated rect would widen
+        // every axis-aligned measurement inside it.
+        return window.__pocketLibraryLayout!.untransformed(element, (frame) => {
+          const title = element.querySelector<HTMLElement>(".st")!;
+          const text = element.querySelector<HTMLElement>(".spine-text")!;
+          const titleBox = title.getBoundingClientRect();
+          const textBox = text.getBoundingClientRect();
+          const groups = [
+            ...title.querySelectorAll<HTMLElement>(".st-col"),
+          ];
+          const ranges = (groups.length > 0 ? groups : [title]).map((group) => {
+            const range = document.createRange();
+            range.selectNodeContents(group);
+            return range.getBoundingClientRect();
+          });
+          return {
+            title: title.textContent,
+            insideSpine:
+              titleBox.top >= frame.top - 1 &&
+              titleBox.bottom <= frame.bottom + 1 &&
+              titleBox.left >= frame.left - 1 &&
+              titleBox.right <= frame.right + 1,
+            insideBox: ranges.every(
+              (box) =>
+                box.top >= textBox.top - 1 && box.bottom <= textBox.bottom + 1,
+            ),
+            clipped: title.scrollHeight > title.clientHeight + 1,
+          };
         });
-        return {
-          title: title.textContent,
-          insideSpine:
-            titleBox.top >= frame.top - 1 &&
-            titleBox.bottom <= frame.bottom + 1 &&
-            titleBox.left >= frame.left - 1 &&
-            titleBox.right <= frame.right + 1,
-          insideBox: ranges.every(
-            (box) =>
-              box.top >= textBox.top - 1 && box.bottom <= textBox.bottom + 1,
-          ),
-          clipped: title.scrollHeight > title.clientHeight + 1,
-        };
       }),
     );
     for (const fit of fits) {
@@ -1344,43 +1367,45 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
   const marks = await page.getByTestId("spine").evaluateAll((spines) =>
     spines.map((spine) => {
       const element = spine as HTMLElement;
-      const gold = element.querySelector<HTMLElement>(".gold-ribbon");
-      const reading = element.querySelector<HTMLElement>(".reading-ribbon");
-      const text = element.querySelector<HTMLElement>(".spine-text")!;
-      const title = element.querySelector<HTMLElement>(".st")!;
-      const author = element.querySelector<HTMLElement>(".sa");
-      const frame = element.getBoundingClientRect();
-      const mark = gold ?? reading;
-      return {
-        id: element.dataset.bookId,
-        status: element.dataset.status,
-        gold: Boolean(gold),
-        reading: Boolean(reading),
-        // Offsets, not rects: a leaning book rotates its rect.
-        mark: mark
-          ? {
-              top: mark.offsetTop,
-              right:
-                element.clientWidth - mark.offsetLeft - mark.offsetWidth,
-              bottom: mark.offsetTop + mark.offsetHeight,
-              width: mark.offsetWidth,
-              height: mark.offsetHeight,
-              inside:
-                mark.offsetTop >= 0 &&
-                mark.offsetLeft >= 0 &&
-                mark.offsetLeft + mark.offsetWidth <=
-                  element.clientWidth + 1 &&
-                mark.offsetTop + mark.offsetHeight <=
-                  element.clientHeight + 1,
-            }
-          : null,
-        titleTop: text.offsetTop,
-        titleBoxTop: title.getBoundingClientRect().top - frame.top,
-        authorTop: author
-          ? author.getBoundingClientRect().top - frame.top
-          : null,
-        aria: element.getAttribute("aria-label"),
-      };
+      // Offsets already ignore the lean; the few rects below are taken from
+      // the untransformed layout box for the same reason.
+      return window.__pocketLibraryLayout!.untransformed(element, (frame) => {
+        const gold = element.querySelector<HTMLElement>(".gold-ribbon");
+        const reading = element.querySelector<HTMLElement>(".reading-ribbon");
+        const text = element.querySelector<HTMLElement>(".spine-text")!;
+        const title = element.querySelector<HTMLElement>(".st")!;
+        const author = element.querySelector<HTMLElement>(".sa");
+        const mark = gold ?? reading;
+        return {
+          id: element.dataset.bookId,
+          status: element.dataset.status,
+          gold: Boolean(gold),
+          reading: Boolean(reading),
+          mark: mark
+            ? {
+                top: mark.offsetTop,
+                right:
+                  element.clientWidth - mark.offsetLeft - mark.offsetWidth,
+                bottom: mark.offsetTop + mark.offsetHeight,
+                width: mark.offsetWidth,
+                height: mark.offsetHeight,
+                inside:
+                  mark.offsetTop >= 0 &&
+                  mark.offsetLeft >= 0 &&
+                  mark.offsetLeft + mark.offsetWidth <=
+                    element.clientWidth + 1 &&
+                  mark.offsetTop + mark.offsetHeight <=
+                    element.clientHeight + 1,
+              }
+            : null,
+          titleTop: text.offsetTop,
+          titleBoxTop: title.getBoundingClientRect().top - frame.top,
+          authorTop: author
+            ? author.getBoundingClientRect().top - frame.top
+            : null,
+          aria: element.getAttribute("aria-label"),
+        };
+      });
     }),
   );
 
@@ -1441,19 +1466,39 @@ test("reading is an oxblood head ribbon in the finished ribbon's slot", async ({
   expect(spineBox).not.toBeNull();
   expect(ribbonBox).not.toBeNull();
   if (ribbonBox && spineBox) {
-    expect(ribbonBox.x).toBeGreaterThanOrEqual(spineBox.x - 1);
-    expect(ribbonBox.x + ribbonBox.width).toBeLessThanOrEqual(
-      spineBox.x + spineBox.width + 1,
-    );
-    expect(ribbonBox.y).toBeGreaterThanOrEqual(spineBox.y - 1);
-    expect(ribbonBox.y + ribbonBox.height).toBeLessThanOrEqual(
-      spineBox.y + spineBox.height + 1,
-    );
+    // Geometry is read from the untransformed layout box; the two boxes below
+    // are the rotated render, used only as the pixel clip.
+    const truth = await page.evaluate((bookId) => {
+      const spine = document.querySelector<HTMLElement>(
+        `[data-testid="spine"][data-book-id="${bookId}"]`,
+      );
+      const ribbon = spine?.querySelector<HTMLElement>(".reading-ribbon");
+      if (!spine || !ribbon) throw new Error("ribbon is missing");
+      return window.__pocketLibraryLayout!.untransformed(spine, (frame) => {
+        const mark = ribbon.getBoundingClientRect();
+        return {
+          frame: {
+            left: frame.left,
+            top: frame.top,
+            right: frame.right,
+            bottom: frame.bottom,
+          },
+          mark: {
+            left: mark.left,
+            top: mark.top,
+            right: mark.right,
+            bottom: mark.bottom,
+          },
+        };
+      });
+    }, firstReading.id);
+    expect(truth.mark.left).toBeGreaterThanOrEqual(truth.frame.left - 1);
+    expect(truth.mark.right).toBeLessThanOrEqual(truth.frame.right + 1);
+    expect(truth.mark.top).toBeGreaterThanOrEqual(truth.frame.top - 1);
+    expect(truth.mark.bottom).toBeLessThanOrEqual(truth.frame.bottom + 1);
     // It is in the head, not the foot: the whole box is in the top 28px.
-    expect(ribbonBox.y).toBeLessThanOrEqual(spineBox.y + 1);
-    expect(ribbonBox.y + ribbonBox.height).toBeLessThanOrEqual(
-      spineBox.y + 28,
-    );
+    expect(truth.mark.top).toBeLessThanOrEqual(truth.frame.top + 1);
+    expect(truth.mark.bottom).toBeLessThanOrEqual(truth.frame.top + 28);
 
     const shot = decodePng(await page.screenshot({ clip: ribbonBox }));
     let red = 0;

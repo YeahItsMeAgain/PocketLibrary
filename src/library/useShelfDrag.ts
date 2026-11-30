@@ -12,8 +12,17 @@ import {
 } from "react";
 
 import { isApiError, platform, type Book, type Shelf } from "../platform";
+import { measureWithoutTransform } from "./domLayout";
+import {
+  captureSpineState,
+  playFlip,
+  type SpineSnapshot,
+} from "./dragFlip";
 import { moveBookInList } from "./placement";
-import { SHELF_UNIT_PX } from "./window";
+import {
+  measureShelfGeometry,
+  type ShelfGeometry,
+} from "./shelfGeometry";
 
 const LONG_PRESS_MS = 380;
 const DRAG_THRESHOLD = 8;
@@ -24,14 +33,6 @@ const EDGE_MAX_SPEED = 14;
 // whole library.
 export { SHELF_UNIT_PX } from "./window";
 export const HINT_KEY = "pocketlibrary.dragHintSeen";
-
-interface ShelfGeometry {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  slots: Array<{ bookId: number; center: number }>;
-}
 
 interface DragPreview {
   bookId: number;
@@ -87,6 +88,15 @@ interface UseShelfDragOptions {
   dismissHint: () => void;
 }
 
+/**
+ * A spine's own box, without its lean. The drag ghost is placed from a
+ * rectangle measured before it is lifted, and a leaning spine's transformed
+ * bounding box is wider and offset from the spine the ghost must match.
+ */
+function ownRect(element: HTMLElement): DOMRect {
+  return measureWithoutTransform(element, (rect) => rect);
+}
+
 export function useShelfDrag({
   shelves,
   books,
@@ -101,108 +111,28 @@ export function useShelfDrag({
   const ghostRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<DragGesture | null>(null);
   const geometryRef = useRef<Map<number, ShelfGeometry>>(new Map());
-  const flipRef = useRef<Map<number, { left: number; top: number }> | null>(
-    null,
-  );
+  const flipRef = useRef<Map<number, SpineSnapshot> | null>(null);
+  const flipAnimationsRef = useRef(new WeakMap<HTMLElement, Animation>());
   const suppressClickRef = useRef(0);
   const shelvesRef = useRef<Shelf[]>(shelves ?? []);
   shelvesRef.current = shelves ?? [];
 
   const measureWall = useCallback(() => {
-    const wall = wallRef.current;
-    if (!wall) return;
-    const startedAt = performance.now();
-    const next = new Map<number, ShelfGeometry>();
-    const shelfList = shelvesRef.current;
-    const firstSection = wall.querySelector<HTMLElement>(
-      "section[data-shelf-id]",
+    geometryRef.current = measureShelfGeometry(
+      wallRef.current,
+      shelvesRef.current,
     );
-    if (!firstSection || shelfList.length === 0) {
-      geometryRef.current = next;
-      return;
-    }
-    const firstId = Number(firstSection.dataset.shelfId);
-    const firstIndex = Math.max(
-      0,
-      shelfList.findIndex((shelf) => shelf.id === firstId),
-    );
-    const scrollY = window.scrollY;
-    const viewport = window.innerHeight || 844;
-    const firstTop = firstSection.getBoundingClientRect().top + scrollY;
-    // Shelf heights are fixed for a non-empty case, so the visible window can
-    // be selected arithmetically. Only those few sections are measured; the
-    // former whole-library sweep forced layout for every skipped shelf.
-    const startIndex = Math.max(
-      0,
-      firstIndex + Math.floor((scrollY - firstTop) / SHELF_UNIT_PX) - 1,
-    );
-    const endIndex = Math.min(
-      shelfList.length,
-      firstIndex +
-        Math.ceil((scrollY + viewport - firstTop) / SHELF_UNIT_PX) +
-        2,
-    );
-    for (let index = startIndex; index < endIndex; index += 1) {
-      const shelf = shelfList[index];
-      if (!shelf) continue;
-      const section = wall.querySelector<HTMLElement>(
-        `section[data-shelf-id="${shelf.id}"]`,
-      );
-      if (!section) continue;
-      const rect = section.getBoundingClientRect();
-      if (rect.bottom < -240 || rect.top > viewport + 240) continue;
-      // Derive slot centres from the laid-out spines themselves instead of
-      // re-deriving the flex distribution. That keeps drag geometry in step
-      // with the packed-left shelf, with flex shrink, and with the preview
-      // reorder that replaces the DOM order mid-gesture. offsetLeft and
-      // offsetWidth are layout values, so the lean rotation and the FLIP
-      // transforms never skew the measurement.
-      const strip = section.querySelector<HTMLElement>(".spines");
-      const stripRect = strip ? strip.getBoundingClientRect() : rect;
-      const elements = strip
-        ? Array.from(strip.querySelectorAll<HTMLElement>(":scope > .spine"))
-        : [];
-      const slots: ShelfGeometry["slots"] = elements.map((element) => ({
-        bookId: Number(element.dataset.bookId),
-        center: stripRect.left + element.offsetLeft + element.offsetWidth / 2,
-      }));
-      next.set(shelf.id, {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        slots,
-      });
-    }
-    geometryRef.current = next;
-    try {
-      performance.measure("pocketlibrary:measure-wall", {
-        start: startedAt,
-        end: performance.now(),
-      });
-    } catch {
-      // Performance measurement is diagnostic only.
-    }
   }, []);
 
-  const captureSpineRects = useCallback((shelfIds: Set<number>) => {
-    const positions = new Map<number, { left: number; top: number }>();
-    wallRef.current
-      ?.querySelectorAll<HTMLElement>("section[data-shelf-id]")
-      .forEach((section) => {
-        if (!shelfIds.has(Number(section.dataset.shelfId))) return;
-        section
-          .querySelectorAll<HTMLElement>(".spines > .spine")
-          .forEach((element) => {
-            const rect = element.getBoundingClientRect();
-            positions.set(Number(element.dataset.bookId), {
-              left: rect.left,
-              top: rect.top,
-            });
-          });
-      });
-    return positions;
-  }, []);
+  const captureSpines = useCallback(
+    (shelfIds: Set<number>) =>
+      captureSpineState(
+        wallRef.current,
+        shelfIds,
+        flipAnimationsRef.current,
+      ),
+    [],
+  );
 
   useLayoutEffect(() => {
     // A preview reorders the spines that are already mounted, so the slot
@@ -215,24 +145,12 @@ export function useShelfDrag({
   useLayoutEffect(() => {
     const before = flipRef.current;
     flipRef.current = null;
-    if (!before) return;
-    before.forEach((start, bookId) => {
-      const element = wallRef.current?.querySelector<HTMLElement>(
-        `[data-book-id="${bookId}"]`,
-      );
-      if (!element) return;
-      const end = element.getBoundingClientRect();
-      const dx = start.left - end.left;
-      const dy = start.top - end.top;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-      element.style.transition = "none";
-      element.style.transform = `translate(${dx}px, ${dy}px)`;
-      void element.offsetWidth;
-      element.style.transition = "";
-      window.requestAnimationFrame(() => {
-        element.style.transform = "";
-      });
-    });
+    playFlip(
+      before,
+      wallRef.current,
+      flipAnimationsRef.current,
+      prefersReducedMotion(),
+    );
   }, [preview]);
 
   useEffect(() => {
@@ -322,7 +240,7 @@ export function useShelfDrag({
         const affected = new Set<number>();
         if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
         if (moving.shelfId !== null) affected.add(moving.shelfId);
-        flipRef.current = captureSpineRects(affected);
+        flipRef.current = captureSpines(affected);
         gesture.previewShelfId = null;
         gesture.previewIndex = gesture.sourceIndex;
         setPreview(null);
@@ -341,7 +259,7 @@ export function useShelfDrag({
     if (moving.shelfId !== null) affected.add(moving.shelfId);
     if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
     affected.add(shelfId);
-    flipRef.current = captureSpineRects(affected);
+    flipRef.current = captureSpines(affected);
     gesture.previewShelfId = shelfId;
     gesture.previewIndex = index;
     setPreview({ bookId: moving.id, shelfId, index });
@@ -350,7 +268,7 @@ export function useShelfDrag({
   function beginLift(gesture: DragGesture) {
     if (gesture.lifted) return;
     measureWall();
-    const rect = gesture.element.getBoundingClientRect();
+    const rect = ownRect(gesture.element);
     const shelfBooks = booksRef.current
       .filter((book) => book.shelfId === gesture.book.shelfId)
       .sort((left, right) => (left.slotIndex ?? 0) - (right.slotIndex ?? 0));
@@ -366,13 +284,12 @@ export function useShelfDrag({
     gesture.liftScrollY = window.scrollY;
     setLift({
       book: gesture.book,
+      // The source may be leaning; `rect` is its own box, without the lean,
+      // so the ghost matches the spine it lifts.
       left: rect.left,
       top: rect.top,
-      // The source may be leaning; its transformed bounding box is wider than
-      // the spine. The ghost must keep the spine's own box so its fitted title
-      // and panels match the shelf exactly.
-      width: gesture.element.offsetWidth,
-      height: gesture.element.offsetHeight,
+      width: rect.width,
+      height: rect.height,
       returning: false,
       dx: 0,
       dy: 0,
@@ -422,6 +339,14 @@ export function useShelfDrag({
 
   function returnBook(gesture: DragGesture) {
     const reduced = prefersReducedMotion();
+    // Capture what the reader is looking at before the preview disappears, so
+    // the row slides home instead of snapping to its old leans.
+    if (gesture.previewShelfId !== null) {
+      const affected = new Set<number>();
+      if (gesture.book.shelfId !== null) affected.add(gesture.book.shelfId);
+      affected.add(gesture.previewShelfId);
+      flipRef.current = captureSpines(affected);
+    }
     const scrollDelta = window.scrollY - gesture.liftScrollY;
     setPreview(null);
     setLift((current) =>
@@ -450,6 +375,13 @@ export function useShelfDrag({
       shelfId,
       index,
     );
+    // The drop must not snap: capture the row the reader is looking at, so the
+    // committed order settles from the preview position rather than jumping.
+    const affected = new Set<number>();
+    if (gesture.book.shelfId !== null) affected.add(gesture.book.shelfId);
+    if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
+    affected.add(shelfId);
+    flipRef.current = captureSpines(affected);
     // Paint the result immediately. Waiting for the command used to leave the
     // old ghost and preview on screen, so a second quick drag could start
     // against stale geometry and its result could overwrite the first move.
