@@ -189,6 +189,89 @@ async function measureRow(page: Page): Promise<RowMeasurement> {
   });
 }
 
+/** A spine's own layout box, measured without its lean. */
+async function layoutBox(page: Page, bookId: number) {
+  return page.evaluate((id) => {
+    const spine = document.querySelector<HTMLElement>(
+      `[data-testid="spine"][data-book-id="${id}"]`,
+    );
+    if (!spine) throw new Error(`book ${id} is missing`);
+    const savedTransform = spine.style.transform;
+    const savedTransition = spine.style.transition;
+    spine.style.transition = "none";
+    spine.style.transform = "none";
+    const box = spine.getBoundingClientRect();
+    spine.style.transform = savedTransform;
+    void spine.offsetWidth;
+    spine.style.transition = savedTransition;
+    return {
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+    };
+  }, bookId);
+}
+
+/** The animations the shelf's spines are currently running. */
+async function spineAnimations(page: Page) {
+  return page.evaluate(() => {
+    return document
+      .getAnimations()
+      .map((animation) => {
+        const effect = animation.effect as KeyframeEffect | null;
+        const target = effect?.target;
+        if (!(target instanceof HTMLElement)) return null;
+        if (!target.classList.contains("spine")) return null;
+        if (target.classList.contains("drag-ghost")) return null;
+        if (!target.closest("section[data-shelf-id]")) return null;
+        return {
+          kind: animation.constructor.name,
+          transitionProperty:
+            (animation as Animation & { transitionProperty?: string })
+              .transitionProperty ?? null,
+          bookId: Number(target.dataset.bookId),
+          keyframes:
+            effect?.getKeyframes().map((frame) => frame.transform ?? "") ?? [],
+        };
+      })
+      .filter((entry) => entry !== null);
+  });
+}
+
+/** Sample every spine's painted transform over consecutive frames. */
+async function sampleFrames(page: Page, count = 6) {
+  return page.evaluate(async (frames) => {
+    const read = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'section[data-shelf-id="1"] .spines > .spine',
+        ),
+      ].map((element) => ({
+        id: Number(element.dataset.bookId),
+        transform: getComputedStyle(element).transform,
+      }));
+    const samples: Array<ReturnType<typeof read>> = [];
+    for (let index = 0; index < frames; index += 1) {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+      samples.push(read());
+    }
+    return samples;
+  }, count);
+}
+
+/** Press a spine's layout centre until the lift fires. */
+async function longPressAt(page: Page, point: { x: number; y: number }) {
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+}
+
 /** Every rule the reader can observe about the posed row. */
 function expectPosedRow(row: RowMeasurement) {
   expect(row.spines.length).toBeGreaterThan(0);
@@ -343,4 +426,198 @@ test("the row still holds its rules after a real move", async ({ page }) => {
 
   const moved = await measureRow(page);
   expectPosedRow(moved);
+});
+
+test("a lifted leaning book keeps an upright ghost from its own box", async ({
+  page,
+}) => {
+  await seedRow(page);
+  const row = await measureRow(page);
+  const leaning = row.spines.find((spine) => Math.abs(spine.lean) > 0.01);
+  expect(leaning, "a leaning source to lift").toBeTruthy();
+  if (!leaning) return;
+
+  const box = await layoutBox(page, leaning.id);
+  await longPressAt(page, { x: box.x, y: box.y });
+
+  const ghost = await page.getByTestId("spine-drag-ghost").evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const raw = getComputedStyle(element).transform;
+    const matrix = new DOMMatrixReadOnly(raw === "none" ? undefined : raw);
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      rotation: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
+      lean: getComputedStyle(element).getPropertyValue("--lean").trim(),
+    };
+  });
+
+  // The ghost is the source's own unrotated box, not its rotated bounding box.
+  expect(ghost.rotation).toBeCloseTo(0, 1);
+  expect(ghost.lean).toBe("0deg");
+  expect(ghost.width).toBeCloseTo(box.width, 0);
+  expect(ghost.height).toBeCloseTo(box.height, 0);
+  expect(ghost.left).toBeCloseTo(box.left, 0);
+  expect(ghost.top).toBeCloseTo(box.top, 0);
+});
+
+test("a preview slides and re-leans in one motion, and holds still", async ({
+  page,
+}) => {
+  await seedRow(page);
+
+  const source = await layoutBox(page, 1);
+  await longPressAt(page, { x: source.x, y: source.y });
+  // One slot right: the row around the source re-plans, so several visible
+  // neighbours change lean while they slide.
+  const second = await layoutBox(page, 2);
+  await page.mouse.move(second.x + 10, second.y);
+  // Let React commit the preview before inspecting the animations.
+  await page.waitForTimeout(30);
+
+  const during = await spineAnimations(page);
+  const flips = during.filter((entry) => entry.kind === "Animation");
+  expect(flips.length, "the preview uses Web Animations").toBeGreaterThan(0);
+  expect(
+    during.filter(
+      (entry) =>
+        entry.kind === "CSSTransition" && entry.transitionProperty === "transform",
+    ),
+    "the stylesheet transition never animates the preview",
+  ).toHaveLength(0);
+
+  // The slide starts from the old lean, not from an upright or already-turned
+  // spine: at least one keyframe pair turns a leaning book toward a new angle.
+  const reLeaning = flips.some((entry) => {
+    const [first, last] = entry.keyframes;
+    if (!first || !last) return false;
+    const from = /rotate\((-?[\d.]+)deg\)/.exec(first);
+    const to = /rotate\((-?[\d.]+)deg\)/.exec(last);
+    return Boolean(from && to && from[1] !== to[1]);
+  });
+  expect(reLeaning, "a leaning book keeps its old lean at the start").toBe(true);
+
+  // Holding the pointer still at one preview position settles, and no frame
+  // moves again.
+  await page.waitForTimeout(260);
+  const frames = await sampleFrames(page, 6);
+  for (const frame of frames) expect(frame).toEqual(frames[0]);
+
+  const held = await measureRow(page);
+  const heldOrder = held.spines.map((spine) => spine.id);
+  const heldLeans = new Map(held.spines.map((spine) => [spine.id, spine.lean]));
+  expect(heldOrder).toEqual([2, 1, 3, 4, 5, 6, 7]);
+
+  await page.mouse.up();
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("spine").nth(1)).toHaveText("The Collector");
+  await page.waitForTimeout(260);
+
+  const after = await measureRow(page);
+  expectPosedRow(after);
+  expect(after.spines.map((spine) => spine.id)).toEqual(heldOrder);
+  // The row settles into the leans the reader saw, with no second plan.
+  expect(
+    after.spines
+      .filter((spine) => spine.id !== 1)
+      .map((spine) => [spine.id, spine.lean]),
+  ).toEqual(
+    [...heldLeans.entries()].filter(([id]) => id !== 1),
+  );
+});
+
+test("a cancelled drag slides the row home instead of snapping", async ({
+  page,
+}) => {
+  await seedRow(page);
+  const before = await measureRow(page);
+
+  const source = await layoutBox(page, 1);
+  await longPressAt(page, { x: source.x, y: source.y });
+  const second = await layoutBox(page, 2);
+  await page.mouse.move(second.x + 10, second.y);
+  await page.waitForTimeout(260);
+
+  // Leave every shelf horizontally, without tripping the edge auto-scroll.
+  const escape = await page.evaluate(() => {
+    const section = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"]',
+    );
+    if (!section) throw new Error("shelf is missing");
+    const box = section.getBoundingClientRect();
+    return {
+      x: Math.min(window.innerWidth - 2, box.right + 12),
+      y: box.top + box.height / 2,
+    };
+  });
+  await page.mouse.move(escape.x, escape.y);
+  await page.waitForTimeout(30);
+
+  const during = await spineAnimations(page);
+  expect(
+    during.filter((entry) => entry.kind === "Animation").length,
+    "the return home slides with Web Animations",
+  ).toBeGreaterThan(0);
+
+  await page.mouse.up();
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  // The returning ghost and the source's own settle take up to ~510ms after
+  // the release; wait past both before reading the settled row.
+  await page.waitForTimeout(620);
+
+  // The row has settled: no frame moves any spine again.
+  const frames = await sampleFrames(page, 4);
+  for (const frame of frames) expect(frame).toEqual(frames[0]);
+
+  const after = await measureRow(page);
+  expect(after.spines.map((spine) => spine.id)).toEqual(
+    before.spines.map((spine) => spine.id),
+  );
+  after.spines.forEach((spine, index) => {
+    expect(spine.lean, `book ${spine.id} returns to its old lean`).toBeCloseTo(
+      before.spines[index].lean,
+      1,
+    );
+  });
+  expectPosedRow(after);
+});
+
+test("reduced motion applies the new leans without sliding", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seedRow(page);
+
+  const source = await layoutBox(page, 1);
+  await longPressAt(page, { x: source.x, y: source.y });
+  const second = await layoutBox(page, 2);
+  await page.mouse.move(second.x + 10, second.y);
+  await page.waitForTimeout(30);
+
+  const during = await spineAnimations(page);
+  expect(
+    during.filter(
+      (entry) =>
+        entry.kind === "Animation" ||
+        (entry.kind === "CSSTransition" && entry.transitionProperty === "transform"),
+    ),
+    "reduced motion runs no slide",
+  ).toHaveLength(0);
+
+  // The preview still planned: book 3 is upright between its neighbours and
+  // book 4 has turned onto the taller book 5.
+  const held = await measureRow(page);
+  const heldById = new Map(held.spines.map((spine) => [spine.id, spine]));
+  expect(Math.abs(heldById.get(3)!.lean)).toBeLessThan(0.5);
+  expect(heldById.get(4)!.lean).toBeLessThan(-4);
+
+  await page.mouse.up();
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await page.waitForTimeout(60);
+
+  const after = await measureRow(page);
+  expect(after.spines.map((spine) => spine.id)).toEqual([2, 1, 3, 4, 5, 6, 7]);
+  expectPosedRow(after);
 });
