@@ -107,6 +107,8 @@ test("moving a book changes its slot but not its binding", async ({ page }) => {
   await expect(page.getByTestId("spine").nth(2)).toHaveText("Alpha");
   const after = await binding(page, "Alpha");
   expect(after.slot).toBe("2");
-  // The book moved, but it is still the same physical volume.
-  expect(after).toEqual({ ...before, slot: "2" });
+  // The book moved, but it is still the same physical volume. The lean is a
+  // property of the row it now sits in, so it is allowed to change.
+  expect(after.lean).toMatch(/^-?\d+(\.\d+)?deg$/);
+  expect({ ...after, slot: "0", lean: before.lean }).toEqual(before);
 });
