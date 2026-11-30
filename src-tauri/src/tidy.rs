@@ -7,6 +7,7 @@
 
 use tauri::{AppHandle, Emitter as _, Manager as _};
 
+use pocketlibrary_core::diagnostics::Level;
 use pocketlibrary_core::{ApiError, TidyProgress, TidyReport};
 
 use crate::{Api, AppDownloadSink};
@@ -21,7 +22,7 @@ pub async fn tidy_library(app: AppHandle) -> Result<TidyReport, ApiError> {
         })?;
         crate::log_diag(
             &app,
-            pocketlibrary_core::Level::Info,
+            Level::Info,
             "library.tidy",
             &format!(
                 "total {} moved {} already {} failed {} pending {}",
