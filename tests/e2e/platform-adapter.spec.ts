@@ -28,6 +28,7 @@ test("the real Tauri adapter renders values from a mocked invoke", async ({
                 removed: 0,
                 duplicates: 0,
                 skipped: [],
+                narrationIssues: [],
                 placements: [],
               };
             case "get_shelf_capacity":

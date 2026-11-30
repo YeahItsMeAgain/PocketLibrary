@@ -61,8 +61,9 @@ pub use models::{
     EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
     MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationFile,
-    NarrationShape, PairNarrationOutcome, Placement, ReadingState, ReadingStatus, ScanIssue,
-    ScanIssueReason, ScanReport, Shelf, SpineStyle,
+    NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome, Placement,
+    ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf, SpineStyle,
+    TextCandidate,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};

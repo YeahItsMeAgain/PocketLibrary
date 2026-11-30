@@ -250,6 +250,7 @@ impl Service {
         let mut relinked = 0usize;
         let mut duplicates = 0usize;
         let mut placements = Vec::new();
+        let mut narration_issues = Vec::new();
         let mut touched: HashSet<String> = HashSet::new();
         let mut touched_narrations: HashSet<i64> = HashSet::new();
         let mut present_text: HashSet<String> = HashSet::new();
@@ -394,6 +395,19 @@ impl Service {
         // Every reading file present now, with whether it already carries a
         // narration. Only an EPUB can take one; a PDF has fixed pages.
         let mut candidates = load_candidates(&tx, &present_text)?;
+
+        // A paired Book whose recording was moved or renamed would otherwise
+        // be declared missing before the audio loop ever sees it. Repair the
+        // safe matches first, in the same transaction.
+        let relink = super::relink::relink_missing(
+            &tx,
+            source,
+            &groups,
+            &mut narrations,
+            &mut touched_narrations,
+        )?;
+        relinked += relink.relinked;
+        narration_issues.extend(relink.issues);
 
         for hash in &order {
             let group = &groups[hash];
@@ -797,6 +811,7 @@ impl Service {
             removed,
             duplicates,
             skipped,
+            narration_issues,
             placements,
         })
     }
@@ -898,7 +913,7 @@ struct ExistingBook {
 }
 
 #[derive(Clone)]
-struct ExistingNarration {
-    book_id: i64,
-    auto_pair: bool,
+pub(super) struct ExistingNarration {
+    pub(super) book_id: i64,
+    pub(super) auto_pair: bool,
 }

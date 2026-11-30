@@ -10,8 +10,8 @@ use super::placement::{ordered_book_ids, reassign_slots};
 use super::{LABEL_PALETTE, SHELF_CAPACITY, Service, shelf_capacity, unix_timestamp};
 use crate::error::{Error, Result};
 use crate::models::{
-    Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationShape,
-    ReadingStatus, Shelf, SpineStyle, StoredNarrationChapter, chapters_from_json,
+    Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationChapter,
+    NarrationShape, ReadingStatus, Shelf, SpineStyle, StoredNarrationChapter,
 };
 use crate::source::{FileSource, collect_books};
 use crate::{cover, metadata};
@@ -52,23 +52,38 @@ impl Service {
         let conn = self.connection()?;
         Ok(conn
             .query_row(
-                "SELECT book_id, shape, duration_ms, missing, chapters
+                "SELECT book_id, shape, duration_ms, missing, chapters, path
                  FROM narrations WHERE book_id = ?1",
                 [book_id],
                 |row| {
                     let shape: String = row.get(1)?;
+                    let shape = NarrationShape::from_code(&shape).ok_or_else(|| {
+                        rusqlite::Error::InvalidColumnType(
+                            1,
+                            "shape".to_owned(),
+                            rusqlite::types::Type::Text,
+                        )
+                    })?;
+                    let missing: bool = row.get::<_, i64>(3)? != 0;
+                    let chapters_json: String = row.get(4)?;
+                    let stored: Vec<StoredNarrationChapter> =
+                        serde_json::from_str(&chapters_json).unwrap_or_default();
+                    let missing_files = if missing {
+                        super::relink::expected_file_names(
+                            shape,
+                            &row.get::<_, String>(5)?,
+                            &stored,
+                        )
+                    } else {
+                        Vec::new()
+                    };
                     Ok(Narration {
                         book_id: row.get(0)?,
-                        shape: NarrationShape::from_code(&shape).ok_or_else(|| {
-                            rusqlite::Error::InvalidColumnType(
-                                1,
-                                "shape".to_owned(),
-                                rusqlite::types::Type::Text,
-                            )
-                        })?,
+                        shape,
                         duration_ms: row.get(2)?,
-                        missing: row.get::<_, i64>(3)? != 0,
-                        chapters: chapters_from_json(&row.get::<_, String>(4)?),
+                        missing,
+                        missing_files,
+                        chapters: stored.into_iter().map(NarrationChapter::from).collect(),
                     })
                 },
             )

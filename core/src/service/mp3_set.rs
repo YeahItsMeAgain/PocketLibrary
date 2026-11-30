@@ -35,8 +35,8 @@ pub(super) struct AudioSet {
 }
 
 pub(super) struct SetMember {
-    title: String,
-    path: String,
+    pub(super) title: String,
+    pub(super) path: String,
 }
 
 /// One audio file or one folder set, after identity has been decided.

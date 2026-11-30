@@ -48,6 +48,7 @@ import type {
   Narration,
   NarrationCandidate,
   PairNarrationOutcome,
+  TextCandidate,
   PlaybackState,
   Platform,
   SourceStatus,
@@ -105,6 +106,8 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<Narration | null>("narration", { bookId }),
     narrationCandidates: (bookId) =>
       call<NarrationCandidate[]>("narration_candidates", { bookId }),
+    textCandidates: (narrationBookId) =>
+      call<TextCandidate[]>("text_candidates", { narrationBookId }),
     pairNarration: (bookId, narrationBookId, confirm = false) =>
       call<PairNarrationOutcome>("pair_narration", {
         bookId,
@@ -113,6 +116,8 @@ export function createTauriPlatform(call: Invoke): Platform {
       }),
     unpairNarration: (bookId) =>
       call<number>("unpair_narration", { bookId }),
+    relinkNarration: (bookId) =>
+      call<ScanReport>("relink_narration", { bookId }),
     playbackPlay: (bookId, positionMs) =>
       call<PlaybackState>("playback_play", { bookId, positionMs }),
     playbackPause: () => call<PlaybackState>("playback_pause"),

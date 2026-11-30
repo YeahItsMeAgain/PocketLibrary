@@ -35,6 +35,7 @@ function narration(bookId: number): Narration {
     shape: "m4b",
     durationMs: 5_400_000,
     missing: false,
+    missingFiles: [],
     chapters: [
       { title: "Chapter One", startMs: 0, durationMs: 2_700_000 },
       { title: "Chapter Two", startMs: 2_700_000, durationMs: 2_700_000 },

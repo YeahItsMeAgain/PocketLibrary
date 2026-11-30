@@ -24,6 +24,7 @@ use pocketlibrary_core::{
     DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
+    TextCandidate,
 };
 
 mod align_assets;
@@ -1517,6 +1518,14 @@ fn narration_candidates(
 }
 
 #[tauri::command]
+fn text_candidates(
+    api: tauri::State<'_, Api>,
+    narration_book_id: i64,
+) -> Result<Vec<TextCandidate>, ApiError> {
+    api.text_candidates(narration_book_id)
+}
+
+#[tauri::command]
 async fn pair_narration(
     app: AppHandle,
     book_id: i64,
@@ -1564,6 +1573,12 @@ async fn choose_library_folder(app: AppHandle) -> Result<LibraryStatus, ApiError
 
 #[tauri::command]
 async fn rescan_library(app: AppHandle) -> Result<ScanReport, ApiError> {
+    blocking(move || rescan(&app)).await
+}
+
+/// Look again for one Book's narration: the ordinary rescan, named for the Flip.
+#[tauri::command]
+async fn relink_narration(app: AppHandle, _book_id: i64) -> Result<ScanReport, ApiError> {
     blocking(move || rescan(&app)).await
 }
 
@@ -1864,8 +1879,10 @@ pub fn run() {
             get_book_detail,
             narration,
             narration_candidates,
+            text_candidates,
             pair_narration,
             unpair_narration,
+            relink_narration,
             align_queue::align_status,
             align_queue::align_pause,
             align_queue::align_stop,

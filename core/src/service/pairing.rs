@@ -12,7 +12,7 @@ use super::{Service, shelf_capacity, unix_timestamp};
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::metadata;
-use crate::models::{BookFormat, NarrationCandidate, PairNarrationOutcome};
+use crate::models::{BookFormat, NarrationCandidate, PairNarrationOutcome, TextCandidate};
 
 impl Service {
     /// Audio-only Books this Book may take as its narration.
@@ -32,7 +32,7 @@ impl Service {
         }
 
         let mut statement = conn.prepare(
-            "SELECT b.id, b.title, b.authors, n.duration_ms,
+            "SELECT b.id, b.title, b.authors, n.duration_ms, n.missing,
                     (SELECT COUNT(*) FROM book_labels bl WHERE bl.book_id = b.id),
                     EXISTS(
                         SELECT 1 FROM reading_state r
@@ -48,14 +48,56 @@ impl Service {
             .query_map([book_id], |row| {
                 let authors_json: String = row.get(2)?;
                 let authors = serde_json::from_str(&authors_json).unwrap_or_default();
-                let labels: i64 = row.get(4)?;
-                let has_position: bool = row.get(5)?;
+                let labels: i64 = row.get(5)?;
+                let has_position: bool = row.get(6)?;
                 Ok(NarrationCandidate {
                     book_id: row.get(0)?,
                     title: row.get(1)?,
                     authors,
                     duration_ms: row.get(3)?,
+                    missing: row.get::<_, i64>(4)? != 0,
                     needs_confirmation: labels > 0 || has_position,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(candidates)
+    }
+
+    /// Text Books an audio-only Book may give its narration to.
+    ///
+    /// This is the missing direction: an audiobook can find the Book that
+    /// carries its text without the reader opening the text Book first.
+    pub fn text_candidates(&self, narration_book_id: i64) -> Result<Vec<TextCandidate>> {
+        let conn = self.connection()?;
+        let source_format: BookFormat = conn
+            .query_row(
+                "SELECT format FROM books WHERE id = ?1",
+                [narration_book_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(Error::BookNotFound {
+                id: narration_book_id,
+            })?;
+        if source_format != BookFormat::Audio || !book_has_narration(&conn, narration_book_id)? {
+            return Ok(Vec::new());
+        }
+
+        let mut statement = conn.prepare(
+            "SELECT b.id, b.title, b.authors
+             FROM books b
+             WHERE b.format = 'epub'
+               AND b.id <> ?1
+               AND NOT EXISTS (SELECT 1 FROM narrations n WHERE n.book_id = b.id)
+             ORDER BY b.title COLLATE NOCASE, b.id",
+        )?;
+        let candidates = statement
+            .query_map([narration_book_id], |row| {
+                let authors_json: String = row.get(2)?;
+                Ok(TextCandidate {
+                    book_id: row.get(0)?,
+                    title: row.get(1)?,
+                    authors: serde_json::from_str(&authors_json).unwrap_or_default(),
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -106,9 +148,6 @@ impl Service {
                 other_id: narration_book_id,
             });
         }
-        if book_has_narration(&tx, book_id)? {
-            return Err(Error::NarrationPresent { book_id });
-        }
         if !book_has_narration(&tx, narration_book_id)? {
             return Err(Error::NarrationMissing {
                 book_id: narration_book_id,
@@ -122,6 +161,13 @@ impl Service {
                 labels,
                 has_position,
             });
+        }
+
+        // An explicit replacement keeps the old recording too: it leaves the
+        // text Book as an audio-only Book, exactly as Unpair would, before the
+        // new narration moves in.
+        if book_has_narration(&tx, book_id)? {
+            detach_narration(&tx, &self.cover_dir, book_id)?;
         }
 
         let cover = merge_narration(&tx, book_id, narration_book_id)?;
@@ -140,118 +186,126 @@ impl Service {
     pub fn unpair_narration(&self, book_id: i64) -> Result<i64> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
-
-        let (format, title, authors_json): (BookFormat, String, String) = tx
-            .query_row(
-                "SELECT format, title, authors FROM books WHERE id = ?1",
-                [book_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?
-            .ok_or(Error::BookNotFound { id: book_id })?;
-        if format == BookFormat::Audio {
-            return Err(Error::InvalidPairing {
-                book_id,
-                other_id: book_id,
-            });
-        }
-
-        let (path, content_hash, quick_key, shape, duration_ms, source): (
-            String,
-            String,
-            Option<String>,
-            String,
-            Option<i64>,
-            String,
-        ) = tx
-            .query_row(
-                "SELECT path, content_hash, quick_key, shape, duration_ms, source
-                 FROM narrations WHERE book_id = ?1",
-                [book_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .optional()?
-            .ok_or(Error::NarrationMissing { book_id })?;
-
-        let already: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM books WHERE content_hash = ?1",
-                [&content_hash],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if already.is_some() {
-            return Err(Error::InvalidPairing {
-                book_id,
-                other_id: book_id,
-            });
-        }
-
-        let authors: Vec<String> = serde_json::from_str(&authors_json).unwrap_or_default();
-        let hints = metadata::filename_identity(&path);
-        let title = hints.title.unwrap_or(title);
-        let authors = hints
-            .author
-            .map(|author| vec![author])
-            .filter(|authors| !authors.is_empty())
-            .unwrap_or(authors);
-        let authors_json = serde_json::to_string(&authors).map_err(|error| {
-            Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
-        })?;
-
-        let mut shelves = load_shelf_slots(&tx)?;
-        let capacity = shelf_capacity(&tx)?;
-        let (shelf_id, slot_index, _, _) = allocate_slot(&tx, &mut shelves, capacity)?;
-        let cover = crate::cover::ensure(
-            &self.cover_dir,
-            &content_hash,
-            None,
-            crate::models::CoverSource::Generated,
-        );
-        let cover_path = cover
-            .as_ref()
-            .map(|(path, _)| path.to_string_lossy().into_owned());
-        let cover_source = cover.as_ref().map(|(_, source)| *source);
-        tx.execute(
-            "INSERT INTO books (
-                 content_hash, quick_key, path, format, title, authors, added_at,
-                 shelf_id, slot_index, spine_style,
-                 cover_path, cover_source, file_cover_path, file_cover_source
-             ) VALUES (?1, ?2, ?3, 'audio', ?4, ?5, ?6, ?7, ?8, 'art', ?9, ?10, ?9, ?10)",
-            params![
-                content_hash,
-                quick_key,
-                path,
-                title,
-                authors_json,
-                unix_timestamp(),
-                shelf_id,
-                slot_index,
-                cover_path,
-                cover_source
-            ],
-        )?;
-        let audio_book_id = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE narrations SET book_id = ?1, auto_pair = 0 WHERE book_id = ?2",
-            params![audio_book_id, book_id],
-        )?;
-        tx.execute(
-            "UPDATE narrations SET shape = ?1, duration_ms = ?2, source = ?3 WHERE book_id = ?4",
-            params![shape, duration_ms, source, audio_book_id],
-        )?;
+        let audio_book_id = detach_narration(&tx, &self.cover_dir, book_id)?;
         tx.commit()?;
         Ok(audio_book_id)
     }
+}
+
+/// Move a Book's narration back onto a fresh audio-only Book.
+///
+/// The caller owns the transaction. Both files stay where they are; the audio
+/// row is shelved like an import and remembers that the reader separated the
+/// two, so the next scan does not join them again.
+fn detach_narration(conn: &Connection, cover_dir: &std::path::Path, book_id: i64) -> Result<i64> {
+    let (format, title, authors_json): (BookFormat, String, String) = conn
+        .query_row(
+            "SELECT format, title, authors FROM books WHERE id = ?1",
+            [book_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or(Error::BookNotFound { id: book_id })?;
+    if format == BookFormat::Audio {
+        return Err(Error::InvalidPairing {
+            book_id,
+            other_id: book_id,
+        });
+    }
+
+    let (path, content_hash, quick_key, shape, duration_ms, source): (
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<i64>,
+        String,
+    ) = conn
+        .query_row(
+            "SELECT path, content_hash, quick_key, shape, duration_ms, source
+             FROM narrations WHERE book_id = ?1",
+            [book_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or(Error::NarrationMissing { book_id })?;
+
+    let already: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM books WHERE content_hash = ?1",
+            [&content_hash],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if already.is_some() {
+        return Err(Error::InvalidPairing {
+            book_id,
+            other_id: book_id,
+        });
+    }
+
+    let authors: Vec<String> = serde_json::from_str(&authors_json).unwrap_or_default();
+    let hints = metadata::filename_identity(&path);
+    let title = hints.title.unwrap_or(title);
+    let authors = hints
+        .author
+        .map(|author| vec![author])
+        .filter(|authors| !authors.is_empty())
+        .unwrap_or(authors);
+    let authors_json = serde_json::to_string(&authors)
+        .map_err(|error| Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error)))?;
+
+    let mut shelves = load_shelf_slots(conn)?;
+    let capacity = shelf_capacity(conn)?;
+    let (shelf_id, slot_index, _, _) = allocate_slot(conn, &mut shelves, capacity)?;
+    let cover = crate::cover::ensure(
+        cover_dir,
+        &content_hash,
+        None,
+        crate::models::CoverSource::Generated,
+    );
+    let cover_path = cover
+        .as_ref()
+        .map(|(path, _)| path.to_string_lossy().into_owned());
+    let cover_source = cover.as_ref().map(|(_, source)| *source);
+    conn.execute(
+        "INSERT INTO books (
+             content_hash, quick_key, path, format, title, authors, added_at,
+             shelf_id, slot_index, spine_style,
+             cover_path, cover_source, file_cover_path, file_cover_source
+         ) VALUES (?1, ?2, ?3, 'audio', ?4, ?5, ?6, ?7, ?8, 'art', ?9, ?10, ?9, ?10)",
+        params![
+            content_hash,
+            quick_key,
+            path,
+            title,
+            authors_json,
+            unix_timestamp(),
+            shelf_id,
+            slot_index,
+            cover_path,
+            cover_source
+        ],
+    )?;
+    let audio_book_id = conn.last_insert_rowid();
+    conn.execute(
+        "UPDATE narrations SET book_id = ?1, auto_pair = 0 WHERE book_id = ?2",
+        params![audio_book_id, book_id],
+    )?;
+    conn.execute(
+        "UPDATE narrations SET shape = ?1, duration_ms = ?2, source = ?3 WHERE book_id = ?4",
+        params![shape, duration_ms, source, audio_book_id],
+    )?;
+    Ok(audio_book_id)
 }
 
 /// Whether a Book already carries a narration.

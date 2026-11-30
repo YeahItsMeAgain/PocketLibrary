@@ -18,6 +18,14 @@ import type {
   ResultCover,
   SearchQuery,
 } from "./acquisition";
+import type {
+  Narration,
+  NarrationCandidate,
+  NarrationIssue,
+  PairNarrationOutcome,
+  TextCandidate,
+} from "./narration";
+export * from "./narration";
 
 export * from "./alignment";
 export * from "./acquisition";
@@ -133,47 +141,6 @@ export interface BookDetail extends Book {
   coverDataUrl: string | null;
   enrichment: BookEnrichmentState;
 }
-
-/** How a narration is stored: one MP4 container, or a folder of MP3s. */
-export type NarrationShape = "m4b" | "m4a" | "mp3-set";
-
-/** One chapter of a narration, in listening order. */
-export interface NarrationChapter {
-  title: string;
-  startMs: number;
-  durationMs: number;
-}
-
-/** Mirrors `pocketlibrary_core::Narration`. */
-export interface Narration {
-  bookId: number;
-  shape: NarrationShape;
-  /** Whole-file duration from the container, when it declares one. */
-  durationMs: number | null;
-  missing: boolean;
-  /** Chapters in listening order; a folder set has one per file. */
-  chapters: NarrationChapter[];
-}
-
-/** An audio-only Book the Flip may offer as this Book's narration. */
-export interface NarrationCandidate {
-  bookId: number;
-  title: string;
-  authors: string[];
-  durationMs: number | null;
-  /** Pairing would discard labels or a position on the audio row. */
-  needsConfirmation: boolean;
-}
-
-/** Mirrors `pocketlibrary_core::PairNarrationOutcome`. */
-export type PairNarrationOutcome =
-  | { state: "paired"; bookId: number }
-  | {
-      state: "needsConfirmation";
-      narrationBookId: number;
-      labels: number;
-      hasPosition: boolean;
-    };
 
 /** What the native player is doing. */
 export type PlaybackStatus =
@@ -603,6 +570,8 @@ export interface ScanReport {
   removed: number;
   duplicates: number;
   skipped: ScanIssue[];
+  /** Narrations whose files could not be found, with the names expected. */
+  narrationIssues: NarrationIssue[];
   placements: Placement[];
 }
 
@@ -815,6 +784,8 @@ export interface Platform {
   narration(bookId: number): Promise<Narration | null>;
   /** Audio-only Books the Flip may pair with this Book. */
   narrationCandidates(bookId: number): Promise<NarrationCandidate[]>;
+  /** Text Books an audio-only Book may give its narration to. */
+  textCandidates(narrationBookId: number): Promise<TextCandidate[]>;
   /** Move an audio-only Book's narration onto this Book. */
   pairNarration(
     bookId: number,
@@ -823,6 +794,8 @@ export interface Platform {
   ): Promise<PairNarrationOutcome>;
   /** Return a paired Book's narration to an audio-only Book. */
   unpairNarration(bookId: number): Promise<number>;
+  /** Rescan now, relinking a missing narration if its files can be found. */
+  relinkNarration(bookId: number): Promise<ScanReport>;
   /** Start a Book's narration, or resume the current one. */
   playbackPlay(bookId: number, positionMs?: number): Promise<PlaybackState>;
   /** Pause the native player, keeping its Book and position. */

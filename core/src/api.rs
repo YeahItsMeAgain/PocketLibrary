@@ -23,7 +23,7 @@ use crate::models::{
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
-    SpineStyle,
+    SpineStyle, TextCandidate,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -669,6 +669,9 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    pub fn text_candidates(&self, id: i64) -> ApiResult<Vec<TextCandidate>> {
+        self.service.text_candidates(id).map_err(ApiError::from)
+    }
     /// Return a paired Book's narration to an audio-only Book of its own.
     pub fn unpair_narration(&self, book_id: i64) -> ApiResult<i64> {
         self.service
