@@ -70,6 +70,40 @@ interface LiftVisual {
   dy: number;
 }
 
+/** One spine's layout position and lean before a row changes. */
+interface SpineSnapshot {
+  left: number;
+  top: number;
+  lean: string;
+}
+
+/** The lean the shelf planner wrote, or upright before the first plan. */
+function spineLean(element: HTMLElement): string {
+  return (
+    getComputedStyle(element).getPropertyValue("--lean").trim() || "0deg"
+  );
+}
+
+/** Are two lean strings the same angle? */
+function sameLean(left: string, right: string): boolean {
+  return Math.abs(parseFloat(left) - parseFloat(right)) < 0.01;
+}
+
+/** Where a spine's untransformed layout box sits in the viewport. */
+function layoutPosition(
+  element: HTMLElement,
+): { left: number; top: number } | null {
+  // offsetLeft/offsetTop are layout values, so a lean or a running slide never
+  // skews them the way the rotated (or animated) bounding rect would.
+  const parent = element.offsetParent as HTMLElement | null;
+  if (!parent) return null;
+  const box = parent.getBoundingClientRect();
+  return {
+    left: box.left + element.offsetLeft,
+    top: box.top + element.offsetTop,
+  };
+}
+
 export function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -118,9 +152,8 @@ export function useShelfDrag({
   const ghostRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<DragGesture | null>(null);
   const geometryRef = useRef<Map<number, ShelfGeometry>>(new Map());
-  const flipRef = useRef<Map<number, { left: number; top: number }> | null>(
-    null,
-  );
+  const flipRef = useRef<Map<number, SpineSnapshot> | null>(null);
+  const flipAnimationsRef = useRef(new WeakMap<HTMLElement, Animation>());
   const suppressClickRef = useRef(0);
   const shelvesRef = useRef<Shelf[]>(shelves ?? []);
   shelvesRef.current = shelves ?? [];
@@ -202,8 +235,8 @@ export function useShelfDrag({
     }
   }, []);
 
-  const captureSpineRects = useCallback((shelfIds: Set<number>) => {
-    const positions = new Map<number, { left: number; top: number }>();
+  const captureSpineState = useCallback((shelfIds: Set<number>) => {
+    const snapshots = new Map<number, SpineSnapshot>();
     wallRef.current
       ?.querySelectorAll<HTMLElement>("section[data-shelf-id]")
       .forEach((section) => {
@@ -211,14 +244,15 @@ export function useShelfDrag({
         section
           .querySelectorAll<HTMLElement>(".spines > .spine")
           .forEach((element) => {
-            const rect = element.getBoundingClientRect();
-            positions.set(Number(element.dataset.bookId), {
-              left: rect.left,
-              top: rect.top,
+            const position = layoutPosition(element);
+            if (!position) return;
+            snapshots.set(Number(element.dataset.bookId), {
+              ...position,
+              lean: spineLean(element),
             });
           });
       });
-    return positions;
+    return snapshots;
   }, []);
 
   useLayoutEffect(() => {
@@ -233,25 +267,63 @@ export function useShelfDrag({
     const before = flipRef.current;
     flipRef.current = null;
     if (!before) return;
+    const moves: Array<{
+      element: HTMLElement;
+      dx: number;
+      dy: number;
+      fromLean: string;
+      toLean: string;
+    }> = [];
     before.forEach((start, bookId) => {
       const element = wallRef.current?.querySelector<HTMLElement>(
-        `[data-book-id="${bookId}"]`,
+        `.spines > .spine[data-book-id="${bookId}"]`,
       );
-      if (!element) return;
-      const end = element.getBoundingClientRect();
+      if (!element || element.classList.contains("is-dragging-source")) return;
+      const end = layoutPosition(element);
+      if (!end) return;
       const dx = start.left - end.left;
       const dy = start.top - end.top;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-      element.style.transition = "none";
-      // Keep the spine's lean while sliding: replacing `transform` outright
-      // would straighten a leaning book for the duration of the move.
-      element.style.transform = `translate(${dx}px, ${dy}px) rotate(var(--lean))`;
-      void element.offsetWidth;
-      element.style.transition = "";
-      window.requestAnimationFrame(() => {
-        element.style.transform = "";
-      });
+      const toLean = spineLean(element);
+      if (
+        Math.abs(dx) < 0.5 &&
+        Math.abs(dy) < 0.5 &&
+        sameLean(start.lean, toLean)
+      ) {
+        return;
+      }
+      moves.push({ element, dx, dy, fromLean: start.lean, toLean });
     });
+    if (moves.length === 0) return;
+    // Reduced motion still gets the new plan (the shelf writes it directly);
+    // only the slide is skipped.
+    if (prefersReducedMotion()) {
+      for (const move of moves) {
+        flipAnimationsRef.current.get(move.element)?.cancel();
+        flipAnimationsRef.current.delete(move.element);
+      }
+      return;
+    }
+    for (const move of moves) {
+      // A preview can land while the previous slide is still running. Drop it
+      // rather than compounding transforms; the new animation starts from the
+      // row's freshly captured position.
+      flipAnimationsRef.current.get(move.element)?.cancel();
+      const animation = move.element.animate(
+        [
+          {
+            transform: `translate(${move.dx}px, ${move.dy}px) rotate(${move.fromLean})`,
+          },
+          { transform: `translate(0px, 0px) rotate(${move.toLean})` },
+        ],
+        { duration: 200, easing: "cubic-bezier(.16, 1, .3, 1)" },
+      );
+      flipAnimationsRef.current.set(move.element, animation);
+      animation.onfinish = () => {
+        if (flipAnimationsRef.current.get(move.element) === animation) {
+          flipAnimationsRef.current.delete(move.element);
+        }
+      };
+    }
   }, [preview]);
 
   useEffect(() => {
@@ -341,7 +413,7 @@ export function useShelfDrag({
         const affected = new Set<number>();
         if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
         if (moving.shelfId !== null) affected.add(moving.shelfId);
-        flipRef.current = captureSpineRects(affected);
+        flipRef.current = captureSpineState(affected);
         gesture.previewShelfId = null;
         gesture.previewIndex = gesture.sourceIndex;
         setPreview(null);
@@ -360,7 +432,7 @@ export function useShelfDrag({
     if (moving.shelfId !== null) affected.add(moving.shelfId);
     if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
     affected.add(shelfId);
-    flipRef.current = captureSpineRects(affected);
+    flipRef.current = captureSpineState(affected);
     gesture.previewShelfId = shelfId;
     gesture.previewIndex = index;
     setPreview({ bookId: moving.id, shelfId, index });
@@ -440,6 +512,14 @@ export function useShelfDrag({
 
   function returnBook(gesture: DragGesture) {
     const reduced = prefersReducedMotion();
+    // Capture what the reader is looking at before the preview disappears, so
+    // the row slides home instead of snapping to its old leans.
+    if (gesture.previewShelfId !== null) {
+      const affected = new Set<number>();
+      if (gesture.book.shelfId !== null) affected.add(gesture.book.shelfId);
+      affected.add(gesture.previewShelfId);
+      flipRef.current = captureSpineState(affected);
+    }
     const scrollDelta = window.scrollY - gesture.liftScrollY;
     setPreview(null);
     setLift((current) =>
@@ -468,6 +548,13 @@ export function useShelfDrag({
       shelfId,
       index,
     );
+    // The drop must not snap: capture the row the reader is looking at, so the
+    // committed order settles from the preview position rather than jumping.
+    const affected = new Set<number>();
+    if (gesture.book.shelfId !== null) affected.add(gesture.book.shelfId);
+    if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
+    affected.add(shelfId);
+    flipRef.current = captureSpineState(affected);
     // Paint the result immediately. Waiting for the command used to leave the
     // old ghost and preview on screen, so a second quick drag could start
     // against stale geometry and its result could overwrite the first move.
