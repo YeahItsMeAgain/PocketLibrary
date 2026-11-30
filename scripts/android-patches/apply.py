@@ -77,6 +77,13 @@ PACKAGING = """    packaging {
     }
 """
 
+ANDROID_RESOURCES = """    androidResources {
+        // The vendored alignment model is already a zstd frame. Storing it
+        // avoids deflating high-entropy data a second time at build time.
+        noCompress.add("zst")
+    }
+"""
+
 INSTALL_PERMISSION = """    <!-- In-app updates: the user still confirms every install in the system UI. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 """
@@ -217,6 +224,9 @@ def patch_build_gradle() -> None:
     if "useLegacyPackaging" not in text:
         text = insert_before(text, "    compileOptions {", PACKAGING)
 
+    if 'noCompress.add("zst")' not in text:
+        text = insert_before(text, "    compileOptions {", ANDROID_RESOURCES)
+
     if "androidx.media3:media3-exoplayer" not in text:
         text = insert_before(
             text,
@@ -227,7 +237,8 @@ def patch_build_gradle() -> None:
     write_text(
         BUILD_GRADLE,
         text,
-        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging, Media3",
+        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging, "
+        "noCompress zst, Media3",
     )
 
 

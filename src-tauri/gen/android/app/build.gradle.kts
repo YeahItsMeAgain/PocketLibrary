@@ -94,6 +94,11 @@ android {
             useLegacyPackaging = true
         }
     }
+    androidResources {
+        // The vendored alignment model is already a zstd frame. Storing it
+        // avoids deflating high-entropy data a second time at build time.
+        noCompress.add("zst")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8

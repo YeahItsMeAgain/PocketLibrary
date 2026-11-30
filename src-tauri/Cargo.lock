@@ -4632,6 +4632,7 @@ dependencies = [
  "tempfile",
  "url",
  "wreq",
+ "zstd",
 ]
 
 [[package]]

@@ -10,7 +10,8 @@
 #   2. checks that src-tauri/gen/android exists (run
 #      `npm run tauri android init -- --ci` once if it does not);
 #   3. re-applies our Android patches idempotently (scripts/android-patch.sh);
-#   4. stages the spine models and ONNX Runtime (stage-spine-android-assets.sh);
+#   4. stages the spine models, ONNX Runtime and the alignment bundle
+#      (scripts/stage-*-android-assets.sh);
 #   5. runs `npm run tauri android build -- --apk --target aarch64 --ci`;
 #   6. prints the APK path and sanity-checks version, assets, native libs and
 #      extractNativeLibs.
@@ -37,6 +38,26 @@ info() {
   printf '==> %s\n' "$*"
 }
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    die "no sha256sum or shasum found"
+  fi
+}
+
+sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | awk '{print $1}'
+  else
+    die "no sha256sum or shasum found"
+  fi
+}
+
 # shellcheck source=android-env.sh
 source "$HERE/android-env.sh"
 
@@ -60,8 +81,9 @@ run \`npm run tauri android init -- --ci\` once, then re-run ./scripts/android-b
 info "Re-applying Android patches (idempotent)"
 "$HERE/android-patch.sh" apply
 
-info "Staging spine models and ONNX Runtime"
+info "Staging spine models, ONNX Runtime and the alignment bundle"
 "$HERE/stage-spine-android-assets.sh"
+"$HERE/stage-align-android-assets.sh"
 
 info "Building the $BUILD_VARIANT APK (arm64)"
 cd "$REPO_ROOT"
@@ -93,6 +115,25 @@ done
 grep -q "lib/arm64-v8a/libonnxruntime.so" <<<"$CONTENTS" \
   || die "APK is missing lib/arm64-v8a/libonnxruntime.so"
 
+# The alignment bundle is vendored, so the APK must carry exactly the staged
+# bytes: presence, size (via the hash input) and SHA-256.
+ALIGN_STAGED="$ANDROID_PROJECT/app/src/main/assets/align"
+for asset in model.onnx.zst config.json preprocessor_config.json vocab.json; do
+  grep -q "assets/align/$asset" <<<"$CONTENTS" \
+    || die "APK is missing assets/align/$asset"
+  [ -f "$ALIGN_STAGED/$asset" ] || die "staged assets/align/$asset is missing"
+  staged_sha="$(sha256_of "$ALIGN_STAGED/$asset")"
+  apk_sha="$(unzip -p "$APK" "assets/align/$asset" | sha256_stdin)"
+  [ "$staged_sha" = "$apk_sha" ] \
+    || die "assets/align/$asset in the APK does not match the verified staged file"
+done
+# The model frame is already compressed; aapt must store it, not deflate it.
+ALIGN_METHOD="$(
+  unzip -lv "$APK" | awk '$NF == "assets/align/model.onnx.zst" { print $2 }'
+)"
+[ "$ALIGN_METHOD" = "Stored" ] \
+  || die "assets/align/model.onnx.zst is $ALIGN_METHOD; it must be Stored (noCompress zst)"
+
 [ -f "$ANDROID_PROJECT/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so" ] \
   || die "staged jniLibs/libonnxruntime.so is missing"
 
@@ -101,4 +142,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/*, lib/arm64-v8a/libonnxruntime.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/*, assets/align/*, lib/arm64-v8a/libonnxruntime.so, extractNativeLibs=true OK"
