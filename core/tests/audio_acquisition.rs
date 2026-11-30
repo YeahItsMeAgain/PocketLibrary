@@ -17,8 +17,10 @@ use common::{FakeDir, minimal_epub, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, CoverSource, DownloadRequest,
     DownloadSink, DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter,
-    MediaKind, NarrationShape, ResultCover, SearchQuery, TorrentEngine, TorrentPhase, TorrentPlan,
-    TorrentProgress, TorrentProvider, TorrentTransfer, parse_infohash, parse_torrent,
+    MediaKind, MirrorLink, NarrationShape, ResultCover, SearchQuery, TorrentEngine, TorrentPhase,
+    TorrentPlan, TorrentPreviewClip, TorrentPreviewPhase, TorrentPreviewProgress,
+    TorrentPreviewTransfer, TorrentProgress, TorrentProvider, TorrentTransfer, parse_infohash,
+    parse_torrent,
 };
 use tempfile::TempDir;
 
@@ -2373,6 +2375,7 @@ fn audio_preview_asks_for_a_bounded_prefix_of_the_first_part() {
                 data_url,
                 mime_type,
                 seconds,
+                ..
             } = preview
             else {
                 panic!("expected a ready preview");
@@ -2399,22 +2402,121 @@ fn audio_preview_asks_for_a_bounded_prefix_of_the_first_part() {
     );
 }
 
+struct PreviewEngine {
+    clip: Vec<u8>,
+    seen: Mutex<Vec<(String, Option<u32>, bool)>>,
+}
+
+struct ReadyPreview {
+    clip: TorrentPreviewClip,
+}
+
+impl TorrentPreviewTransfer for ReadyPreview {
+    fn progress(&self) -> TorrentPreviewProgress {
+        TorrentPreviewProgress {
+            phase: TorrentPreviewPhase::Ready,
+            clip: Some(self.clip.clone()),
+            failure: None,
+        }
+    }
+
+    fn cancel(&self) {}
+}
+
+impl TorrentEngine for PreviewEngine {
+    fn start(&self, _plan: &TorrentPlan) -> pocketlibrary_core::Result<Arc<dyn TorrentTransfer>> {
+        Err(pocketlibrary_core::Error::TorrentEngineUnavailable {
+            message: "this fake only previews".to_owned(),
+        })
+    }
+
+    fn preview(
+        &self,
+        plan: &TorrentPlan,
+        seconds: u32,
+        bitrate_kbps: Option<u32>,
+    ) -> pocketlibrary_core::Result<Arc<dyn TorrentPreviewTransfer>> {
+        self.seen.lock().expect("seen").push((
+            plan.info_hash.clone(),
+            bitrate_kbps,
+            plan.upload_enabled(),
+        ));
+        Ok(Arc::new(ReadyPreview {
+            clip: TorrentPreviewClip {
+                bytes: self.clip.clone(),
+                mime_type: "audio/mp4".to_owned(),
+                seconds,
+                file: "Book/01.m4b".to_owned(),
+                fetched_bytes: 4_096,
+                elapsed_ms: 7,
+            },
+        }))
+    }
+}
+
 #[test]
-fn a_torrent_row_has_no_preview_to_fetch() {
-    let dir = TempDir::new().expect("temp");
-    let api = Api::open(dir.path().join("library.db")).expect("api");
-    let row = LibgenResult {
-        md5: "torrent:abc".into(),
-        media: MediaKind::Torrent,
-        infohash: Some("0123456789abcdef0123456789abcdef01234567".into()),
-        ..LibgenResult::default()
-    };
-    let preview = tokio::runtime::Runtime::new()
-        .expect("runtime")
-        .block_on(api.audio_preview(row, 45))
-        .expect("preview");
-    let AudioPreview::Unavailable { reason } = preview else {
-        panic!("a torrent must not produce bytes");
-    };
-    assert!(reason.contains("Torrent"), "got: {reason}");
+fn a_torrent_preview_is_built_by_the_engine_and_never_queued() {
+    let torrent = torrent_bytes("A Book", &[("Book/01.m4b", 1024)]);
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    with_handler(
+        {
+            let torrent = torrent.clone();
+            move |request| {
+                if request.path.starts_with("/torrent/") {
+                    Reply::bytes("application/x-bittorrent", torrent.clone())
+                } else {
+                    Reply::status(404, "Not Found")
+                }
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(PreviewEngine {
+                clip: vec![0xAA; 64],
+                seen: Mutex::new(Vec::new()),
+            });
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine.clone());
+            let row = LibgenResult {
+                md5: format!("torrent:{hash}"),
+                title: "A Book".into(),
+                extension: "m4b".into(),
+                source: "audiobookbay".into(),
+                media: MediaKind::Torrent,
+                infohash: Some(hash.clone()),
+                bitrate_kbps: Some(64),
+                mirrors: vec![MirrorLink {
+                    label: "itorrents.net".into(),
+                    url: format!("{}/torrent/{hash}.torrent", stub.base),
+                }],
+                ..LibgenResult::default()
+            };
+            let preview = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(api.audio_preview(row, 60))
+                .expect("preview");
+            let AudioPreview::Ready {
+                data_url,
+                mime_type,
+                seconds,
+                ..
+            } = preview
+            else {
+                panic!("the engine's clip must become a ready preview");
+            };
+            assert_eq!(mime_type, "audio/mp4");
+            assert_eq!(seconds, 60);
+            assert!(data_url.starts_with("data:audio/mp4;base64,"));
+            assert!(api.list_downloads().expect("downloads").is_empty());
+
+            let seen = engine.seen.lock().expect("seen");
+            assert_eq!(seen.len(), 1);
+            assert_eq!(seen[0].0, hash);
+            assert_eq!(seen[0].1, Some(64));
+            assert!(!seen[0].2, "a preview plan must never enable upload");
+        },
+    );
 }

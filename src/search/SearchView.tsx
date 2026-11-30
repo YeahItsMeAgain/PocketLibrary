@@ -45,7 +45,12 @@ import {
 } from "./filters";
 import { SearchFilterBar } from "./SearchFilters";
 import { useInView } from "./useResultCover";
-import { previewSupport, type PreviewState } from "./preview";
+import {
+  isTorrentResult,
+  previewSeconds,
+  previewSupport,
+  type PreviewState,
+} from "./preview";
 import { useAudioPreview } from "./useAudioPreview";
 
 /** The "More" row is open when the remembered search used one of its fields. */
@@ -118,10 +123,12 @@ function SearchResultRow({
   const label = playing
     ? "Stop preview"
     : loading
-      ? "Loading preview"
+      ? "Preparing preview"
       : failed && preview
         ? (preview.reason ?? "Preview unavailable")
-        : "Play 45s preview";
+        : isTorrentResult(result)
+          ? `Play ${previewSeconds(result)}-second sample`
+          : "Play 45s preview";
   return (
     <li className="search-result-row">
       <button
@@ -733,7 +740,10 @@ export function SearchView({
                   <SearchResultRow
                     key={result.md5}
                     result={result}
-                    onOpen={() => setSelected(result)}
+                    onOpen={() => {
+                      preview.stop();
+                      setSelected(result);
+                    }}
                     preview={
                       preview.state?.key === result.md5 ? preview.state : null
                     }

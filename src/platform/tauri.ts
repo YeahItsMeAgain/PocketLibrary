@@ -83,6 +83,7 @@ export function createTauriPlatform(call: Invoke): Platform {
     searchCatalog: (query) => call<SearchPage>("search_catalog", { query }),
     audioPreview: (result, seconds) =>
       call<AudioPreview>("audio_preview", { result, seconds }),
+    cancelAudioPreview: (key) => call<void>("cancel_audio_preview", { key }),
     motwEnabled: () => call<boolean>("motw_enabled"),
     setMotwEnabled: (enabled) => call<boolean>("set_motw_enabled", { enabled }),
     sourceStatus: () => call<SourceStatus>("source_status"),

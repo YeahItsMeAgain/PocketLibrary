@@ -86,17 +86,60 @@ test("audio rows preview one at a time and stop when the sheet closes", async ({
   );
 });
 
-test("a torrent row says there is no preview instead of showing a dead control", async ({
+test("a torrent result offers a 60-second sample and says it is a sample", async ({
   page,
 }) => {
-  await boot(page, { searchResults: [torrentRow()] });
+  await boot(page, {
+    searchResults: [torrentRow()],
+    preview: { delayMs: 300 },
+  });
   await searchAudio(page, "Torrented");
 
-  await expect(page.getByTestId("preview-toggle")).toHaveCount(0);
-  const none = page.getByTestId("preview-none");
-  await expect(none).toBeVisible();
-  await expect(none).toContainText("No preview");
-  await expect(none).toContainText("Torrent");
+  // The row and the sheet both offer the sample.
+  await expect(page.getByTestId("preview-toggle")).toHaveAccessibleName(
+    "Play 60-second sample",
+  );
+  await page.getByTestId("search-result").click();
+  await expect(page.getByTestId("result-detail")).toBeVisible();
+  await expect(page.getByTestId("result-preview-note")).toContainText(
+    "This is a 60-second sample read from the torrent",
+  );
+  await expect(page.getByTestId("result-preview-note")).toContainText(
+    "Nothing is added to your library",
+  );
+
+  const preview = page.getByTestId("result-preview");
+  await expect(preview).toHaveAttribute("data-state", "idle");
+  await expect(preview).toContainText("Preview 60s");
+  await preview.click();
+  await expect(preview).toHaveAttribute("data-state", "preparing");
+  await expect(preview).toContainText("Preparing…");
+  await expect(preview).toHaveAttribute("data-state", "playing");
+  await expect(preview).toContainText("Stop sample");
+
+  // The sheet closing stops the local clip; the backend has already stopped
+  // its session after handing over the bytes.
+  await page.getByTestId("result-detail-close").click();
+  await expect(page.getByTestId("result-detail")).toHaveCount(0);
+});
+
+test("a torrent sample that fails shows the swarm's reason", async ({
+  page,
+}) => {
+  await boot(page, {
+    searchResults: [torrentRow()],
+    preview: { fail: "The swarm did not deliver the sample." },
+  });
+  await searchAudio(page, "Torrented");
+  await page.getByTestId("search-result").click();
+
+  const preview = page.getByTestId("result-preview");
+  await preview.click();
+  await expect(preview).toHaveAttribute("data-state", "failed");
+  await expect(preview).toContainText("Try again");
+  await expect(page.getByTestId("result-preview-reason")).toContainText(
+    "The swarm did not deliver the sample.",
+  );
 });
 
 test("the preview control sits on the result row and does not shift when it plays", async ({

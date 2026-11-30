@@ -951,8 +951,9 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
     searchCatalog: async (query) => mockSearch(config, query, motwEnabled),
-    audioPreview: async (result, seconds) =>
-      mockAudioPreview(result, seconds ?? 45),
+    audioPreview: (result, seconds) =>
+      mockAudioPreview(result, seconds ?? 45, config.preview),
+    cancelAudioPreview: async () => {},
     motwEnabled: async () => motwEnabled,
     setMotwEnabled: async (enabled) => {
       motwEnabled = enabled;

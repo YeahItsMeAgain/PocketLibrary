@@ -42,8 +42,9 @@ pub use backup::{
 };
 pub use download::{
     COPY_CHUNK, DownloadManager, DownloadSink, TorrentEngine, TorrentFailure, TorrentPhase,
-    TorrentPlan, TorrentProgress, TorrentSource, TorrentTransfer, copy_in_chunks,
-    proposed_filename, unique_filename,
+    TorrentPlan, TorrentPreviewClip, TorrentPreviewFailure, TorrentPreviewPhase,
+    TorrentPreviewProgress, TorrentPreviewTransfer, TorrentProgress, TorrentSource,
+    TorrentTransfer, copy_in_chunks, proposed_filename, unique_filename,
 };
 pub use enrichment::{
     BATCH_LIMIT, EnrichmentService, LookupRequest, MetadataProvider, OpenLibraryProvider,

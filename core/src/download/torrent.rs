@@ -185,10 +185,80 @@ impl TorrentFailure {
     }
 }
 
+/// A short audition of one audio file, read without landing the book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentPreviewClip {
+    /// A self-contained container: an MP3's opening frames, or an MP4 whose
+    /// `moov` has been placed in front of the opening media bytes.
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+    /// The playback window the clip was cut for.
+    pub seconds: u32,
+    /// The audio file inside the torrent, for diagnostics.
+    pub file: String,
+    /// Bytes actually taken from the swarm, including whole pieces at the
+    /// edges and any lookahead the engine queued. Not the clip length.
+    pub fetched_bytes: u64,
+    pub elapsed_ms: u64,
+}
+
+/// Why a preview could not be built. Preview failures are not download-row
+/// failures, so they stay out of [`TorrentFailure`]'s closed vocabulary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TorrentPreviewFailure {
+    NoAudio,
+    /// The container is not one this module can make playable in a sample.
+    Unsupported(String),
+    /// The `.torrent` or the swarm's file list was unusable.
+    Metadata(String),
+    /// The swarm did not deliver the needed pieces in time.
+    Swarm(String),
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TorrentPreviewPhase {
+    #[default]
+    Preparing,
+    Ready,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TorrentPreviewProgress {
+    pub phase: TorrentPreviewPhase,
+    pub clip: Option<TorrentPreviewClip>,
+    pub failure: Option<TorrentPreviewFailure>,
+}
+
+/// A live preview read. The queue polls it, cancels it, and drops it when the
+/// sample is in memory; the engine owns the session and its temp directory.
+pub trait TorrentPreviewTransfer: Send + Sync {
+    fn progress(&self) -> TorrentPreviewProgress;
+    /// Stop the preview session and delete its temp data.
+    fn cancel(&self);
+}
+
 /// An in-process BitTorrent client. [`super::rqbit_engine::RqbitEngine`] is the
 /// implementation this build installs; the trait is the landing seam for it.
 pub trait TorrentEngine: Send + Sync {
     fn start(&self, plan: &TorrentPlan) -> Result<Arc<dyn TorrentTransfer>>;
+
+    /// Read a short, playable sample of the plan's first audio file.
+    ///
+    /// A build without an engine refuses here rather than pretending; the
+    /// default keeps test doubles that only know how to download compiling.
+    fn preview(
+        &self,
+        plan: &TorrentPlan,
+        seconds: u32,
+        bitrate_kbps: Option<u32>,
+    ) -> Result<Arc<dyn TorrentPreviewTransfer>> {
+        let _ = (plan, seconds, bitrate_kbps);
+        Err(Error::TorrentEngineUnavailable {
+            message: "no BitTorrent engine is linked in this build".to_owned(),
+        })
+    }
 }
 
 /// The engine this build actually has: none.
