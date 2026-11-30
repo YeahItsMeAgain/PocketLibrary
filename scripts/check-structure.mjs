@@ -141,7 +141,9 @@ const ALLOWLIST = [
   },
   {
     path: "core/src/models.rs",
-    baseline: 1002,
+    // 2026-11-30: the download request carries the source's jacket URL, and
+    // CoverSource gained the AudiobookBay acquisition provenance.
+    baseline: 1040,
     reason:
       "Wire models for books, narration, playback and downloads are declared together.",
     followUp: "Move the audio and download payloads into their own model modules.",

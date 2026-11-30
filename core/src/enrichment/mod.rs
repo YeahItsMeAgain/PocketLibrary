@@ -30,15 +30,17 @@ pub use provider::{
 };
 
 pub(crate) use cache::state_for;
+pub(crate) use cache::write_provenance;
 use cache::{
-    cached_enrichment, cached_outcome, enrichment_state, provenance_for, store_enrichment,
-    unix_now, write_provenance,
+    cached_enrichment, cached_outcome, enrichment_state, provenance_for, store_enrichment, unix_now,
 };
 use cover::{PendingDevice, restore_file_cover, source_to_cover};
 use matching::{Confidence, clean_blurb, confidence, publication_year};
 
 pub const SOURCE_OPEN_LIBRARY: &str = "open_library";
 pub const SOURCE_INTERNET_ARCHIVE: &str = "internet_archive";
+/// The jacket AudiobookBay printed for an acquired audiobook.
+pub const SOURCE_AUDIOBOOKBAY: &str = "audiobookbay";
 pub const SOURCE_LABEL: &str = "Open Library";
 pub const SOURCE_URL: &str = "https://openlibrary.org";
 pub const BATCH_LIMIT: usize = 20;
@@ -683,6 +685,7 @@ fn attribution_label(fields: &[String], description_source: &str, cover_source: 
     let describe = |source: &str| match source {
         SOURCE_OPEN_LIBRARY => "Open Library",
         SOURCE_INTERNET_ARCHIVE => "Internet Archive",
+        SOURCE_AUDIOBOOKBAY => "AudiobookBay",
         _ => "an online source",
     };
     let has_description = fields.iter().any(|field| field == "description");

@@ -249,6 +249,7 @@ export function SearchView({
         mirrorUrls.length > 0
           ? mirrorUrls
           : result.mirrors.map((link) => link.url),
+      coverUrl: result.coverUrl,
     };
     try {
       await platform.enqueueDownload(request);

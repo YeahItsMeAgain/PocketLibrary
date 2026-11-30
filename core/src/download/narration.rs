@@ -207,10 +207,12 @@ impl DownloadManager {
             });
         }
 
+        let cover = self.acquisition_cover(download).await;
         let landing = match self.service.land_audio_download(
             download,
             plan.is_set.then_some(landed_name.as_str()),
             &landed,
+            cover.as_deref(),
         ) {
             Ok(landing) => landing,
             Err(error) => {
@@ -230,6 +232,59 @@ impl DownloadManager {
         }
         let _ = fs::remove_dir_all(&parts_dir);
         Ok(())
+    }
+
+    /// Fetch the jacket a torrent result printed, once, while its download is
+    /// landing. A missing or broken image is simply absent: the import still
+    /// lands and the shelf gets the generated plate.
+    async fn acquisition_cover(&self, download: &Download) -> Option<Vec<u8>> {
+        if download.source != "torrent" {
+            return None;
+        }
+        let url = self
+            .service
+            .download_cover_url(download.id)
+            .ok()
+            .flatten()?;
+        let parsed = url::Url::parse(url.trim()).ok()?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return None;
+        }
+        // The file client follows a CDN's redirects; the page client does not.
+        let response = self
+            .file_client
+            .get(parsed.as_str())
+            .header(
+                wreq::header::ACCEPT,
+                "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            )
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let content_type = response
+            .headers()
+            .get(wreq::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !content_type.is_empty() && !content_type.starts_with("image/") {
+            return None;
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > crate::cover::MAX_ONLINE_COVER_BYTES as u64)
+        {
+            return None;
+        }
+        let bytes = response.bytes().await.ok()?;
+        if bytes.is_empty() || bytes.len() > crate::cover::MAX_ONLINE_COVER_BYTES {
+            return None;
+        }
+        Some(bytes.to_vec())
     }
 
     /// Resolve a torrent's metadata, stage its directory and hand it to the
@@ -456,9 +511,13 @@ impl DownloadManager {
             }
             folder_name = folder;
         }
-        let landing =
-            self.service
-                .land_audio_download(download, Some(folder_name.as_str()), &landed)?;
+        let cover = self.acquisition_cover(download).await;
+        let landing = self.service.land_audio_download(
+            download,
+            Some(folder_name.as_str()),
+            &landed,
+            cover.as_deref(),
+        )?;
         match landing {
             Landing::Added { book_id, .. } => {
                 self.service

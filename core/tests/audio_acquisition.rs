@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use common::{FakeDir, minimal_epub, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
-    Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, DownloadRequest, DownloadSink,
-    DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter, MediaKind,
-    NarrationShape, ResultCover, SearchQuery, TorrentEngine, TorrentPhase, TorrentPlan,
+    Api, ArchiveProvider, AudioPart, AudioPreview, BookFormat, CoverSource, DownloadRequest,
+    DownloadSink, DownloadState, IpaudioProvider, LibgenProvider, LibgenResult, MediaFilter,
+    MediaKind, NarrationShape, ResultCover, SearchQuery, TorrentEngine, TorrentPhase, TorrentPlan,
     TorrentProgress, TorrentProvider, TorrentTransfer, parse_infohash, parse_torrent,
 };
 use tempfile::TempDir;
@@ -281,6 +281,7 @@ fn audio_request(md5: &str, title: &str, mirror_urls: Vec<String>) -> DownloadRe
         format: BookFormat::Audio,
         source: "archive.org".to_owned(),
         mirror_urls,
+        cover_url: None,
     }
 }
 
@@ -957,6 +958,7 @@ fn an_ipaudio_set_uses_the_same_part_queue_and_lands_in_order() {
                     format!("{}/parts/01.mp3", stub.base),
                     format!("{}/parts/02.mp3", stub.base),
                 ],
+                cover_url: None,
             })
             .expect("enqueue");
             run(&api, &sink);
@@ -1020,6 +1022,7 @@ fn a_downloaded_narration_pairs_with_the_epub_already_on_the_shelf() {
                 format: BookFormat::Audio,
                 source: "archive.org".to_owned(),
                 mirror_urls: vec![metadata],
+                cover_url: None,
             })
             .expect("enqueue");
             run(&api, &sink);
@@ -1072,6 +1075,7 @@ fn a_downloaded_narration_takes_the_only_text_book_despite_a_different_title() {
                 format: BookFormat::Audio,
                 source: "archive.org".to_owned(),
                 mirror_urls: vec![metadata],
+                cover_url: None,
             })
             .expect("enqueue");
             run(&api, &sink);
@@ -1773,6 +1777,7 @@ fn a_torrent_lands_only_the_files_the_transfer_reports_finished() {
                 format: BookFormat::Audio,
                 source: "torrent".into(),
                 mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+                cover_url: None,
             };
             let queued = api.enqueue_download(request).expect("enqueue");
             run(&api, &sink);
@@ -1845,6 +1850,7 @@ fn a_single_m4b_torrent_lands_as_its_own_narration_not_a_set() {
                 format: BookFormat::Audio,
                 source: "torrent".into(),
                 mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+                cover_url: None,
             };
             let queued = api.enqueue_download(request).expect("enqueue");
             run(&api, &sink);
@@ -1910,6 +1916,159 @@ fn a_single_m4b_torrent_lands_as_its_own_narration_not_a_set() {
 }
 
 #[test]
+fn an_audiobookbay_jacket_is_stored_on_import_and_survives_a_rescan() {
+    let payload = common::minimal_m4b("abb-jacket", 5_400_000);
+    let torrent = torrent_bytes(
+        "The Whisper Man",
+        &[("The Whisper Man/The Whisper Man.m4b", payload.len() as i64)],
+    );
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    let served = include_bytes!("fixtures/cover-320x499.jpg").to_vec();
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                Reply::bytes("application/x-bittorrent", torrent.clone())
+            } else if request.path == "/jacket.jpg" {
+                Reply::bytes("image/jpeg", served.clone())
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(
+                vec!["The Whisper Man/The Whisper Man.m4b"],
+                payload.clone(),
+            ));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine);
+            let sink = FakeSink::default();
+            let request = DownloadRequest {
+                md5: format!("torrent:{hash}"),
+                title: "The Whisper Man".into(),
+                authors: vec!["Alex North".into()],
+                year: Some(2019),
+                format: BookFormat::Audio,
+                source: "torrent".into(),
+                mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+                cover_url: Some(format!("{}/jacket.jpg", stub.base)),
+            };
+            let queued = api.enqueue_download(request).expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(row.state, DownloadState::Completed, "{row:?}");
+            let book_id = row.book_id.expect("landed book");
+            let detail = api.get_book_detail(book_id, None).expect("detail");
+            assert_eq!(
+                detail.enrichment.cover_source,
+                Some(CoverSource::AudiobookBay),
+                "the acquisition jacket is the current cover"
+            );
+            let stored = detail.cover_data_url.expect("a stored jacket");
+            assert!(stored.starts_with("data:image/jpeg"));
+
+            // A rescan of the same recording must keep the jacket rather than
+            // replacing it with the generated plate.
+            let scanned = api.scan(&sink_as_dir(&sink)).expect("rescan");
+            assert_eq!(scanned.added, 0);
+            let after = api
+                .get_book_detail(book_id, None)
+                .expect("detail after rescan");
+            assert_eq!(after.cover_data_url.as_deref(), Some(stored.as_str()));
+            assert_eq!(
+                after.enrichment.cover_source,
+                Some(CoverSource::AudiobookBay)
+            );
+
+            // A fresh process reopening the same catalog reads the stored
+            // jacket; no scan or network request is involved.
+            drop(after);
+            drop(api);
+            let provider =
+                LibgenProvider::with_mirrors(vec!["http://127.0.0.1:1".into()]).expect("provider");
+            let reopened = Api::open_with_search(&path, provider).expect("reopen");
+            let restarted = reopened
+                .get_book_detail(book_id, None)
+                .expect("detail after restart");
+            assert_eq!(restarted.cover_data_url.as_deref(), Some(stored.as_str()));
+        },
+    );
+}
+
+#[test]
+fn a_missing_audiobookbay_jacket_does_not_fail_the_import() {
+    let payload = common::minimal_m4b("abb-no-jacket", 5_400_000);
+    let torrent = torrent_bytes(
+        "No Jacket",
+        &[("No Jacket/No Jacket.m4b", payload.len() as i64)],
+    );
+    let hash = parse_torrent(&torrent).expect("fixture").info_hash;
+    with_handler(
+        move |request| {
+            if request.path.starts_with("/torrent/") {
+                Reply::bytes("application/x-bittorrent", torrent.clone())
+            } else {
+                Reply::status(404, "Not Found")
+            }
+        },
+        |stub| {
+            let (_dir, path) = database();
+            let engine = Arc::new(FinishedEngine::new(
+                vec!["No Jacket/No Jacket.m4b"],
+                payload.clone(),
+            ));
+            let api = api(&path)
+                .with_torrent_provider(
+                    TorrentProvider::with_base(stub.base.clone()).expect("provider"),
+                )
+                .with_torrent_engine(engine);
+            let sink = FakeSink::default();
+            let request = DownloadRequest {
+                md5: format!("torrent:{hash}"),
+                title: "No Jacket".into(),
+                authors: vec!["Alex North".into()],
+                year: Some(2019),
+                format: BookFormat::Audio,
+                source: "torrent".into(),
+                mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+                cover_url: Some(format!("{}/missing.jpg", stub.base)),
+            };
+            let queued = api.enqueue_download(request).expect("enqueue");
+            run(&api, &sink);
+
+            let row = api
+                .list_downloads()
+                .expect("list")
+                .into_iter()
+                .find(|row| row.id == queued.id)
+                .expect("row");
+            assert_eq!(
+                row.state,
+                DownloadState::Completed,
+                "the failed jacket fetch must not fail the import: {row:?}"
+            );
+            let detail = api
+                .get_book_detail(row.book_id.expect("landed book"), None)
+                .expect("detail");
+            assert_eq!(detail.enrichment.cover_source, Some(CoverSource::Generated));
+            assert!(
+                detail.cover_data_url.is_some(),
+                "generated art is still there"
+            );
+        },
+    );
+}
+
+#[test]
 fn a_multi_file_torrent_still_lands_as_one_set_in_its_folder() {
     let payload = minimal_mp3("set", 3);
     let torrent = torrent_bytes(
@@ -1948,6 +2107,7 @@ fn a_multi_file_torrent_still_lands_as_one_set_in_its_folder() {
                 format: BookFormat::Audio,
                 source: "torrent".into(),
                 mirror_urls: vec![format!("{}/torrent/{hash}.torrent", stub.base)],
+                cover_url: None,
             };
             let queued = api.enqueue_download(request).expect("enqueue");
             run(&api, &sink);

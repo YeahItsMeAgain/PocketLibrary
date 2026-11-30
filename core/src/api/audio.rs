@@ -88,6 +88,7 @@ pub(super) async fn enqueue_torrent(api: &Api, link: &str) -> ApiResult<Download
         format: BookFormat::Audio,
         source: "torrent".to_owned(),
         mirror_urls,
+        cover_url: None,
     };
     api.downloads.enqueue(request).map_err(ApiError::from)
 }

@@ -15,8 +15,8 @@ use pocketlibrary_core::acquisition::audiobookbay::{
     install_shared, magnet, parse_detail_page, parse_search_page, search_term,
 };
 use pocketlibrary_core::{
-    Api, ArchiveProvider, IpaudioProvider, LibgenProvider, MediaFilter, MediaKind, SearchQuery,
-    SourceReportState,
+    Api, ArchiveProvider, CoverSize, IpaudioProvider, LibgenProvider, MediaFilter, MediaKind,
+    ResultCover, SearchQuery, SourceReportState,
 };
 
 const SEARCH: &str = include_str!("fixtures/audiobookbay-search.html");
@@ -32,7 +32,8 @@ const SHADOWS_HASH: &str = "4e6990d1439d43e797c1a75d27f11150caf13b5a";
 struct Reply {
     status: u16,
     reason: &'static str,
-    body: String,
+    content_type: &'static str,
+    body: Vec<u8>,
 }
 
 impl Reply {
@@ -40,7 +41,17 @@ impl Reply {
         Self {
             status: 200,
             reason: "OK",
-            body: body.into(),
+            content_type: "text/html; charset=UTF-8",
+            body: body.into().into_bytes(),
+        }
+    }
+
+    fn image(body: Vec<u8>) -> Self {
+        Self {
+            status: 200,
+            reason: "OK",
+            content_type: "image/jpeg",
+            body,
         }
     }
 
@@ -48,7 +59,8 @@ impl Reply {
         Self {
             status,
             reason,
-            body: String::new(),
+            content_type: "text/html; charset=UTF-8",
+            body: Vec::new(),
         }
     }
 }
@@ -101,14 +113,15 @@ fn serve(
         .to_owned();
     paths.lock().expect("paths").push(path.clone());
     let reply = handler(&path);
-    let response = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+    let header = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         reply.status,
         reply.reason,
-        reply.body.len(),
-        reply.body
+        reply.content_type,
+        reply.body.len()
     );
-    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(&reply.body);
     let _ = stream.flush();
 }
 
@@ -155,6 +168,12 @@ fn the_search_fixture_carries_plain_and_base64_cards() {
     assert_eq!(rows[0].size_bytes, Some(563_420_856));
     assert_eq!(rows[0].year, Some(2022));
     assert_eq!(rows[0].language.as_deref(), Some("English"));
+    assert_eq!(
+        rows[0].cover_url.as_deref(),
+        Some("https://m.media-amazon.com/images/I/41CKlAlDclL.jpg"),
+        "the post's own image is the jacket"
+    );
+    assert_eq!(rows[1].cover_url, None, "a post without an image has none");
     assert_eq!(
         rows[0].url,
         "https://audiobookbay.lu/abss/them-whisper-man-alex-north-3/"
@@ -225,6 +244,10 @@ fn the_detail_fixture_yields_the_hash_trackers_and_metadata() {
     assert_eq!(detail.authors, vec!["Alex North"]);
     assert_eq!(detail.narrator.as_deref(), Some("Christopher Eccleston"));
     assert_eq!(detail.language.as_deref(), Some("English"));
+    assert_eq!(
+        detail.cover_url.as_deref(),
+        Some("https://m.media-amazon.com/images/I/41CKlAlDclL.jpg")
+    );
 }
 
 #[test]
@@ -358,6 +381,65 @@ fn a_search_resolves_each_row_to_a_hash_and_a_queueable_key() {
         paths.iter().all(|path| !path.contains("The+Whisper")),
         "the site drops a capitalised query: {paths:?}"
     );
+}
+
+#[test]
+fn a_parsed_jacket_is_previewed_and_only_the_parsed_url_is_fetched() {
+    let cover = include_bytes!("fixtures/cover-320x499.jpg").to_vec();
+    let search = SEARCH.replace(
+        "https://m.media-amazon.com/images/I/41CKlAlDclL.jpg",
+        "/cover.jpg",
+    );
+    let whisper = DETAIL.replace(
+        "https://m.media-amazon.com/images/I/41CKlAlDclL.jpg",
+        "/cover.jpg",
+    );
+    let shadows = shadows_detail();
+    let served = cover.clone();
+    let stub = start(move |path| {
+        if path.starts_with("/?s=") || path == "/" {
+            Reply::html(&search)
+        } else if path.starts_with("/abss/them-whisper-man") {
+            Reply::html(&whisper)
+        } else if path.starts_with("/abss/thep-shadows") {
+            Reply::html(&shadows)
+        } else if path == "/cover.jpg" {
+            Reply::image(served.clone())
+        } else {
+            Reply::status(404, "Not Found")
+        }
+    });
+    let provider = provider(&stub.base);
+    let page = block_on(provider.search(&query("The Whisper Man"))).expect("search");
+    let row = page
+        .results
+        .iter()
+        .find(|row| row.title.contains("Whisper"))
+        .expect("the Whisper Man row");
+    let expected = format!("{}/cover.jpg", stub.base);
+    assert_eq!(row.cover_url.as_deref(), Some(expected.as_str()));
+
+    let found = block_on(provider.cover(&row.md5, row.cover_url.as_deref(), CoverSize::Full));
+    assert!(
+        matches!(
+            found,
+            ResultCover::Found {
+                width: 320,
+                height: 499,
+                ..
+            }
+        ),
+        "{found:?}"
+    );
+
+    // The command receives the URL back from the WebView: a URL a search did
+    // not print for this row must not be fetched.
+    let foreign = block_on(provider.cover(
+        &row.md5,
+        Some("https://example.com/elsewhere.jpg"),
+        CoverSize::Thumb,
+    ));
+    assert_eq!(foreign, ResultCover::None);
 }
 
 #[test]

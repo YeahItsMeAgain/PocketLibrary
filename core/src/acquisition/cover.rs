@@ -409,6 +409,14 @@ impl LibgenProvider {
         size: CoverSize,
         cache: &CoverCache,
     ) -> ResultCover {
+        // A torrent key is AudiobookBay's; the shared provider remembered the
+        // exact image its page printed. No provider installed means no jacket.
+        if super::audiobookbay::AudiobookBayProvider::is_result_key(md5) {
+            return match super::audiobookbay::shared() {
+                Some(provider) => provider.cover(md5, cover_url, size).await,
+                None => ResultCover::None,
+            };
+        }
         let md5 = md5.trim().to_ascii_lowercase();
         if !is_md5(&md5) {
             return ResultCover::None;

@@ -35,6 +35,9 @@ pub struct SearchRow {
     pub language: Option<String>,
     pub authors: Vec<String>,
     pub narrator: Option<String>,
+    /// The post's first image, resolved against its page; the site prints the
+    /// jacket there. `None` when the post has no image.
+    pub cover_url: Option<String>,
 }
 
 /// What a search response turned out to be.
@@ -71,6 +74,8 @@ pub struct Detail {
     pub narrator: Option<String>,
     pub year: Option<u16>,
     pub language: Option<String>,
+    /// The first image in the post body, resolved against the detail page.
+    pub cover_url: Option<String>,
 }
 
 /// The lowercased, punctuation-folded term the site will accept.
@@ -210,6 +215,7 @@ fn row_from_post(post: &ElementRef<'_>, base: &str) -> Option<SearchRow> {
         .map(split_authors)
         .unwrap_or_default();
     let narrator = labelled(&content, "Read by").map(clean_narrator);
+    let cover_url = post_cover_url(post, url.as_str());
     Some(SearchRow {
         title,
         url: url.to_string(),
@@ -221,11 +227,17 @@ fn row_from_post(post: &ElementRef<'_>, base: &str) -> Option<SearchRow> {
         language,
         authors,
         narrator,
+        cover_url,
     })
 }
 
 /// Parse a detail page's hash, trackers and metadata.
 pub fn parse_detail_page(body: &str) -> Result<Detail> {
+    parse_detail_page_at(body, "")
+}
+
+/// The same parse, with the page URL so a relative jacket image resolves.
+pub fn parse_detail_page_at(body: &str, page_url: &str) -> Result<Detail> {
     let document = Html::parse_document(body);
     let title_selector = Selector::parse("div.postTitle h1").expect("static selector");
     let fallback_title_selector = Selector::parse("h1").expect("static selector");
@@ -292,6 +304,7 @@ pub fn parse_detail_page(body: &str) -> Result<Detail> {
         .map(split_authors)
         .unwrap_or_default();
     let narrator = labelled(&content, "Read by").map(clean_narrator);
+    let cover_url = document_cover_url(&document, page_url);
 
     Ok(Detail {
         title,
@@ -305,6 +318,7 @@ pub fn parse_detail_page(body: &str) -> Result<Detail> {
         narrator,
         year,
         language,
+        cover_url,
     })
 }
 
@@ -362,6 +376,42 @@ pub(super) fn rank_rows(rows: &mut [SearchRow], term: &str) {
         }
         std::cmp::Reverse(score)
     });
+}
+
+/// The post body's first image. The cover is printed before any player or
+/// download icon, and a missing image is normal.
+fn post_cover_url(post: &ElementRef<'_>, page_url: &str) -> Option<String> {
+    let selector = Selector::parse("div.postContent img[src]").expect("static selector");
+    let src = post.select(&selector).next()?.value().attr("src")?.trim();
+    resolve_image(src, page_url)
+}
+
+fn document_cover_url(document: &Html, page_url: &str) -> Option<String> {
+    let selector = Selector::parse("div.postContent img[src]").expect("static selector");
+    let src = document
+        .select(&selector)
+        .next()?
+        .value()
+        .attr("src")?
+        .trim();
+    resolve_image(src, page_url)
+}
+
+/// Resolve the site's image reference. Absolute and protocol-relative images
+/// work even without a page URL; a root-relative image needs the detail page.
+fn resolve_image(src: &str, page_url: &str) -> Option<String> {
+    if src.is_empty() || src.starts_with("data:") {
+        return None;
+    }
+    let raw = match src.strip_prefix("//") {
+        Some(rest) => format!("https://{rest}"),
+        None => src.to_owned(),
+    };
+    let url = match Url::parse(&raw) {
+        Ok(url) => url,
+        Err(_) => Url::parse(page_url).ok()?.join(&raw).ok()?,
+    };
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
 }
 
 fn flatten(post: &ElementRef<'_>, selector: &str) -> String {

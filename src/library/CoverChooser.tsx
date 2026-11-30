@@ -44,6 +44,7 @@ const SOURCE_LABELS: Record<string, string> = {
   open_library: "Open Library",
   internet_archive: "Internet Archive",
   device: "This device",
+  audiobookbay: "AudiobookBay",
 };
 
 function sourceLabel(option: CoverOption): string {

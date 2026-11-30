@@ -354,6 +354,7 @@ fn request(server: &TestServer, md5: &str, format: BookFormat) -> DownloadReques
         format,
         source: "libgen.li".into(),
         mirror_urls: vec![format!("{}/ads.php?md5={md5}", server.base)],
+        cover_url: None,
     }
 }
 
