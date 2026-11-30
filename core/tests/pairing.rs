@@ -200,21 +200,26 @@ fn pairing_moves_the_narration_and_removes_the_emptied_audio_row() {
     let source = FakeDir::new()
         .dir("Shelf")
         .file("Shelf/Text Book.epub")
+        // A second unpaired text Book keeps the library ambiguous, so the scan
+        // leaves the choice to the Flip; the single-candidate default would
+        // otherwise pair the recording on its own.
+        .file("Shelf/Other Book.epub")
         .dir("Elsewhere")
         .file("Elsewhere/Voice.m4b");
     api.scan(&source)
-        .expect("scan two rows that cannot pair themselves");
+        .expect("scan rows that cannot pair themselves");
 
     let books = api.list_books().expect("list books");
-    assert_eq!(books.len(), 2);
+    assert_eq!(books.len(), 3);
     let text = books
         .iter()
-        .find(|book| book.format == BookFormat::Epub)
+        .find(|book| book.title == "Text Book")
         .expect("reading file");
     let audio = books
         .iter()
         .find(|book| book.format == BookFormat::Audio)
         .expect("audio file");
+    let text_slot = text.slot_index;
 
     let keep = api.create_label("Keep", "#6e2630").expect("label");
     let lose = api.create_label("Lose", "#294735").expect("label");
@@ -236,7 +241,7 @@ fn pairing_moves_the_narration_and_removes_the_emptied_audio_row() {
     );
     assert_eq!(
         api.list_books().expect("list books").len(),
-        2,
+        3,
         "nothing merged before the reader confirms"
     );
 
@@ -245,9 +250,17 @@ fn pairing_moves_the_narration_and_removes_the_emptied_audio_row() {
         .expect("pair after confirmation");
     assert_eq!(outcome, PairNarrationOutcome::Paired { book_id: text.id });
 
-    let book = only_book(&api);
+    let remaining = api.list_books().expect("list books");
+    assert_eq!(remaining.len(), 2, "the emptied audio row is gone");
+    let book = remaining
+        .into_iter()
+        .find(|book| book.id == text.id)
+        .expect("the reading Book stays");
     assert_eq!(book.id, text.id);
-    assert_eq!(book.slot_index, Some(0), "the emptied slot is compacted");
+    assert_eq!(
+        book.slot_index, text_slot,
+        "the surviving reading Book keeps its slot"
+    );
     assert_eq!(
         api.labels_for_book(book.id).expect("labels"),
         vec![keep],

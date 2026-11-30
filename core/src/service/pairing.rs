@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::placement::{allocate_slot, load_shelf_slots, ordered_book_ids, reassign_slots};
 use super::{Service, shelf_capacity, unix_timestamp};
+use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::metadata;
 use crate::models::{BookFormat, NarrationCandidate, PairNarrationOutcome};
@@ -340,4 +341,105 @@ pub(super) fn folder_of(path: &str) -> &str {
     path.rsplit_once('/')
         .map(|(folder, _)| folder)
         .unwrap_or("")
+}
+
+/// A reading Book a narration may be given to, as the scan and the landing
+/// path both see it.
+pub(super) struct PairCandidate {
+    pub(super) book_id: i64,
+    pub(super) path: String,
+    pub(super) title: String,
+    pub(super) authors: Vec<String>,
+    /// Set while a scan walks its files, so a second narration in the same
+    /// scan does not take a Book the first one just took.
+    pub(super) has_narration: bool,
+}
+
+/// Every EPUB that does not carry a narration yet, for the landing path.
+pub(super) fn unpaired_text_books(conn: &Connection) -> Result<Vec<PairCandidate>> {
+    let mut statement = conn.prepare(
+        "SELECT id, path, title, authors FROM books b
+         WHERE b.format = 'epub'
+           AND NOT EXISTS (SELECT 1 FROM narrations n WHERE n.book_id = b.id)
+         ORDER BY b.id",
+    )?;
+    let rows = statement
+        .query_map([], |row| {
+            let authors_json: String = row.get(3)?;
+            Ok(PairCandidate {
+                book_id: row.get(0)?,
+                path: row.get(1)?,
+                title: row.get(2)?,
+                authors: serde_json::from_str(&authors_json).unwrap_or_default(),
+                has_narration: false,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// The one reading Book a narration should join, if the rule allows it.
+///
+/// In order: a co-located Book when it is the only unpaired candidate; an
+/// exact normalised title with an identical author list when exactly one
+/// answers; and then the product default — the narration takes the only
+/// unpaired text Book in the library even when the title or authors say
+/// otherwise. Two or more unpaired Books always mean the Flip asks instead.
+/// Labels and a Position on an audio row are the caller's guard, never this
+/// function's, because only the caller knows which row would be merged away.
+pub(super) fn pick_pair_target(
+    audio_folder: &str,
+    title: &str,
+    authors: &[String],
+    candidates: &[PairCandidate],
+) -> Option<usize> {
+    let unpaired = |candidate: &PairCandidate| !candidate.has_narration;
+
+    let local: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| unpaired(candidate) && folder_of(&candidate.path) == audio_folder)
+        .map(|(index, _)| index)
+        .collect();
+    if local.len() == 1 {
+        return Some(local[0]);
+    }
+
+    let wanted_title = normalise(title);
+    let wanted_authors = normalise_authors(authors);
+    if !wanted_title.is_empty() {
+        let matching: Vec<usize> = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| {
+                unpaired(candidate)
+                    && normalise(&candidate.title) == wanted_title
+                    && normalise_authors(&candidate.authors) == wanted_authors
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if matching.len() == 1 {
+            return Some(matching[0]);
+        }
+    }
+
+    let only: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| unpaired(candidate))
+        .map(|(index, _)| index)
+        .collect();
+    if let [index] = only.as_slice() {
+        let candidate = &candidates[*index];
+        log_event(
+            Level::Info,
+            "pairing.single",
+            &format!(
+                "the narration paired with the only unpaired text Book (id {}, {:?}) although the title or author list differs",
+                candidate.book_id, candidate.title
+            ),
+        );
+        return Some(*index);
+    }
+    None
 }
