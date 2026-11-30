@@ -1,6 +1,6 @@
 # 03: Wear on every spine
 
-**What to build:** the wear half of the shelf-dressing spec at `.scratch/shelf-lean-wear/spec.md`. Every spine looks handled: dust settled on its head, grit and grime at its foot, foxing, sun-fade, dulled gold rules and a chipped head corner. Each book ages differently, the same book always ages the same way, and moving it never makes it older or cleaner. The lifted copy carries the same wear. It is decoration only: it never changes a spine's size, order, or what the reader can read.
+**What to build:** the wear half of the shelf-dressing spec at `.scratch/shelf-lean-wear/spec.md`. Every spine looks handled: dust settled on its head, grit and foot dirt, foxing, sun-fade, dulled gold rules and a chipped head corner. Each book ages differently, the same book always ages the same way, and moving it never makes it older or cleaner. The lifted copy carries the same wear. It is decoration only: it never changes a spine's size, order, or what the reader can read.
 
 **Blocked by:** None (can start immediately).
 

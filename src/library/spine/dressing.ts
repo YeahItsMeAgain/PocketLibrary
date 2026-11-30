@@ -34,9 +34,6 @@ export interface Lean {
 /** A neighbour must be at least this much taller to catch a leaning book. */
 export const MIN_SUPPORT = 8;
 
-/** The shelf's ordinary gap between two spines. */
-export const SPINE_GAP = 1;
-
 /** A lean is only kept while the row stays inside this margin. */
 const FIT_MARGIN = 2;
 
@@ -54,16 +51,19 @@ function leanFootOut(height: number, degrees: number): number {
  * The returned map is keyed by book id. A book absent from the map stays
  * upright. The plan never changes a spine's width: it only reports the room a
  * leaning head needs, and drops any lean the available width cannot hold.
+ * `gap` is the shelf's measured space between two mounted spines, so the row
+ * that fits is the row actually on screen rather than one with an assumed gap.
  */
 export function planLeans(
   boxes: readonly SpineBox[],
   availableWidth: number,
+  gap: number,
 ): Map<number, Lean> {
   const plan = new Map<number, Lean>();
   if (boxes.length === 0 || availableWidth <= 0) return plan;
 
   let occupied =
-    Math.max(0, boxes.length - 1) * SPINE_GAP +
+    Math.max(0, boxes.length - 1) * gap +
     boxes.reduce((sum, item) => sum + item.width, 0);
   // A row that does not fit upright already uses the shelf's shrink
   // behaviour; decorating it would only take more room.

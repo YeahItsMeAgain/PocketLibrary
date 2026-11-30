@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
+import { installLayoutHelpers } from "./layout-helpers";
 
 function mockBook(
   id: number,
@@ -44,6 +45,7 @@ const ROW: Array<[number, string, string]> = [
 ];
 
 async function seed(page: Page, config: MockConfig) {
+  await installLayoutHelpers(page);
   await page.addInitScript((nextConfig) => {
     (
       window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
@@ -136,18 +138,11 @@ async function measureRow(page: Page): Promise<RowMeasurement> {
       const raw = style.transform.trim();
       const [ox, oy] = style.transformOrigin.split(/\s+/).map(parseFloat);
       // Measure the untransformed layout box; a leaning spine's rect is
-      // rotated. The transition is suspended so the reading is the settled
-      // box, not the start of an animation.
-      const savedTransform = element.style.transform;
-      const savedTransition = element.style.transition;
-      element.style.transition = "none";
-      element.style.transform = "none";
-      const box = element.getBoundingClientRect();
-      element.style.transform = savedTransform;
-      // Commit the restored transform before re-enabling its transition, or
-      // the measurement itself starts an animation.
-      void element.offsetWidth;
-      element.style.transition = savedTransition;
+      // rotated.
+      const box = window.__pocketLibraryLayout!.untransformed(
+        element,
+        (rect) => rect,
+      );
 
       const nums =
         raw === "none" || !raw.includes("(")
@@ -196,14 +191,10 @@ async function layoutBox(page: Page, bookId: number) {
       `[data-testid="spine"][data-book-id="${id}"]`,
     );
     if (!spine) throw new Error(`book ${id} is missing`);
-    const savedTransform = spine.style.transform;
-    const savedTransition = spine.style.transition;
-    spine.style.transition = "none";
-    spine.style.transform = "none";
-    const box = spine.getBoundingClientRect();
-    spine.style.transform = savedTransform;
-    void spine.offsetWidth;
-    spine.style.transition = savedTransition;
+    const box = window.__pocketLibraryLayout!.untransformed(
+      spine,
+      (rect) => rect,
+    );
     return {
       left: box.left,
       top: box.top,
@@ -238,6 +229,77 @@ async function spineAnimations(page: Page) {
         };
       })
       .filter((entry) => entry !== null);
+  });
+}
+
+type PaintedSpine = { id: number; left: number; top: number; lean: number };
+
+/** Every spine's painted position, including a FLIP that is still running. */
+async function paintedSpines(page: Page): Promise<PaintedSpine[]> {
+  return page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .spines',
+    );
+    if (!strip) throw new Error("shelf strip is missing");
+    return [...strip.querySelectorAll<HTMLElement>(":scope > .spine")].map(
+      (element) => {
+        const parent = element.offsetParent as HTMLElement;
+        const parentBox = parent.getBoundingClientRect();
+        const raw = getComputedStyle(element).transform;
+        const matrix = new DOMMatrixReadOnly(raw === "none" ? undefined : raw);
+        return {
+          id: Number(element.dataset.bookId),
+          left: parentBox.left + element.offsetLeft + matrix.e,
+          top: parentBox.top + element.offsetTop + matrix.f,
+          lean: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
+        };
+      },
+    );
+  });
+}
+
+/**
+ * The painted position each new FLIP animation starts from. The keyframe is a
+ * translate from the spine's new layout offset, so adding the slide's first
+ * keyframe to that offset recovers where the animation begins on screen.
+ */
+async function flipStarts(page: Page): Promise<PaintedSpine[]> {
+  return page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .spines',
+    );
+    if (!strip) throw new Error("shelf strip is missing");
+    return [...strip.querySelectorAll<HTMLElement>(":scope > .spine")]
+      .map((element) => {
+        const animation = document
+          .getAnimations()
+          .find(
+            (entry) =>
+              entry.constructor.name === "Animation" &&
+              (entry.effect as KeyframeEffect | null)?.target === element,
+          );
+        if (!animation) return null;
+        const first =
+          (animation.effect as KeyframeEffect)
+            .getKeyframes()[0]
+            ?.transform?.toString() ?? "";
+        const translate =
+          /translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(first);
+        if (!translate) return null;
+        const parent = element.offsetParent as HTMLElement;
+        const parentBox = parent.getBoundingClientRect();
+        return {
+          id: Number(element.dataset.bookId),
+          left:
+            parentBox.left +
+            element.offsetLeft +
+            Number.parseFloat(translate[1]),
+          top:
+            parentBox.top + element.offsetTop + Number.parseFloat(translate[2]),
+          lean: 0,
+        };
+      })
+      .filter((entry): entry is PaintedSpine => entry !== null);
   });
 }
 
@@ -395,14 +457,10 @@ test("the row still holds its rules after a real move", async ({ page }) => {
       '[data-testid="spine"][data-book-id="1"]',
     );
     if (!spine) throw new Error("source spine is missing");
-    const savedTransform = spine.style.transform;
-    const savedTransition = spine.style.transition;
-    spine.style.transition = "none";
-    spine.style.transform = "none";
-    const box = spine.getBoundingClientRect();
-    spine.style.transform = savedTransform;
-    void spine.offsetWidth;
-    spine.style.transition = savedTransition;
+    const box = window.__pocketLibraryLayout!.untransformed(
+      spine,
+      (rect) => rect,
+    );
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   });
   await page.mouse.move(start.x, start.y);
@@ -526,6 +584,73 @@ test("a preview slides and re-leans in one motion, and holds still", async ({
   ).toEqual(
     [...heldLeans.entries()].filter(([id]) => id !== 1),
   );
+});
+
+test("a second preview inside the slide starts from the painted row", async ({
+  page,
+}) => {
+  await seedRow(page);
+
+  const source = await layoutBox(page, 1);
+  await longPressAt(page, { x: source.x, y: source.y });
+
+  // First preview: across several slots. The row starts sliding.
+  const fourth = await layoutBox(page, 4);
+  await page.mouse.move(fourth.x + 10, fourth.y);
+  // 80ms into the 200ms slide, hold the frame so the next assertion reads the
+  // exact painted position the reader is looking at when the second preview
+  // lands; the app still captures that position, not the slide's destination.
+  await page.waitForTimeout(80);
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      const target = (animation.effect as KeyframeEffect | null)?.target;
+      if (
+        animation.constructor.name === "Animation" &&
+        target instanceof HTMLElement &&
+        target.classList.contains("spine")
+      ) {
+        animation.currentTime = 80;
+        animation.pause();
+      }
+    }
+  });
+  const painted = new Map(
+    (await paintedSpines(page)).map((spine) => [spine.id, spine]),
+  );
+  // A second, clearly different insertion: the end of the row.
+  const last = await layoutBox(page, 7);
+  await page.mouse.move(last.x + last.width + 6, last.y);
+  await page.waitForTimeout(30);
+
+  const starts = await flipStarts(page);
+  expect(starts.length, "the second preview slides the row").toBeGreaterThan(0);
+  // A destination capture would restart every slide at the first slide's end,
+  // jumping the painted row. At least one spine must start where it was seen.
+  const continuous = starts.filter((start) => {
+    const seen = painted.get(start.id);
+    return seen && Math.hypot(start.left - seen.left, start.top - seen.top) < 1;
+  });
+  expect(
+    continuous.length,
+    "the new slide begins at the painted position, not the old destination",
+  ).toBeGreaterThan(0);
+
+  // Let any animation the second preview left alone finish before the drop;
+  // the hold above was only to read one exact painted frame.
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.play();
+  });
+  await page.mouse.up();
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  // The drop's own FLIP runs for 200ms after the second preview's slide.
+  await page.waitForTimeout(500);
+
+  // The end state settles with no frame still moving.
+  const frames = await sampleFrames(page, 4);
+  for (const frame of frames) expect(frame).toEqual(frames[0]);
+  const after = await measureRow(page);
+  expect(after.spines.map((spine) => spine.id)).toEqual([2, 3, 4, 5, 6, 7, 1]);
+  expectPosedRow(after);
 });
 
 test("a cancelled drag slides the row home instead of snapping", async ({
