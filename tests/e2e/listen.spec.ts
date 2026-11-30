@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Book, Narration } from "../../src/platform";
+import {
+  mockAlignmentArtifact,
+  type Book,
+  type MockAlignConfig,
+  type Narration,
+} from "../../src/platform";
 
 function book(
   id: number,
@@ -48,9 +53,10 @@ async function boot(
   page: Page,
   books: Book[],
   narrations: Narration[],
+  align?: MockAlignConfig,
 ): Promise<void> {
   await page.addInitScript(
-    ({ nextBooks, nextNarrations }) => {
+    ({ nextBooks, nextNarrations, nextAlign }) => {
       (
         window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
       ).__POCKETLIBRARY_MOCK__ = {
@@ -59,10 +65,11 @@ async function boot(
         books: nextBooks,
         shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
         narrations: nextNarrations,
+        align: nextAlign,
         enrichment: { mode: "off" },
       };
     },
-    { nextBooks: books, nextNarrations: narrations },
+    { nextBooks: books, nextNarrations: narrations, nextAlign: align },
   );
   await page.goto("/");
   await expect(page.getByTestId("library-wall")).toBeVisible();
@@ -342,11 +349,15 @@ test("speed changes while playing and survives the kill", async ({ page }) => {
   await page.getByTestId("detail-listen").click();
   await expect(page.getByTestId("listen-status")).toHaveText("Playing");
 
+  // The row carries the current value; its choices open in place.
+  await expect(page.getByTestId("listen-speed-value")).toHaveText("1×");
+  await page.getByTestId("listen-speed").click();
   await page.getByTestId("listen-speed-1.25").click();
   await expect(page.getByTestId("listen-speed-1.25")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  await expect(page.getByTestId("listen-speed-value")).toHaveText("1.25×");
 
   // One real minute at 1.25× is 1.25 minutes of narration.
   await advance(page, 60_000);
@@ -356,6 +367,7 @@ test("speed changes while playing and survives the kill", async ({ page }) => {
   await expect(page.getByTestId("mini-bar-time")).toHaveText("1:15");
   await openFlip(page, "The Dispossessed");
   await page.getByTestId("detail-listen").click();
+  await page.getByTestId("listen-speed").click();
   await expect(page.getByTestId("listen-speed-1.25")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -370,17 +382,20 @@ test("the sleep timer persists and fires with the page suspended", async ({
   await page.getByTestId("detail-listen").click();
   await expect(page.getByTestId("listen-view")).toBeVisible();
 
+  await page.getByTestId("listen-sleep").click();
   await page.getByTestId("listen-sleep-30").click();
   await expect(page.getByTestId("listen-sleep-30")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  await expect(page.getByTestId("listen-sleep-value")).toContainText("30m");
   await expect(page.getByTestId("listen-sleep-remaining")).toHaveText("30:00");
 
   // The choice is durable: a reload reopens with the service's countdown.
   await page.reload();
   await openFlip(page, "The Dispossessed");
   await page.getByTestId("detail-listen").click();
+  await page.getByTestId("listen-sleep").click();
   await expect(page.getByTestId("listen-sleep-30")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -459,4 +474,152 @@ test("the scrubber's ring leaves the elapsed clock readable", async ({
 
   expect(ring.y + ring.height).toBeLessThanOrEqual(elapsed.y);
   expect(ring.y + ring.height).toBeLessThanOrEqual(remaining.y);
+});
+
+test("the compact rows keep their value and open their choices in place", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    artifacts: { 1: mockAlignmentArtifact(1) },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  const speed = page.getByTestId("listen-speed");
+  await expect(speed).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("listen-speed-value")).toHaveText("1×");
+  await expect(page.getByTestId("listen-sleep-value")).toHaveText("Off");
+  await expect(page.getByTestId("listen-speed-1.25")).toHaveCount(0);
+
+  await speed.click();
+  await expect(speed).toHaveAttribute("aria-expanded", "true");
+  await page.getByTestId("listen-speed-1.25").click();
+  await expect(page.getByTestId("listen-speed-value")).toHaveText("1.25×");
+
+  await page.getByTestId("listen-sleep").click();
+  await expect(page.getByTestId("listen-speed-1.25")).toHaveCount(0);
+  await expect(page.getByTestId("listen-sleep-90")).toBeVisible();
+  await expect(page.getByTestId("listen-sleep-120")).toBeVisible();
+  await page.getByTestId("listen-sleep-45").click();
+  await expect(page.getByTestId("listen-sleep-value")).toContainText("45m");
+});
+
+test("Follow toggles the reader's preference once alignment is ready", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    artifacts: { 1: mockAlignmentArtifact(1) },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  const follow = page.getByTestId("listen-follow");
+  await expect(follow).toBeEnabled();
+  await expect(page.getByTestId("listen-follow-value")).toHaveText("on");
+  await expect(page.getByTestId("listen-follow-note")).toHaveCount(0);
+
+  await follow.click();
+  await expect(page.getByTestId("listen-follow-value")).toHaveText("off");
+  const stored = await page.evaluate(() =>
+    window.localStorage.getItem("pocketlibrary.follow.1"),
+  );
+  expect(stored).toBe("off");
+
+  await follow.click();
+  await expect(page.getByTestId("listen-follow-value")).toHaveText("on");
+});
+
+test("Follow says why it is off when the maps disagree", async ({ page }) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    artifacts: {
+      1: mockAlignmentArtifact(1, {
+        pairing: "mismatch",
+        pairingConfidence: 0.1,
+      }),
+    },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await expect(page.getByTestId("listen-follow")).toBeDisabled();
+  await expect(page.getByTestId("listen-follow-value")).toHaveText("off");
+  await expect(page.getByTestId("listen-follow-note")).toHaveText(
+    "This narration does not match this text.",
+  );
+});
+
+test("Follow explains the alignment job while it is still running", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    queue: {
+      running: true,
+      pending: 1,
+      currentBookId: 1,
+      currentChapter: 0,
+      stage: "transcribing",
+    },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await expect(page.getByTestId("listen-follow")).toBeDisabled();
+  await expect(page.getByTestId("listen-follow-value")).toHaveText("off");
+  await expect(page.getByTestId("listen-follow-note")).toContainText(
+    "Follow is off while this narration aligns",
+  );
+  await expect(page.getByTestId("listen-follow-note")).toContainText(
+    "transcribing · chapter 1",
+  );
+});
+
+test("the more control only offers what the room can do", async ({ page }) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  await page.getByTestId("listen-more").click();
+  await expect(page.getByTestId("listen-more-chapters")).toBeVisible();
+  await page.getByTestId("listen-more-back").click();
+  await expect(page.getByTestId("listen-view")).toHaveCount(0);
+});
+
+test("the rows stay tappable at 320 and 390 pixels", async ({ page }) => {
+  await boot(page, [book(1, "epub", "The Dispossessed")], [narration(1)], {
+    artifacts: { 1: mockAlignmentArtifact(1) },
+  });
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const testId of ["listen-speed", "listen-sleep", "listen-follow"]) {
+      const row = page.getByTestId(testId);
+      await expect(row).toBeVisible();
+      const box = await row.boundingBox();
+      expect(box).not.toBeNull();
+      if (!box) continue;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.height).toBeGreaterThanOrEqual(40);
+    }
+
+    await page.getByTestId("listen-sleep").click();
+    for (const testId of ["listen-sleep-off", "listen-sleep-120"]) {
+      const option = page.getByTestId(testId);
+      await expect(option).toBeVisible();
+      const box = await option.boundingBox();
+      expect(box).not.toBeNull();
+      if (!box) continue;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    }
+    await page.getByTestId("listen-sleep").click();
+  }
 });
