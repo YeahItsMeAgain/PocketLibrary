@@ -30,6 +30,7 @@ mod align_assets;
 mod align_audio;
 mod align_queue;
 mod align_service;
+mod asset_copy;
 mod audio;
 mod download_service;
 mod download_sink;
