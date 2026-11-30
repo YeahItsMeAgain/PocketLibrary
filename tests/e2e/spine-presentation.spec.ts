@@ -717,12 +717,18 @@ for (const width of [390, 320]) {
     expect(medium.overflowY).toBeLessThanOrEqual(2);
     expect(medium.inside).toBe(true);
 
-    // No CSS filter or blend mode anywhere in the case.
+    // Wear is the one allowed filter: it lives on each spine (and its ghost)
+    // and comes from the binding's identity. Nothing else in the case may add
+    // a filter or blend mode.
     const effects = await page.getByTestId("shelf").evaluate((shelf) => {
       const offenders: string[] = [];
       for (const node of [shelf, ...shelf.querySelectorAll<HTMLElement>("*")]) {
         const style = getComputedStyle(node);
-        if (style.filter !== "none") offenders.push(`filter:${style.filter}`);
+        const wear =
+          node.classList.contains("spine") && style.filter.includes("saturate(");
+        if (style.filter !== "none" && !wear) {
+          offenders.push(`filter:${style.filter}`);
+        }
         if (
           style.mixBlendMode !== "normal" ||
           style.backgroundBlendMode !== "normal"

@@ -6,7 +6,13 @@
  * measured spines left to right and returns the books that may tip onto a
  * taller neighbour. The shelf component applies the plan as direct DOM writes,
  * so nothing here touches React, the DOM or the platform.
+ *
+ * Wear is the opposite: a property of the binding, seeded from its identity
+ * and never from the slot it happens to occupy.
  */
+
+import type { Book } from "../../platform";
+import { spineIdentitySeed } from "../spine.ts";
 
 /** One mounted spine, as the shelf measures it. */
 export interface SpineBox {
@@ -90,4 +96,34 @@ export function planLeans(
     skipNext = true;
   }
   return plan;
+}
+
+/** One book's age, as the stylesheet reads it. */
+export interface SpineWear {
+  /** 0.4..1: every volume looks lived-in, none is a ruin. */
+  wear: number;
+  /** 0, 0.5 or 1: drives the sun-fade and the chipped head corner. */
+  fade: 0 | 0.5 | 1;
+}
+
+/** A book is never cleaner than this, however new its binding looks. */
+const MIN_WEAR = 0.4;
+const WEAR_STEPS = 60;
+
+/**
+ * Derive a book's wear from its binding identity.
+ *
+ * Both values come from the same seed as the book's width and palette, never
+ * from `slotIndex`, so a moved book keeps the age the reader already saw. The
+ * stylesheet applies them; nothing here is stored on the book.
+ */
+export function spineWear(book: Book): SpineWear {
+  const seed = spineIdentitySeed(book);
+  const wear =
+    MIN_WEAR +
+    (1 - MIN_WEAR) * ((seed % (WEAR_STEPS + 1)) / WEAR_STEPS);
+  return {
+    wear: Math.round(wear * 1000) / 1000,
+    fade: (((seed >>> 6) % 3) * 0.5) as SpineWear["fade"],
+  };
 }
