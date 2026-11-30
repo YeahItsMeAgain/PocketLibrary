@@ -49,6 +49,8 @@ pub(crate) fn schedule(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::priority::idle_this_thread();
+        // The copy itself must not queue ahead of the player's reads.
+        crate::priority::idle_io();
         let api = app.state::<Api>();
         run_silently(&app, &api);
         crate::priority::restore_this_thread();
