@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import type { Download, LibgenResult } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { useLayerExit } from "../navigation";
@@ -6,6 +8,13 @@ import { DownloadProgress } from "../downloads/DownloadQueue";
 import { downloadStatusText } from "../downloads/format";
 import { downloadFormatFor, formatDuration, isAudioResult } from "./query";
 import { ResultCoverPreview } from "./ResultCover";
+import {
+  previewKey,
+  previewSeconds,
+  previewSupport,
+  isTorrentResult,
+} from "./preview";
+import { useAudioPreview } from "./useAudioPreview";
 
 export function ResultDetail({
   result,
@@ -37,10 +46,55 @@ export function ResultDetail({
     download?.state === "completed" &&
     (spineJob?.state === "waiting" || spineJob?.state === "working");
   const close = useLayerExit(true, onClose);
+  const preview = useAudioPreview();
+  const sample =
+    preview.state?.key === previewKey(result) ? preview.state : null;
+  const support = audio ? previewSupport(result) : null;
+  const canPreview = support?.available === true && download === null;
+  const sampleSeconds = previewSeconds(result);
+  const torrentSample = isTorrentResult(result);
+  // A download ends any sample: the book is about to arrive, and the sheet's
+  // decision is made. The queue does not need a preview session beside it.
+  useEffect(() => {
+    if (download) preview.stop();
+  }, [download?.id]);
 
-  // One control only: the button, or the live download state. It sits in a
-  // sticky bar between the cover and the metadata, so the decision is never
-  // below the fold. MD5, source and raw mirrors are diagnostics, below it.
+  const previewAction = canPreview ? (
+    <button
+      type="button"
+      className="secondary-action result-preview"
+      data-testid="result-preview"
+      data-state={
+        sample?.status === "loading"
+          ? "preparing"
+          : sample?.status === "playing"
+            ? "playing"
+            : sample?.status === "failed" ||
+                sample?.status === "unavailable"
+              ? "failed"
+              : "idle"
+      }
+      disabled={sample?.status === "loading"}
+      onClick={() => preview.toggle(result)}
+    >
+      {sample?.status === "loading"
+        ? "Preparing…"
+        : sample?.status === "playing"
+          ? "Stop sample"
+          : sample?.status === "failed" ||
+              sample?.status === "unavailable"
+            ? "Try again"
+            : `Preview ${sampleSeconds}s`}
+    </button>
+  ) : null;
+  const previewReason =
+    sample?.status === "failed" || sample?.status === "unavailable"
+      ? sample.reason
+      : null;
+
+  // One download control, with the sample beside it. It sits in a sticky bar
+  // between the cover and the metadata, so the decision is never below the
+  // fold. MD5, source and raw mirrors are diagnostics, below it.
   const action = !supported ? (
     <p
       className="settings-note result-unsupported"
@@ -93,7 +147,10 @@ export function ResultDetail({
       type="button"
       className="primary-action search-download"
       data-testid="result-download"
-      onClick={onDownload}
+      onClick={() => {
+        preview.stop();
+        onDownload();
+      }}
     >
       Download to library
     </button>
@@ -131,7 +188,28 @@ export function ResultDetail({
         <ResultCoverPreview result={result} />
 
         <div className="search-sheet-action" data-testid="result-action">
-          {action}
+          <div className="search-sheet-actions">
+            {previewAction}
+            <div className="search-sheet-download">{action}</div>
+          </div>
+          {previewReason ? (
+            <p
+              className="settings-note result-preview-reason"
+              data-testid="result-preview-reason"
+            >
+              {previewReason}
+            </p>
+          ) : null}
+          {canPreview ? (
+            <p
+              className="settings-note result-preview-note"
+              data-testid="result-preview-note"
+            >
+              {torrentSample
+                ? `This is a ${sampleSeconds}-second sample read from the torrent. Nothing is added to your library.`
+                : `This is a ${sampleSeconds}-second preview of the first part. Nothing is added to your library.`}
+            </p>
+          ) : null}
         </div>
 
         <dl className="search-detail-list">

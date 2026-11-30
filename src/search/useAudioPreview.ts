@@ -17,6 +17,9 @@ export function useAudioPreview() {
         platform.audioPreview(result, seconds),
       createAudio: (src) => new Audio(src),
       onState: setState,
+      cancelPreview: (key) => {
+        void platform.cancelAudioPreview(key);
+      },
     });
   }
   useEffect(() => {

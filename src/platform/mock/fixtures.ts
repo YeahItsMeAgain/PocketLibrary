@@ -260,6 +260,8 @@ export interface MockConfig extends MockCoverConfig {
   searchTotalIsExact?: boolean;
   /** Force a front-desk state for UI tests. */
   searchMode?: "ok" | "offline" | "allFailed" | "formatChanged" | "empty";
+  /** Hold or fail the next preview so its preparing and failed states show. */
+  preview?: { delayMs?: number; fail?: string };
   /** Start with the opt-in second catalogue enabled. */
   motwEnabled?: boolean;
   /** Download rows already in the queue; queued rows keep their synthetic walk. */

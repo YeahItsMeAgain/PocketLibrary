@@ -535,7 +535,7 @@ impl DownloadManager {
     /// Fetch the `.torrent` from the row's cache and verify it describes
     /// `hash`. Any failure — a refusal, an HTML challenge, unreadable bencode —
     /// is what the magnet fallback is for, so the error is returned as-is.
-    async fn fetch_cached_torrent(
+    pub(super) async fn fetch_cached_torrent(
         &self,
         url: &str,
         hash: &str,

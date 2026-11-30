@@ -773,8 +773,14 @@ export interface Platform {
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
   /** Every enabled catalogue; identical to `searchLibgen` when MOTW is off. */
   searchCatalog(query: SearchQuery): Promise<SearchPage>;
-  /** The opening seconds of one audio row, fetched over a bounded range. */
+  /**
+   * The opening seconds of one audio row. HTTP rows are a bounded range;
+   * torrent rows read only the container index and opening audio from the
+   * swarm, then stop the session. Nothing is added to the library.
+   */
   audioPreview(result: LibgenResult, seconds?: number): Promise<AudioPreview>;
+  /** Stop a preview that is still preparing and remove its temp data. */
+  cancelAudioPreview(key: string): Promise<void>;
   motwEnabled(): Promise<boolean>;
   setMotwEnabled(enabled: boolean): Promise<boolean>;
   sourceStatus(): Promise<SourceStatus>;

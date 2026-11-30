@@ -43,8 +43,8 @@ use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 
 use super::torrent::{
-    TorrentEngine, TorrentFailure, TorrentPhase, TorrentPlan, TorrentProgress, TorrentSource,
-    TorrentTransfer, assert_no_upload,
+    TorrentEngine, TorrentFailure, TorrentPhase, TorrentPlan, TorrentPreviewTransfer,
+    TorrentProgress, TorrentSource, TorrentTransfer, assert_no_upload,
 };
 
 /// Mobile radios need longer than a wired peer for a TCP handshake, and a
@@ -66,7 +66,6 @@ const DOWNLOAD_BPS: u32 = 1_500_000;
 const POLL: Duration = Duration::from_millis(250);
 /// Everything the session persists, and the fallback output folder, sit here.
 const ENGINE_DIR: &str = "torrent";
-
 /// One `librqbit` session, created on the first torrent download and reused.
 pub struct RqbitEngine {
     data_dir: PathBuf,
@@ -74,6 +73,11 @@ pub struct RqbitEngine {
 }
 
 impl RqbitEngine {
+    /// The engine's data directory, for the preview worker's own session.
+    pub(super) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// `data_dir` is the download working directory (`<app data>/downloads`),
     /// not the library folder: pieces never touch the picked tree.
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
@@ -83,7 +87,7 @@ impl RqbitEngine {
         }
     }
 
-    fn prepare(&self) -> Result<()> {
+    pub(super) fn prepare(&self) -> Result<()> {
         let engine_dir = self.data_dir.join(ENGINE_DIR);
         for dir in [&engine_dir, &engine_dir.join("session")] {
             fs::create_dir_all(dir).map_err(|error| Error::TorrentEngineUnavailable {
@@ -125,6 +129,21 @@ impl TorrentEngine for RqbitEngine {
             Arc::clone(&transfer),
         ));
         Ok(transfer)
+    }
+
+    /// Read a bounded sample from a **new, disposable session**.
+    ///
+    /// It never touches [`RqbitEngine::session`]: a preview cannot pause,
+    /// reprioritise or persist over a running download. Upload stays off, the
+    /// listener stays absent and the temp directory is removed when the sample
+    /// is in memory, is cancelled, or fails.
+    fn preview(
+        &self,
+        plan: &TorrentPlan,
+        seconds: u32,
+        bitrate_kbps: Option<u32>,
+    ) -> Result<Arc<dyn TorrentPreviewTransfer>> {
+        super::rqbit_preview::start(self, plan, seconds, bitrate_kbps)
     }
 }
 
@@ -203,7 +222,7 @@ async fn drive(
         }
     };
 
-    let listed = match add_list_only(&session, &plan).await {
+    let listed = match add_list_only(&session, &plan, METADATA_TIMEOUT).await {
         Ok(listed) => listed,
         Err(error) => {
             log_event(
@@ -377,9 +396,10 @@ async fn drive(
 /// the wait is bounded: metadata resolution parks until a peer answers or the
 /// peer stream closes, and neither is guaranteed. The error is a plain string
 /// so this stays the only module that knows about `librqbit`'s error type.
-async fn add_list_only(
+pub(super) async fn add_list_only(
     session: &Arc<Session>,
     plan: &TorrentPlan,
+    metadata_timeout: Duration,
 ) -> std::result::Result<ListOnlyResponse, String> {
     let options = || {
         Some(AddTorrentOptions {
@@ -401,13 +421,13 @@ async fn add_list_only(
             // variant that holds a link, and the plan builder refuses anything
             // that does not start with `magnet:?`.
             let adding = session.add_torrent(AddTorrent::from_url(link.as_str()), options());
-            match tokio::time::timeout(METADATA_TIMEOUT, adding).await {
+            match tokio::time::timeout(metadata_timeout, adding).await {
                 Ok(Ok(AddTorrentResponse::ListOnly(listed))) => Ok(listed),
                 Ok(Ok(_)) => Err("a list-only add returned a torrent handle".to_owned()),
                 Ok(Err(error)) => Err(format!("{error:#}")),
                 Err(_) => Err(format!(
                     "no peer delivered the torrent metadata within {} seconds",
-                    METADATA_TIMEOUT.as_secs()
+                    metadata_timeout.as_secs()
                 )),
             }
         }

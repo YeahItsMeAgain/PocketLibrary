@@ -145,7 +145,7 @@ pub async fn fetch(
     Ok(AudioPreview::Ready {
         data_url: format!(
             "data:{mime_type};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
         ),
         mime_type: mime_type.to_owned(),
         seconds: window,

@@ -136,19 +136,31 @@ function previewToneDataUrl(): string {
 }
 
 /** Answer a preview the way a source would: a ranged clip or an honest no. */
-export function mockAudioPreview(
+export async function mockAudioPreview(
   result: LibgenResult,
   seconds: number,
-): AudioPreview {
+  options: { delayMs?: number; fail?: string } = {},
+): Promise<AudioPreview> {
   const window = Math.min(60, Math.max(30, Math.round(seconds)));
+  if (options.delayMs) {
+    await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+  }
+  if (options.fail) {
+    return { state: "unavailable", reason: options.fail };
+  }
   const torrent =
     Boolean(result.infohash) ||
     result.media === "torrent" ||
     result.md5.startsWith("torrent:");
   if (torrent) {
+    // The mock cannot join a swarm; it returns the same deterministic tone so
+    // the sheet's preparing/playing/failed states are exercised without audio
+    // from the network.
     return {
-      state: "unavailable",
-      reason: "Torrent results carry no preview; download the set to listen.",
+      state: "ready",
+      dataUrl: previewToneDataUrl(),
+      mimeType: "audio/wav",
+      seconds: window,
     };
   }
   if ((result.media ?? "book") === "book") {

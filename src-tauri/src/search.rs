@@ -40,6 +40,13 @@ pub async fn audio_preview(
     api.audio_preview(result, seconds).await
 }
 
+/// Stop a preview that is still preparing. A sample already in memory has no
+/// session left; this only ends the read and removes its temp data.
+#[tauri::command]
+pub fn cancel_audio_preview(api: tauri::State<'_, Api>, key: String) -> Result<(), ApiError> {
+    api.cancel_audio_preview(key)
+}
+
 /// The persisted second-catalogue switch (off by default).
 #[tauri::command]
 pub fn motw_enabled(api: tauri::State<'_, Api>) -> Result<bool, ApiError> {

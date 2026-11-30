@@ -57,8 +57,13 @@ function harness(preview: AudioPreview | Promise<AudioPreview>) {
   const states: (PreviewState | null)[] = [];
   const audios: FakeAudio[] = [];
   const timers: { ms: number; fire: () => void }[] = [];
+  const requested: number[] = [];
+  const cancelled: string[] = [];
   const controller = new AudioPreviewController({
-    fetchPreview: async () => preview,
+    fetchPreview: async (_result, seconds) => {
+      requested.push(seconds);
+      return preview;
+    },
     createAudio: (src) => {
       const audio = new FakeAudio(src);
       audios.push(audio);
@@ -70,8 +75,9 @@ function harness(preview: AudioPreview | Promise<AudioPreview>) {
       return timers.length;
     },
     clearTimer: () => {},
+    cancelPreview: (key) => cancelled.push(key),
   });
-  return { controller, states, audios, timers };
+  return { controller, states, audios, timers, requested, cancelled };
 }
 
 const ready: AudioPreview = {
@@ -115,12 +121,38 @@ describe("audio preview", () => {
   test("an unavailable row says why instead of playing", async () => {
     const { controller, states, audios } = harness({
       state: "unavailable",
-      reason: "Torrent results carry no preview; download the set to listen.",
+      reason: "This source listed no playable part for a preview.",
     });
-    await controller.toggle(result({ md5: "torrent:abc" }), "torrent:abc");
+    await controller.toggle(result({ md5: "ipaudio:abc" }), "ipaudio:abc");
     assert.equal(audios.length, 0);
     assert.equal(states.at(-1)?.status, "unavailable");
-    assert.match(states.at(-1)?.reason ?? "", /Torrent/);
+    assert.match(states.at(-1)?.reason ?? "", /playable part/);
+  });
+
+  test("a torrent asks for a minute and a stop cancels its pending read", async () => {
+    let release: (value: AudioPreview) => void = () => {};
+    const pending = new Promise<AudioPreview>((resolve) => {
+      release = resolve;
+    });
+    const { controller, requested, cancelled } = harness(pending);
+    const torrent = result({
+      md5: "torrent:abc",
+      media: "torrent",
+      infohash: "abc",
+    });
+    const run = controller.toggle(torrent, "torrent:abc");
+    assert.deepEqual(requested, [60]);
+    controller.stop();
+    assert.deepEqual(cancelled, ["torrent:abc"]);
+    release(ready);
+    await run;
+  });
+
+  test("stopping a sample already playing does not cancel a finished read", async () => {
+    const { controller, cancelled } = harness({ ...ready, seconds: 60 });
+    await controller.toggle(result({ md5: "torrent:abc" }), "torrent:abc");
+    controller.stop();
+    assert.deepEqual(cancelled, []);
   });
 
   test("a late answer after cancel is ignored", async () => {
@@ -140,7 +172,7 @@ describe("audio preview", () => {
   test("support is honest about torrents, books and direct parts", () => {
     assert.equal(
       previewSupport(result({ media: "torrent", infohash: "abc" })).available,
-      false,
+      true,
     );
     assert.equal(
       previewSupport(result({ media: "book", extension: "epub" })).available,

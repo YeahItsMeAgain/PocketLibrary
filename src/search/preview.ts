@@ -15,6 +15,8 @@ function audioRow(result: LibgenResult): boolean {
 
 /** Long enough to judge a narrator, short enough to stay a range request. */
 export const PREVIEW_SECONDS = 45;
+/** A torrent sample is read from the swarm, where the first minute is enough. */
+export const TORRENT_PREVIEW_SECONDS = 60;
 
 export type PreviewStatus = "loading" | "playing" | "unavailable" | "failed";
 
@@ -39,35 +41,45 @@ export interface PreviewOptions {
   onState: (state: PreviewState | null) => void;
   setTimer?: (callback: () => void, ms: number) => number;
   clearTimer?: (handle: number) => void;
+  /** Stop a preparation that has not reached the player yet. */
+  cancelPreview?: (key: string) => void;
 }
 
 export function previewKey(result: LibgenResult): string {
   return result.md5;
 }
 
+/** Whether this row is a torrent rather than a reachable audio URL. */
+export function isTorrentResult(result: LibgenResult): boolean {
+  return (
+    result.media === "torrent" ||
+    Boolean(result.infohash) ||
+    result.md5.startsWith("torrent:")
+  );
+}
+
+/** The window to ask for; torrents get the full minute the owner asked for. */
+export function previewSeconds(result: LibgenResult): number {
+  return isTorrentResult(result) ? TORRENT_PREVIEW_SECONDS : PREVIEW_SECONDS;
+}
+
 /**
- * Whether a row can offer a preview at all. Torrents cannot be range-fetched
- * before the payload is on disk, so they say so instead of presenting a dead
- * button. Reading files are not audio.
+ * Whether a row can offer a preview at all. A torrent can: the backend reads
+ * its container index and opening audio from the swarm without landing the
+ * book. A reading file cannot, because it is not audio.
  */
 export function previewSupport(
   result: LibgenResult,
 ): { available: true } | { available: false; reason: string } {
-  if (
-    result.media === "torrent" ||
-    Boolean(result.infohash) ||
-    result.md5.startsWith("torrent:")
-  ) {
-    return {
-      available: false,
-      reason: "Torrent results carry no preview; download the set to listen.",
-    };
-  }
   if (!audioRow(result)) {
     return {
       available: false,
       reason: "This row is a reading file, not a recording.",
     };
+  }
+  if (isTorrentResult(result)) {
+    // The sample is read from the swarm; no part URL exists before it.
+    return { available: true };
   }
   if (result.md5.startsWith("ia:") || result.source.includes("archive")) {
     // The first track is resolved from the item metadata on demand.
@@ -89,6 +101,7 @@ export function previewSupport(
 export class AudioPreviewController {
   private readonly options: PreviewOptions;
   private current: { key: string; audio: PreviewAudio } | null = null;
+  private pendingKey: string | null = null;
   private timer: number | null = null;
   private generation = 0;
 
@@ -104,9 +117,11 @@ export class AudioPreviewController {
     }
     this.stop();
     const generation = (this.generation += 1);
+    this.pendingKey = key;
     this.options.onState({ key, status: "loading", reason: null });
     try {
-      const preview = await this.options.fetchPreview(result, PREVIEW_SECONDS);
+      const preview = await this.options.fetchPreview(result, previewSeconds(result));
+      this.pendingKey = null;
       if (generation !== this.generation) return;
       if (preview.state === "unavailable") {
         this.options.onState({
@@ -130,6 +145,7 @@ export class AudioPreviewController {
       );
       this.timer = timer;
     } catch (error) {
+      this.pendingKey = null;
       if (generation !== this.generation) return;
       this.current = null;
       this.options.onState({
@@ -154,6 +170,10 @@ export class AudioPreviewController {
       this.current.audio.pause();
       this.current.audio.onended = null;
       this.current = null;
+    }
+    if (this.pendingKey) {
+      this.options.cancelPreview?.(this.pendingKey);
+      this.pendingKey = null;
     }
     this.options.onState(null);
   }

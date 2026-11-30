@@ -26,6 +26,13 @@ impl Api {
         self
     }
 
+    /// Stop a torrent sample that is still preparing. After it is in memory the
+    /// engine has already stopped its session; this is then a no-op.
+    pub fn cancel_audio_preview(&self, key: String) -> ApiResult<()> {
+        self.downloads.cancel_audio_preview(&key);
+        Ok(())
+    }
+
     /// The narration's files in listening order, with labels and global
     /// timings, used only by the player shell.
     pub fn narration_files(&self, book_id: i64) -> ApiResult<Vec<NarrationFile>> {
