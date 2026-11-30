@@ -15,7 +15,15 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use pocketlibrary_core::{Api, ApiError};
+use pocketlibrary_core::{Api, ApiError, Timeline};
+
+#[cfg(target_os = "android")]
+mod position;
+#[cfg(target_os = "android")]
+mod request;
+
+#[cfg(target_os = "android")]
+use position::{persist_position, persist_position_soon, restored_state};
 
 /// Where the native service's state report lands for the web layer.
 pub const PLAYBACK_STATE_EVENT: &str = "playback://state";
@@ -77,10 +85,66 @@ impl Default for PlaybackState {
     }
 }
 
+/// One report as the Kotlin service sends it.
+///
+/// Media3 speaks in `(current file, position inside it)`. This is the raw wire
+/// shape; [`PlaybackState`] is what the rest of the app sees, with the position
+/// and duration mapped onto the whole narration.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeReport {
+    #[serde(default)]
+    book_id: Option<i64>,
+    #[serde(default)]
+    status: PlaybackStatus,
+    #[serde(default)]
+    position_ms: i64,
+    #[serde(default)]
+    duration_ms: i64,
+    /// The current Media3 playlist item; absent for a single file.
+    #[serde(default)]
+    item_index: usize,
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default = "default_speed")]
+    speed: f64,
+    #[serde(default)]
+    sleep_timer_minutes: Option<i64>,
+    #[serde(default)]
+    sleep_timer_remaining_ms: Option<i64>,
+}
+
+impl NativeReport {
+    /// Fold a per-file position into the Book's one Position.
+    fn into_state(self, timeline: Option<&Timeline>) -> PlaybackState {
+        let tracked = timeline.filter(|timeline| !timeline.is_empty());
+        let (position_ms, duration_ms) = match tracked {
+            Some(timeline) => (
+                timeline.global_position(self.item_index, self.position_ms),
+                timeline.duration_or(self.duration_ms),
+            ),
+            None => (self.position_ms, self.duration_ms),
+        };
+        PlaybackState {
+            book_id: self.book_id,
+            status: self.status,
+            position_ms,
+            duration_ms,
+            error: self.error,
+            speed: self.speed,
+            sleep_timer_minutes: self.sleep_timer_minutes,
+            sleep_timer_remaining_ms: self.sleep_timer_remaining_ms,
+        }
+    }
+}
+
 /// The last state the service reported, kept for fast reads and desktop.
 #[derive(Default)]
 pub struct PlaybackBridge {
     state: Mutex<PlaybackState>,
+    /// The playing Book's timeline, so a per-file Media3 report becomes one
+    /// Position in the Book and a global seek becomes `(file, offset)`.
+    timeline: Mutex<Option<(i64, Timeline)>>,
 }
 
 impl PlaybackBridge {
@@ -89,6 +153,35 @@ impl PlaybackBridge {
             Ok(state) => state.clone(),
             // A poisoned lock must not take the player down with it.
             Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Remember the listening order before the service reports against it.
+    fn set_timeline(&self, book_id: i64, timeline: Timeline) {
+        match self.timeline.lock() {
+            Ok(mut current) => *current = Some((book_id, timeline)),
+            Err(poisoned) => *poisoned.into_inner() = Some((book_id, timeline)),
+        }
+    }
+
+    fn timeline_for(&self, book_id: i64) -> Option<Timeline> {
+        match self.timeline.lock() {
+            Ok(current) => current
+                .as_ref()
+                .filter(|(known, _)| *known == book_id)
+                .map(|(_, timeline)| timeline.clone()),
+            Err(poisoned) => poisoned
+                .into_inner()
+                .as_ref()
+                .filter(|(known, _)| *known == book_id)
+                .map(|(_, timeline)| timeline.clone()),
+        }
+    }
+
+    fn clear_timeline(&self) {
+        match self.timeline.lock() {
+            Ok(mut current) => *current = None,
+            Err(poisoned) => *poisoned.into_inner() = None,
         }
     }
 
@@ -124,13 +217,15 @@ pub(crate) fn install(app: AppHandle) {
 #[cfg(target_os = "android")]
 fn on_native_state(payload: &str) {
     let result = std::panic::catch_unwind(|| {
-        let Ok(next) = serde_json::from_str::<PlaybackState>(payload) else {
+        let Ok(report) = serde_json::from_str::<NativeReport>(payload) else {
             return;
         };
         let Some(app) = APP_HANDLE.get() else {
             return;
         };
-        let next = app.state::<PlaybackBridge>().apply(next);
+        let bridge = app.state::<PlaybackBridge>();
+        let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
+        let next = bridge.apply(report.into_state(timeline.as_ref()));
         let status = next.status;
         let _ = app.emit(PLAYBACK_STATE_EVENT, next.clone());
         if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
@@ -162,6 +257,46 @@ pub extern "system" fn Java_app_pocketlibrary_AudioBridge_onPlayback(
     };
     let text: String = text.into();
     on_native_state(&text);
+}
+
+/// JNI entry point for `AudioBridge.skipTarget(...)`.
+///
+/// The notification's ±30 s buttons live in the service, but a jump must cross
+/// file boundaries on the Book's one timeline. Rather than keep a second copy
+/// of that arithmetic in Kotlin, the service asks this pure Rust mapping for a
+/// `(file, offset)` pair. A null answer means no timeline is loaded and the
+/// service should fall back to a jump inside the current file.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_pocketlibrary_AudioBridge_skipTarget(
+    env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+    item_index: jni::sys::jint,
+    item_position_ms: jni::sys::jlong,
+    delta_ms: jni::sys::jlong,
+) -> jni::sys::jlongArray {
+    let target = std::panic::catch_unwind(|| {
+        let app = APP_HANDLE.get()?;
+        let bridge = app.state::<PlaybackBridge>();
+        let book_id = bridge.snapshot().book_id?;
+        let timeline = bridge.timeline_for(book_id)?;
+        let (index, position) =
+            timeline.jump(item_index.max(0) as usize, item_position_ms, delta_ms);
+        Some((index as i64, position))
+    });
+    let Ok(Some((index, position))) = target else {
+        return std::ptr::null_mut();
+    };
+    let Ok(array) = env.new_long_array(2) else {
+        return std::ptr::null_mut();
+    };
+    if env
+        .set_long_array_region(&array, 0, &[index, position])
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
 }
 
 /// Start a Book's narration, or resume it when it is already the current Book.
@@ -223,12 +358,21 @@ pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackS
 
     #[cfg(target_os = "android")]
     {
-        let state = call_plugin(
-            &app,
-            "seek",
-            serde_json::json!({ "positionMs": position_ms }),
-        )
-        .await?;
+        let book_id = app.state::<PlaybackBridge>().snapshot().book_id;
+        let timeline = book_id.and_then(|id| app.state::<PlaybackBridge>().timeline_for(id));
+        let payload = match timeline {
+            Some(timeline) => {
+                // The wire to Media3 is (file, offset); the wire to the app is
+                // one Position in the Book.
+                let (item_index, item_position_ms) = timeline.locate(position_ms);
+                serde_json::json!({
+                    "itemIndex": item_index,
+                    "positionMs": item_position_ms,
+                })
+            }
+            None => serde_json::json!({ "positionMs": position_ms }),
+        };
+        let state = call_plugin(&app, "seek", payload).await?;
         // The requirement is a seek immediately before a kill; write it before
         // answering rather than waiting for the next tick.
         persist_position(&app, &state);
@@ -355,16 +499,8 @@ pub(crate) async fn stop_if_playing(app: &AppHandle, book_id: i64) {
     let idle = app
         .state::<PlaybackBridge>()
         .apply(PlaybackState::default());
+    app.state::<PlaybackBridge>().clear_timeline();
     let _ = app.emit(PLAYBACK_STATE_EVENT, idle);
-}
-
-#[cfg(target_os = "android")]
-struct PlayRequest {
-    uri: String,
-    title: String,
-    author: String,
-    artwork: Option<String>,
-    duration_ms: i64,
 }
 
 #[cfg(target_os = "android")]
@@ -398,126 +534,68 @@ async fn android_play(
 
     let payload = if resuming {
         // Resume without touching SAF: a tree walk before every pause/resume
-        // would make the button feel slow on a large library.
+        // would make the button feel slow on a large library. The offsets are
+        // still needed, and they come from the catalogue alone.
+        let timeline = match app.state::<PlaybackBridge>().timeline_for(book_id) {
+            Some(timeline) => timeline,
+            None => {
+                crate::blocking({
+                    let app = app.clone();
+                    move || request::timeline_for(&app, book_id)
+                })
+                .await?
+            }
+        };
+        app.state::<PlaybackBridge>()
+            .set_timeline(book_id, timeline.clone());
+        let (item_index, item_position_ms) =
+            timeline.locate(position_ms.unwrap_or(live.position_ms));
         serde_json::json!({
             "bookId": book_id,
-            "positionMs": position_ms.unwrap_or(live.position_ms),
+            "itemIndex": item_index,
+            "positionMs": item_position_ms,
             "speed": speed,
         })
     } else {
         let request = crate::blocking({
             let app = app.clone();
-            move || play_request(&app, book_id)
+            move || request::play_request(&app, book_id)
         })
         .await?;
+        // The service reports and seeks per file; keep the map from the moment
+        // the playlist is handed over.
+        app.state::<PlaybackBridge>()
+            .set_timeline(book_id, request.timeline.clone());
         // A fresh service still owes the listener the Position they stopped at.
         let start = position_ms
             .or_else(|| app.state::<Api>().audio_position(book_id).ok().flatten())
             .unwrap_or(0);
+        let (item_index, item_position_ms) = request.timeline.locate(start);
+        let items: Vec<serde_json::Value> = request
+            .items
+            .iter()
+            .map(|item| {
+                serde_json::json!({
+                    "title": item.title,
+                    "uri": item.uri,
+                    "durationMs": item.duration_ms,
+                })
+            })
+            .collect();
         serde_json::json!({
             "bookId": book_id,
-            "uri": request.uri,
+            "items": items,
             "title": request.title,
             "author": request.author,
             "artworkPath": request.artwork,
-            "durationMs": request.duration_ms,
-            "positionMs": start,
+            "itemIndex": item_index,
+            "positionMs": item_position_ms,
             "speed": speed,
             "sleepTimerMinutes": sleep_timer_minutes,
         })
     };
 
     call_plugin(&app, "play", payload).await
-}
-
-/// Resolve the Book, its narration, the SAF document URI and a jacket file.
-///
-/// Runs on a blocking thread: `get_book_detail` may re-extract a cover and
-/// `uri_for_path` walks the granted tree.
-#[cfg(target_os = "android")]
-fn play_request(app: &AppHandle, book_id: i64) -> Result<PlayRequest, ApiError> {
-    use tauri_plugin_android_fs::AndroidFsExt;
-
-    use pocketlibrary_core::{FileSource, NarrationShape};
-
-    let api = app.state::<Api>();
-    let book = api.book(book_id)?;
-    let narration = api
-        .narration(book_id)?
-        .ok_or_else(|| crate::api_error("no_narration", "That Book has no narration to play."))?;
-    if narration.missing {
-        return Err(crate::api_error(
-            "narration_missing",
-            "The narration is missing from the library folder.",
-        ));
-    }
-    if narration.shape == NarrationShape::Mp3Set {
-        return Err(crate::api_error(
-            "unsupported",
-            "A folder of MP3s cannot be played yet.",
-        ));
-    }
-
-    let token = api.library_folder()?.ok_or_else(|| {
-        crate::api_error(
-            "library_unavailable",
-            "No library folder has been chosen yet.",
-        )
-    })?;
-    let root = crate::parse_folder_token(&token);
-    if !crate::grant_is_valid(app, &root) {
-        return Err(crate::api_error(
-            "library_unavailable",
-            "The library folder is no longer accessible.",
-        ));
-    }
-
-    let path = api.narration_path(book_id)?.ok_or_else(|| {
-        crate::api_error("narration_missing", "That Book has no narration to play.")
-    })?;
-    let source = crate::SafSource::new(app.android_fs(), root);
-    let file_uri = source.uri_for_path(&path)?.ok_or_else(|| {
-        crate::api_error(
-            "narration_missing",
-            "The narration could not be found in the library folder.",
-        )
-    })?;
-
-    let artwork = write_artwork(app, &api, book_id, &source as &dyn FileSource);
-
-    Ok(PlayRequest {
-        uri: file_uri.uri,
-        title: book.title,
-        author: book.authors.join(", "),
-        artwork,
-        duration_ms: narration.duration_ms.unwrap_or(0),
-    })
-}
-
-/// Write the cached jacket to a file the notification's image loader can read.
-///
-/// Media3 accepts a `file://` URI inside the app process, so no FileProvider
-/// grant is needed for the service's own notification.
-#[cfg(target_os = "android")]
-fn write_artwork(
-    app: &AppHandle,
-    api: &Api,
-    book_id: i64,
-    source: &dyn pocketlibrary_core::FileSource,
-) -> Option<String> {
-    use base64::Engine as _;
-
-    let detail = api.get_book_detail(book_id, Some(source)).ok()?;
-    let data_url = detail.cover_data_url?;
-    let (_, encoded) = data_url.split_once(',')?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    let dir = app.path().app_cache_dir().ok()?.join("audio");
-    std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("cover-{book_id}.jpg"));
-    std::fs::write(&path, bytes).ok()?;
-    Some(path.to_string_lossy().into_owned())
 }
 
 /// Invoke one command on the Kotlin plugin without touching the mirror.
@@ -539,8 +617,8 @@ async fn invoke_plugin(
             crate::api_error("playback_unavailable", "The Android player is unavailable.")
         })?;
 
-    handle
-        .run_mobile_plugin_async::<PlaybackState>(command, payload)
+    let report = handle
+        .run_mobile_plugin_async::<NativeReport>(command, payload)
         .await
         .map_err(|error| match error {
             PluginInvokeError::InvokeRejected(response) => {
@@ -558,7 +636,11 @@ async fn invoke_plugin(
             other => {
                 crate::logged_error("playback_failed", "Playback could not be started.", other)
             }
-        })
+        })?;
+
+    let bridge = app.state::<PlaybackBridge>();
+    let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
+    Ok(report.into_state(timeline.as_ref()))
 }
 
 /// Invoke one command on the Kotlin plugin and mirror the state it answers.
@@ -575,103 +657,6 @@ async fn call_plugin(
         queue.on_playback(state.status);
     }
     Ok(state)
-}
-
-/// Keep the narration Position durable while the listener plays.
-///
-/// The locator's `audio:<ms>` tag is what lets a restart tell a listening
-/// position from a reader's, and it keeps one Position per Book: whichever
-/// side wrote last owns the row.
-#[cfg(target_os = "android")]
-fn persist_position(app: &AppHandle, state: &PlaybackState) {
-    use pocketlibrary_core::ReadingStatus;
-
-    let Some(book_id) = state.book_id else {
-        return;
-    };
-    let position = state.position_ms.max(0);
-    let locator = format!("audio:{position}");
-    let api = app.state::<Api>();
-    match state.status {
-        PlaybackStatus::Ended => {
-            // The end is the mark the shelf's gold ribbon reads. Setting it
-            // manually keeps a later tick from knocking it back to reading.
-            let _ = api.set_reading_state(book_id, ReadingStatus::Finished, 1.0, Some(&locator));
-        }
-        PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused => {
-            // Stop short of 98% so only a real end earns the ribbon.
-            let progress = if state.duration_ms > 0 {
-                (position as f64 / state.duration_ms as f64).clamp(0.0, 0.97)
-            } else {
-                0.0
-            };
-            let _ = api.record_progress(book_id, progress, Some(&locator));
-        }
-        PlaybackStatus::Idle | PlaybackStatus::Error => {}
-    }
-}
-
-/// The service ticks once a second; a database write per tick is waste. Two
-/// seconds bounds what a kill can lose and keeps the JNI thread short.
-#[cfg(target_os = "android")]
-fn persist_position_soon(app: &AppHandle, state: &PlaybackState) {
-    use std::sync::{Mutex, OnceLock};
-    use std::time::{Duration, Instant};
-
-    static LAST_WRITE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
-
-    if state.book_id.is_none() {
-        return;
-    }
-    if state.status == PlaybackStatus::Ended {
-        // One write, once: the gold ribbon must not wait for a timer.
-        persist_position(app, state);
-        return;
-    }
-    if state.status == PlaybackStatus::Playing {
-        let last = LAST_WRITE.get_or_init(|| Mutex::new(None));
-        if let Ok(mut last) = last.lock() {
-            if last.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
-                return;
-            }
-            *last = Some(Instant::now());
-        }
-    }
-    let app = app.clone();
-    let state = state.clone();
-    // The JNI callback runs on the service's main thread; keep SQLite off it.
-    tauri::async_runtime::spawn_blocking(move || persist_position(&app, &state));
-}
-
-/// The Position a killed service left behind, read from the one stored row.
-#[cfg(target_os = "android")]
-fn restored_state(app: &AppHandle) -> Option<PlaybackState> {
-    let api = app.try_state::<Api>()?;
-    let (book_id, position_ms) = api.last_audio_position().ok()??;
-    let duration_ms = api
-        .narration(book_id)
-        .ok()
-        .flatten()
-        .and_then(|narration| narration.duration_ms)
-        .unwrap_or(0);
-    let status = if duration_ms > 0 && position_ms >= duration_ms {
-        PlaybackStatus::Ended
-    } else {
-        PlaybackStatus::Paused
-    };
-    let state = PlaybackState {
-        book_id: Some(book_id),
-        status,
-        position_ms,
-        duration_ms,
-        speed: api.playback_speed().unwrap_or(1.0),
-        ..PlaybackState::default()
-    };
-    if status == PlaybackStatus::Ended {
-        // Repair a status write lost to a kill at the very end.
-        persist_position(app, &state);
-    }
-    Some(state)
 }
 
 #[cfg(target_os = "android")]
@@ -734,6 +719,44 @@ mod tests {
         assert_eq!(state.duration_ms, 0);
         assert_eq!(state.speed, 1.0);
         assert_eq!(state.sleep_timer_minutes, None);
+    }
+
+    #[test]
+    fn a_per_file_report_maps_onto_the_whole_book() {
+        let bridge = PlaybackBridge::default();
+        bridge.set_timeline(7, Timeline::new([(0, 1_800_000), (1_800_000, 2_400_000)]));
+        let report: NativeReport = serde_json::from_str(
+            r#"{"bookId":7,"status":"playing","itemIndex":1,"positionMs":5000,"durationMs":2400000,"speed":1.0}"#,
+        )
+        .expect("parse a per-file report");
+        let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
+        let state = report.into_state(timeline.as_ref());
+        assert_eq!(state.position_ms, 1_805_000);
+        assert_eq!(state.duration_ms, 4_200_000);
+        assert_eq!(state.book_id, Some(7));
+    }
+
+    #[test]
+    fn a_report_without_a_timeline_keeps_the_players_own_numbers() {
+        let bridge = PlaybackBridge::default();
+        let report: NativeReport = serde_json::from_str(
+            r#"{"bookId":9,"itemIndex":2,"positionMs":5000,"durationMs":90000}"#,
+        )
+        .expect("parse a plain report");
+        assert!(bridge.timeline_for(9).is_none());
+        let state = report.into_state(None);
+        assert_eq!(state.position_ms, 5_000);
+        assert_eq!(state.duration_ms, 90_000);
+    }
+
+    #[test]
+    fn a_timeline_belongs_only_to_the_book_it_was_built_for() {
+        let bridge = PlaybackBridge::default();
+        bridge.set_timeline(1, Timeline::new([(0, 1_000)]));
+        assert!(bridge.timeline_for(1).is_some());
+        assert!(bridge.timeline_for(2).is_none());
+        bridge.clear_timeline();
+        assert!(bridge.timeline_for(1).is_none());
     }
 
     #[test]

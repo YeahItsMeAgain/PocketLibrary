@@ -5,7 +5,10 @@ use rusqlite::{OptionalExtension, Row, params};
 use super::catalog::ensure_book;
 use super::{Service, unix_timestamp};
 use crate::error::{Error, Result};
-use crate::models::{Annotation, AnnotationKind, Bookmark, ReadingState, ReadingStatus};
+use crate::models::{
+    Annotation, AnnotationKind, Bookmark, NarrationFile, NarrationShape, ReadingState,
+    ReadingStatus, StoredNarrationChapter,
+};
 
 impl Service {
     /// A book's reading position, defaulting to unread when it has no row.
@@ -206,6 +209,52 @@ impl Service {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// The narration's files in listening order, with their labels and global
+    /// timings.
+    ///
+    /// A folder set contributes one entry per chapter file; a single container
+    /// contributes one entry. An absent narration answers with an empty list.
+    /// The paths are for the player shell only and never cross the command
+    /// wire; `book_files` keeps the delete side in step.
+    pub fn narration_files(&self, book_id: i64) -> Result<Vec<NarrationFile>> {
+        let conn = self.connection()?;
+        ensure_book(&conn, book_id)?;
+        let row: Option<(String, String, Option<i64>, String)> = conn
+            .query_row(
+                "SELECT shape, path, duration_ms, chapters
+                 FROM narrations WHERE book_id = ?1",
+                [book_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        let Some((shape, path, duration_ms, chapters_json)) = row else {
+            return Ok(Vec::new());
+        };
+
+        if shape == NarrationShape::Mp3Set.as_str() {
+            let chapters: Vec<StoredNarrationChapter> =
+                serde_json::from_str(&chapters_json).unwrap_or_default();
+            if !chapters.is_empty() {
+                return Ok(chapters
+                    .into_iter()
+                    .map(|chapter| NarrationFile {
+                        title: chapter.title,
+                        path: chapter.path,
+                        start_ms: chapter.start_ms,
+                        duration_ms: chapter.duration_ms,
+                    })
+                    .collect());
+            }
+        }
+
+        Ok(vec![NarrationFile {
+            title: String::new(),
+            path,
+            start_ms: 0,
+            duration_ms: duration_ms.unwrap_or(0),
+        }])
     }
 
     pub fn list_bookmarks(&self, book_id: i64) -> Result<Vec<Bookmark>> {

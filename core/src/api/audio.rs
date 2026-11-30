@@ -10,7 +10,7 @@ use crate::acquisition::torrent::parse_infohash;
 use crate::acquisition::{SearchPage, SearchQuery, SourceReport, SourceReportState, rank_results};
 use crate::diagnostics::{Level, log_event};
 use crate::error::{ApiError, ApiResult, Error};
-use crate::models::{BookFormat, Download, DownloadRequest};
+use crate::models::{BookFormat, Download, DownloadRequest, NarrationFile};
 
 use super::Api;
 
@@ -24,6 +24,14 @@ impl Api {
     ) -> Self {
         self.downloads = self.downloads.with_torrent_engine(engine);
         self
+    }
+
+    /// The narration's files in listening order, with labels and global
+    /// timings, used only by the player shell.
+    pub fn narration_files(&self, book_id: i64) -> ApiResult<Vec<NarrationFile>> {
+        self.service
+            .narration_files(book_id)
+            .map_err(ApiError::from)
     }
 }
 

@@ -927,6 +927,28 @@ impl From<StoredNarrationChapter> for NarrationChapter {
     }
 }
 
+/// One file of a narration, in listening order, as the player shell needs it.
+///
+/// A set has one entry per chapter file; a single container has one entry. The
+/// title is the chapter label a set takes from its file name (empty for a
+/// container, whose Book title is the label). The path never crosses the
+/// command wire: only the shell resolves it to a SAF document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NarrationFile {
+    pub title: String,
+    pub path: String,
+    /// Start of this file relative to the whole narration.
+    pub start_ms: i64,
+    pub duration_ms: i64,
+}
+
+impl NarrationFile {
+    /// The end of this file on the narration's single timeline.
+    pub fn end_ms(&self) -> i64 {
+        self.start_ms.saturating_add(self.duration_ms)
+    }
+}
+
 /// Read a persisted chapter list as the wire shape, dropping file paths.
 pub(crate) fn chapters_from_json(json: &str) -> Vec<NarrationChapter> {
     serde_json::from_str::<Vec<StoredNarrationChapter>>(json)

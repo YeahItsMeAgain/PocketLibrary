@@ -35,6 +35,7 @@ pub use acquisition::{
     torrent::{parse_infohash, parse_torrent},
 };
 pub use api::Api;
+pub use audio_chapters::Timeline;
 pub use backup::{
     BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BackupPreview, BackupReport, ImportMode,
 };
@@ -59,9 +60,9 @@ pub use models::{
     DeviceCoverPreview, Download, DownloadPhase, DownloadRequest, DownloadState,
     EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
-    MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationShape,
-    PairNarrationOutcome, Placement, ReadingState, ReadingStatus, ScanIssue, ScanIssueReason,
-    ScanReport, Shelf, SpineStyle,
+    MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationFile,
+    NarrationShape, PairNarrationOutcome, Placement, ReadingState, ReadingStatus, ScanIssue,
+    ScanIssueReason, ScanReport, Shelf, SpineStyle,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
