@@ -105,6 +105,8 @@ pub enum CoverSource {
     InternetArchive,
     /// An image the reader chose from this device.
     Device,
+    /// The jacket AudiobookBay printed for an acquired audiobook.
+    AudiobookBay,
 }
 
 impl CoverSource {
@@ -116,12 +118,16 @@ impl CoverSource {
             Self::OpenLibrary => "open_library",
             Self::InternetArchive => "internet_archive",
             Self::Device => "device",
+            Self::AudiobookBay => "audiobookbay",
         }
     }
 
     /// Whether this cover came from outside the book file.
     pub fn is_online(self) -> bool {
-        matches!(self, Self::OpenLibrary | Self::InternetArchive)
+        matches!(
+            self,
+            Self::OpenLibrary | Self::InternetArchive | Self::AudiobookBay
+        )
     }
 
     /// Whether the file itself supplied this cover.
@@ -145,6 +151,7 @@ impl FromSql for CoverSource {
             "open_library" => Ok(Self::OpenLibrary),
             "internet_archive" => Ok(Self::InternetArchive),
             "device" => Ok(Self::Device),
+            "audiobookbay" => Ok(Self::AudiobookBay),
             other => Err(FromSqlError::Other(
                 format!("unknown cover source: {other}").into(),
             )),
@@ -825,6 +832,9 @@ pub struct DownloadRequest {
     /// The `ads.php` mirror URLs, in the order printed by the result.
     #[serde(default)]
     pub mirror_urls: Vec<String>,
+    /// The jacket the source printed, applied once when the download lands.
+    #[serde(default)]
+    pub cover_url: Option<String>,
 }
 
 /// One download row as exposed to the UI.

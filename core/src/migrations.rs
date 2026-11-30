@@ -488,6 +488,70 @@ ALTER TABLE downloads ADD COLUMN part_number INTEGER;
 ALTER TABLE downloads ADD COLUMN part_count INTEGER;
 "#;
 
+/// M14 carries an AudiobookBay jacket from the queued result to the Book it
+/// becomes. The download row keeps the image URL while the queue is pending (so
+/// an app restart still lands the cover), and `books.cover_source` gains the
+/// acquisition provenance so the Flip can name it. The books rebuild mirrors
+/// M9; only the two CHECK lists changed.
+const MIGRATE_V13_TO_V14: &str = r#"
+ALTER TABLE downloads ADD COLUMN cover_url TEXT;
+
+CREATE TABLE books_new (
+    id                  INTEGER PRIMARY KEY,
+    content_hash        TEXT NOT NULL UNIQUE,
+    quick_key           TEXT,
+    path                TEXT NOT NULL,
+    format              TEXT NOT NULL CHECK (format IN ('epub', 'pdf', 'audio')),
+    title               TEXT NOT NULL,
+    authors             TEXT NOT NULL DEFAULT '[]',
+    series              TEXT,
+    language            TEXT,
+    description         TEXT,
+    publisher           TEXT,
+    published_date      TEXT,
+    identifier          TEXT,
+    page_count          INTEGER CHECK (page_count IS NULL OR page_count >= 0),
+    cover_path          TEXT,
+    cover_source        TEXT CHECK (cover_source IS NULL OR cover_source IN (
+                            'embedded', 'rendered', 'generated',
+                            'open_library', 'internet_archive', 'device', 'audiobookbay')),
+    added_at            INTEGER NOT NULL,
+    shelf_id            INTEGER REFERENCES shelves(id) ON DELETE RESTRICT,
+    slot_index          INTEGER CHECK (slot_index IS NULL OR slot_index >= 0),
+    file_description    TEXT,
+    file_cover_path     TEXT,
+    file_cover_source   TEXT CHECK (file_cover_source IS NULL OR file_cover_source IN (
+                            'embedded', 'rendered', 'generated',
+                            'open_library', 'internet_archive', 'device', 'audiobookbay')),
+    spine_style         TEXT CHECK (spine_style IS NULL OR spine_style IN (
+                            'art', 'cloth', 'typography')),
+    CHECK ((shelf_id IS NULL) = (slot_index IS NULL))
+);
+
+INSERT INTO books_new (
+    id, content_hash, quick_key, path, format, title, authors, series, language,
+    description, publisher, published_date, identifier, page_count, cover_path,
+    cover_source, added_at, shelf_id, slot_index,
+    file_description, file_cover_path, file_cover_source, spine_style
+)
+SELECT
+    id, content_hash, quick_key, path, format, title, authors, series, language,
+    description, publisher, published_date, identifier, page_count, cover_path,
+    cover_source, added_at, shelf_id, slot_index,
+    file_description, file_cover_path, file_cover_source, spine_style
+FROM books;
+
+DROP TABLE books;
+ALTER TABLE books_new RENAME TO books;
+
+CREATE INDEX idx_books_shelf_slot ON books (shelf_id, slot_index);
+CREATE UNIQUE INDEX idx_books_shelf_slot_unique
+    ON books (shelf_id, slot_index)
+    WHERE shelf_id IS NOT NULL;
+CREATE INDEX idx_books_quick_key ON books (quick_key) WHERE quick_key IS NOT NULL;
+CREATE INDEX idx_books_title ON books (title COLLATE NOCASE);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -525,10 +589,10 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
 
     // SQLite refuses to change foreign-key enforcement inside a transaction, so
-    // the books rebuilds (v5 for `cover_source`, v7 for `spine_style`) happen
-    // with enforcement off. Existing child rows are preserved and resolve the
-    // new table by name.
-    let rebuild_books = version < 9;
+    // the books rebuilds (v5 for `cover_source`, v7 for `spine_style`, v14 for
+    // the acquisition provenance) happen with enforcement off. Existing child
+    // rows are preserved and resolve the new table by name.
+    let rebuild_books = version < 14;
     if rebuild_books {
         conn.pragma_update(None, "foreign_keys", "OFF")?;
     }
@@ -571,6 +635,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 13 {
         tx.execute_batch(MIGRATE_V12_TO_V13)?;
+    }
+    if version < 14 {
+        tx.execute_batch(MIGRATE_V13_TO_V14)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
@@ -885,5 +952,33 @@ mod tests {
             )
             .expect("read indices");
         assert_eq!(indices, 4);
+    }
+
+    #[test]
+    fn version_fourteen_carries_an_acquisition_jacket() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        migrate(&mut conn).expect("create the current schema");
+
+        conn.execute(
+            "INSERT INTO books (content_hash, path, format, title, added_at, cover_source)
+             VALUES ('audio-hash', 'book.m4b', 'audio', 'A Recording', 1, 'audiobookbay')",
+            [],
+        )
+        .expect("the acquisition provenance is accepted");
+
+        let cover_url_column: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('downloads') WHERE name = 'cover_url'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read downloads columns");
+        assert_eq!(cover_url_column, 1);
+
+        conn.execute(
+            "UPDATE books SET cover_source = 'unknown_source' WHERE content_hash = 'audio-hash'",
+            [],
+        )
+        .expect_err("the CHECK still rejects an unknown provenance");
     }
 }

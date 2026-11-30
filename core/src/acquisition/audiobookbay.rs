@@ -24,7 +24,7 @@
 //! fetched in the background and never trusted over local health. The evidence
 //! for that decision is `.scratch/audiobooks/abb-domains.md`.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -37,14 +37,15 @@ use crate::error::{Error, Result};
 
 use super::parse::{LibgenResult, MediaKind, SearchQuery};
 use super::torrent::TORRENT_BASE;
-use super::{MirrorLink, SearchPage, rank_results};
+use super::{CoverSize, MirrorLink, ResultCover, SearchPage, audio_cover, rank_results};
 
 mod mirror;
 mod page;
 
 pub use mirror::{FailureKind, MirrorSelector, Outcome};
 pub use page::{
-    Detail, SearchParse, SearchRow, magnet, parse_detail_page, parse_search_page, search_term,
+    Detail, SearchParse, SearchRow, magnet, parse_detail_page, parse_detail_page_at,
+    parse_search_page, search_term,
 };
 
 use mirror::{host_of, normalise_base};
@@ -116,6 +117,11 @@ pub struct AudiobookBayProvider {
     client: wreq::Client,
     selector: Arc<Mutex<MirrorSelector>>,
     discovery: Arc<Discovery>,
+    /// Jacket URLs the parser produced, keyed by result key. The WebView hands
+    /// an image URL back to `result_cover`; only the exact URL a search parsed
+    /// is fetched, so the command cannot be used as a general image proxy.
+    cover_urls: Mutex<HashMap<String, String>>,
+    covers: audio_cover::AudioCoverCache,
 }
 
 impl AudiobookBayProvider {
@@ -175,6 +181,8 @@ impl AudiobookBayProvider {
                 url: discovery_url,
                 state: Mutex::new(DiscoveryState::default()),
             }),
+            cover_urls: Mutex::new(HashMap::new()),
+            covers: audio_cover::AudioCoverCache::default(),
         })
     }
 
@@ -182,6 +190,61 @@ impl AudiobookBayProvider {
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchPage> {
         let (result, _) = self.search_with_trace(query).await;
         result
+    }
+
+    /// True for a row this provider produced. A torrent key is the only shape
+    /// AudiobookBay uses; other torrent rows carry no jacket and answer `none`.
+    pub fn is_result_key(key: &str) -> bool {
+        key.trim().to_ascii_lowercase().starts_with("torrent:")
+    }
+
+    /// Remember the exact jacket URL a parsed row printed.
+    fn remember_cover(&self, result: &LibgenResult) {
+        let Some(url) = result.cover_url.as_deref() else {
+            return;
+        };
+        let Ok(mut map) = self.cover_urls.lock() else {
+            return;
+        };
+        // Search pages are short-lived; a cap keeps a long session's maps from
+        // growing without bound. Clearing is enough: the next search repopulates.
+        if map.len() >= 1_024 {
+            map.clear();
+        }
+        map.insert(result.md5.to_ascii_lowercase(), url.to_owned());
+    }
+
+    /// Resolve the jacket a search parsed for `key`.
+    ///
+    /// `cover_url` comes back from the WebView, so it must equal the URL this
+    /// provider remembered for this row; anything else answers `none`.
+    pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
+        if !Self::is_result_key(key) {
+            return ResultCover::None;
+        }
+        let key = key.trim().to_ascii_lowercase();
+        let expected = self
+            .cover_urls
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&key).cloned());
+        let Some(expected) = expected else {
+            return ResultCover::None;
+        };
+        if cover_url.map(str::trim) != Some(expected.as_str()) {
+            return ResultCover::None;
+        }
+        let cache_key = audio_cover::cache_key(&key, size);
+        if let Some(cached) = self.covers.get(&cache_key) {
+            return cached;
+        }
+        let source = Url::parse(&expected)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| PROVIDER_LABEL.to_owned());
+        let answer = audio_cover::fetch(&self.client, &expected, &source).await;
+        self.covers.put(cache_key, &answer);
+        answer
     }
 
     /// Tell the provider the network changed. Cooldowns and pacer holds reset;
@@ -326,7 +389,7 @@ impl AudiobookBayProvider {
             }
             let started = Instant::now();
             match self.fetch_detail(base, &row.url).await {
-                Ok(body) => match parse_detail_page(&body) {
+                Ok(body) => match parse_detail_page_at(&body, &row.url) {
                     Ok(detail) => {
                         if let Ok(mut selector) = self.selector.lock() {
                             selector.note_success(base, started.elapsed());
@@ -334,6 +397,7 @@ impl AudiobookBayProvider {
                         if let Some(result) = result_from(row, &detail, base) {
                             resolved += 1;
                             if query.matches_filters(&result) {
+                                self.remember_cover(&result);
                                 results.push(result);
                             }
                         }
@@ -587,7 +651,7 @@ fn result_from(row: &SearchRow, detail: &Detail, base: &str) -> Option<LibgenRes
             .or_else(|| row.format.clone())
             .unwrap_or_else(|| "audio".to_owned()),
         file_id: None,
-        cover_url: None,
+        cover_url: detail.cover_url.clone().or_else(|| row.cover_url.clone()),
         source,
         mirrors: vec![
             MirrorLink {

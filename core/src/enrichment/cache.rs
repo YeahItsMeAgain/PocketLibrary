@@ -248,7 +248,7 @@ pub(super) fn cached_outcome(
     }
 }
 
-pub(super) fn write_provenance(
+pub(crate) fn write_provenance(
     conn: &Connection,
     book_id: i64,
     field: &str,

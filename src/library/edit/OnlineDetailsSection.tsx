@@ -8,6 +8,7 @@ const COVER_SOURCE_LABELS: Record<string, string> = {
   open_library: "Open Library",
   internet_archive: "a linked Internet Archive scan",
   device: "this device",
+  audiobookbay: "AudiobookBay",
 };
 
 interface OnlineDetailsSectionProps {

@@ -20,7 +20,7 @@ use crate::{cover, identity, metadata};
 const DOWNLOAD_COLUMNS: &str =
     "id, md5, title, authors, year, format, source, mirror_urls, state, mirror, phase,
      bytes, total_bytes, error, error_code, book_id, filename, created_at, finished_at,
-     part_number, part_count";
+     part_number, part_count, cover_url";
 
 impl Service {
     /// Put interrupted rows back in the queue. A row that was running when the
@@ -67,8 +67,8 @@ impl Service {
         conn.execute(
             "INSERT INTO downloads (
                  md5, title, authors, year, format, source, mirror_urls, state, phase,
-                 bytes, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', 'queued', 0, ?8, ?8)",
+                 bytes, created_at, updated_at, cover_url
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', 'queued', 0, ?8, ?8, ?9)",
             params![
                 request.md5.trim().to_ascii_lowercase(),
                 request.title,
@@ -77,7 +77,8 @@ impl Service {
                 request.format,
                 request.source,
                 serde_json::to_string(&request.mirror_urls).unwrap_or_else(|_| "[]".to_owned()),
-                now
+                now,
+                request.cover_url
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -102,9 +103,10 @@ impl Service {
         conn.execute(
             "INSERT INTO downloads (
                  md5, title, authors, year, format, source, mirror_urls, state,
-                 bytes, error, error_code, book_id, filename, created_at, updated_at, finished_at
+                 bytes, error, error_code, book_id, filename, created_at, updated_at,
+                 finished_at, cover_url
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'completed', 0,
-                       'Already in your library', 'duplicate', ?8, ?9, ?10, ?10, ?10)",
+                       'Already in your library', 'duplicate', ?8, ?9, ?10, ?10, ?10, ?11)",
             params![
                 request.md5.trim().to_ascii_lowercase(),
                 request.title,
@@ -115,7 +117,8 @@ impl Service {
                 serde_json::to_string(&request.mirror_urls).unwrap_or_else(|_| "[]".to_owned()),
                 book_id,
                 filename.and_then(download_basename),
-                now
+                now,
+                request.cover_url
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -310,6 +313,21 @@ impl Service {
         find_book_by_hash(self, hash)
     }
 
+    /// The jacket URL a queued result carried, if any. It stays on the row so
+    /// an import after an app restart can still apply it; the UI never needs it.
+    pub fn download_cover_url(&self, id: i64) -> Result<Option<String>> {
+        let conn = self.connection()?;
+        let url = conn
+            .query_row(
+                "SELECT cover_url FROM downloads WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(url)
+    }
+
     /// Hash and ingest a downloaded file, placing it like a scan would.
     ///
     /// If the bytes already exist, nothing is written to the catalogue and the
@@ -389,6 +407,7 @@ impl Service {
         download: &Download,
         folder: Option<&str>,
         files: &[LandedAudioFile],
+        online_cover: Option<&[u8]>,
     ) -> Result<Landing> {
         let title = download.title.as_str();
         let authors = download.authors.as_slice();
@@ -507,7 +526,11 @@ impl Service {
             duration_ms: Some(duration_ms),
             ..metadata::ParsedMetadata::default()
         };
-        let cover = cover::ensure(&self.cover_dir, &content_hash, None, CoverSource::Generated);
+        let cover = online_cover
+            .and_then(|bytes| acquisition_cover(&self.cover_dir, bytes))
+            .or_else(|| {
+                cover::ensure(&self.cover_dir, &content_hash, None, CoverSource::Generated)
+            });
         let scanned = ScannedBook {
             name: narration_path.clone(),
             path: narration_path.clone(),
@@ -528,6 +551,34 @@ impl Service {
             },
         )?;
         let book_id = tx.last_insert_rowid();
+        if cover
+            .as_ref()
+            .is_some_and(|(_, source)| *source == CoverSource::AudiobookBay)
+        {
+            // An acquisition jacket is not a file cover: the recording itself
+            // supplied none. Keep it as the current cover and record where it
+            // came from so enrichment does not replace it.
+            tx.execute(
+                "UPDATE books SET file_cover_path = NULL, file_cover_source = NULL
+                 WHERE id = ?1",
+                [book_id],
+            )?;
+            let cover_url: Option<String> = tx
+                .query_row(
+                    "SELECT cover_url FROM downloads WHERE id = ?1",
+                    [download.id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            crate::enrichment::write_provenance(
+                &tx,
+                book_id,
+                "cover",
+                crate::enrichment::SOURCE_AUDIOBOOKBAY,
+                cover_url.as_deref(),
+            )?;
+        }
         insert_narration(
             &tx,
             book_id,
@@ -710,6 +761,14 @@ fn download_from_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         created_at: row.get(17)?,
         finished_at: row.get(18)?,
     })
+}
+
+/// Admit the source's jacket under the same rules as a chosen image and store
+/// it as a normalised JPEG. A too-small or broken image is simply absent.
+fn acquisition_cover(cover_dir: &Path, bytes: &[u8]) -> Option<(std::path::PathBuf, CoverSource)> {
+    let jacket = crate::cover::gate::admit(bytes, crate::cover::gate::Policy::Manual, None).ok()?;
+    let path = cover::store(cover_dir, &jacket.bytes)?;
+    Some((path, CoverSource::AudiobookBay))
 }
 
 /// The last component of a path, or `None` when there is nothing to show.

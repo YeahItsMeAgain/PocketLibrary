@@ -368,7 +368,9 @@ test("audiobook rows show the provider image, or the plate when there is none", 
   await expect(covers.nth(0)).toHaveAttribute("data-state", "found");
   await expect(covers.nth(0).locator("img")).toHaveCount(1);
   // A row without one falls back to the same plate a book without a jacket
-  // uses; no broken image is ever shown.
+  // uses; no broken image is ever shown. The thumbnail is lazy, so bring the
+  // second row on screen before waiting for its honest `none`.
+  await page.getByTestId("search-result").nth(1).scrollIntoViewIfNeeded();
   await expect(covers.nth(1)).toHaveAttribute("data-state", "none");
   await expect(covers.nth(1).locator("img")).toHaveCount(0);
   await expect(covers.nth(1).locator(".cover-plate")).toBeVisible();

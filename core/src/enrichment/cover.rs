@@ -606,6 +606,7 @@ pub(super) fn source_to_cover(source: &str) -> CoverSource {
     match source {
         SOURCE_INTERNET_ARCHIVE => CoverSource::InternetArchive,
         SOURCE_OPEN_LIBRARY => CoverSource::OpenLibrary,
+        super::SOURCE_AUDIOBOOKBAY => CoverSource::AudiobookBay,
         "device" => CoverSource::Device,
         "embedded" => CoverSource::Embedded,
         "rendered" => CoverSource::Rendered,
@@ -621,6 +622,7 @@ fn source_name(source: CoverSource) -> &'static str {
         CoverSource::OpenLibrary => "open_library",
         CoverSource::InternetArchive => "internet_archive",
         CoverSource::Device => "device",
+        CoverSource::AudiobookBay => "audiobookbay",
     }
 }
 
@@ -632,5 +634,6 @@ fn source_description(source: CoverSource) -> &'static str {
         CoverSource::OpenLibrary => "A cover chosen from Open Library.",
         CoverSource::InternetArchive => "A cover chosen from a linked Internet Archive scan.",
         CoverSource::Device => "A cover chosen from this device.",
+        CoverSource::AudiobookBay => "The jacket AudiobookBay printed for this audiobook.",
     }
 }

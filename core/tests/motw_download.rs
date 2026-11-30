@@ -307,6 +307,7 @@ fn request_for(row: &LibgenResult) -> DownloadRequest {
         } else {
             ads
         },
+        cover_url: None,
     }
 }
 

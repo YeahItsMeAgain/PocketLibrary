@@ -123,6 +123,7 @@ fn download_request(title: &str) -> DownloadRequest {
         format: BookFormat::Epub,
         source: "Libgen".to_owned(),
         mirror_urls: vec!["https://example.test/ads.php?md5=x".to_owned()],
+        cover_url: None,
     }
 }
 

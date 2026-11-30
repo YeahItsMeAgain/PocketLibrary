@@ -8,6 +8,7 @@ const SOURCE_COPY: Record<string, string> = {
   open_library: "A jacket chosen from Open Library.",
   internet_archive: "A jacket chosen from a linked Internet Archive scan.",
   device: "A jacket chosen from this device.",
+  audiobookbay: "The jacket AudiobookBay printed for this audiobook.",
 };
 
 interface CoverSectionProps {

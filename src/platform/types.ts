@@ -423,7 +423,8 @@ export type CoverSource =
   | "generated"
   | "open_library"
   | "internet_archive"
-  | "device";
+  | "device"
+  | "audiobookbay";
 
 export interface CoverOption {
   key: string;
@@ -717,6 +718,8 @@ export interface DownloadRequest {
   format: BookFormat;
   source: string;
   mirrorUrls: string[];
+  /** The result's jacket, applied once when the download lands. */
+  coverUrl?: string | null;
 }
 
 /** Mirrors `pocketlibrary_core::SourceReportState`. */
