@@ -116,6 +116,8 @@ export interface Book {
   shelfId: number | null;
   slotIndex: number | null;
   readingStatus: ReadingStatus;
+  /** When the reader/listener last opened it; the shelf's current-book marker. */
+  lastOpenedAt?: number | null;
   labels: Label[];
   /** Persisted renderer style; absent means the default, Art. */
   spineStyle?: SpineStyle;

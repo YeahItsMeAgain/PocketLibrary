@@ -60,7 +60,7 @@ async function boot(page: Page, books: Book[]) {
   await expect(page.getByTestId("book-detail")).toBeVisible();
 }
 
-test("a paired Book offers Read and Listen, and Unpair splits the rows again", async ({
+test("a paired Book offers one way in, and Unpair splits the rows again", async ({
   page,
 }) => {
   await boot(page, [
@@ -72,6 +72,7 @@ test("a paired Book offers Read and Listen, and Unpair splits the rows again", a
   await expect(page.getByTestId("detail-pair-notice")).toContainText("Paired");
   await expect(page.getByTestId("detail-read")).toBeVisible();
   await expect(page.getByTestId("detail-listen")).toBeVisible();
+  await expect(page.getByTestId("detail-listen")).toHaveClass(/is-secondary/);
   await expect(page.getByTestId("spine")).toHaveCount(1);
 
   await page.getByTestId("detail-unpair").click();

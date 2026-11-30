@@ -51,8 +51,10 @@ you is ready in minutes; until a book has one, Follow is off and the reader says
 so. When the pair cannot align, the app says the narration does not match the
 text rather than following approximately.
 
-Listening lives in a **Listen view** of its own, reached from the Flip, with a
-quiet mini-bar over the shelf and the reader while it plays.
+Listening lives in a **Listen view** of its own, reached from inside the
+reading experience (the quiet mini-bar and the room; a paired Book also has a
+quiet Listen aside in the Flip), with the same mini-bar over the shelf while it
+plays.
 
 ## User Stories
 
@@ -70,10 +72,14 @@ quiet mini-bar over the shelf and the reader while it plays.
 6. As a listener, I want a **Pair narration** action when the app cannot be
    sure, and an **Unpair** to undo it, so that a wrong match is visible and
    reversible.
-7. As a listener, I want a Book with both files to offer **Read** and **Listen**
-   in its Flip, so that the two ways in are obvious.
-8. As a listener, I want to start listening from the Flip, so that I do not have
-   to open the reader first.
+7. As a listener, I want a Book with both files to continue from one place:
+   **Continue reading** opens the reader at the shared Position, and the
+   narration is part of that reading. *(Owner, 2026-11-30: this replaces A's
+   Read/Listen siblings. One primary action; Listen stays in the reading
+   experience — the mini-bar and the room — and only an audio-only Book offers
+   Listen in the Flip.)*
+8. As a listener, I want to start a narration from inside the reading
+   experience, so that listening never becomes a second way into the Book.
 9. As a listener, I want playback to continue with the screen off and the app in
    the background, so that I can put the phone in my pocket.
 10. As a listener, I want lock-screen and notification controls — play, pause,
@@ -145,10 +151,13 @@ quiet mini-bar over the shelf and the reader while it plays.
 - Exactly one narration per Book; pairing a second is a replace, confirmed.
 - Migration 9 adds the narration table and the `audio` format, and rebuilds the
   format check constraint. Existing rows are untouched.
-- Position becomes a single row per Book: a text locator, an audio time, which
-  side moved last, and when. The audio time is authoritative while playing; the
-  text locator is derived from the alignment and stored so the reader can open
-  correctly when alignment is absent.
+- Position is one `reading_state` row per Book. `progress` is the shared
+  scalar (position over duration); `locator` holds the side-specific place —
+  the reader's document, or `audio:<ms>` when listening moved last — and
+  `last_opened_at` says when. The millisecond stays in the locator because a
+  set's exact place cannot be reconstructed from a fraction alone. Until an
+  alignment derives a text locator, a listen-only Position opens the reader at
+  its start; the voice stays at the shared time.
 - Narrations are read from the library folder in place, like books; nothing is
   copied into app storage.
 
@@ -260,10 +269,15 @@ a second Book for a title already present.
   speed, sleep timer, and a Follow indicator when the Book has text.
 - **Mini-bar** over the shelf and the reader while playing; hidden inside the
   Listen view.
-- **Flip** gains Read/Listen for a paired Book, Listen for an audio-only Book,
-  and the pairing and mismatch states.
-- No new spine mark in the first slice; the shelf tells the story through the
-  mini-bar rather than a glyph in the head band the status ribbon owns.
+- **Flip** offers one primary action: Continue reading/Read for a Book with a
+  reading file (paired or not), opening the reader at the shared Position, with
+  the narration as a quiet aside; Listen is primary only for an audio-only
+  Book. Pairing and mismatch states stay. *(Owner, 2026-11-30: a Book on the
+  shelf is one Book; the listening is part of the reading.)*
+- No new spine *status* mark in the first slice; the shelf tells the story
+  through the mini-bar and one quiet brass frame on the current Book (the
+  player, else the last opened `reading_state` row), never a glyph in the head
+  band the status ribbon owns. *(Owner, 2026-11-30.)*
 
 ### Backup, diagnostics, limits
 

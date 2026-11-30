@@ -447,6 +447,9 @@ pub struct Book {
     pub shelf_id: Option<i64>,
     pub slot_index: Option<i64>,
     pub reading_status: ReadingStatus,
+    /// When a reader or listener last opened this Book; the shelf's one marker.
+    #[serde(default)]
+    pub last_opened_at: Option<i64>,
     /// Labels worn by this book, in creation order.
     pub labels: Vec<Label>,
 }

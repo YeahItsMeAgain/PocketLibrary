@@ -122,7 +122,7 @@ export function LibraryWall({
     bulkHydrationFailed,
     hydrateVisible,
   } = useSpineActivity();
-  const { setReaderOpen, finished } = usePlayback();
+  const { setReaderOpen, finished, state: playback } = usePlayback();
   const [range, setRange] = useState<ShelfRange>({ start: 0, end: 0 });
   const rangeRef = useRef(range);
   rangeRef.current = range;
@@ -179,6 +179,27 @@ export function LibraryWall({
     [displayBooks],
   );
 
+  // One current book on the wall: the player wins, otherwise the last opened
+  // reading_state row. A finished marker is not a second frame.
+  const currentBookId = useMemo(() => {
+    if (
+      playback &&
+      playback.bookId !== null &&
+      playback.status !== "idle" &&
+      playback.status !== "error"
+    ) {
+      return playback.bookId;
+    }
+    let latest: Book | null = null;
+    for (const book of books) {
+      if (!book.lastOpenedAt) continue;
+      if (!latest || book.lastOpenedAt > (latest.lastOpenedAt ?? 0)) {
+        latest = book;
+      }
+    }
+    return latest?.id ?? null;
+  }, [books, playback?.bookId, playback?.status]);
+
   useEffect(() => {
     // The bulk cache projection failed. Repair the visible shelf one book at
     // a time instead of leaving every spine blank.
@@ -232,6 +253,27 @@ export function LibraryWall({
     );
     void refreshWallData();
   }, [finished, refreshWallData]);
+
+  useEffect(() => {
+    // Listening is reading: the same Position lights the spine's reading
+    // ribbon the moment the service starts, not only after a reload.
+    if (!playback || playback.bookId === null) return;
+    if (playback.status === "idle" || playback.status === "error") return;
+    const bookId = playback.bookId;
+    const ended = playback.status === "ended";
+    setBooks((current) => {
+      let changed = false;
+      const next = current.map((book) => {
+        if (book.id !== bookId) return book;
+        const readingStatus: ReadingStatus =
+          ended || book.readingStatus === "finished" ? "finished" : "reading";
+        if (book.readingStatus === readingStatus) return book;
+        changed = true;
+        return { ...book, readingStatus };
+      });
+      return changed ? next : current;
+    });
+  }, [playback?.bookId, playback?.status]);
 
   const updateBook = useCallback(
     (patch: {
@@ -621,6 +663,7 @@ export function LibraryWall({
                   shelf={shelf}
                   books={booksByShelf.get(shelf.id) ?? []}
                   draggedBookId={lift?.book.id ?? null}
+                  currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
                   onOpen={(book) => {

@@ -145,6 +145,7 @@ fn real_engine_output_projects_through_the_production_cache() {
             shelf_id: None,
             slot_index: None,
             reading_status: pocketlibrary_core::ReadingStatus::Unread,
+            last_opened_at: None,
             labels: Vec::new(),
         })
         .collect();
