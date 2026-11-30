@@ -117,6 +117,8 @@ test("every spine wears a hidden decorative dust layer", async ({ page }) => {
     await expect(dust.locator("i"), `${title} has head and foot grit`).toHaveCount(
       2,
     );
+    await expect(dust.locator(".dust-head")).toHaveCount(1);
+    await expect(dust.locator(".dust-foot")).toHaveCount(1);
     // The title still reads through the dust.
     await expect(spine(page, title).locator(".st")).toBeVisible();
   }
@@ -149,6 +151,44 @@ test("dust sits above art and scrim, below type, foot and ribbons", async ({
     foot: 5,
     ribbon: 6,
   });
+});
+
+test("each book's grit sits at its own offset", async ({ page }) => {
+  await seedBooks(page);
+
+  const grains = await Promise.all(
+    ["Alpha", "Beta", "Gamma"].map(async (title) => {
+      const dust = spine(page, title).getByTestId("spine-dust");
+      return dust.evaluate((element) => {
+        const head = element.querySelector<HTMLElement>(".dust-head");
+        const foot = element.querySelector<HTMLElement>(".dust-foot");
+        return {
+          head: head ? getComputedStyle(head).backgroundPosition : null,
+          foot: foot ? getComputedStyle(foot).backgroundPosition : null,
+        };
+      });
+    }),
+  );
+  expect(new Set(grains.map((grain) => grain.head)).size).toBeGreaterThan(1);
+  expect(new Set(grains.map((grain) => grain.foot)).size).toBeGreaterThan(1);
+});
+
+test("the head chip fades away before it can look printed on", async ({
+  page,
+}) => {
+  await seedBooks(page);
+
+  for (const title of ["Alpha", "Beta", "Gamma"]) {
+    const value = await spine(page, title).evaluate((element) => {
+      const dust = element.querySelector<HTMLElement>('[data-testid="spine-dust"]');
+      if (!dust) throw new Error(`${title} has no dust layer`);
+      return {
+        fade: Number.parseFloat(getComputedStyle(element).getPropertyValue("--fade")),
+        chip: Number.parseFloat(getComputedStyle(dust, "::after").opacity),
+      };
+    });
+    expect(value.chip).toBeCloseTo(value.fade === 0 ? 0 : value.fade * 0.85, 2);
+  }
 });
 
 test("each book carries its own age, and the styles all age", async ({

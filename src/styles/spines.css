@@ -132,8 +132,8 @@
   background: var(--scrim-gradient);
 }
 
-/* Wear: dust settled on the head, dirt packed at the foot, trails, sun-fade,
-   two foxing spots, clumped grit and a crushed head corner. The layer is
+/* Wear: dust settled on the head, foot dirt, trails, sun-fade, two foxing
+   spots, clumped grit and a crushed head corner. The layer is
    decoration only: it is hidden from assistive technology, takes no pointer
    events, and sits above the art and scrim (0/1) but below the title (4),
    foot (5) and ribbons (6). Every position or size that varies is driven by
@@ -154,8 +154,9 @@
     linear-gradient(180deg, transparent calc(2px + var(--wear, 0) * 2px), rgba(0, 0, 0, 0.28) calc(4px + var(--wear, 0) * 3px), transparent calc(9px + var(--wear, 0) * 5px)),
     /* 4 trails running down from the head, at the book's own offsets */
     linear-gradient(90deg, transparent 0 12%, rgba(200, 189, 166, 0.22) 18% 23%, transparent 29% 57%, rgba(196, 185, 162, 0.17) 63% 69%, transparent 75%),
-    /* 5 sun-fade: the exposed head is paler than the shadowed foot */
-    linear-gradient(180deg, rgba(232, 220, 198, 0.16), rgba(232, 220, 198, 0.05) 26%, transparent 58%),
+    /* 5 sun-fade: the exposed head is paler than the shadowed foot, and the
+       strength follows the binding's --fade (0 is no extra fade at all) */
+    linear-gradient(180deg, rgba(232, 220, 198, calc(0.28 * var(--fade, 0))), rgba(232, 220, 198, calc(0.09 * var(--fade, 0))) 26%, transparent 58%),
     /* 6,7 foxing: two soft rust spots, placed by the book's seed */
     radial-gradient(1.9px 1.3px at calc(20% + var(--wear, 0) * 48%) 58%, rgba(120, 80, 36, 0.5), transparent 72%),
     radial-gradient(1.5px 1.1px at calc(76% - var(--wear, 0) * 36%) 33%, rgba(120, 80, 36, 0.38), transparent 72%),
@@ -172,7 +173,6 @@
   box-shadow:
     inset 1px 0 0 rgba(236, 226, 204, 0.13),
     inset -1px 0 0 rgba(0, 0, 0, 0.42);
-  transition: opacity 0.25s ease;
 }
 
 /* Real grit: pale specks where the dust has settled, dark grit where it has
@@ -185,33 +185,36 @@
   background-repeat: repeat;
 }
 
-.spine .dust .dh {
+.spine .dust .dust-head {
   top: 0;
   height: 26px;
   opacity: 0.75;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.42' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.7 -0.68'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 46px 46px;
+  /* The same grain never lands twice: each binding offsets it by its wear. */
+  background-position: calc(var(--wear, 0) * 46px) calc(var(--wear, 0) * 46px);
   -webkit-mask-image: linear-gradient(180deg, #000 0, #000 2px, rgba(0, 0, 0, 0.4) 8px, transparent 24px);
   mask-image: linear-gradient(180deg, #000 0, #000 2px, rgba(0, 0, 0, 0.4) 8px, transparent 24px);
 }
 
-.spine .dust .df {
+.spine .dust .dust-foot {
   bottom: 0;
   height: 46px;
   opacity: 0.8;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.5' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.5 -0.55'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 46px 46px;
+  background-position: calc(var(--wear, 0) * -46px) calc(var(--wear, 0) * 46px);
   -webkit-mask-image: linear-gradient(0deg, #000 0, #000 3px, rgba(0, 0, 0, 0.5) 10px, transparent 42px);
   mask-image: linear-gradient(0deg, #000 0, #000 3px, rgba(0, 0, 0, 0.5) 10px, transparent 42px);
 }
 
-/* A scaly chip on each head corner, strongest on the more sun-faded books. */
+/* A scaly chip on each head corner, only on the more sun-faded books. */
 .spine .dust::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: calc(0.25 + 0.6 * var(--fade, 0));
+  opacity: calc(0.85 * var(--fade, 0));
   background-image:
     radial-gradient(3px 4px at 0 0, rgba(206, 190, 158, 0.85), rgba(122, 96, 58, 0.5) 52%, transparent 78%),
     radial-gradient(3px 3px at 100% 0, rgba(200, 184, 152, 0.7), rgba(118, 92, 54, 0.45) 52%, transparent 78%);

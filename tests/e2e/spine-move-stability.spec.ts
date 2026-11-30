@@ -56,6 +56,8 @@ async function binding(page: Page, title: string) {
       width: style.getPropertyValue("--w").trim(),
       height: style.getPropertyValue("--h").trim(),
       lean: style.getPropertyValue("--lean").trim(),
+      wear: style.getPropertyValue("--wear").trim(),
+      fade: style.getPropertyValue("--fade").trim(),
       font: style.getPropertyValue("--fs").trim(),
       board: style.getPropertyValue("--c1").trim(),
       boardTail: style.getPropertyValue("--c2").trim(),

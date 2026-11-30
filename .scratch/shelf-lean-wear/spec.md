@@ -15,7 +15,7 @@ The reader has seen both, plus stacks, a bookend, depth and wear, previewed in t
 Two decorative layers on the shelf, decided from the row as it is actually laid out:
 
 - **Scattered leans.** After the row is laid out, any book whose neighbour is at least 8px taller may tip onto it, at 4–8° from the book's id. Several books do, in both directions, so the row is varied but never random-looking. A book that is held by a lean does not lean itself. A book that cannot reach a tall enough neighbour stays upright.
-- **Wear.** Every spine gets age from its own binding seed: dust on the head, grit and grime at the foot, foxing, sun-fade, dulled gold, a chipped head corner. Each book wears differently, and the same book always wears the same way wherever it sits.
+- **Wear.** Every spine gets age from its own binding seed: dust on the head, grit and foot dirt, foxing, sun-fade, dulled gold, a chipped head corner. Each book wears differently, and the same book always wears the same way wherever it sits.
 
 There are no controls. There is no lean mode, no wear toggle and no per-shelf setting: the shelf always looks like this. Neither layer changes a book's width, height, order or the drag behaviour.
 
@@ -35,7 +35,7 @@ The wedge of empty space under a leaning book is the lean's space, not a bug: a 
 10. As a reader, I want the shelf to stay packed rather than shrink books to make a lean fit, so that the row never looks squeezed.
 11. As a reader on a narrow phone, I want fewer leans rather than narrower books, so that the shelf keeps its proportions.
 12. As a reader, I want every spine to look handled: dust where it has settled, dirt where it meets the shelf, so that the books look owned.
-13. As a reader, I want the wear to differ from book to book, so that the shelf does not look stamped with one texture.
+13. As a reader, I want the wear to differ from book to book, so that the shelf does not look stamped with one pattern.
 14. As a reader, I want the wear to survive a move unchanged, so that a book does not get older or cleaner when I reshelve it.
 15. As a reader, I want the gold rules and lettering to look dulled rather than freshly foiled, so that the bindings read as old.
 16. As a reader, I want the generated art spines to age with the cloth ones, so that the shelf is consistent.
@@ -67,7 +67,11 @@ interface Lean {
   footOut: number;   // ceil(height * sin(degrees))
 }
 
-planLeans(boxes: readonly SpineBox[], availableWidth: number): Map<number, Lean>;
+planLeans(
+  boxes: readonly SpineBox[],
+  availableWidth: number,
+  gap: number,
+): Map<number, Lean>;
 spineWear(book: Book): { wear: number; fade: number };
 ```
 
@@ -77,7 +81,7 @@ spineWear(book: Book): { wear: number; fade: number };
 - A book may lean only toward an adjacent neighbour at least `8px` taller. On a tie, it leans right.
 - `degrees = 4 + (id * 7) % 5`, so the angle is varied but stable per book.
 - `footOut = Math.ceil(Math.sin(degrees * Math.PI / 180) * height)`.
-- Keep a running occupied width of natural spine widths, the 1px gaps, and each accepted `footOut`. Drop a lean if it would take the row past `availableWidth - 2`. Never reduce a spine's width to make a lean fit; at extreme narrowness the row simply keeps fewer leans, down to upright.
+- Keep a running occupied width of natural spine widths, the measured gap between spines, and each accepted `footOut`. Drop a lean if it would take the row past `availableWidth - 2`. Never reduce a spine's width to make a lean fit; at extreme narrowness the row simply keeps fewer leans, down to upright.
 - If the row does not fit even without leans, plan no leans: the existing shrink behaviour at extreme widths is unchanged.
 
 `spineWear` derives `wear` from the same identity hash the binding already uses (`contentHash`, else `title|authors`; never `slotIndex`). `wear` is 0.4–1 so every book looks lived-in; `fade` is 0, 0.5 or 1 and drives sun-fade and the chipped corner. Moving a book must not change either value.
@@ -96,7 +100,7 @@ The lean is a property of the row, not of a book, so one planner runs per shelf 
 
 - `SpineFace` renders a decorative dust layer (two grit children). It is `aria-hidden`, absolutely positioned, `pointer-events: none`, and sits above art and scrim but below the status ribbons. The title, author and status mark always stay legible.
 - `Spine` and the drag ghost set `--wear` and `--fade` from `spineWear`, so the lifted book is the same age as the one on the shelf. The dust sits at the scrim's stacking level and after it: above generated art and scrim, below the title, foot and status ribbons. The ghost's lift filter must fold in the wear filter rather than replace it.
-- The stylesheet layers, in order: dirt at the foot, dust on the head, the shadow the dust casts, trails running down, sun-fade, two foxing spots, foot grit clumps, crushed head corners; plus a fine grit texture with a per-book offset. The gold rules lose opacity with `wear`; cloth and art lose saturation and a little brightness.
+- The stylesheet layers, in order: foot dirt, dust on the head, the shadow the dust casts, trails running down, sun-fade, two foxing spots, foot grit clumps, crushed head corners; plus a fine grit pattern with a per-book offset. The gold rules lose opacity with `wear`; cloth and art lose saturation and a little brightness.
 - Wear applies to every spine style (`art`, `cloth`, `typography`) and to every shelf. There is no `.treat-real` gate.
 - No user-visible setting and no per-book data: wear is computed, never stored on the book.
 
@@ -164,3 +168,4 @@ Prior art: `shelf-lean.spec.ts` (geometry), `spine-move-stability.spec.ts` (a mo
 - A leaning book's head is what meets its support; the support's top does not have to be flat.
 - The row is not re-planned on scroll: the planner only runs on book changes and shelf resizes.
 - Once implemented, `./scripts/check.sh` is the gate; the e2e viewport should be narrow enough to prove that leans drop out before any spine shrinks.
+- **Parallel ownership.** Tickets 01–04 ran in separate worktrees. Ticket 01 owned the planner and the shelf application, 02 the drag hook and its drag specs, 03 the spine face and wear stylesheet, and 04 the gate and vocabulary; shared files had one writer at a time. The integrator merged the branches and resolved the seams, rather than two agents editing one shared file.

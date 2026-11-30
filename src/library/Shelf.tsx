@@ -21,78 +21,14 @@ import {
   labelChipReserve,
   planAuthorFoot,
   planLabelChips,
-  planTitle,
   type AuthorPlan,
   type TitlePlan,
-  type TypeMeasure,
 } from "./spine/layout";
-import { planLeans, spineWear } from "./spine/dressing";
+import { spineWear } from "./spine/dressing";
+import { poseShelfLeans } from "./spine/shelfLeans";
+import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
-
-/**
- * Plan and apply a row's scattered leans.
- *
- * The lean is a property of the row, so this runs after layout, after
- * measuring the spines as they actually sit. Previous leans and margins are
- * cleared first, both so the plan sees natural widths and so a re-plan is
- * deterministic. The transform transition is suspended for the writes: this
- * runs before paint, and a re-plan must not animate the whole row.
- */
-function poseShelfLeans(strip: HTMLElement): void {
-  const spines = Array.from(
-    strip.querySelectorAll<HTMLElement>(":scope > .spine"),
-  );
-  if (spines.length === 0) return;
-
-  const transitions = spines.map((spine) => spine.style.transition);
-  for (const spine of spines) spine.style.transition = "none";
-
-  for (const spine of spines) {
-    spine.style.setProperty("--lean", "0deg");
-    spine.style.transformOrigin = "";
-    spine.style.marginLeft = "";
-    spine.style.marginRight = "";
-  }
-  // Commit the cleared row before measuring, so a previous lean's reserve can
-  // never make the next measurement narrower than the declared width.
-  void strip.offsetWidth;
-
-  const plan = planLeans(
-    spines.map((spine) => ({
-      id: Number(spine.dataset.bookId),
-      width: spine.offsetWidth,
-      height: spine.offsetHeight,
-    })),
-    strip.clientWidth,
-  );
-
-  for (const spine of spines) {
-    const lean = plan.get(Number(spine.dataset.bookId));
-    if (!lean) {
-      spine.style.setProperty("--lean", "0deg");
-      spine.style.transformOrigin = "";
-      continue;
-    }
-    spine.style.setProperty("--lean", `${lean.direction * lean.degrees}deg`);
-    // The pivot is the foot corner on the lean side; the other foot corner
-    // lifts, so the lowest corner stays on the board.
-    spine.style.transformOrigin =
-      lean.direction > 0 ? "100% 100%" : "0% 100%";
-    if (lean.direction > 0) spine.style.marginRight = `${lean.footOut}px`;
-    else spine.style.marginLeft = `${lean.footOut}px`;
-  }
-
-  // Establish the posed row while transitions are off, then restore them.
-  // Resolving each spine's computed transform matters: the lean changes no
-  // layout, so a layout flush alone can leave the new value uncommitted and
-  // the restored transition then animates the whole row.
-  for (const spine of spines) void spine.offsetWidth;
-  for (const spine of spines) void getComputedStyle(spine).transform;
-  spines.forEach((spine, index) => {
-    spine.style.transition = transitions[index];
-  });
-}
 
 interface ShelfCaseProps {
   shelf: Shelf;
@@ -217,78 +153,6 @@ function sameAuthorPlan(
     left.lines.length === right.lines.length &&
     left.lines.every((line, index) => line === right.lines[index])
   );
-}
-
-/**
- * The DOM face's `TypeMeasure` adapter: a detached, unwrapped probe at 100px
- * in the node's own font, measured on the axis the run is painted on. The
- * space itself (clientHeight/clientWidth) is measured by the caller; the
- * policy is the layout module's.
- */
-function domTypeMeasure(
-  element: HTMLElement,
-  axis: "vertical" | "horizontal",
-): { measure: TypeMeasure; dispose: () => void } {
-  const style = getComputedStyle(element);
-  // A detached probe measures the unwrapped run at any candidate size without
-  // disturbing the rendered title (and works before the columns exist).
-  const probe = document.createElement("span");
-  probe.setAttribute("aria-hidden", "true");
-  probe.style.position = "absolute";
-  probe.style.top = "0";
-  probe.style.left = "-9999px";
-  probe.style.visibility = "hidden";
-  probe.style.pointerEvents = "none";
-  probe.style.writingMode =
-    axis === "vertical" ? "vertical-rl" : "horizontal-tb";
-  probe.style.textOrientation = "mixed";
-  probe.style.whiteSpace = "nowrap";
-  probe.style.fontFamily = style.fontFamily;
-  probe.style.fontSize = "100px";
-  probe.style.fontWeight = style.fontWeight;
-  probe.style.fontStyle = style.fontStyle;
-  probe.style.fontVariantCaps = style.fontVariantCaps;
-  probe.style.direction = style.direction === "rtl" ? "rtl" : "ltr";
-  probe.style.unicodeBidi = "isolate";
-  probe.style.letterSpacing = "0px";
-  document.body.appendChild(probe);
-  return {
-    measure: {
-      advance(text: string): number {
-        probe.textContent = text;
-        const range = document.createRange();
-        range.selectNodeContents(probe);
-        const rect = range.getBoundingClientRect();
-        return (axis === "vertical" ? rect.height : rect.width) / 100;
-      },
-    },
-    dispose: () => probe.remove(),
-  };
-}
-
-/**
- * Measure the rendered title box, then let the shared policy decide the run.
- * The DOM face still measures real space; the rule is not duplicated here.
- */
-function fitSpineTitle(
-  element: HTMLSpanElement,
-  title: string,
-  fillRun: boolean,
-): TitleLayout | null {
-  const spine = element.closest<HTMLElement>(".spine");
-  if (!spine) return null;
-  const run = element.clientHeight;
-  if (run < 24) return null;
-  const width = spine.clientWidth || 30;
-  // The shelf rhythm is measured against the title element's full box, which is
-  // taller than its content box (padding/line height).
-  const boxRun = element.getBoundingClientRect().height || run;
-  const { measure, dispose } = domTypeMeasure(element, "vertical");
-  try {
-    return planTitle(title, { run, boxRun, width, fillRun }, measure);
-  } finally {
-    dispose();
-  }
 }
 
 export function SpineFace({
@@ -440,8 +304,8 @@ export function SpineFace({
         <span className="spine-smoke" data-testid="spine-scrim" aria-hidden="true" />
       ) : null}
       <span className="dust" data-testid="spine-dust" aria-hidden="true">
-        <i className="dh" />
-        <i className="df" />
+        <i className="dust-head" />
+        <i className="dust-foot" />
       </span>
       {hasFootContent(book) ? (
         <span className="spine-foot" data-testid="spine-foot">
