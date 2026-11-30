@@ -14,6 +14,128 @@ use serde::{Deserialize, Serialize};
 /// device re-calibration that still stands.
 pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
 
+/// The longest audio slice aligned in one go.
+///
+/// A container with no parsed chapter marks used to become one whole-book unit;
+/// a 21-hour file then meant decoding and aligning 21 hours before Follow could
+/// start. Ten minutes is long enough that the map stays ahead of a listener and
+/// short enough to decode, align and write in one bounded piece.
+pub const ALIGN_WINDOW_MS: i64 = 10 * 60 * 1000;
+
+/// How far before the listener a fresh window starts.
+///
+/// The first sentence is usually just behind the reported playhead; leading it
+/// means Follow can light the sentence already being spoken instead of waiting
+/// for the next one.
+pub const ALIGN_WINDOW_LEAD_MS: i64 = 30 * 1000;
+
+/// Extend the map when the playhead is this close to its end.
+pub const ALIGN_WINDOW_AHEAD_MS: i64 = 2 * 60 * 1000;
+
+/// Text margin on each side of a window, as a fraction of the window's own
+/// estimated text. Half a window again is generous without turning a ten-minute
+/// alignment into a thirty-minute one; [`text_window`] documents what a too
+/// narrow estimate does.
+pub const ALIGN_WINDOW_TEXT_MARGIN: f64 = 0.5;
+
+/// Conservative wall-clock estimate: milliseconds of work per audio millisecond.
+///
+/// ADR 0009 measured 0.97x realtime on the host; a phone is allowed to be twice
+/// that. Being pessimistic is the point: the UI shows "/ ~40s", and a shorter
+/// real run is honest, a longer one is not.
+pub const ALIGN_WINDOW_WALL_RATE: f64 = 2.0;
+
+/// A bounded slice of a narration, in milliseconds from the narration's start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlignWindow {
+    pub start_ms: i64,
+    pub duration_ms: i64,
+}
+
+impl AlignWindow {
+    pub fn end_ms(self) -> i64 {
+        self.start_ms.saturating_add(self.duration_ms)
+    }
+
+    pub fn contains(self, position_ms: i64) -> bool {
+        position_ms >= self.start_ms && position_ms < self.end_ms()
+    }
+}
+
+/// The window that starts at, or just before, `position_ms` inside one unit.
+///
+/// The window never leaves the unit and never runs longer than `window_ms`. A
+/// position at or past the end returns the unit's last full window, so a restart
+/// at the very end still has text to align. A unit shorter than one window is
+/// returned whole, which keeps the one-chapter case honest.
+pub fn window_at(
+    unit_start_ms: i64,
+    unit_duration_ms: i64,
+    position_ms: i64,
+    window_ms: i64,
+) -> AlignWindow {
+    let start = unit_start_ms.max(0);
+    let duration = unit_duration_ms.max(0);
+    let window_ms = window_ms.max(1);
+    if duration == 0 {
+        return AlignWindow {
+            start_ms: start,
+            duration_ms: 0,
+        };
+    }
+    if duration <= window_ms {
+        return AlignWindow {
+            start_ms: start,
+            duration_ms: duration,
+        };
+    }
+
+    let end = start.saturating_add(duration);
+    let position = position_ms.clamp(start, end);
+    let mut window_start = if position >= end {
+        end.saturating_sub(window_ms)
+    } else {
+        position.saturating_sub(ALIGN_WINDOW_LEAD_MS).max(start)
+    };
+    // Near the end, pull the window back so it is full sized rather than a
+    // short stub; the overlap is harmless because completed work is skipped.
+    if window_start.saturating_add(window_ms) > end {
+        window_start = end.saturating_sub(window_ms);
+    }
+    let window_start = window_start.max(start);
+    AlignWindow {
+        start_ms: window_start,
+        duration_ms: window_ms.min(end.saturating_sub(window_start)),
+    }
+}
+
+/// The text fraction range for one window, with a margin on both sides.
+///
+/// The map is audio to text, so the true text offset is not known before the
+/// first alignment. The window's position within its unit gives an estimate;
+/// `margin` (as a fraction of the window's own text) widens it enough that a
+/// normal speech-rate variation leaves the true start inside. The caller keeps
+/// only the sentences that matched, so a wide margin costs time but cannot
+/// invent text. A margin that is still too narrow shows up as no contiguous
+/// matched run, which the shell surfaces rather than following a guess.
+pub fn text_window(
+    unit_start_ms: i64,
+    unit_duration_ms: i64,
+    window: AlignWindow,
+    margin: f64,
+) -> (f64, f64) {
+    let total = unit_duration_ms.max(1) as f64;
+    let start = ((window.start_ms - unit_start_ms).max(0) as f64 / total).clamp(0.0, 1.0);
+    let end = ((window.end_ms() - unit_start_ms).max(0) as f64 / total).clamp(0.0, 1.0);
+    let span = (end - start).max(0.0);
+    let margin = (margin.max(0.0) * span).min(1.0);
+    (
+        (start - margin).clamp(0.0, 1.0),
+        (end + margin).clamp(0.0, 1.0),
+    )
+}
+
 /// What the pair is, once enough of it has been measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,5 +213,148 @@ impl AlignmentSource {
             start_ms: 0,
             duration_ms: self.duration_ms.unwrap_or(0).max(0),
         }]
+    }
+
+    /// True when the narration has no parsed marks and is too long for one pass.
+    ///
+    /// This is the Dune case: a single-file m4b whose chapter marks were never
+    /// parsed. A genuinely chaptered narration, even a short one, keeps the
+    /// chapter-by-chapter path so its artifacts and progress mean what they did.
+    /// A folder set is never windowed here because its files are the units.
+    pub fn needs_windows(&self) -> bool {
+        if self.shape == "mp3-set" {
+            return false;
+        }
+        let has_marks = self.chapters.iter().any(|chapter| chapter.duration_ms > 0);
+        !has_marks && self.duration_ms.unwrap_or(0) > ALIGN_WINDOW_MS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINUTE: i64 = 60_000;
+
+    fn unit() -> AlignmentSource {
+        AlignmentSource {
+            book_id: 1,
+            identity: "n".to_owned(),
+            shape: "m4b".to_owned(),
+            path: "book.m4b".to_owned(),
+            duration_ms: Some(21 * 60 * MINUTE),
+            chapters: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_short_unit_is_one_whole_window() {
+        let window = window_at(0, 5 * MINUTE, 12 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(
+            window,
+            AlignWindow {
+                start_ms: 0,
+                duration_ms: 5 * MINUTE
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_starts_just_before_the_playhead_within_the_unit() {
+        let window = window_at(0, 21 * 60 * MINUTE, 120 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(window.start_ms, 120 * MINUTE - ALIGN_WINDOW_LEAD_MS);
+        assert_eq!(window.duration_ms, ALIGN_WINDOW_MS);
+    }
+
+    #[test]
+    fn the_first_window_does_not_start_before_the_unit() {
+        let window = window_at(10 * MINUTE, 60 * MINUTE, 10 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(window.start_ms, 10 * MINUTE);
+        assert_eq!(window.duration_ms, ALIGN_WINDOW_MS);
+    }
+
+    #[test]
+    fn a_position_past_the_end_returns_the_last_full_window() {
+        let window = window_at(0, 21 * MINUTE, 99 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(window.end_ms(), 21 * MINUTE);
+        assert_eq!(window.duration_ms, ALIGN_WINDOW_MS);
+    }
+
+    #[test]
+    fn a_window_never_straddles_the_unit_boundary() {
+        // A window requested near the end of the first chapter stops there
+        // instead of decoding into the next chapter's bytes.
+        let window = window_at(0, 10 * MINUTE, 9 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(
+            window,
+            AlignWindow {
+                start_ms: 0,
+                duration_ms: 10 * MINUTE
+            }
+        );
+        assert_eq!(window.end_ms(), 10 * MINUTE);
+    }
+
+    #[test]
+    fn a_zero_length_unit_is_not_given_invented_audio() {
+        let window = window_at(5 * MINUTE, 0, 5 * MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(
+            window,
+            AlignWindow {
+                start_ms: 5 * MINUTE,
+                duration_ms: 0
+            }
+        );
+    }
+
+    #[test]
+    fn text_fractions_are_the_window_position_plus_a_bounded_margin() {
+        let window = window_at(0, 100 * MINUTE, 50 * MINUTE, 10 * MINUTE);
+        let (start, end) = text_window(0, 100 * MINUTE, window, 0.5);
+        // The window covers 0.495..0.595; half a window again each side is
+        // 0.05, giving 0.445..0.645.
+        assert!((start - 0.445).abs() < 1e-9);
+        assert!((end - 0.645).abs() < 1e-9);
+        assert!(start >= 0.0 && end <= 1.0);
+    }
+
+    #[test]
+    fn text_fractions_clamp_at_the_book_edges() {
+        let first = window_at(0, 100 * MINUTE, 0, 10 * MINUTE);
+        assert_eq!(text_window(0, 100 * MINUTE, first, 0.5).0, 0.0);
+        let last = window_at(0, 100 * MINUTE, 100 * MINUTE, 10 * MINUTE);
+        assert_eq!(text_window(0, 100 * MINUTE, last, 0.5).1, 1.0);
+    }
+
+    #[test]
+    fn a_window_with_the_whole_unit_maps_to_the_whole_text() {
+        let window = window_at(0, 5 * MINUTE, MINUTE, ALIGN_WINDOW_MS);
+        assert_eq!(text_window(0, 5 * MINUTE, window, 0.5), (0.0, 1.0));
+    }
+
+    #[test]
+    fn only_an_unmarked_long_single_file_needs_windows() {
+        assert!(unit().needs_windows());
+
+        let mut marked = unit();
+        marked.chapters = vec![AlignmentChapterSource {
+            index: 0,
+            title: "One".to_owned(),
+            path: "book.m4b".to_owned(),
+            start_ms: 0,
+            duration_ms: 30 * MINUTE,
+        }];
+        assert!(
+            !marked.needs_windows(),
+            "a parsed chapter keeps its own path"
+        );
+
+        let mut short = unit();
+        short.duration_ms = Some(5 * MINUTE);
+        assert!(!short.needs_windows());
+
+        let mut folder = unit();
+        folder.shape = "mp3-set".to_owned();
+        assert!(!folder.needs_windows());
     }
 }

@@ -191,14 +191,13 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     reload: reloadAlignment,
   } = useAlignActivity();
   const artifact = artifacts[book.id] ?? null;
+  const positionMs =
+    playback.state?.bookId === book.id ? playback.state.positionMs : -1;
   const availability = useMemo(
-    () => followAvailability(artifact, alignStatus, book.id),
-    [alignStatus, artifact, book.id],
+    () => followAvailability(artifact, alignStatus, book.id, positionMs),
+    [alignStatus, artifact, book.id, positionMs],
   );
-  const spoken = sentenceAt(
-    artifact,
-    playback.state?.bookId === book.id ? playback.state.positionMs : -1,
-  );
+  const spoken = sentenceAt(artifact, positionMs);
   const [followEnabled, setFollowEnabled] = useState(false);
   const [followNotice, setFollowNotice] = useState<string | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);

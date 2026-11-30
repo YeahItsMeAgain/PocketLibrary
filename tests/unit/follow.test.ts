@@ -12,12 +12,15 @@ import type {
 } from "../../src/platform/types.ts";
 import {
   alignJobLabel,
+  alignedAt,
+  alignedEnd,
   alignmentVerdict,
   followAfterScroll,
   followAfterTap,
   followAvailability,
   followExplanation,
   followStorageKey,
+  formatEta,
   initialFollowEnabled,
   loadFollowPreference,
   normaliseMatch,
@@ -69,6 +72,40 @@ function artifact(
   };
 }
 
+function windowed(
+  overrides: Partial<AlignmentArtifact> = {},
+): AlignmentArtifact {
+  return artifact({
+    complete: false,
+    pairing: "matched",
+    pairingConfidence: 0.9,
+    chapters: [
+      {
+        index: 600_000,
+        title: "Part 2",
+        startMs: 600_000,
+        durationMs: 600_000,
+        confidence: 0.9,
+        sentences: [
+          {
+            text: "The window begins here.",
+            startMs: 604_000,
+            endMs: 608_000,
+            confidence: 0.9,
+          },
+          {
+            text: "It ends before the next window.",
+            startMs: 608_000,
+            endMs: 612_000,
+            confidence: 0.9,
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+}
+
 function status(overrides: Partial<AlignStatus["queue"]> = {}): AlignStatus {
   return {
     queue: {
@@ -76,11 +113,13 @@ function status(overrides: Partial<AlignStatus["queue"]> = {}): AlignStatus {
       paused: false,
       stopped: false,
       pending: 0,
+      priority: 0,
       completed: 0,
       failed: 0,
       currentBookId: null,
       currentChapter: null,
       stage: null,
+      window: null,
       error: null,
       ...overrides,
     },
@@ -181,6 +220,65 @@ describe("Follow's state transitions", () => {
     assert.equal(loadFollowPreference(7, storage), false);
     assert.equal(loadFollowPreference(8, storage), true);
     assert.equal(loadFollowPreference(9, storage), null);
+  });
+});
+
+describe("progressive windows", () => {
+  test("a partial map is ready only once a window covers the Position", () => {
+    const artifact = windowed();
+    assert.equal(alignedAt(artifact, 599_999), false);
+    assert.equal(alignedAt(artifact, 604_000), true);
+    assert.equal(alignedAt(artifact, 611_999), true);
+    assert.equal(alignedAt(artifact, 612_000), false);
+    assert.equal(alignedAt(artifact, 1_199_999), false);
+    assert.equal(alignedEnd(artifact), 612_000);
+
+    assert.equal(followAvailability(artifact, status(), 7, 604_000).state, "ready");
+    assert.equal(
+      initialFollowEnabled(
+        followAvailability(artifact, status(), 7, 604_000),
+        null,
+      ),
+      true,
+    );
+  });
+
+  test("at the edge Follow says it is still aligning ahead", () => {
+    const edge = followAvailability(windowed(), status(), 7, 1_300_000);
+    assert.equal(edge.state, "ahead");
+    assert.match(
+      followExplanation(edge, true) ?? "",
+      /still aligning ahead/,
+    );
+    assert.equal(sentenceAt(windowed(), 1_300_000), null);
+  });
+
+  test("a window job shows the live stage and its conservative time left", () => {
+    const job = alignJobLabel(
+      status({
+        running: true,
+        currentBookId: 7,
+        stage: "transcribing",
+        window: {
+          startMs: 600_000,
+          durationMs: 600_000,
+          alignedMs: 120_000,
+          etaMs: 40_000,
+        },
+      }),
+      7,
+    );
+    assert.match(job ?? "", /transcribing/);
+    assert.match(job ?? "", /~40s left/);
+    assert.equal(formatEta(40_000), "40s");
+    assert.equal(formatEta(150_000), "2m 30s");
+  });
+
+  test("Follow stops after the last matched sentence, not at the window clock", () => {
+    const artifact = windowed();
+    assert.equal(sentenceAt(artifact, 611_999)?.text, "It ends before the next window.");
+    assert.equal(sentenceAt(artifact, 612_000), null);
+    assert.equal(sentenceAt(artifact, 1_199_999), null);
   });
 });
 

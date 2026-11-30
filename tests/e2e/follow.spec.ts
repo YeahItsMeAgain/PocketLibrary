@@ -89,11 +89,13 @@ function queue(overrides: Partial<AlignQueueState> = {}): AlignQueueState {
     paused: false,
     stopped: false,
     pending: 0,
+    priority: 0,
     completed: 0,
     failed: 0,
     currentBookId: null,
     currentChapter: null,
     stage: null,
+    window: null,
     error: null,
     ...overrides,
   };
@@ -281,6 +283,77 @@ test("Follow lights the spoken sentence and keeps the page with it", async ({
       ),
     )
     .toBeGreaterThan(0);
+});
+
+test("a partial window lets Follow start where the listener is", async ({
+  page,
+}) => {
+  const partial = mockAlignmentArtifact(1, {
+    complete: false,
+    bookConfidence: 0.9,
+    pairing: "matched",
+    pairingConfidence: 0.94,
+    chapters: [
+      {
+        index: 0,
+        title: "Part 1",
+        startMs: 0,
+        durationMs: 20_000,
+        confidence: 0.9,
+        sentences: [
+          {
+            text: "The lamp was lit before the rain began.",
+            startMs: 0,
+            endMs: 12_000,
+            confidence: 0.9,
+          },
+        ],
+      },
+    ],
+  });
+  await boot(page, { alignment: partial });
+  await startListening(page);
+  await openReader(page);
+
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on");
+  await expect
+    .poll(() => page.getByTestId("reader").getAttribute("data-spoken"))
+    .toContain("The lamp was lit");
+
+  // Past the end of the aligned window Follow stops honestly instead of
+  // holding the last sentence or claiming the whole book is aligned.
+  await advance(page, 24_000);
+  await expect(page.getByTestId("reader")).toHaveAttribute(
+    "data-align",
+    "ahead",
+  );
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "still aligning ahead",
+  );
+});
+
+test("a window job tells the room how long it has left", async ({ page }) => {
+  await boot(page, {
+    alignQueue: queue({
+      running: true,
+      currentBookId: 1,
+      currentChapter: 0,
+      stage: "transcribing",
+      pending: 1,
+      priority: 1,
+      window: {
+        startMs: 0,
+        durationMs: 600_000,
+        alignedMs: 60_000,
+        etaMs: 40_000,
+      },
+    }),
+  });
+  await openDetail(page);
+  await openReader(page);
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "~40s left",
+  );
 });
 
 test("scrolling stops Follow without seeking; a sentence tap seeks and resumes", async ({

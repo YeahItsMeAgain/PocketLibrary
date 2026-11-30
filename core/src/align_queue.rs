@@ -12,8 +12,11 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
+
+use crate::align::{ALIGN_WINDOW_WALL_RATE, AlignWindow};
 
 const QUEUE_FILE: &str = "queue.json";
 /// Bump when an incompatible change makes old pending work unsafe to resume.
@@ -37,12 +40,49 @@ impl AlignStage {
     }
 }
 
-/// One chapter still to align.
+/// One chapter or one bounded window still to align.
+///
+/// `window` is absent for a genuinely chaptered narration, where the chapter is
+/// the unit. It is present for a long unmarked file, so a job carries the exact
+/// audio slice instead of the whole book.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlignWorkItem {
     pub book_id: i64,
     pub chapter_index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<AlignWindow>,
+}
+
+impl AlignWorkItem {
+    pub fn chapter(book_id: i64, chapter_index: usize) -> Self {
+        Self {
+            book_id,
+            chapter_index,
+            window: None,
+        }
+    }
+
+    pub fn window(book_id: i64, chapter_index: usize, window: AlignWindow) -> Self {
+        Self {
+            book_id,
+            chapter_index,
+            window: Some(window),
+        }
+    }
+}
+
+/// What the room can say about the current window.
+///
+/// `aligned_ms` is an estimate derived from the conservative wall rate, not a
+/// pretend percentage; `eta_ms` is the part the UI shows as "/ ~40s".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlignWindowProgress {
+    pub start_ms: i64,
+    pub duration_ms: i64,
+    pub aligned_ms: i64,
+    pub eta_ms: i64,
 }
 
 /// The full queue state sent as `align://queue`.
@@ -53,12 +93,16 @@ pub struct AlignQueueState {
     pub paused: bool,
     pub stopped: bool,
     pub pending: usize,
+    /// Playhead windows that jump ahead of the rest of the queue.
+    pub priority: usize,
     pub completed: u64,
     pub failed: u64,
     pub current_book_id: Option<i64>,
     pub current_chapter: Option<usize>,
     /// "preparing" | "transcribing" | "matching" | null
     pub stage: Option<String>,
+    /// The bounded window in flight, with its honest time estimate.
+    pub window: Option<AlignWindowProgress>,
     pub error: Option<String>,
 }
 
@@ -71,6 +115,24 @@ pub struct AlignProgress {
     pub stage: String,
     pub index: u64,
     pub total: u64,
+}
+
+/// Count a window's progress from the wall-clock time already spent on it.
+///
+/// The aligner reports phases, not per-frame progress, so the honest thing to
+/// show is time: the audio the conservative rate says is behind us and the time
+/// the same rate says is still to come. It is a countdown, never a percentage.
+pub fn estimate_window_progress(window: AlignWindow, elapsed_wall_ms: i64) -> AlignWindowProgress {
+    let elapsed = elapsed_wall_ms.max(0);
+    let budget = (window.duration_ms.max(0) as f64 * ALIGN_WINDOW_WALL_RATE).round() as i64;
+    let aligned =
+        ((elapsed as f64 / ALIGN_WINDOW_WALL_RATE).round() as i64).min(window.duration_ms.max(0));
+    AlignWindowProgress {
+        start_ms: window.start_ms,
+        duration_ms: window.duration_ms,
+        aligned_ms: aligned,
+        eta_ms: budget.saturating_sub(elapsed).max(0),
+    }
 }
 
 /// Listening order for `chapter_count` chapters, starting at `anchor`.
@@ -94,13 +156,22 @@ pub fn listening_order(chapter_count: usize, anchor: usize) -> Vec<usize> {
 struct PersistedQueue {
     #[serde(default)]
     version: u32,
+    /// Playhead windows first; older queue files simply have none.
+    #[serde(default)]
+    priority: Vec<AlignWorkItem>,
     #[serde(default)]
     pending: Vec<AlignWorkItem>,
 }
 
-/// Pure queue state. Exactly one chapter runs at a time.
+/// Pure queue state. Exactly one item runs at a time.
+///
+/// `priority` holds the window at the playhead; `pending` is background work
+/// (the other chapters of a genuinely chaptered book). The worker may take a
+/// priority item while the player is running and leaves background work until
+/// it pauses, so Follow can stay ahead of the voice without aligning the world.
 #[derive(Default)]
 pub struct QueueCore {
+    priority: VecDeque<AlignWorkItem>,
     pending: VecDeque<AlignWorkItem>,
     current: Option<AlignWorkItem>,
     paused: bool,
@@ -111,6 +182,7 @@ pub struct QueueCore {
     stage: Option<AlignStage>,
     waiting: bool,
     error: Option<String>,
+    item_started_at: Option<Instant>,
 }
 
 impl QueueCore {
@@ -121,22 +193,76 @@ impl QueueCore {
     pub fn enqueue(&mut self, book_id: i64, chapters: impl IntoIterator<Item = usize>) -> usize {
         let mut added = 0;
         for chapter_index in chapters {
-            let item = AlignWorkItem {
-                book_id,
-                chapter_index,
-            };
-            if self.current.as_ref() == Some(&item) || self.pending.contains(&item) {
-                continue;
+            if self.enqueue_item(AlignWorkItem::chapter(book_id, chapter_index)) {
+                added += 1;
             }
-            self.pending.push_back(item);
-            added += 1;
-        }
-        if added > 0 {
-            self.stopped = false;
-            self.waiting = false;
-            self.error = None;
         }
         added
+    }
+
+    /// Add one item to the background queue unless it is already known.
+    pub fn enqueue_item(&mut self, item: AlignWorkItem) -> bool {
+        if self.current.as_ref() == Some(&item)
+            || self.priority.contains(&item)
+            || self.pending.contains(&item)
+        {
+            return false;
+        }
+        self.pending.push_back(item);
+        self.stopped = false;
+        self.waiting = false;
+        self.error = None;
+        true
+    }
+
+    /// Queue a playhead window ahead of background work, in listening order.
+    ///
+    /// The first window is taken first; a later window queued for the same
+    /// Book follows it, so a seek never puts the next window ahead of the one
+    /// that covers the listener. [`Self::clear_windows`] is what drops a stale
+    /// playhead after a jump.
+    pub fn enqueue_priority(&mut self, item: AlignWorkItem) -> bool {
+        self.enqueue_priority_side(item, false)
+    }
+
+    /// Put the window that covers the current playhead at the very front.
+    ///
+    /// This is how the Book being listened to outranks a window another Book
+    /// queued earlier; its own extension windows stay in behind it.
+    pub fn enqueue_playhead(&mut self, item: AlignWorkItem) -> bool {
+        self.enqueue_priority_side(item, true)
+    }
+
+    fn enqueue_priority_side(&mut self, item: AlignWorkItem, front: bool) -> bool {
+        if self.current.as_ref() == Some(&item) {
+            return false;
+        }
+        self.pending.retain(|queued| queued != &item);
+        if self.priority.contains(&item) {
+            return false;
+        }
+        if front {
+            self.priority.push_front(item);
+        } else {
+            self.priority.push_back(item);
+        }
+        self.stopped = false;
+        self.waiting = false;
+        self.error = None;
+        true
+    }
+
+    /// Drop this Book's queued windows without touching the one in flight.
+    ///
+    /// A seek makes every window queued for the old position stale; a running
+    /// window is left to finish because its work is already paid for.
+    pub fn clear_windows(&mut self, book_id: i64) -> usize {
+        let before = self.priority.len() + self.pending.len();
+        self.priority
+            .retain(|item| item.book_id != book_id || item.window.is_none());
+        self.pending
+            .retain(|item| item.book_id != book_id || item.window.is_none());
+        before - (self.priority.len() + self.pending.len())
     }
 
     /// Append a whole book in listening order.
@@ -144,11 +270,12 @@ impl QueueCore {
         self.enqueue(book_id, listening_order(chapter_count, anchor))
     }
 
-    /// Drop this book's pending work. A running chapter finishes normally.
+    /// Drop this book's pending work. A running item finishes normally.
     pub fn remove_book(&mut self, book_id: i64) -> bool {
-        let before = self.pending.len();
+        let before = self.priority.len() + self.pending.len();
+        self.priority.retain(|item| item.book_id != book_id);
         self.pending.retain(|item| item.book_id != book_id);
-        before != self.pending.len()
+        before != self.priority.len() + self.pending.len()
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -161,6 +288,7 @@ impl QueueCore {
     /// Stop the queue and keep completed chapters. The shell cancels the
     /// chapter in flight; the next enqueue starts again from the artifact.
     pub fn stop(&mut self) {
+        self.priority.clear();
         self.pending.clear();
         self.stopped = true;
         self.waiting = false;
@@ -172,12 +300,17 @@ impl QueueCore {
         self.stopped
     }
 
-    pub fn can_start(&self) -> bool {
+    /// Whether work exists now. Background work waits while the player runs.
+    pub fn has_work(&self, allow_background: bool) -> bool {
         !self.paused
             && !self.stopped
             && !self.running
             && self.current.is_none()
-            && !self.pending.is_empty()
+            && (!self.priority.is_empty() || (allow_background && !self.pending.is_empty()))
+    }
+
+    pub fn can_start(&self) -> bool {
+        self.has_work(true)
     }
 
     pub fn is_waiting(&self) -> bool {
@@ -185,19 +318,32 @@ impl QueueCore {
     }
 
     pub fn peek(&self) -> Option<AlignWorkItem> {
-        self.pending.front().cloned()
+        self.priority
+            .front()
+            .or_else(|| self.pending.front())
+            .cloned()
     }
 
     pub fn take_next(&mut self) -> Option<AlignWorkItem> {
-        if !self.can_start() {
+        self.take_next_work(true)
+    }
+
+    /// Take a priority item first, then background work when allowed.
+    pub fn take_next_work(&mut self, allow_background: bool) -> Option<AlignWorkItem> {
+        if !self.has_work(allow_background) {
             return None;
         }
-        let item = self.pending.pop_front()?;
+        let item = if let Some(item) = self.priority.pop_front() {
+            item
+        } else {
+            self.pending.pop_front()?
+        };
         self.current = Some(item.clone());
         self.running = true;
         self.stage = None;
         self.waiting = false;
         self.error = None;
+        self.item_started_at = Some(Instant::now());
         Some(item)
     }
 
@@ -207,33 +353,34 @@ impl QueueCore {
         }
     }
 
-    /// Complete the chapter in flight.
+    /// Complete the item in flight.
     pub fn complete_current(&mut self) {
         if self.current.take().is_some() {
             self.completed += 1;
         }
-        self.running = false;
-        self.stage = None;
-        self.waiting = false;
+        self.finish_in_flight();
     }
 
-    /// Abandon the chapter in flight after a stop or a crash.
+    /// Abandon the item in flight after a stop or a crash.
     pub fn cancel_current(&mut self) {
         self.current = None;
-        self.running = false;
-        self.stage = None;
-        self.waiting = false;
+        self.finish_in_flight();
     }
 
-    /// Record a chapter failure and move on. The artifact keeps other chapters.
+    /// Record a failure and move on. The artifact keeps other chapters.
     pub fn fail_current(&mut self, code: impl Into<String>) {
         if self.current.take().is_some() {
             self.failed += 1;
         }
+        self.finish_in_flight();
+        self.error = Some(code.into());
+    }
+
+    fn finish_in_flight(&mut self) {
         self.running = false;
         self.stage = None;
         self.waiting = false;
-        self.error = Some(code.into());
+        self.item_started_at = None;
     }
 
     /// Models or the player are not ready. Keep every pending chapter.
@@ -241,26 +388,38 @@ impl QueueCore {
         self.waiting = true;
         self.running = false;
         self.stage = None;
+        self.item_started_at = None;
     }
 
     pub fn snapshot(&self) -> AlignQueueState {
+        let window = self.current.as_ref().and_then(|item| {
+            item.window.map(|window| {
+                let elapsed = self
+                    .item_started_at
+                    .map(|started| started.elapsed().as_millis() as i64)
+                    .unwrap_or(0);
+                estimate_window_progress(window, elapsed)
+            })
+        });
         AlignQueueState {
             running: self.running,
             paused: self.paused,
             stopped: self.stopped,
-            pending: self.pending.len(),
+            pending: self.priority.len() + self.pending.len(),
+            priority: self.priority.len(),
             completed: self.completed,
             failed: self.failed,
             current_book_id: self.current.as_ref().map(|item| item.book_id),
             current_chapter: self.current.as_ref().map(|item| item.chapter_index),
             stage: self.stage.map(|stage| stage.as_str().to_owned()),
+            window,
             error: self.error.clone(),
         }
     }
 
     pub fn progress(&self, item: &AlignWorkItem, stage: AlignStage) -> AlignProgress {
         let index = self.completed + self.failed + 1;
-        let total = index + self.pending.len() as u64;
+        let total = index + self.priority.len() as u64 + self.pending.len() as u64;
         AlignProgress {
             book_id: item.book_id,
             chapter_index: item.chapter_index,
@@ -270,14 +429,28 @@ impl QueueCore {
         }
     }
 
-    /// Current first so a chapter interrupted by process death is retried
-    /// before work that had not started.
+    /// Current first so an item interrupted by process death is retried
+    /// before work that had not started; priority work stays ahead of it all.
     pub fn persist_items(&self) -> Vec<AlignWorkItem> {
         self.current
             .iter()
+            .chain(self.priority.iter())
             .chain(self.pending.iter())
             .cloned()
             .collect()
+    }
+
+    /// Priority and pending work, for the persistence split.
+    pub fn persist_priority(&self) -> Vec<AlignWorkItem> {
+        self.current
+            .iter()
+            .chain(self.priority.iter())
+            .cloned()
+            .collect()
+    }
+
+    pub fn persist_background(&self) -> Vec<AlignWorkItem> {
+        self.pending.iter().cloned().collect()
     }
 }
 
@@ -285,32 +458,58 @@ pub fn queue_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("align").join(QUEUE_FILE)
 }
 
-/// Load pending chapter work, current first.
+/// Load pending chapter work, priority first.
 pub fn load_queue(path: &Path) -> Vec<AlignWorkItem> {
+    let (priority, background) = load_queue_split(path);
+    priority.into_iter().chain(background).collect()
+}
+
+/// Load the playhead windows and the background work separately.
+pub fn load_queue_split(path: &Path) -> (Vec<AlignWorkItem>, Vec<AlignWorkItem>) {
     let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let Some(queue) = serde_json::from_str::<PersistedQueue>(&text).ok() else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     if queue.version != ALIGN_QUEUE_VERSION {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    queue
-        .pending
-        .into_iter()
-        .filter(|item| item.book_id > 0)
-        .collect()
+    let usable = |item: &AlignWorkItem| item.book_id > 0;
+    (
+        queue
+            .priority
+            .iter()
+            .filter(|item| usable(item))
+            .cloned()
+            .collect(),
+        queue
+            .pending
+            .iter()
+            .filter(|item| usable(item))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// Persist pending work atomically so a kill cannot leave half a queue.
 pub fn save_queue(path: &Path, items: &[AlignWorkItem]) -> std::io::Result<()> {
+    save_queue_split(path, &[], items)
+}
+
+/// Persist the priority and background halves without losing their order.
+pub fn save_queue_split(
+    path: &Path,
+    priority: &[AlignWorkItem],
+    background: &[AlignWorkItem],
+) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let text = serde_json::to_string_pretty(&PersistedQueue {
         version: ALIGN_QUEUE_VERSION,
-        pending: items.to_vec(),
+        priority: priority.to_vec(),
+        pending: background.to_vec(),
     })
     .map_err(std::io::Error::other)?;
     let staged = path.with_extension(format!("json.tmp-{}", std::process::id()));
@@ -415,18 +614,9 @@ mod tests {
         assert_eq!(
             restored,
             vec![
-                AlignWorkItem {
-                    book_id: 9,
-                    chapter_index: 1
-                },
-                AlignWorkItem {
-                    book_id: 9,
-                    chapter_index: 2
-                },
-                AlignWorkItem {
-                    book_id: 9,
-                    chapter_index: 0
-                },
+                AlignWorkItem::chapter(9, 1),
+                AlignWorkItem::chapter(9, 2),
+                AlignWorkItem::chapter(9, 0),
             ]
         );
 
@@ -449,5 +639,141 @@ mod tests {
         assert_eq!(state.pending, 1);
         assert_eq!(core.take_next().expect("second").chapter_index, 1);
         let _ = item;
+    }
+
+    fn window(start_minutes: i64) -> AlignWindow {
+        AlignWindow {
+            start_ms: start_minutes * 60_000,
+            duration_ms: 10 * 60_000,
+        }
+    }
+
+    #[test]
+    fn the_playing_books_window_jumps_another_books_queued_window() {
+        let mut core = QueueCore::default();
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
+        let playing = AlignWorkItem::window(2, 0, window(400));
+        assert!(core.enqueue_playhead(playing.clone()));
+        assert_eq!(core.take_next().expect("playing Book"), playing);
+    }
+
+    #[test]
+    fn a_playhead_window_jumps_background_work() {
+        let mut core = QueueCore::default();
+        core.enqueue_in_order(1, 5, 0);
+        let playhead = AlignWorkItem::window(1, 0, window(120));
+        assert!(core.enqueue_priority(playhead.clone()));
+
+        assert_eq!(core.snapshot().priority, 1);
+        assert_eq!(core.take_next().expect("first"), playhead);
+        // The background chapters are still there, in listening order.
+        core.complete_current();
+        assert_eq!(core.take_next().expect("background").chapter_index, 0);
+    }
+
+    #[test]
+    fn windows_are_taken_in_listening_order_and_a_seek_clears_stale_ones() {
+        let mut core = QueueCore::default();
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
+        assert_eq!(core.snapshot().priority, 2);
+        assert_eq!(
+            core.take_next().expect("current").window,
+            Some(window(10)),
+            "the window covering the listener is not overtaken by the next"
+        );
+        core.complete_current();
+
+        // A jump back to minute 90 drops the stale minute-20 window.
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
+        assert_eq!(core.clear_windows(1), 1);
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(90)));
+        assert_eq!(core.take_next().expect("seek").window, Some(window(90)));
+    }
+
+    #[test]
+    fn background_work_waits_while_playing_but_a_playhead_window_runs() {
+        let mut core = QueueCore::default();
+        core.enqueue_in_order(1, 3, 0);
+        assert!(!core.has_work(false), "only background work");
+        assert_eq!(core.take_next_work(false), None);
+
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(30)));
+        assert!(core.has_work(false));
+        assert_eq!(
+            core.take_next_work(false).expect("priority").window,
+            Some(window(30))
+        );
+    }
+
+    #[test]
+    fn a_window_counts_down_and_reports_aligned_audio() {
+        let progress = estimate_window_progress(window(0), 0);
+        assert_eq!(progress.aligned_ms, 0);
+        assert_eq!(progress.eta_ms, 20 * 60_000, "ten minutes at the 2x floor");
+
+        let half = estimate_window_progress(window(0), 10 * 60_000);
+        assert_eq!(half.aligned_ms, 5 * 60_000);
+        assert_eq!(half.eta_ms, 10 * 60_000);
+
+        let done = estimate_window_progress(window(0), 99 * 60_000);
+        assert_eq!(done.aligned_ms, 10 * 60_000);
+        assert_eq!(done.eta_ms, 0);
+    }
+
+    #[test]
+    fn a_window_in_flight_appears_in_the_queue_state() {
+        let mut core = QueueCore::default();
+        core.enqueue_priority(AlignWorkItem::window(4, 0, window(60)));
+        let item = core.take_next().expect("window");
+        core.set_stage(&item, AlignStage::Transcribing);
+        let state = core.snapshot();
+        let progress = state.window.expect("window progress");
+        assert_eq!(progress.start_ms, 60 * 60_000);
+        assert_eq!(progress.duration_ms, 10 * 60_000);
+        assert!(progress.eta_ms > 0);
+        assert_eq!(state.stage.as_deref(), Some("transcribing"));
+    }
+
+    #[test]
+    fn priority_and_background_survive_a_restart_in_their_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("align").join(QUEUE_FILE);
+        let mut core = QueueCore::default();
+        core.enqueue_in_order(2, 3, 1);
+        let playhead = AlignWorkItem::window(2, 0, window(120));
+        core.enqueue_priority(playhead.clone());
+        save_queue_split(&path, &core.persist_priority(), &core.persist_background())
+            .expect("save split");
+
+        let (priority, background) = load_queue_split(&path);
+        assert_eq!(priority, vec![playhead]);
+        assert_eq!(background.len(), 3);
+
+        let mut restored = QueueCore::default();
+        for item in priority {
+            restored.enqueue_priority(item);
+        }
+        for item in background {
+            restored.enqueue(item.book_id, [item.chapter_index]);
+        }
+        assert_eq!(
+            restored.take_next().expect("playhead").window,
+            Some(window(120))
+        );
+    }
+
+    #[test]
+    fn an_old_queue_file_without_windows_still_loads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("queue.json");
+        fs::write(
+            &path,
+            r#"{"version":1,"pending":[{"bookId":3,"chapterIndex":2}]}"#,
+        )
+        .expect("old queue");
+        let (priority, background) = load_queue_split(&path);
+        assert!(priority.is_empty());
+        assert_eq!(background, vec![AlignWorkItem::chapter(3, 2)]);
     }
 }
