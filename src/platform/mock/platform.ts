@@ -9,6 +9,7 @@ import { errorText, shareOrSaveDiagnostics, traced } from "../shared";
 import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
 import { DEFAULT_DOWNLOAD_NAMING, LABEL_PALETTE } from "../types";
+import { previewMock } from "./preview";
 import { tidyMock } from "./tidy";
 import type {
   Annotation,
@@ -73,7 +74,7 @@ import {
   type StoredReading,
 } from "./fixtures";
 import { mockSearch } from "./search";
-import { mockAudioPreview, MOCK_AUDIO_RESULTS } from "./audioFixtures";
+import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import { createMockPlayback, listeningReadingState } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";
 import {
@@ -948,12 +949,10 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
 
   const base: Platform = {
     ...mockAlignCommands(align),
+    ...previewMock(config),
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query),
     searchCatalog: async (query) => mockSearch(config, query, motwEnabled),
-    audioPreview: (result, seconds) =>
-      mockAudioPreview(result, seconds ?? 45, config.preview),
-    cancelAudioPreview: async () => {},
     motwEnabled: async () => motwEnabled,
     setMotwEnabled: async (enabled) => {
       motwEnabled = enabled;
