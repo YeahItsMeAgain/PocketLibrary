@@ -14,7 +14,7 @@ http://127.0.0.1:8772/prototype/design/listen-lab.html?variant=A&scene=shelf
 ```
 
 The same lab is published as a Kettu artifact — `art_01M8K36549K69C61NK10RJJEHM` —
-which is the version to review, since it carries its own copies of the jackets.
+which is the version to review, since it carries its own copies of the covers.
 
 The pill at the bottom is prototype chrome. It cycles variants (`‹ A ›`, also
 ← and →), jumps between scenes (`Shelf / Flip / Play / Read`), plays and pauses
@@ -62,7 +62,7 @@ the player.
   when it is wrong.
 - Fonts are the local serif; no webfonts, no network. The Android WebView will
   differ, as it does for the reader itself.
-- Covers are the app's existing public-domain plates; the jackets carry their
+- Covers are the app's existing public-domain plates; the covers carry their
   own lettering, which is why the C page sets its title on a panel rather than
   over the art.
 

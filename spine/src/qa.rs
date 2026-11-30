@@ -351,8 +351,8 @@ fn masked_flat_pct(art: &RgbImage, mask: &GrayImage) -> f32 {
 
 /// Share of selected pixels whose 9x9 local luma standard deviation is below
 /// 3.5. `want_masked` picks the mask interior; false picks the ground around
-/// it. The ground share is the signal for an all-lettering jacket: if the
-/// jacket has no art between the letters, that ground is flat.
+/// it. The ground share is the signal for an all-lettering cover: if the
+/// cover has no art between the letters, that ground is flat.
 pub fn flat_pct(img: &RgbImage, mask: &GrayImage, want_masked: bool) -> f32 {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
@@ -392,13 +392,13 @@ pub fn flat_pct(img: &RgbImage, mask: &GrayImage, want_masked: bool) -> f32 {
     }
 }
 
-/// Typographic-jacket gate. A window is treated as an all-lettering jacket
+/// Typographic-cover gate. A window is treated as an all-lettering cover
 /// when the removal mask covers more than 60% of it *and* the pixels left
 /// between the letters are flat (unmasked luma std below 30). The US red Ready
 /// Player One measures 70.1% window coverage and 13-15 unmasked luma std; the
-/// next-most typographic jacket (UK Ready Player One) is 30.7% coverage, so the
+/// next-most typographic cover (UK Ready Player One) is 30.7% coverage, so the
 /// gate does not fire there. "Coverage" here is the window, not the whole
-/// jacket: the jacket's red ground is 32% of the pixels.
+/// image: the cover's red ground is 32% of the pixels.
 pub const TYPE_MASK_COVERAGE_MIN: f32 = 0.60;
 pub const TYPE_UNMASKED_LUMA_STD_MAX: f32 = 30.0;
 /// Heavy-type slab branch: the window is not "almost all lettering" (Sapiens
@@ -410,7 +410,7 @@ pub const SLAB_UNMASKED_LUMA_STD_MAX: f32 = 15.0;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PaperBoard {
-    /// Base colour sampled from the jacket's own unmasked ground.
+    /// Base colour sampled from the cover's own unmasked ground.
     pub rgb: [u8; 3],
     pub colour: String,
     /// "all-type" (coverage > 0.60) or "slab" (coverage > 0.25 and a flat
@@ -424,7 +424,7 @@ pub struct PaperBoard {
     pub threshold_unmasked_luma_std: f32,
 }
 
-/// Detect an all-lettering jacket and build a printed-paper board in its own
+/// Detect an all-lettering cover and build a printed-paper board in its own
 /// colour. The repair window is the wrong tool when there is no art behind the
 /// words: MI-GAN can only hallucinate a blob. A board with a gentle head-to-tail
 /// ramp, low-frequency mottle, a vignette and fine grain reads as printed paper
@@ -832,9 +832,9 @@ mod tests {
     }
 
     #[test]
-    fn an_all_lettering_jacket_gets_a_paper_board_in_its_colour() {
+    fn an_all_lettering_cover_gets_a_paper_board_in_its_colour() {
         let (img, mask) = all_type_fixture(false, 140);
-        let (board, rendered) = paper_board(&img, &mask).expect("all-type jacket");
+        let (board, rendered) = paper_board(&img, &mask).expect("all-type cover");
         assert_eq!(board.rgb, [190, 30, 40]);
         assert_eq!(board.colour, "#be1e28");
         assert_eq!(board.gate, "all-type");
@@ -848,13 +848,13 @@ mod tests {
     }
 
     #[test]
-    fn a_textured_ground_is_not_an_all_type_jacket() {
+    fn a_textured_ground_is_not_an_all_type_cover() {
         let (img, mask) = all_type_fixture(true, 140);
         assert!(paper_board(&img, &mask).is_none());
     }
 
     #[test]
-    fn a_small_title_is_not_an_all_type_jacket() {
+    fn a_small_title_is_not_an_all_type_cover() {
         let (img, mask) = all_type_fixture(false, 40);
         assert!(paper_board(&img, &mask).is_none());
     }
@@ -864,7 +864,7 @@ mod tests {
         // 35% lettering, flat cream field: too little for the all-type branch,
         // but there is no art to keep, so the board is still the honest output.
         let (img, mask) = all_type_fixture(false, 70);
-        let (board, rendered) = paper_board(&img, &mask).expect("slab jacket");
+        let (board, rendered) = paper_board(&img, &mask).expect("slab cover");
         assert_eq!(board.gate, "slab");
         assert!(board.window_mask_coverage > SLAB_MASK_COVERAGE_MIN);
         assert!(board.unmasked_luma_std < SLAB_UNMASKED_LUMA_STD_MAX);

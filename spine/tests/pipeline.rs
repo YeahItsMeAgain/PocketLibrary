@@ -189,9 +189,9 @@ fn assert_contract_files(dir: &Path) {
     );
 }
 
-/// A synthetic, legally safe jacket whose display words are baked into the
+/// A synthetic, legally safe cover whose display words are baked into the
 /// cover. It reproduces the failure this pipeline fixes without committing a
-/// copyrighted jacket: the title spans every spine-aspect column, so there is
+/// copyrighted cover: the title spans every spine-aspect column, so there is
 /// no text-free crop, and the old whole-cover inpaint reconstructed ~90% of the
 /// cover.
 fn synthetic_display_cover() -> RgbImage {
@@ -466,7 +466,7 @@ fn crop_route_end_to_end() {
 
 /// The US movie-tie-in paperback's "ONE" is hollow pale type with a thin
 /// orange outline. The luminance DBNet pass misses the word; the Cr pass must
-/// recover the outline in the chosen window. This uses the real jacket that
+/// recover the outline in the chosen window. This uses the real cover that
 /// produced the device report (committed as test evidence); it skips on a
 /// checkout without the models.
 #[test]
@@ -564,7 +564,7 @@ fn inpaint_route_end_to_end_uses_migan() {
         report.timings
     );
     // The window repair clears the readable text, so this is no longer a
-    // review just because the old whole-cover pass rebuilt most of the jacket.
+    // review just because the old whole-cover pass rebuilt most of the cover.
     assert_eq!(report.verdict, Verdict::Pass);
     assert_eq!(report.run["final"]["strip"], "repaired-window");
     assert_contract_files(out.path());

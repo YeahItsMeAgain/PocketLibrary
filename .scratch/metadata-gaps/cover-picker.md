@@ -9,7 +9,7 @@ Related: `.scratch/metadata-gaps/spec.md` (automatic cover/blurb enrichment)
 
 Automatic metadata lookup can find a real cover for a book whose file has only a generated plate, but
 it cannot know when a catalogue’s idea of “the right edition” is not the book in my hand. A wrong or
-generic cover is worse than the plain jacket plate. I need a deliberate way to open the cover in the
+generic cover is worse than the plain cover plate. I need a deliberate way to open the cover in the
 Flip and replace it myself, without turning automatic lookup into a blind carousel of guesses.
 
 I also need to be able to put the original back. The book file is the source of truth, and I do not
@@ -21,7 +21,7 @@ Make the cover itself a control in the Flip. Tapping it opens a small cover choo
 current cover and a short, explicit list of alternatives:
 
 - the cover embedded in or rendered from the book file, when one exists;
-- the generated jacket plate;
+- the generated cover plate;
 - a few keyless online cover candidates tied to the book’s matched edition or a clearly labelled
   Open Library search result;
 - optionally, an image chosen from the device.
@@ -46,7 +46,7 @@ embedded or PDF-rendered cover.
    about to replace.
 4. As the reader, I want to see the book’s original embedded or rendered cover as a candidate, so that
    I can return to what the file actually contains.
-5. As the reader, I want the generated jacket plate offered when there is no file cover, so that I can
+5. As the reader, I want the generated cover plate offered when there is no file cover, so that I can
    undo a real-cover choice and return to the honest fallback.
 6. As the reader, I want a “Reset to original” action when a source cover exists, so that one tap
    restores the file’s own cover.
@@ -55,7 +55,7 @@ embedded or PDF-rendered cover.
 8. As the reader, I want a few keyless Open Library cover candidates for the matched edition, so that
    I can fix a missing or ugly cover without leaving the app.
 9. As the reader, I want each online candidate labelled with its source, edition title, author and year,
-   so that I can avoid choosing a different edition’s jacket.
+   so that I can avoid choosing a different edition’s cover.
 10. As the reader, I want an explicit “Find covers” action if I open the chooser before a match exists,
     so that the app does not make a network request just because I tapped the cover.
 11. As the reader, I want online candidates limited to a small, ordered set, so that the chooser is a
@@ -65,7 +65,7 @@ embedded or PDF-rendered cover.
 13. As the reader, I want search results to show enough edition detail to distinguish them, so that I
     do not choose a cover by thumbnail alone.
 14. As the reader, I want to choose an image from my device, so that I can use a scan, photo or
-    alternate jacket I already have.
+    alternate cover I already have.
 15. As the reader, I want the device picker to be the Android system picker, so that the app does not
     need broad storage access.
 16. As the reader, I want a chosen device image to stay local, so that it is never uploaded anywhere.
@@ -324,12 +324,12 @@ embedded or PDF-rendered cover.
 
 - **2026-11-28 — the sheet was revamped (`feat/cover-ux`).** The group layout
   described above (Current / From this book / From Open Library / From this
-  device, each a horizontal scroller) is replaced by one hero jacket, three
-  actions and a result grid; the duplicate "Current" tile is gone, and the jacket
+  device, each a horizontal scroller) is replaced by one hero cover, three
+  actions and a result grid; the duplicate "Current" tile is gone, and the cover
   on the Flip is now an entry point alongside Edit. The rules here are unchanged:
-  an explicit `Use this jacket` is still the only write, manual covers are still
+  an explicit `Use this cover` is still the only write, manual covers are still
   protected, reset still restores the file cover or generated plate, and a
-  low-resolution or landscape jacket still needs acknowledgement. The lookup was
-  also fixed (title normalisation, ISBN and author fallbacks, edition jackets,
+  low-resolution or landscape cover still needs acknowledgement. The lookup was
+  also fixed (title normalisation, ISBN and author fallbacks, edition covers,
   honest empty states). See `.scratch/cover-ux/spec.md` and
   `docs/adr/0006-cover-chooser-lookup.md`.

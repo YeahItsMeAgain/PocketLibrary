@@ -168,9 +168,9 @@ function artHeadReserve(book: RenderBook): number {
 
 export function drawCloth(ctx: CanvasRenderingContext2D, book: RenderBook): RenderMeta {
   const palette = paletteFor(book);
-  // The cloth is derived from the sampled jacket palette, then pulled towards a
+  // The cloth is derived from the sampled cover palette, then pulled towards a
   // dyed book cloth so it never reads as a flat grey. It is always dark enough
-  // for warm foil; a light jacket does not produce a washed-out board.
+  // for warm foil; a light cover does not produce a washed-out board.
   let cloth = palette.light
     ? mix(palette.avg, "#231610", 0.68)
     : mix(palette.avg, "#100b08", 0.6);

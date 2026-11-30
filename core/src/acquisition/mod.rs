@@ -203,7 +203,7 @@ pub struct LibgenProvider {
     discovery_refreshing: Arc<AtomicBool>,
     slum_url: String,
     use_slum: bool,
-    /// Recently absent jackets, so a reopen does not cycle every mirror.
+    /// Recently absent covers, so a reopen does not cycle every mirror.
     /// Deliberately separate from `registry`: cover failures never affect
     /// search ordering.
     cover_misses: Mutex<HashMap<String, Instant>>,

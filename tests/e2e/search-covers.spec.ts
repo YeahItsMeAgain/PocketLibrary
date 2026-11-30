@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { LibgenResult } from "../../src/platform";
 
 /**
- * Acquisition cover previews: the row thumbnail, the single sheet jacket, the
+ * Acquisition cover previews: the row thumbnail, the single sheet cover, the
  * honest empty/unavailable/loading states and the 390/320 DPR-2 evidence.
  */
 
@@ -77,14 +77,14 @@ async function expectNoHorizontalScroll(page: import("@playwright/test").Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-test("rows show jackets lazily, some present and some honestly missing", async ({
+test("rows show covers lazily, some present and some honestly missing", async ({
   page,
 }) => {
   const clean = Array.from({ length: 8 }, (_, index) => {
     const missing = index === 1 || index === 5;
     return result(index, {
       title: missing
-        ? `A Book Without A Jacket ${index}`
+        ? `A Book Without A Cover ${index}`
         : `A Victorian Book ${index}`,
       coverUrl: missing
         ? null
@@ -150,7 +150,7 @@ test("only visible rows ask for a thumbnail", async ({ page }) => {
   await expect.poll(calls).toBeGreaterThan(before);
 });
 
-test("the sheet shows exactly one jacket, named for the book", async ({ page }) => {
+test("the sheet shows exactly one cover, named for the book", async ({ page }) => {
   await boot(page);
   await openFirst(page);
 
@@ -161,7 +161,7 @@ test("the sheet shows exactly one jacket, named for the book", async ({ page }) 
     "alt",
     "Cover of Rock Paper Scissors by Alice Feeney",
   );
-  await expect(preview).toContainText("Jacket from libgen.li");
+  await expect(preview).toContainText("Cover from libgen.li");
   // The sheet repeats no second image.
   await expect(page.getByTestId("result-detail").locator("img")).toHaveCount(1);
   // Download is in the sticky action above the metadata, not below the fold.
@@ -174,10 +174,10 @@ test("the sheet shows exactly one jacket, named for the book", async ({ page }) 
   await page.screenshot({ path: `${EVIDENCE}/detail-320.png` });
 });
 
-test("the jacket keeps its frame when the full cover replaces the thumbnail", async ({
+test("the frame keeps its size when the full cover replaces the thumbnail", async ({
   page,
 }) => {
-  // The cached row thumbnail (66×100) stands in while the slow full jacket
+  // The cached row thumbnail (66×100) stands in while the slow full cover
   // (324×500) loads. Both must fill the same frame, or the sheet visibly
   // jumps when the full image lands.
   await boot(page, { resultCoverFullDelayMs: 5_000 });
@@ -196,12 +196,12 @@ test("the jacket keeps its frame when the full cover replaces the thumbnail", as
   const full = await image.boundingBox();
 
   const frame = await preview
-    .locator(".search-detail-jacket-frame")
+    .locator(".search-detail-cover-frame")
     .boundingBox();
   expect(thumbnail).not.toBeNull();
   expect(full).not.toBeNull();
   expect(frame).not.toBeNull();
-  // The frame paints a 1px border and 4px padding on each side: the jacket
+  // The frame paints a 1px border and 4px padding on each side: the cover
   // occupies the space left inside in both states.
   const innerWidth = (frame?.width ?? 0) - 10;
   const innerHeight = (frame?.height ?? 0) - 10;
@@ -209,7 +209,7 @@ test("the jacket keeps its frame when the full cover replaces the thumbnail", as
   expect(thumbnail?.height ?? 0).toBeCloseTo(innerHeight, 0);
   expect(full?.width ?? 0).toBeCloseTo(innerWidth, 0);
   expect(full?.height ?? 0).toBeCloseTo(innerHeight, 0);
-  // Containment keeps the jacket's ratio; the box fills, the art does not
+  // Containment keeps the cover's ratio; the box fills, the art does not
   // stretch.
   expect(
     await image.evaluate((node) => getComputedStyle(node).objectFit),
@@ -269,13 +269,13 @@ test("a failed download shows Retry in the same action area", async ({ page }) =
   await page.screenshot({ path: `${EVIDENCE}/failed-390.png` });
 });
 
-test("a row without a jacket reads as empty, not broken", async ({ page }) => {
+test("a row without a cover reads as empty, not broken", async ({ page }) => {
   await boot(page);
 
   await page.getByTestId("search-result").last().click();
   const preview = page.getByTestId("result-cover-preview");
   await expect(preview).toHaveAttribute("data-state", "none");
-  await expect(preview).toContainText("No jacket for this edition");
+  await expect(preview).toContainText("No cover for this edition");
   await expect(preview.locator("img")).toHaveCount(0);
   await expect(page.getByTestId("result-cover-retry")).toHaveCount(0);
 
@@ -286,13 +286,13 @@ test("a row without a jacket reads as empty, not broken", async ({ page }) => {
   await page.screenshot({ path: `${EVIDENCE}/no-cover-320.png` });
 });
 
-test("the sheet opens on a skeleton while the jacket loads", async ({ page }) => {
+test("the sheet opens on a skeleton while the cover loads", async ({ page }) => {
   await boot(page, { resultCoverMode: "loading" });
   await openFirst(page);
 
   const preview = page.getByTestId("result-cover-preview");
   await expect(preview).toHaveAttribute("data-state", "loading");
-  await expect(preview).toContainText("Looking for a jacket…");
+  await expect(preview).toContainText("Looking for a cover…");
   await expect(preview.locator("img")).toHaveCount(0);
 
   await page.screenshot({ path: `${EVIDENCE}/loading-390.png` });
@@ -309,7 +309,7 @@ test("an unreachable mirror offers a 44px retry, not an error banner", async ({
 
   const preview = page.getByTestId("result-cover-preview");
   await expect(preview).toHaveAttribute("data-state", "unavailable");
-  await expect(preview).toContainText("Jacket unavailable");
+  await expect(preview).toContainText("Cover unavailable");
   await expect(page.getByTestId("search-error")).toHaveCount(0);
 
   const retry = page.getByTestId("result-cover-retry");
@@ -367,7 +367,7 @@ test("audiobook rows show the provider image, or the plate when there is none", 
   // The provider's own image is used when the row has one.
   await expect(covers.nth(0)).toHaveAttribute("data-state", "found");
   await expect(covers.nth(0).locator("img")).toHaveCount(1);
-  // A row without one falls back to the same plate a book without a jacket
+  // A row without one falls back to the same plate a book without a cover
   // uses; no broken image is ever shown.
   await expect(covers.nth(1)).toHaveAttribute("data-state", "none");
   await expect(covers.nth(1).locator("img")).toHaveCount(0);

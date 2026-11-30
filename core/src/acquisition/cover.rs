@@ -1,6 +1,6 @@
 //! Cover previews for Libgen search results.
 //!
-//! LG+ does not put a jacket `<img>` in its results table. The parser derives a
+//! LG+ does not put a cover `<img>` in its results table. The parser derives a
 //! cover URL from each row's topic badge and md5 (see `parse::row_cover_url`),
 //! and this module turns that URL into a data URL for the WebView.
 //!
@@ -12,8 +12,8 @@
 //!
 //! The disk cache is keyed by md5 and preview size, bounded to 1,000 entries /
 //! 50 MB, and evicts the least recently used file by mtime. Images are stored
-//! as received (a 3 KB `_small.jpg` thumbnail or the full jacket), not
-//! re-encoded: the preview must show the mirror's jacket, not a normalised
+//! as received (a 3 KB `_small.jpg` thumbnail or the full cover), not
+//! re-encoded: the preview must show the mirror's cover, not a normalised
 //! derivative. Whether an image is usable at each size is the gate's answer.
 
 use std::fs;
@@ -37,14 +37,14 @@ pub const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub(super) const MISSING_TTL: Duration = Duration::from_secs(300);
 const CACHE_MAGIC: &str = "PLCOVER1";
 const UNAVAILABLE_MESSAGE: &str =
-    "The mirror did not answer for this jacket. Search still works; try the cover again.";
+    "The mirror did not answer for this cover. Search still works; try again.";
 
 /// Which preview the UI asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoverSize {
     /// The row thumbnail: the mirror's `_small.jpg` (about 66x100, 2-5 KB).
     Thumb,
-    /// The sheet preview: the full jacket (about 300x500, 20-280 KB).
+    /// The sheet preview: the full cover (about 300x500, 20-280 KB).
     Full,
 }
 
@@ -86,7 +86,7 @@ impl CoverSize {
     }
 
     /// The gate policy for this preview size. The thumbnail is decoration at
-    /// 44x66; the sheet uses the manual floor so a 292x500 jacket passes.
+    /// 44x66; the sheet uses the manual floor so a 292x500 cover passes.
     fn policy(self) -> gate::Policy {
         match self {
             Self::Thumb => gate::Policy::Preview(gate::PreviewSize::Thumb),
@@ -398,7 +398,7 @@ enum CoverFetch {
 }
 
 impl LibgenProvider {
-    /// Resolve one search result's jacket to a data URL.
+    /// Resolve one search result's cover to a data URL.
     ///
     /// `cover_url` comes from [`super::LibgenResult::cover_url`]. A row without
     /// one, a foreign URL, or a missing image all answer [`ResultCover::None`].
@@ -587,7 +587,7 @@ impl LibgenProvider {
             .to_ascii_lowercase();
         if !content_type.is_empty() && !content_type.starts_with("image/") {
             // A challenge page is not a cover, but it is also not proof that
-            // the jacket is absent.
+            // the cover is absent.
             return CoverFetch::Unavailable;
         }
         if response
@@ -605,9 +605,9 @@ impl LibgenProvider {
         if bytes.len() > gate::MAX_BYTES {
             return CoverFetch::Missing;
         }
-        let jacket = match gate::admit(&bytes, size.policy(), None) {
-            Ok(jacket) => jacket,
-            // A cut-off body is a bad fetch, not proof that the jacket is
+        let cover = match gate::admit(&bytes, size.policy(), None) {
+            Ok(cover) => cover,
+            // A cut-off body is a bad fetch, not proof that the cover is
             // absent; fail over and allow a later retry.
             Err(gate::CoverRejection::Incomplete | gate::CoverRejection::UnsupportedFormat) => {
                 return CoverFetch::Unavailable;
@@ -615,10 +615,10 @@ impl LibgenProvider {
             Err(_) => return CoverFetch::Missing,
         };
         CoverFetch::Found {
-            bytes: jacket.bytes.into_owned(),
+            bytes: cover.bytes.into_owned(),
             source: mirror.host.clone(),
-            width: jacket.width,
-            height: jacket.height,
+            width: cover.width,
+            height: cover.height,
         }
     }
 }

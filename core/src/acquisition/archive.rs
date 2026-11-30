@@ -162,7 +162,7 @@ impl ArchiveProvider {
         Some(url.to_string())
     }
 
-    /// Resolve one Archive row's jacket. Only `/services/img/` on the
+    /// Resolve one Archive row's cover. Only `/services/img/` on the
     /// configured host is fetched; the WebView supplies this value.
     pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
         if !Self::is_result_key(key) {

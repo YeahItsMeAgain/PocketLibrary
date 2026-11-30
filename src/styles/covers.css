@@ -15,14 +15,14 @@
   border: 0;
   border-radius: inherit;
   /* No scrim: the whole cover is the target, but the only paint is the label
-     chip. A full-cover translucent gradient over the jacket adds a large
+     chip. A full-cover translucent gradient over the cover adds a large
      composited layer to the Flip's entrance animation. */
   background: none;
   color: #f0d99f;
 }
 
 .detail .v4-cover .sticker {
-  /* The status sticker is decoration; the jacket under it is the control. */
+  /* The status sticker is decoration; the cover under it is the control. */
   pointer-events: none;
 }
 
@@ -191,7 +191,7 @@
 }
 
 /* ------------------------------------------------- change cover (sheet v2)
-   One jacket in the hero, three ways to change it, then a scannable grid.
+   One cover in the hero, three ways to change it, then a scannable grid.
    The old sheet showed the selected cover large and again as the first tile of
    a "Current" group; this layout has one hero slot and one results grid. */
 

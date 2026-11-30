@@ -24,8 +24,8 @@ pub struct LookupRequest {
     pub year: Option<i64>,
     /// When the answer comes from a title search, add the covers of the first
     /// work's editions after the work cover. The manual chooser wants the UK and
-    /// US jackets of the same book; automatic enrichment does not, because a
-    /// different edition's jacket is exactly the guess its confidence rules
+    /// US covers of the same book; automatic enrichment does not, because a
+    /// different edition's cover is exactly the guess its confidence rules
     /// exist to avoid.
     pub include_edition_covers: bool,
 }
@@ -35,7 +35,7 @@ pub struct LookupRequest {
 /// The search index matches words, not the catalogue's display title, so a
 /// retailer subtitle or a series parenthetical turns a book that Open Library
 /// does hold into zero results ("Everyone in My Family Has Killed Someone: The
-/// most gripping, twisty…" is the UK jacket's title; dropping the subtitle finds
+/// most gripping, twisty…" is the UK cover's title; dropping the subtitle finds
 /// the work). This mirrors [`super::normalise_title`]: cut at the first
 /// subtitle separator or parenthetical, but only when what remains is still a
 /// title rather than a single word.
@@ -354,10 +354,10 @@ impl OpenLibraryProvider {
 
     /// The cover ids of the editions of one work, in the provider's order.
     ///
-    /// A work record carries a single cover, so the UK and US jackets of the
+    /// A work record carries a single cover, so the UK and US covers of the
     /// same novel only appear on its editions. One request per work; an
     /// unreadable or missing edition list is not an error — the work cover is
-    /// still a jacket.
+    /// still a cover.
     async fn work_edition_cover_keys(&self, work_key: &str) -> Vec<String> {
         let path = work_key
             .strip_prefix("open_library:")
@@ -679,7 +679,7 @@ impl MetadataProvider for OpenLibraryProvider {
                 // A pen name ("Alex North" is catalogued as Steve Mosby) or a
                 // differently punctuated author is not a reason to show
                 // nothing. Keep only records whose title still agrees, so the
-                // jacket grid does not fill up with other books that share a
+                // cover grid does not fill up with other books that share a
                 // word.
                 let fallback = self.search(&format!("title:{title}")).await?;
                 candidates = fallback
@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn the_search_title_drops_a_subtitle_or_series_suffix() {
-        // The UK jacket's full title returns zero search results; the work is
+        // The UK cover's full title returns zero search results; the work is
         // found without it.
         assert_eq!(
             search_title(

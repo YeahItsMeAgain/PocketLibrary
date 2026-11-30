@@ -44,12 +44,12 @@ _Avoid_: remove, forget
 The book-detail interaction: a book comes off the shelf, opens, and turns to reveal its blurb, metadata, labels, status, and actions.
 _Avoid_: detail view, modal
 
-**Jacket**:
-The cover image a book wears on the shelf, in the Flip and in the reader: the file's own jacket, a generated plate, or one chosen from Open Library or from the device. The data layer calls it a cover (`cover_path`, `cover_source`); the interface calls it a jacket.
-_Avoid_: artwork, thumbnail, image
+**Cover**:
+The cover image a book wears on the shelf, in the Flip and in the reader: the file's own cover, a generated plate, or one chosen from Open Library or from the device (`cover_path`, `cover_source` in the data layer).
+_Avoid_: jacket, artwork, thumbnail, image
 
 **Cover chooser**:
-The sheet that changes a book's jacket. It shows the jacket in use once, offers find covers, choose from device, and use original, and lists found jackets as a grid of thumbnails. It is the only place a real file jacket may be replaced, and a jacket it applies is marked manual so automatic enrichment never replaces it.
+The sheet that changes a book's cover. It shows the cover in use once, offers find covers, choose from device, and use original, and lists found covers as a grid of thumbnails. It is the only place a real file cover may be replaced, and a cover it applies is marked manual so automatic enrichment never replaces it.
 _Avoid_: cover picker, gallery, carousel
 
 **Acquisition**:
@@ -85,7 +85,7 @@ The narrow strip a book shows when it sits on a shelf: either the generated spin
 _Avoid_: side, edge
 
 **Spine engine**:
-The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, pre-ranks the repair windows by a cheap chroma-ring score, and turns an all-lettering or heavy-type jacket into a printed-paper board in its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
+The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, pre-ranks the repair windows by a cheap chroma-ring score, and turns an all-lettering or heavy-type cover into a printed-paper board in its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
 _Avoid_: model, generator, spine service
 
 **Spine artifact**:

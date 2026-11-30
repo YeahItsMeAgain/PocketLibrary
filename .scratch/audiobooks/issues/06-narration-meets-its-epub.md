@@ -14,7 +14,7 @@ the shelf and offers both Read and Listen.
 - [x] The Flip shows Read and Listen for a paired Book, and **Pair narration** when the narration is absent or the match is ambiguous.
 - [x] **Unpair** reverses a pairing, leaves both files in place, and returns the narration to being its own Audiobook.
 - [x] When narration and text arrived as two rows, pairing moves the narration onto the target Book and removes the emptied audio row, confirming first if it carried labels or a Position.
-- [x] A paired Book shows once on the shelf, wearing the reading file's spine and jacket.
+- [x] A paired Book shows once on the shelf, wearing the reading file's spine and cover.
 
 ## Comments
 

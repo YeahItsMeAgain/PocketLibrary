@@ -1338,11 +1338,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         source: originalSource,
         label:
           originalSource === "generated"
-            ? "Generated jacket plate"
+            ? "Generated plate"
             : "Cover from this book",
         detail:
           originalSource === "generated"
-            ? "The plain jacket used when no cover exists."
+            ? "The generated cover used when a book has no image."
             : `The cover ${originalSource} in this book.`,
         previewDataUrl: originalCoverData.get(bookId) ?? MOCK_COVER,
         isCurrent: !state.coverManual && state.coverSource === originalSource,

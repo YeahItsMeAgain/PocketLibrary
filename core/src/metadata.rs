@@ -279,12 +279,12 @@ fn split_on_word<'a>(value: &'a str, word: &str) -> Vec<&'a str> {
     parts
 }
 
-/// Render a jacket-like page to a PNG at roughly 600 px wide.
+/// Render a cover-like page to a PNG at roughly 600 px wide.
 ///
 /// PDF page one is often a text-only title page. Sample the first few pages
 /// and choose the first one with substantial ink and colour, which is much
-/// more likely to be the jacket than a wall of title-page text. If no page
-/// looks jacket-like, keep page one so unusual PDFs still get a cover.
+/// more likely to be the cover than a wall of title-page text. If no page
+/// looks cover-like, keep page one so unusual PDFs still get a cover.
 fn render_pdf_cover(bytes: &[u8]) -> Option<Vec<u8>> {
     const CANDIDATE_PAGES: usize = 4;
     const COVER_SCORE: f32 = 0.18;
@@ -317,7 +317,7 @@ fn render_pdf_cover(bytes: &[u8]) -> Option<Vec<u8>> {
     pixmap.into_png().ok()
 }
 
-/// Score how much a page looks like a printed jacket rather than a title page.
+/// Score how much a page looks like a printed cover rather than a title page.
 /// Colour carries most of the signal; ink stops an almost-blank page from
 /// winning just because its few pixels are coloured.
 fn page_cover_score(page: &hayro::hayro_syntax::page::Page<'_>) -> Option<f32> {

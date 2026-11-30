@@ -6,8 +6,8 @@
 <title>Cover chooser lab — PocketLibrary</title>
 <!--
   THROWAWAY PROTOTYPE. Not production code.
-  Question: how should "change cover" feel when the sheet shows the jacket once,
-  offers three ways to change it, and lists real jackets as a scannable grid at
+  Question: how should "change cover" feel when the sheet shows the cover once,
+  offers three ways to change it, and lists real covers as a scannable grid at
   390 and 320 with no horizontal scrolling?
 
   ?dir=a|b &step=1|2|3 (b only)
@@ -81,14 +81,14 @@ h1 { margin: 0; color: #f4e3bb; font-size: 20px; font-weight: normal; }
 }
 
 /* ------------------------------------------------------------------- hero */
-.jacket {
+.cover {
   position: relative; width: 100%; aspect-ratio: 2 / 3;
   border: 1px solid rgba(201, 168, 106, .55); background: #1a0d1c;
   box-shadow: 0 10px 22px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(201, 168, 106, .14);
   overflow: hidden;
 }
-.jacket img { width: 100%; height: 100%; object-fit: cover; }
-.jacket.is-selected { border-color: var(--brass-bright); box-shadow: 0 12px 26px rgba(0,0,0,.6), 0 0 0 1px var(--brass-bright); }
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover.is-selected { border-color: var(--brass-bright); box-shadow: 0 12px 26px rgba(0,0,0,.6), 0 0 0 1px var(--brass-bright); }
 .plate {
   position: relative;
   display: grid; place-items: center; width: 100%; height: 100%;
@@ -114,7 +114,7 @@ h1 { margin: 0; color: #f4e3bb; font-size: 20px; font-weight: normal; }
   background: rgba(94, 62, 20, .28); color: #f0d8a4; font-size: 10px; line-height: 1.4;
 }
 .was { display: flex; align-items: center; gap: 7px; margin-top: 4px; }
-.was .jacket { width: 30px; }
+.was .cover { width: 30px; }
 .was span { color: #a89470; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; }
 
 /* ---------------------------------------------------------------- actions */
@@ -225,7 +225,7 @@ body[data-w="320"] .loadinggrid { grid-template-columns: repeat(2, 1fr); }
 .steps h2 { margin: 0; color: #f4e3bb; font-size: 16px; font-weight: normal; }
 .steps .stepcount { margin-left: auto; color: #a89470; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; }
 .cstage { display: grid; justify-items: center; gap: 6px; padding: 4px 16px 14px; }
-.cstage .jacket { width: 156px; }
+.cstage .cover { width: 156px; }
 .cstage .title { margin: 4px 0 0; color: #f1dfb6; font-size: 13px; text-align: center; }
 .cstage .sub { margin: 0; color: #a89470; font-size: 10.5px; text-align: center; }
 .stack { display: grid; gap: 8px; padding: 0 16px 12px; }
@@ -267,8 +267,8 @@ const ORIGINAL = { name: "Generated plate", src: "This book", plate: true };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const art = (item, cls = "") => item.plate
-  ? `<div class="jacket plate ${cls}" aria-hidden="true">❦</div>`
-  : `<div class="jacket ${cls}"><img src="${item.img}" alt=""></div>`;
+  ? `<div class="cover plate ${cls}" aria-hidden="true">❦</div>`
+  : `<div class="cover ${cls}"><img src="${item.img}" alt=""></div>`;
 const artInner = (item) => item.plate
   ? '<div class="plate">❦</div>'
   : `<img src="${item.img}" alt="">`;
@@ -276,7 +276,7 @@ const artInner = (item) => item.plate
 function head() {
   return `<div class="head">
     <div>
-      <p class="kicker">The jacket</p>
+      <p class="kicker">The cover</p>
       <h1>Change cover</h1>
       <p class="bookline">${esc(BOOK)} · ${esc(AUTHOR)}</p>
     </div>
@@ -285,7 +285,7 @@ function head() {
 }
 
 function tile(item, index, { selected = false, current = false } = {}) {
-  return `<button class="tile${selected ? " is-selected" : ""}" aria-pressed="${selected}" ${current ? 'aria-label="Current jacket"' : ""}>
+  return `<button class="tile${selected ? " is-selected" : ""}" aria-pressed="${selected}" ${current ? 'aria-label="Current cover"' : ""}>
     <span class="tile-art">${artInner(item)}</span>
     <span class="tile-name">${esc(item.name)}</span>
     <span class="tile-src">${esc(item.src)}${item.warn ? " · low-res" : ""}</span>
@@ -299,15 +299,15 @@ function resultsBlock({ compact = false } = {}) {
     return `<div class="results">
       <div class="results-head"><h2>From Open Library</h2><span class="count">searching…</span></div>
       <div class="loadinggrid">${Array.from({ length: 3 }, () => '<div class="skeleton"></div>').join("")}</div>
-      <p class="busy"><span class="dot" aria-hidden="true"></span> Asking Open Library for jackets…</p>
+      <p class="busy"><span class="dot" aria-hidden="true"></span> Asking Open Library for covers…</p>
     </div>`;
   }
   if (state === "empty") {
     return `<div class="results">
       <div class="results-head"><h2>From Open Library</h2><span class="count">0 found</span></div>
       <div class="state" role="status">
-        <h3>Open Library knows this book but lists no jacket for it.</h3>
-        <p>Nothing was downloaded, so nothing was rejected. Choose an image from this device, or keep the current jacket.</p>
+        <h3>Open Library knows this book but lists no cover for it.</h3>
+        <p>Nothing was downloaded, so nothing was rejected. Choose an image from this device, or keep the current cover.</p>
         <button class="retry">Look again</button>
       </div>
     </div>`;
@@ -316,8 +316,8 @@ function resultsBlock({ compact = false } = {}) {
     return `<div class="results">
       <div class="results-head"><h2>From Open Library</h2><span class="count">3 found · 3 unusable</span></div>
       <div class="state" role="status">
-        <h3>Three jackets came back, but none could be used.</h3>
-        <p>They were smaller than 200 × 300 or not jacket-shaped. Nothing was saved.</p>
+        <h3>Three covers came back, but none could be used.</h3>
+        <p>They were smaller than 200 × 300 or not cover-shaped. Nothing was saved.</p>
         <button class="retry">Look again</button>
       </div>
     </div>`;
@@ -327,7 +327,7 @@ function resultsBlock({ compact = false } = {}) {
       <div class="results-head"><h2>From Open Library</h2><span class="count">—</span></div>
       <div class="state" role="alert">
         <h3>You're offline.</h3>
-        <p>Nothing was changed and the current jacket is safe. The book is still here.</p>
+        <p>Nothing was changed and the current cover is safe. The book is still here.</p>
         <button class="retry">Try again</button>
       </div>
     </div>`;
@@ -352,7 +352,7 @@ function heroA() {
   return `<div class="hero">
     ${art(item, selected ? "is-selected" : "")}
     <div class="herometa">
-      <span class="herostate${selected ? "" : " is-current"}">${selected ? "Selected" : "Current jacket"}</span>
+      <span class="herostate${selected ? "" : " is-current"}">${selected ? "Selected" : "Current cover"}</span>
       <p class="herotag">${esc(selected ? item.name : CURRENT.name)}</p>
       <p class="herosub">${esc(selected ? item.meta : CURRENT.sub)}</p>
       ${!selected && CURRENT.warn ? `<p class="herowarn">${esc(CURRENT.warn)}</p>` : ""}
@@ -372,38 +372,38 @@ function renderA() {
     </div>
     ${resultsBlock()}
     ${selected ? `<div class="foot">
-      ${state === "ack" ? `<label class="ack"><input type="checkbox" checked><span>Use this low-resolution jacket anyway</span></label>` : ""}
-      <button class="primary">Use this jacket</button>
+      ${state === "ack" ? `<label class="ack"><input type="checkbox" checked><span>Use this low-resolution cover anyway</span></label>` : ""}
+      <button class="primary">Use this cover</button>
       <p class="footline"><b>${esc(CANDIDATES[state === "ack" ? 1 : 0].name)}</b> — previewed on the shelf before it is saved.</p>
-    </div>` : `<div class="quietfoot"><p>Choosing a jacket never edits the book file.</p></div>`}`;
+    </div>` : `<div class="quietfoot"><p>Choosing a cover never edits the book file.</p></div>`}`;
 }
 
 function renderB() {
   const done = step === 3;
   const selected = done || state === "selected" || state === "ack";
   if (done) {
-    return `<div class="steps"><button class="back" aria-label="Back to the jacket list">‹</button><h2>Preview</h2><span class="stepcount">3 of 3</span></div>
+    return `<div class="steps"><button class="back" aria-label="Back to the cover list">‹</button><h2>Preview</h2><span class="stepcount">3 of 3</span></div>
       <div class="cstage">
         ${art(CANDIDATES[1], "previewprep is-selected")}
         <p class="title">US Mariner</p>
         <p class="sub">Open Library · 2022 · 223 × 346</p>
       </div>
       <div class="foot">
-        ${state === "ack" ? `<label class="ack"><input type="checkbox" checked><span>Use this low-resolution jacket anyway</span></label>` : ""}
-        <button class="primary">Use this jacket</button>
-        <p class="footline">Or go back and keep the current jacket.</p>
+        ${state === "ack" ? `<label class="ack"><input type="checkbox" checked><span>Use this low-resolution cover anyway</span></label>` : ""}
+        <button class="primary">Use this cover</button>
+        <p class="footline">Or go back and keep the current cover.</p>
       </div>`;
   }
   if (step === 2) {
     return `${head()}
-      <div class="steps"><button class="back" aria-label="Back to the current jacket">‹</button><h2>Pick a jacket</h2><span class="stepcount">2 of 3</span></div>
+      <div class="steps"><button class="back" aria-label="Back to the current cover">‹</button><h2>Pick a cover</h2><span class="stepcount">2 of 3</span></div>
       ${resultsBlock()}
-      <div class="quietfoot"><p>Tap a jacket to see it full size.</p></div>`;
+      <div class="quietfoot"><p>Tap a cover to see it full size.</p></div>`;
   }
   return `${head()}
     <div class="cstage">
       ${art(CURRENT)}
-      <p class="title">Current jacket</p>
+      <p class="title">Current cover</p>
       <p class="sub">Found on Open Library · 223 × 346</p>
     </div>
     <div class="stack">
@@ -411,7 +411,7 @@ function renderB() {
       <button class="chip">Choose from device</button>
       <button class="chip">Use original</button>
     </div>
-    <div class="quietfoot"><p>${state === "loaded" ? "4 jackets were found earlier." : "Open Library is asked only when you tap Find covers."}</p></div>`;
+    <div class="quietfoot"><p>${state === "loaded" ? "4 covers were found earlier." : "Open Library is asked only when you tap Find covers."}</p></div>`;
 }
 
 document.getElementById("sheet").innerHTML = dir === "a" ? renderA() : renderB();

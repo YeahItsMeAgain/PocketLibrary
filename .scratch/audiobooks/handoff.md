@@ -20,7 +20,7 @@ State at the end of the planning-and-first-ticket session, 2026-11-29.
 `audio`; migration 9 rebuilds `books` for the CHECK and adds `narrations` (one
 per Book, `ON DELETE CASCADE`). The scan takes `.m4b`/`.m4a`, reads duration from
 `mvhd`, refuses `.aax`/`.aa` and encrypted sample entries as `drm_protected`, and
-refuses junk as `invalid_audio`. An audiobook is shelved, labelled and jacketed
+refuses junk as `invalid_audio`. An audiobook is shelved, labelled and given a cover
 like a Book; the Flip hides Read until the player exists.
 
 Tests: `cargo test --test scan` (19 pass, five of them new), the migrations

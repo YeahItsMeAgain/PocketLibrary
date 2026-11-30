@@ -52,12 +52,12 @@ function sourceLabel(option: CoverOption): string {
 
 function optionAria(option: CoverOption, current: boolean): string {
   const base = current
-    ? `Current jacket, ${sourceLabel(option)}: ${option.label}`
-    : `Preview ${sourceLabel(option)} jacket: ${option.label}`;
+    ? `Current cover, ${sourceLabel(option)}: ${option.label}`
+    : `Preview ${sourceLabel(option)} cover: ${option.label}`;
   return option.detail ? `${base}. ${option.detail}` : base;
 }
 
-/** Two cover options are the same jacket when their cached bytes match. */
+/** Two options are the same cover when their cached bytes match. */
 function sameCover(left: CoverOption | null, right: CoverOption | null) {
   return Boolean(
     left?.previewDataUrl &&
@@ -71,12 +71,12 @@ function emptyCopy(reason: string): { title: string; body: string } {
   switch (reason) {
     case "covers_rejected":
       return {
-        title: "Jackets came back, but none could be used.",
-        body: "Open Library listed jackets for this book and every one was unreadable, too small or not jacket-shaped. Nothing was saved.",
+        title: "Covers came back, but none could be used.",
+        body: "Open Library listed covers for this book and every one was unreadable, too small or not cover-shaped. Nothing was saved.",
       };
     case "covers_unavailable":
       return {
-        title: "Jackets were listed, but none could be downloaded.",
+        title: "Covers were listed, but none could be downloaded.",
         body: "The records are there; the images were not. Try again in a moment, or choose an image from this device.",
       };
     case "no_result":
@@ -86,13 +86,13 @@ function emptyCopy(reason: string): { title: string; body: string } {
       };
     case "no_cover":
       return {
-        title: "Open Library knows this book but lists no jacket.",
-        body: "Nothing was downloaded, so nothing was rejected. Choose an image from this device, or keep the current jacket.",
+        title: "Open Library knows this book but lists no cover.",
+        body: "Nothing was downloaded, so nothing was rejected. Choose an image from this device, or keep the current cover.",
       };
     default:
       return {
-        title: "No online jacket matched this edition.",
-        body: "Choose an image from this device, or keep the current jacket.",
+        title: "No online cover matched this edition.",
+        body: "Choose an image from this device, or keep the current cover.",
       };
   }
 }
@@ -167,7 +167,7 @@ export function CoverChooser({
   const original = choices?.original ?? null;
 
   /**
-   * The jackets the reader may choose. The file's own cover is an action
+   * The covers the reader may choose. The file's own cover is an action
    * ("Original"), not a tile, so the grid never repeats the hero image.
    */
   const options = useMemo(() => {
@@ -232,7 +232,7 @@ export function CoverChooser({
         kind: "error",
         message: isApiError(error)
           ? error.message
-          : "Open Library could not answer just now. The current jacket is unchanged.",
+          : "Open Library could not answer just now. The current cover is unchanged.",
       });
     }
   }, [bookId]);
@@ -262,7 +262,7 @@ export function CoverChooser({
       setNotice(
         isApiError(error)
           ? error.message
-          : "That image could not be used. The current jacket is unchanged.",
+          : "That image could not be used. The current cover is unchanged.",
       );
     }
   }, [bookId, pick]);
@@ -289,7 +289,7 @@ export function CoverChooser({
         setNotice(
           isApiError(error)
             ? error.message
-            : "That jacket could not be saved. The old jacket is unchanged.",
+            : "That cover could not be saved. The old cover is unchanged.",
         );
       }
     } finally {
@@ -320,7 +320,7 @@ export function CoverChooser({
       setNotice(
         isApiError(error)
           ? error.message
-          : "The original jacket could not be restored just now.",
+          : "The original cover could not be restored just now.",
       );
     } finally {
       setApplyBusy(false);
@@ -328,9 +328,9 @@ export function CoverChooser({
   }, [bookId, onChanged, close, enqueueSpine]);
 
   const foundCount = lookup.kind === "found" ? lookup.options.length : 0;
-  // Four jackets of one work share one edition line; repeating it under every
+  // Four covers of one work share one edition line; repeating it under every
   // thumbnail reads as four copies of the same record. Show it only when it
-  // actually tells the jackets apart.
+  // actually tells the covers apart.
   const detailIsShared =
     options.length > 1 &&
     Boolean(options[0].detail) &&
@@ -358,7 +358,7 @@ export function CoverChooser({
       >
         <div className="cover-sheet-head">
           <div>
-            <p className="cover-sheet-kicker">The jacket</p>
+            <p className="cover-sheet-kicker">The cover</p>
             <h2 id="cover-sheet-title">Change cover</h2>
             <p className="cover-sheet-book">{bookTitle}</p>
           </div>
@@ -385,8 +385,8 @@ export function CoverChooser({
                   src={selected.previewDataUrl}
                   alt={
                     selectionIsCurrent
-                      ? `The current jacket of ${bookTitle}`
-                      : `Preview of the ${sourceLabel(selected)} jacket: ${selected.label}`
+                      ? `The current cover of ${bookTitle}`
+                      : `Preview of the ${sourceLabel(selected)} cover: ${selected.label}`
                   }
                 />
               ) : (
@@ -400,7 +400,7 @@ export function CoverChooser({
                 className={`cover-hero-state${selectionIsCurrent ? " is-current" : ""}`}
                 data-testid="cover-current"
               >
-                {selectionIsCurrent ? "Current jacket" : "Selected"}
+                {selectionIsCurrent ? "Current cover" : "Selected"}
               </span>
               <p className="cover-hero-name">
                 {selectionIsCurrent && selected
@@ -435,9 +435,9 @@ export function CoverChooser({
               onClick={() => void findCovers()}
             >
               {lookup.kind === "loading"
-                ? "Looking for jackets…"
+                ? "Looking for covers…"
                 : foundCount > 0
-                  ? "Find more jackets"
+                  ? "Find more covers"
                   : "Find covers"}
             </button>
             <button
@@ -533,7 +533,7 @@ export function CoverChooser({
             ) : lookup.kind === "idle" ? (
               <p className="cover-results-hint">
                 {choices && choices.online.length > 0
-                  ? `${choices.online.length} jackets were listed for this book earlier. Find covers loads them.`
+                  ? `${choices.online.length} covers were listed for this book earlier. Find covers loads them.`
                   : "Open Library is asked only when you tap Find covers."}
               </p>
             ) : null}
@@ -556,7 +556,7 @@ export function CoverChooser({
                   data-testid="cover-ack"
                   onChange={(event) => setAcknowledged(event.target.checked)}
                 />
-                <span>Use this jacket anyway</span>
+                <span>Use this cover anyway</span>
               </label>
             ) : null}
             <button
@@ -566,7 +566,7 @@ export function CoverChooser({
               disabled={applyBusy || needsAcknowledgement}
               onClick={() => void useSelected()}
             >
-              {applyBusy ? "Saving jacket…" : "Use this jacket"}
+              {applyBusy ? "Saving cover…" : "Use this cover"}
             </button>
             <button
               type="button"

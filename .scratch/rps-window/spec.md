@@ -4,7 +4,7 @@
 
 ## Reproduction
 
-The UK *Rock Paper Scissors* jacket (black field, large title, two paper dolls
+The UK *Rock Paper Scissors* cover (black field, large title, two paper dolls
 low on the cover) was generated with the host engine and the shipped models:
 
 ```text
@@ -38,7 +38,7 @@ bonus for those values. A window whose letters supplied all the contrast no
 longer outranks a window that still has art after the text is removed. The
 existing coverage, salience and edge terms stay.
 
-For the UK jacket the top window moves from `[7,153,61,275]` (flat left edge) to
+For the UK cover the top window moves from `[7,153,61,275]` (flat left edge) to
 `[219,171,61,275]` (the paper dolls) and the report becomes:
 
 ```text

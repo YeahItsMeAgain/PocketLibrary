@@ -441,7 +441,7 @@
   line-height: 1;
 }
 
-.search-detail-jacket {
+.search-detail-cover {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -449,7 +449,7 @@
   margin: 18px 0 0;
 }
 
-.search-detail-jacket-frame {
+.search-detail-cover-frame {
   position: relative;
   display: flex;
   align-items: center;
@@ -462,14 +462,14 @@
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55);
 }
 
-.search-detail-jacket-frame img {
+.search-detail-cover-frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-.search-detail-jacket-caption {
+.search-detail-cover-caption {
   margin: 0;
   color: #a58d68;
   font-size: 10px;

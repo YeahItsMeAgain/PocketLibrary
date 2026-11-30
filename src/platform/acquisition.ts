@@ -87,7 +87,7 @@ export interface LibgenResult {
   sizeBytes: number | null;
   extension: string;
   fileId: number | null;
-  /** Absolute jacket URL on the answering mirror; null when the row has none. */
+  /** Absolute cover URL on the answering mirror; null when the row has none. */
   coverUrl: string | null;
   source: string;
   mirrors: MirrorLink[];

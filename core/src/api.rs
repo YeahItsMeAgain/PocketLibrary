@@ -514,7 +514,7 @@ impl Api {
         self.acquisition.refresh_sources().await
     }
 
-    /// The jacket preview for one search result, as a data URL.
+    /// The cover preview for one search result, as a data URL.
     ///
     /// `size` is `thumb` (row) or `full` (sheet). A row with no cover answers
     /// `none`; an unreachable mirror answers `unavailable` and is retryable.

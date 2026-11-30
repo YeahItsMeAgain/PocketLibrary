@@ -12,19 +12,19 @@ Evidence: `.scratch/cover-ux/evidence/`
 
 Two things are wrong with the same corner of the app.
 
-**1. "Find covers" finds nothing for a book Open Library has jackets for.** The
+**1. "Find covers" finds nothing for a book Open Library has covers for.** The
 reported book is *Everyone in My Family Has Killed Someone* by Benjamin
-Stevenson. Its US and UK jackets differ, and Open Library lists
+Stevenson. Its US and UK covers differ, and Open Library lists
 `covers.openlibrary.org` ids `13260574`, `13260309`, `14652554`, `15264016`,
 `15105195` and `14831655` for it. The sheet answered "No online cover matched
 this edition."
 
-**2. The sheet is hard to read.** The jacket chosen at the top was repeated as
+**2. The sheet is hard to read.** The cover chosen at the top was repeated as
 the first tile of a "Current" group, so the same image appeared twice. The
 sheet was a long stack of four groups, each a horizontal scroller, with the
 actions scattered inside the groups and the commit bar at the bottom. Nothing
-said whether a search had found nothing, been refused, or found jackets it could
-not use. The only way in was Edit → Cover; tapping the jacket on the Flip did
+said whether a search had found nothing, been refused, or found covers it could
+not use. The only way in was Edit → Cover; tapping the cover on the Flip did
 nothing, even though the affordance was styled for it.
 
 ## Root cause (Task A)
@@ -50,7 +50,7 @@ Three separate defects, all in the same layer:
 
 1. **The raw display title was sent to Open Library's `title:` search field.**
    `normalise_title` already knew how to drop a subtitle and articles, but it is
-   only used for confidence matching. A retailer subtitle (the UK jacket's
+   only used for confidence matching. A retailer subtitle (the UK cover's
    "The most gripping, twisty murder mystery thriller of the year") or a series
    parenthetical ("(Everyone in My Family Has Killed Someone, #1)") makes the
    field match zero documents. This is the reported failure.
@@ -64,17 +64,17 @@ Three separate defects, all in the same layer:
 
 Two further honesty defects made the failure undiagnosable from the UI:
 
-4. **A rejected jacket looked like no jacket.** `lookup_cover_candidates` did
+4. **A rejected cover looked like no cover.** `lookup_cover_candidates` did
    `let Ok(fetched) = … else { continue }`, then answered `NoMatch { reason:
    "no_cover" }` whenever nothing survived. "Open Library knows this book but
-   lists no jacket" and "three jackets came back and none was usable" are
+   lists no cover" and "three covers came back and none was usable" are
    different sentences the reader deserves.
 5. **A cancelled search said nothing at all.** `CoverLookupOutcome::Cancelled`
    has no branch in the old `findCovers`, so when an automatic enrichment
    lookup (started 520 ms after the Flip opens whenever the book has a gap)
    bumped the shared generation counter mid-request, the spinner stopped and
-   *nothing* happened — no jackets, no notice, no error. This is book-specific
-   in practice: this book's only jacket is 223 × 346, below the strict
+   *nothing* happened — no covers, no notice, no error. This is book-specific
+   in practice: this book's only cover is 223 × 346, below the strict
    `validate_online` gate (300 × 450), so automatic enrichment can never fill
    its gap and re-runs on every open.
 
@@ -83,9 +83,9 @@ Two further honesty defects made the failure undiagnosable from the UI:
 `Everyone in My Family Has Killed Someone`, no ISBN, title as a retailer would
 name the UK edition
 (`…: The most gripping, twisty murder mystery thriller of the year`). Before:
-`NoMatch { reason: "no_cover" }`. After, four jackets from the live service:
+`NoMatch { reason: "no_cover" }`. After, four covers from the live service:
 
-| # | Cover id | Jacket | Warning |
+| # | Cover id | Edition | Warning |
 |---|---|---|---|
 | 1 | `13260574` | US Mariner (the work cover) | 223 × 346, soft |
 | 2 | `15105195` | German Ullstein | — |
@@ -93,9 +93,9 @@ name the UK edition
 | 4 | `13260309` | US alternate | 223 × 346, soft |
 
 `15264016` (UK Penguin) and `14831655` (Portuguese ASA) sit beyond the
-four-jacket cap. The same four come back for the plain title, the series
+four-cover cap. The same four come back for the plain title, the series
 parenthetical and an ISBN Open Library does not hold
-(`evidence/search-probe-postfix.txt`). The 223 × 346 work jacket is below the
+(`evidence/search-probe-postfix.txt`). The 223 × 346 work cover is below the
 automatic gate (300 × 450), which is why this book never filled its cover gap by
 itself.
 
@@ -113,12 +113,12 @@ itself.
   whose title still agrees (`title_similarity >= 0.7`), so a pen name does not
   fill the grid with other books that share a word. Automatic enrichment is
   unaffected: confidence still requires an author match, so a title-only
-  fallback can never auto-apply a jacket.
-- The chooser also asks for the matched work's *edition* jackets
-  (`/works/…/editions.json`, one request), so the UK and US jackets of the same
+  fallback can never auto-apply a cover.
+- The chooser also asks for the matched work's *edition* covers
+  (`/works/…/editions.json`, one request), so the UK and US covers of the same
   novel are both on the table instead of just the work cover. This is behind
   `LookupRequest::include_edition_covers`, which only the chooser sets:
-  automatic enrichment must not swap in another edition's jacket. The four-cover
+  automatic enrichment must not swap in another edition's cover. The four-cover
   cap still bounds the download work.
 - The chooser now reports *which* nothing: `no_result` (no records),
   `no_cover` (records, no cover keys), `covers_rejected` (fetched and unusable),
@@ -127,40 +127,40 @@ itself.
   automatic lookup cannot cancel the reader's explicit search. `cancel()` still
   bumps both, so closing the sheet drops its work.
 - Cover candidate `detail` is now edition-first (`year · publisher · authors`),
-  because that is what tells two jackets of the same book apart in the grid.
+  because that is what tells two covers of the same book apart in the grid.
 
 ### Web (Task B)
 
-One sheet, one jacket, one grid. Recommended direction A of the prototype
+One sheet, one cover, one grid. Recommended direction A of the prototype
 (see the notes for direction B and why it loses).
 
-- **Entry points:** the jacket on the Flip (a real button, `detail-change-cover`)
-  and Edit → Cover (`edit-change-cover`, plus the jacket art). Both mount the
+- **Entry points:** the cover on the Flip (a real button, `detail-change-cover`)
+  and Edit → Cover (`edit-change-cover`, plus the cover art). Both mount the
   same `CoverChooser`.
-- **Hero:** exactly one large jacket — the selected one, or the current one with
-  a "Current jacket" label. When the selection differs, a 28 px "Now" thumbnail
-  of the current jacket appears beside the edition line: a deliberate
+- **Hero:** exactly one large cover — the selected one, or the current one with
+  a "Current cover" label. When the selection differs, a 28 px "Now" thumbnail
+  of the current cover appears beside the edition line: a deliberate
   before/after pair, not a second preview. The warning for a low-resolution or
-  landscape jacket sits with the hero, not in the footer.
+  landscape cover sits with the hero, not in the footer.
 - **Actions:** `Find covers` (primary until results exist, then quiet
-  `Find more jackets`), `From device`, `Original`/`Generated plate` (disabled
+  `Find more covers`), `From device`, `Original`/`Generated plate` (disabled
   when the original is already in use).
-- **Results:** "From Open Library · 4 found", a grid of jacket thumbnails —
+- **Results:** "From Open Library · 4 found", a grid of cover thumbnails —
   three across at 390, two at ≤359 — each with its edition line, a "Current"
-  badge when the found bytes are the jacket in use, and a "Soft on a large
+  badge when the found bytes are the cover in use, and a "Soft on a large
   screen" flag. No horizontal scrolling at 390, 360 or 320.
 - **States:** loading skeleton; `no_result` / `no_cover` / `covers_rejected` /
   `covers_unavailable` each with their own sentence; offline / rate-limited /
   timeout with the provider's message; interrupted search; every failure has
   `Try again`.
-- **Commit:** the footer appears only when a jacket other than the current one
+- **Commit:** the footer appears only when a cover other than the current one
   is selected. It carries the acknowledgement checkbox when needed and disables
-  `Use this jacket` until it is ticked. `Cancel` clears the selection and
-  returns the hero to the current jacket.
+  `Use this cover` until it is ticked. `Cancel` clears the selection and
+  returns the hero to the current cover.
 - **Reset:** `Original` writes immediately (as before), closes the sheet, and
   re-prepares the spine.
 - **After applying:** `onChanged(detail)` updates the Flip, the spine queue gets
-  the book, and Edit shows the new jacket plus "Cover chosen by you".
+  the book, and Edit shows the new cover plus "Cover chosen by you".
 - **Accessibility:** `role="dialog" aria-modal="true"` labelled by its heading,
   focus moved to the close control on open, Tab trapped inside the sheet,
   Escape/scrim/visible close all use the one `useLayerExit` path, every control
@@ -169,17 +169,17 @@ One sheet, one jacket, one grid. Recommended direction A of the prototype
 
 ## Design directions
 
-Prototyped before implementing, with real jackets of the reported book at 390
+Prototyped before implementing, with real covers of the reported book at 390
 and 320 CSS px, DPR 2. Full notes and screenshot inventory:
 [`prototype/design/cover-chooser.NOTES.md`](../../prototype/design/cover-chooser.NOTES.md).
 
 | | A — one sheet (chosen) | B — stepped sheet |
 |---|---|---|
-| Shape | hero jacket + actions + grid in one scroll | current jacket → grid → full-bleed preview |
+| Shape | hero cover + actions + grid in one scroll | current cover → grid → full-bleed preview |
 | Duplicate risk | none: the hero is the only preview; a 28 px "Now" thumb appears only while comparing | none |
-| Found jackets | visible on open of the sheet after a search, count in the header | behind a `Find covers` tap that also means "ask again" |
+| Found covers | visible on open of the sheet after a search, count in the header | behind a `Find covers` tap that also means "ask again" |
 | Taps to apply | 2 (tile, use) | 3 (find, tile, use) |
-| Current jacket while browsing | stays in view | leaves the screen |
+| Current cover while browsing | stays in view | leaves the screen |
 | States | skeletons and four distinct empty/error sentences in place | same copy, but split across two steps |
 | Best for | four candidates and a one-off decision | a gallery of dozens |
 
@@ -193,17 +193,17 @@ Direction A was approved. Direction B remains in the lab for reference.
   work is expanded, because each cover fetch is paced at three seconds and
   `MAX_REVIEW_CANDIDATES` is four. A second work's editions would push the sheet
   past half a minute.
-- Per-cover edition metadata: an edition jacket is labelled with the matched
+- Per-cover edition metadata: an edition cover is labelled with the matched
   work's edition line, because `ProviderCandidate` carries one publisher and
-  year. The grid hides that line when all jackets share it, so four jackets of
-  one work read as four jackets, not four copies of one record.
+  year. The grid hides that line when all covers share it, so four covers of
+  one work read as four covers, not four copies of one record.
 
 ## Testing Decisions
 
 - Provider seam (`core/tests/cover_lookup.rs`, fake HTTP server): subtitle and
   series-title queries, ISBN 404 fallback, title-only fallback with the
   noise filter, and edition-cover expansion (order, de-duplication, and a
-  missing edition list leaving the work jacket).
+  missing edition list leaving the work cover).
 - Service seam (`core/tests/enrichment.rs`, fake provider): `covers_rejected`,
   `no_cover`, `no_result`; an automatic lookup cannot cancel a cover search; a
   closed sheet still cancels its search.
@@ -230,6 +230,6 @@ Direction A was approved. Direction B remains in the lab for reference.
 |---|---|
 | `evidence/search-probe-prefix.txt` | Live Open Library, replica of the old provider logic, all seven books |
 | `evidence/search-probe-postfix.txt` | Live Open Library, real provider through the real service path, after the fix |
-| `evidence/a-390-*.png`, `evidence/a-320-*.png` | Direction A: loaded, selected, ack, same-jacket, loading, empty, rejected, offline |
-| `evidence/b-step{1,2,3}-*.png` | Direction B: current jacket, grid, full-bleed preview |
-| `evidence/app/*.png` | The shipped sheet in the real app via the platform mock, real jackets, 390 and 320 |
+| `evidence/a-390-*.png`, `evidence/a-320-*.png` | Direction A: loaded, selected, ack, same-cover, loading, empty, rejected, offline |
+| `evidence/b-step{1,2,3}-*.png` | Direction B: current cover, grid, full-bleed preview |
+| `evidence/app/*.png` | The shipped sheet in the real app via the platform mock, real covers, 390 and 320 |

@@ -67,7 +67,7 @@ impl Service {
     ///
     /// Off unless the reader turned it on in Settings → Sources. Memory of the
     /// World's `robots.txt` disallows crawling, so the app only contacts it for
-    /// an explicit user search or an opened jacket.
+    /// an explicit user search or an opened cover.
     pub fn motw_enabled(&self) -> Result<bool> {
         Ok(matches!(
             self.setting(MOTW_ENABLED)?.as_deref(),

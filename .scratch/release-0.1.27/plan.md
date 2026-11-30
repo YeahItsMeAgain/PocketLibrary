@@ -20,7 +20,7 @@
 
 ## Verification
 
-- Host engine on the UK jacket: `route=Inpaint verdict=Review`, window
+- Host engine on the UK cover: `route=Inpaint verdict=Review`, window
   `[219,171,61,275]` on the paper dolls; before the fix it was `Fallback` with
   the flat left window.
 - `cargo test --manifest-path spine/Cargo.toml` passed with the shipped models.

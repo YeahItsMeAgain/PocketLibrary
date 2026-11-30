@@ -1,7 +1,7 @@
 /**
  * The listening room: the prototype's chosen Listen view.
  *
- * Jacket, title, byline, chapter, scrubber with elapsed and remaining, the
+ * Cover, title, byline, chapter, scrubber with elapsed and remaining, the
  * transport, and the compact speed / sleep / follow rows above the chapter
  * list. Every number comes from the service's report; playing, pausing,
  * seeking and the end of the Book all follow it. The mini-bar is hidden while

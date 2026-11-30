@@ -24,7 +24,7 @@ cover. Screenshot that and the spine, and send both.
 
 ## Why it happened
 
-Your copy is the US movie-tie-in paperback, not the UK jacket the earlier fix
+Your copy is the US movie-tie-in paperback, not the UK cover the earlier fix
 was tested on. On that cover the letter detector could not see the word `ONE`:
 it scored 1–2% where `READY` and `PLAYER` scored 17–23%. So two thirds of the
 title got cleaned and the rest got a window cropped straight through it. The

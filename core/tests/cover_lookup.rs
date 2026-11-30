@@ -291,7 +291,7 @@ fn isbn_lookup_keeps_edition_cover_keys() {
 #[test]
 fn a_subtitle_or_series_suffix_does_not_break_the_title_search() {
     // Regression: the cover chooser sent the catalogue's raw title to
-    // `title:`, so a UK jacket subtitle or a series parenthetical produced
+    // `title:`, so a UK cover subtitle or a series parenthetical produced
     // zero results for a book Open Library holds. Only the search text may be
     // trimmed; the candidate keeps the provider's own title.
     let search = r#"{"docs":[{"key":"/works/OL27411902W","title":"Everyone in My Family Has Killed Someone","author_name":["Benjamin Stevenson"],"first_publish_year":2022,"cover_i":13260574,"edition_key":["OL38153839M"]}]}"#;
@@ -432,7 +432,7 @@ fn url_decode(value: &str) -> String {
 #[test]
 fn an_author_form_open_library_does_not_use_falls_back_to_the_title() {
     // Open Library files Alex North under Steve Mosby, so
-    // `title:The Whisper Man author:Alex North` is empty. The jacket is still
+    // `title:The Whisper Man author:Alex North` is empty. The cover is still
     // there under the title alone, and the chooser shows its author and year.
     let empty = r#"{"docs":[]}"#;
     let search = r#"{"docs":[{"key":"/works/OL20094468W","title":"The Whisper Man","author_name":["Steve Mosby"],"first_publish_year":2019,"cover_i":8758647},{"key":"/works/OL28616516W","title":"Chained Man","author_name":["Gerald Verner"],"first_publish_year":2013,"cover_i":14449904}]}"#;
@@ -479,8 +479,8 @@ fn an_author_form_open_library_does_not_use_falls_back_to_the_title() {
 }
 
 #[test]
-fn the_chooser_also_gets_the_other_editions_jackets() {
-    // A work carries one cover id; the UK and US jackets live on its editions.
+fn the_chooser_also_gets_the_other_editions_covers() {
+    // A work carries one cover id; the UK and US covers live on its editions.
     // The manual chooser asks for them so the reader can tell the editions
     // apart; the automatic path does not (see `include_edition_covers`).
     let search = r#"{"docs":[{"key":"/works/OL27411902W","title":"Everyone in My Family Has Killed Someone","author_name":["Benjamin Stevenson"],"first_publish_year":2022,"cover_i":13260574}]}"#;
@@ -514,12 +514,12 @@ fn the_chooser_also_gets_the_other_editions_jackets() {
             "id:14652554".to_owned(),
             "id:15264016".to_owned()
         ],
-        "the work jacket first, then the editions' jackets, without repeats"
+        "the work cover first, then the editions' covers, without repeats"
     );
 }
 
 #[test]
-fn an_edition_list_that_cannot_be_read_still_leaves_the_work_jacket() {
+fn an_edition_list_that_cannot_be_read_still_leaves_the_work_cover() {
     let search = r#"{"docs":[{"key":"/works/OL1W","title":"The Dispossessed","author_name":["Ursula K. Le Guin"],"cover_i":6979680}]}"#;
     let server = FakeServer::start(move |path| {
         if path.starts_with("/search.json?") {

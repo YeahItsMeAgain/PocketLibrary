@@ -29,7 +29,7 @@ pub struct PlayRequest {
     pub timeline: Timeline,
 }
 
-/// Resolve the Book, its narration files and a jacket file.
+/// Resolve the Book, its narration files and a cover file.
 ///
 /// Runs on a blocking thread: `get_book_detail` may re-extract a cover and
 /// `uri_for_path` walks the granted tree once per file.
@@ -113,7 +113,7 @@ fn narration_missing() -> ApiError {
     )
 }
 
-/// Write the cached jacket to a file the notification's image loader can read.
+/// Write the cached cover to a file the notification's image loader can read.
 ///
 /// Media3 accepts a `file://` URI inside the app process, so no FileProvider
 /// grant is needed for the service's own notification.

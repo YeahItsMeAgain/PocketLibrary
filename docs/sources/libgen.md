@@ -48,7 +48,7 @@ Built by `search_url` (`core/src/acquisition/parse.rs:232-296`). Special cases:
 
 The response is an HTML page whose results sit in `#tablelibgen`. With
 `covers=on` each row grows a leading cover cell (10 cells instead of 9), and the
-mirror prints its own jacket URL; without it the app would have to guess the
+mirror prints its own cover URL; without it the app would have to guess the
 cover path from the topic badge and md5.
 
 Each file row carries:

@@ -124,7 +124,7 @@ impl IpaudioProvider {
         key.starts_with("ipaudio:")
     }
 
-    /// Resolve one post's jacket. Only an image on a configured host (or the
+    /// Resolve one post's cover. Only an image on a configured host (or the
     /// ipaudio CDN) is fetched; the WebView supplies this value.
     pub async fn cover(&self, key: &str, cover_url: Option<&str>, size: CoverSize) -> ResultCover {
         if !Self::is_result_key(key) {

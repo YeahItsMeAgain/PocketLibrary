@@ -3,7 +3,7 @@
 //! Covers live under `<app data>/covers/<book hash>.jpg` as JPEGs fitted inside
 //! 600x900. The UI only ever receives bytes, never a path.
 //!
-//! Whether an image may become a Jacket at all is answered by [`gate`]; this
+//! Whether an image may become a cover at all is answered by [`gate`]; this
 //! module only keeps the result.
 
 pub(crate) mod gate;
@@ -274,13 +274,13 @@ mod tests {
     #[test]
     fn manual_images_allow_a_warned_landscape_or_small_picture() {
         let landscape = png(800, 300);
-        let jacket = admit(&landscape, Policy::Manual, None).expect("landscape");
-        assert_eq!((jacket.width, jacket.height), (800, 300));
-        assert!(jacket.warning.is_some());
+        let cover = admit(&landscape, Policy::Manual, None).expect("landscape");
+        assert_eq!((cover.width, cover.height), (800, 300));
+        assert!(cover.warning.is_some());
 
         let small = png(250, 400);
-        let jacket = admit(&small, Policy::Manual, None).expect("small");
-        assert!(jacket.warning.is_some());
+        let cover = admit(&small, Policy::Manual, None).expect("small");
+        assert!(cover.warning.is_some());
 
         assert!(matches!(
             admit(&png(80, 120), Policy::Manual, None),

@@ -21,7 +21,7 @@ use crate::{cover, identity, metadata};
 
 const COVER_RENDERER_VERSION: &str = "cover_renderer_version";
 /// Bump when cover extraction changes enough that cached covers must be made
-/// again. Version 2 skips PDF title pages in favour of a jacket-like page.
+/// again. Version 2 skips PDF title pages in favour of a cover-like page.
 const COVER_RENDERER_VERSION_CURRENT: &str = "2";
 
 impl Service {

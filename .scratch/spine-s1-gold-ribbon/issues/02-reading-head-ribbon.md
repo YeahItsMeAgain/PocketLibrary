@@ -42,13 +42,13 @@ Deleted with the old mark:
 
 - `evidence/placeholder-shelf-390@2x.png`, `placeholder-shelf-320@2x.png`,
   `placeholder-shelf-360@2x.png`: first look at the in-spine ribbon. **Placeholder art:** one
-  jacket tinted per book, not the user's shelf; rejected only for the art, not for the ribbon
+  cover tinted per book, not the user's shelf; rejected only for the art, not for the ribbon
   position. Labelled in `evidence/placeholder-notes.md`.
 - `evidence/placeholder-closeup-reading-finished@2x.png`: reading and finished share the head slot.
 - `evidence/placeholder-notes.md`: box, notch, ramp, head reserve and overlap report.
 - `evidence/real-notes.md` with `real-shelf-390@2x.png`, `real-shelf-360@2x.png`,
   `real-closeup-rpo-needful@2x.png` and `real-closeup-rpo-whisper@2x.png`: the seven-book shelf
-  with one resolved real jacket per book and the user's statuses.
+  with one resolved real cover per book and the user's statuses.
 
 ## Contract
 

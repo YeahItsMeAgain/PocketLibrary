@@ -4,7 +4,7 @@
 //! The crop route is behaviourally identical to the proven v8 prototype. The
 //! inpaint route removes text only inside the spine-aspect window the shelf
 //! will paint, using MI-GAN when `Models::migan` is present and the flat-ring
-//! fill when it is not. The repaired window always keeps the jacket's own art;
+//! fill when it is not. The repaired window always keeps the cover's own art;
 //! a printed-paper board is never substituted for it. Cloth is reserved for
 //! unreadable or broken input, never a QA retry outcome.
 
@@ -283,7 +283,7 @@ impl Inner {
 
         // --- repaired crop: remove text only where the spine will show it ----
         // Full-cover MI-GAN over a 60% display-title mask hallucinates the
-        // jacket (it invents a figure where the crane was). The shelf only
+        // cover (it invents a figure where the crane was). The shelf only
         // paints 52 x 236, so the honest repair is the chosen window: keep the
         // cover art everywhere else, and inpaint the glyphs inside the strip
         // with the strip's own neighbouring texture as context.
@@ -304,7 +304,7 @@ impl Inner {
             // Ready Player One paperback's hollow orange "ONE"). This pass is
             // used for the repair window only: it never enters the cover mask
             // or the window ranking, so window choice and the accepted control
-            // jackets are unchanged.
+            // covers are unchanged.
             let chroma_mask = mask::chroma_mask(&src_work, &mut self.det)?;
             let all: Vec<crop::CropCand> = crop::find_crops(&src_work, Some(&work_mask), 0.55);
             let mut candidates: Vec<crop::CropCand> = all
@@ -314,7 +314,7 @@ impl Inner {
                 .cloned()
                 .collect();
             if candidates.is_empty() {
-                // Fully typographic jacket (e.g. the US red Ready Player One):
+                // Fully typographic cover (e.g. the US red Ready Player One):
                 // every window is mostly letters. Try the best window; the
                 // typographic gate below will turn it into a paper board if
                 // there is no art behind the words.
@@ -328,7 +328,7 @@ impl Inner {
             for cand in shortlist {
                 let raw = crop::crop_box(&src_work, cand.box_);
                 // The printed-paper board is deliberately not selected. It
-                // replaced real art on jackets whose type sits over a flat
+                // replaced real art on covers whose type sits over a flat
                 // field: the US Ready Player One and the black Rock Paper
                 // Scissors both became plain colour boards even though the
                 // repaired window still had cover art. Always repair the
@@ -421,7 +421,7 @@ impl Inner {
                 Some(ground) => qa::Decision {
                     verdict: "review".into(),
                     reasons: vec![format!(
-                        "typographic jacket ({:.1}% of the window masked, unmasked luma std {:.1}); the spine is a clean {} printed-paper board in the jacket's own colour, not a reconstruction",
+                        "typographic cover ({:.1}% of the window masked, unmasked luma std {:.1}); the spine is a clean {} printed-paper board in the cover's own colour, not a reconstruction",
                         ground.window_mask_coverage * 100.0, ground.unmasked_luma_std, ground.colour
                     )],
                 },
@@ -539,7 +539,7 @@ impl Inner {
         };
 
         let text_remover = if chosen.ground.is_some() {
-            "printed-paper board in the jacket's own colour (typographic sleeve; no inpaint)"
+            "printed-paper board in the cover's own colour (typographic sleeve; no inpaint)"
         } else if migan_available {
             "MI-GAN migan_pipeline_v2.onnx + flat-ring fill"
         } else if self.migan.is_some() {
@@ -853,7 +853,7 @@ fn rank_windows(
 }
 
 /// Inpaint only the glyphs inside one spine-aspect window. The window carries
-/// its own context, so MI-GAN is not asked to invent the whole jacket. Retries
+/// its own context, so MI-GAN is not asked to invent the whole cover. Retries
 /// widen the same mask; the cloth face is never a retry outcome.
 /// The pale-fill class is a reconstruction, not a clean pass. The 52x236
 /// DBNet/PP-OCR gate cannot see a cut hollow glyph (it measured 6e-8 max

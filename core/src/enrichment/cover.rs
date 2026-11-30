@@ -64,7 +64,7 @@ enum CoverFetchError {
 }
 
 impl EnrichmentService {
-    /// Fetch one key and ask the gate whether it is a Jacket under `policy`.
+    /// Fetch one key and ask the gate whether it is a cover under `policy`.
     async fn fetch_cover(
         &self,
         key: String,
@@ -76,14 +76,14 @@ impl EnrichmentService {
             .fetch_cover(key.clone())
             .await
             .map_err(|_| CoverFetchError::Unavailable)?;
-        let jacket = gate::admit(&bytes, policy, None).map_err(|_| CoverFetchError::Rejected)?;
+        let cover = gate::admit(&bytes, policy, None).map_err(|_| CoverFetchError::Rejected)?;
         Ok(FetchedCover {
             key,
             from_supplement,
-            cover: jacket.bytes.into_owned(),
-            width: jacket.width,
-            height: jacket.height,
-            warning: jacket.warning,
+            cover: cover.bytes.into_owned(),
+            width: cover.width,
+            height: cover.height,
+            warning: cover.warning,
         })
     }
 
@@ -172,7 +172,7 @@ impl EnrichmentService {
             let conn = self.service.connection()?;
             snapshot(&conn, book_id)?
         };
-        // The chooser offers the jackets of the matched work's editions, so
+        // The chooser offers the covers of the matched work's editions, so
         // the UK and US covers of the same book are both on the table.
         let mut request = self.lookup_request(&snapshot);
         request.include_edition_covers = true;
@@ -239,7 +239,7 @@ impl EnrichmentService {
                 } else {
                     candidate.source_url.clone()
                 };
-                // The edition context is what tells two jackets of the same
+                // The edition context is what tells two covers of the same
                 // book apart, so the year and publisher come first and the
                 // author trails. The grid shows this line under each thumbnail.
                 let detail = [
@@ -282,7 +282,7 @@ impl EnrichmentService {
         }
         if options.is_empty() {
             // Say which kind of nothing this was. "No cover matched" is a lie
-            // when Open Library listed jackets and every one was unusable.
+            // when Open Library listed covers and every one was unusable.
             let reason = if candidates.is_empty() {
                 "no_result"
             } else if keys_tried == 0 {
@@ -380,14 +380,13 @@ impl EnrichmentService {
                     .fetch_cover(key)
                     .await
                     .map_err(provider_to_error)?;
-                let jacket =
-                    gate::admit(&bytes, gate::Policy::Manual, None).map_err(cover_error)?;
-                if jacket.warning.is_some() && !acknowledged {
+                let cover = gate::admit(&bytes, gate::Policy::Manual, None).map_err(cover_error)?;
+                if cover.warning.is_some() && !acknowledged {
                     return Err(Error::CoverNeedsAcknowledgement {
-                        message: jacket.warning.clone().unwrap_or_default(),
+                        message: cover.warning.clone().unwrap_or_default(),
                     });
                 }
-                let Some(path) = cover::store(self.service.cover_dir(), &jacket.bytes) else {
+                let Some(path) = cover::store(self.service.cover_dir(), &cover.bytes) else {
                     return Err(Error::CoverWriteFailed);
                 };
                 new_path = Some(path.to_string_lossy().into_owned());
@@ -423,9 +422,9 @@ impl EnrichmentService {
     }
 
     pub fn prepare_device_cover(&self, book_id: i64, bytes: &[u8]) -> Result<DeviceCoverPreview> {
-        let jacket = gate::admit(bytes, gate::Policy::Manual, None).map_err(cover_error)?;
-        let cover = jacket.bytes.into_owned();
-        let (width, height, warning) = (jacket.width, jacket.height, jacket.warning);
+        let admitted = gate::admit(bytes, gate::Policy::Manual, None).map_err(cover_error)?;
+        let cover = admitted.bytes.into_owned();
+        let (width, height, warning) = (admitted.width, admitted.height, admitted.warning);
         let mut counter = self
             .next_device_token
             .lock()
@@ -528,7 +527,7 @@ fn original_option(
             },
             source: source_name(source).to_owned(),
             label: if is_generated {
-                "Generated jacket plate".to_owned()
+                "Generated plate".to_owned()
             } else {
                 "Cover from this book".to_owned()
             },
@@ -548,8 +547,8 @@ fn original_option(
     CoverOption {
         key: "generated".to_owned(),
         source: "generated".to_owned(),
-        label: "Generated jacket plate".to_owned(),
-        detail: Some("The plain jacket used when no cover exists.".to_owned()),
+        label: "Generated plate".to_owned(),
+        detail: Some("The generated cover used when a book has no image.".to_owned()),
         preview_data_url: Some(gate::data_url(&bytes)),
         is_current: false,
         is_original: true,
@@ -628,7 +627,7 @@ fn source_description(source: CoverSource) -> &'static str {
     match source {
         CoverSource::Embedded => "The cover embedded in this book.",
         CoverSource::Rendered => "The cover rendered from this PDF.",
-        CoverSource::Generated => "The plain jacket used when no cover exists.",
+        CoverSource::Generated => "The generated cover used when a book has no image.",
         CoverSource::OpenLibrary => "A cover chosen from Open Library.",
         CoverSource::InternetArchive => "A cover chosen from a linked Internet Archive scan.",
         CoverSource::Device => "A cover chosen from this device.",
