@@ -14,6 +14,12 @@ export type MediaKind = "book" | "file" | "set" | "torrent";
 
 /** Mirrors `pocketlibrary_core::SearchQuery`. */
 export interface SearchQuery {
+  /**
+   * The old free-text field. The desk no longer shows a box for it, but source
+   * discovery and identifier lookups still accept it, so the wire shape keeps
+   * it. Empty for every query the structured form builds.
+   */
+  query?: string;
   title: string;
   author: string;
   yearFrom: number | null;
@@ -23,6 +29,12 @@ export interface SearchQuery {
   format: string;
   /** Books, audio, or both. The core defaults to books when omitted. */
   media?: MediaFilter;
+  /** Publisher lookup, accepted from older callers; the form does not send it. */
+  publisher?: string;
+  /** ISBN (or `a|b` batch) lookup, used by source discovery and cover lookup. */
+  isbn?: string;
+  /** MD5 lookup for one known file. */
+  md5?: string;
   page: number;
 }
 

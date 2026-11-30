@@ -92,7 +92,7 @@ async function boot(
         state: "ready",
         folderName: "PocketLibrary",
         books: [],
-        motwEnabled: true,
+        includeMotw: false,
         searchResults: config.rows,
         searchTotal: config.rows.length,
       };

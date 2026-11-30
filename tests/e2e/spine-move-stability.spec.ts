@@ -56,6 +56,8 @@ async function binding(page: Page, title: string) {
       width: style.getPropertyValue("--w").trim(),
       height: style.getPropertyValue("--h").trim(),
       lean: style.getPropertyValue("--lean").trim(),
+      wear: style.getPropertyValue("--wear").trim(),
+      fade: style.getPropertyValue("--fade").trim(),
       font: style.getPropertyValue("--fs").trim(),
       board: style.getPropertyValue("--c1").trim(),
       boardTail: style.getPropertyValue("--c2").trim(),
@@ -107,6 +109,8 @@ test("moving a book changes its slot but not its binding", async ({ page }) => {
   await expect(page.getByTestId("spine").nth(2)).toHaveText("Alpha");
   const after = await binding(page, "Alpha");
   expect(after.slot).toBe("2");
-  // The book moved, but it is still the same physical volume.
-  expect(after).toEqual({ ...before, slot: "2" });
+  // The book moved, but it is still the same physical volume. The lean is a
+  // property of the row it now sits in, so it is allowed to change.
+  expect(after.lean).toMatch(/^-?\d+(\.\d+)?deg$/);
+  expect({ ...after, slot: "0", lean: before.lean }).toEqual(before);
 });

@@ -128,6 +128,18 @@ const ALLOWLIST = [
       "Extract the pairing probe into spine/src/pairing.rs with the pure token helpers and tests.",
   },
   {
+    path: "core/src/acquisition/parse.rs",
+    // 2026-11-30: master's Open Library index folded the relevance scoring
+    // into the parser, and the audiobook floor's evidence tiebreak and its
+    // tests came with it. Ranking, the audio row types and the LG+ parser now
+    // share one module.
+    baseline: 1220,
+    reason:
+      "The LG+ search page parser, the media/audio row types and the page ranking share one module after the merge.",
+    followUp:
+      "Move rank_results, score, words and their tests into core/src/acquisition/rank.rs, leaving parse.rs the page and URL shapes.",
+  },
+  {
     path: "core/src/download/mod.rs",
     baseline: 1044,
     reason:

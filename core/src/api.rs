@@ -312,25 +312,13 @@ impl Api {
             .map_err(ApiError::from)
     }
 
-    /// Whether the optional second catalogue may join a search.
-    pub fn motw_enabled(&self) -> ApiResult<bool> {
-        self.service.motw_enabled().map_err(ApiError::from)
-    }
-
-    /// Turn the second catalogue on or off. Off is the default.
-    pub fn set_motw_enabled(&self, enabled: bool) -> ApiResult<bool> {
-        self.service
-            .set_motw_enabled(enabled)
-            .map_err(ApiError::from)
-    }
-
-    /// Search every enabled catalogue and merge the pages.
+    /// Search Libgen and Memory of the World, then merge the pages.
     ///
-    /// Partial success is success: a dead Memory of the World still returns
-    /// Libgen's page with a failed source report, and a dead Libgen still
-    /// returns MOTW's page. The command only fails when every selected source
-    /// fails. When the second catalogue is off this is exactly
-    /// [`Self::search_libgen`].
+    /// Memory of the World is part of every text search; there is no setting
+    /// that removes it. Partial success is success: a dead Memory of the World
+    /// still returns Libgen's page with a failed source report, and a dead
+    /// Libgen still returns MOTW's page. The command only fails when every
+    /// selected source fails.
     ///
     /// A query whose media filter asks for audio is answered by the Internet
     /// Archive and the ipaudio network instead of the book catalogues. `Both`
@@ -375,15 +363,16 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// Libgen plus Memory of the World, with their source reports.
     async fn search_text_catalog(&self, query: SearchQuery) -> ApiResult<SearchPage> {
-        if !self.motw_enabled()? {
-            return self.search_libgen(query).await;
-        }
-
-        // Memory of the World has no combined text field and takes one term
-        // per request; a title is always usable, so the source applies whenever
-        // the search has a title or an author.
-        let motw_applicable = !query.is_empty();
+        // The source has no ISBN/MD5 route and no combined text field; skipping
+        // it keeps an identifier search honest instead of guessing.
+        let motw_applicable = !query.is_empty()
+            && query.isbn.trim().is_empty()
+            && query.md5.trim().is_empty()
+            && !(query.title.trim().is_empty()
+                && query.author.trim().is_empty()
+                && query.query.trim().is_empty());
 
         let libgen = self.acquisition.search(&query);
         let motw = async {

@@ -260,7 +260,7 @@ impl<'a, R: tauri::Runtime> SafDownloadSink<'a, R> {
                 });
             }
         };
-        Ok(actual_path(&self.fs, &relative, &renamed, name))
+        Ok(actual_path(self.fs, &relative, &renamed, name))
     }
 
     fn resolve_file(&self, path: &str) -> Option<FsUri> {
@@ -442,7 +442,7 @@ impl<R: tauri::Runtime> DownloadSink for SafDownloadSink<'_, R> {
                 });
             }
         };
-        let actual = actual_path(&self.fs, &relative, &renamed, name);
+        let actual = actual_path(self.fs, &relative, &renamed, name);
         // Only after the complete copy exists under its real name may the old
         // one go. A provider that refuses this leaves the record untouched and
         // the tidy reports it; the freshly written copy is removed so a retry

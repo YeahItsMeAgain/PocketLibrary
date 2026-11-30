@@ -75,9 +75,12 @@ test("basic search lists results with honest counts and a read-only detail", asy
   await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-submit").click();
 
-  await expect(page.getByTestId("search-result")).toHaveCount(4);
-  await expect(page.getByTestId("search-counts")).toContainText("4");
+  await expect(page.getByTestId("search-result")).toHaveCount(5);
+  await expect(page.getByTestId("search-counts")).toContainText("5");
   await expect(page.getByTestId("search-counts")).toContainText("libgen.li");
+  await expect(page.getByTestId("search-counts")).toContainText(
+    "across Libgen and Memory of the World",
+  );
   await expect(page.getByTestId("search-result").first()).toContainText(
     "Rock Paper Scissors",
   );
@@ -197,7 +200,7 @@ test("paging reports 25 at a time and stops at the honest total", async ({
   page,
 }) => {
   const rows = Array.from({ length: 30 }, (_, index) => result(index));
-  await boot(page, { searchResults: rows, searchTotal: 30 });
+  await boot(page, { searchResults: rows, searchTotal: 30, includeMotw: false });
 
   await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-submit").click();
@@ -219,7 +222,7 @@ test("a page fully hidden by filters still pages forward", async ({ page }) => {
   const rows = Array.from({ length: 30 }, (_, index) =>
     result(index, { extension: "pdf" }),
   );
-  await boot(page, { searchResults: rows, searchTotal: 30 });
+  await boot(page, { searchResults: rows, searchTotal: 30, includeMotw: false });
 
   await page.getByTestId("search-title").fill("Victorian");
   await page.getByTestId("search-advanced-toggle").click();
@@ -248,6 +251,7 @@ test("rows dropped as non-EPUB/PDF are reported instead of silently vanishing", 
     searchTotal: 43,
     searchRowsReturned: 25,
     searchUnsupportedRows: 7,
+    includeMotw: false,
   });
 
   await page.getByTestId("search-title").fill("Victorian");
@@ -268,6 +272,7 @@ test("a page with no supported files explains why and still pages forward", asyn
     searchOnPageBeforeFilters: 0,
     searchRowsReturned: 25,
     searchUnsupportedRows: 25,
+    includeMotw: false,
   });
 
   await page.getByTestId("search-title").fill("Victorian");
@@ -292,6 +297,7 @@ test("an inexact total keeps paging while the mirror returns a full row set", as
     searchTotalIsExact: false,
     searchRowsReturned: 25,
     searchUnsupportedRows: 17,
+    includeMotw: false,
   });
 
   await page.getByTestId("search-title").fill("Victorian");
@@ -488,7 +494,7 @@ test("relevance puts an exact title above prefix and loose rows, books and audio
       sizeBytes: 400_000_000,
     }),
   ];
-  await boot(page, { searchResults: rows, searchTotal: rows.length });
+  await boot(page, { searchResults: rows, searchTotal: rows.length, includeMotw: false });
 
   await page.getByTestId("search-advanced-toggle").click();
   await page.getByTestId("search-media").selectOption("both");

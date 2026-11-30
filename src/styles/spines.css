@@ -35,6 +35,17 @@
   color: var(--cream);
   cursor: pointer;
   touch-action: pan-y;
+  /* The shelf planner is the only writer of a real lean; upright is the
+     stylesheet's safe default before (and without) a plan. Wear is seeded per
+     binding, so these are only the fallbacks for a spine painted outside it. */
+  --lean: 0deg;
+  --wear: 0.7;
+  --fade: 0;
+  /* Art, cloth and typography all age; the filter is folded into the drag
+     ghost's lift rule rather than replaced. */
+  --wear-filter: brightness(calc(0.96 + 0.06 * var(--fade, 0)))
+    saturate(calc(0.95 - 0.18 * var(--wear, 0)));
+  filter: var(--wear-filter);
   transform: rotate(var(--lean));
   transform-origin: 50% 100%;
   transition:
@@ -50,6 +61,8 @@
   position: absolute;
   inset: 0;
   z-index: 1;
+  /* The older the binding, the duller the gold rules. */
+  opacity: calc(0.38 + 0.55 * (1 - var(--wear, 0)));
   background:
     linear-gradient(
       180deg,
@@ -101,6 +114,9 @@
 .spine[data-style="art"] {
   --spine-head: 10px;
   --art-foot: 30%;
+  /* The smoked leather loses a little more light than the cloth boards. */
+  --wear-filter: brightness(calc(0.9 + 0.06 * var(--fade, 0)))
+    saturate(calc(0.93 - 0.18 * var(--wear, 0)));
 }
 
 .spine[data-style="art"] .spine-generated {
@@ -129,6 +145,96 @@
   z-index: 1;
   pointer-events: none;
   background: var(--scrim-gradient);
+}
+
+/* Wear: dust settled on the head, foot dirt, trails, sun-fade, two foxing
+   spots, clumped grit and a crushed head corner. The layer is
+   decoration only: it is hidden from assistive technology, takes no pointer
+   events, and sits above the art and scrim (0/1) but below the title (4),
+   foot (5) and ribbons (6). Every position or size that varies is driven by
+   the binding's --wear/--fade, so no two books age alike and a moved book
+   keeps the same age. */
+.spine .dust {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: calc(0.6 + 0.35 * var(--wear, 0));
+  background-image:
+    /* 1 dirt packed into the foot, darkest at the corners */
+    linear-gradient(0deg, rgba(16, 10, 4, 0.96) 0, rgba(16, 10, 4, 0.88) calc(1px + var(--wear, 0) * 2px), rgba(16, 10, 4, 0.6) calc(3px + var(--wear, 0) * 3px), rgba(16, 10, 4, 0.3) calc(6px + var(--wear, 0) * 4px), rgba(16, 10, 4, 0.12) calc(11px + var(--wear, 0) * 6px), transparent calc(18px + var(--wear, 0) * 10px)),
+    /* 2 dust lying on the head */
+    linear-gradient(180deg, rgba(188, 178, 158, 0.34) 0, rgba(188, 178, 158, 0.28) calc(1px + var(--wear, 0) * 1px), rgba(188, 178, 158, 0.12) calc(2px + var(--wear, 0) * 2px), transparent calc(4px + var(--wear, 0) * 3px)),
+    /* 3 the shadow the dust ridge casts below it */
+    linear-gradient(180deg, transparent calc(2px + var(--wear, 0) * 2px), rgba(0, 0, 0, 0.2) calc(4px + var(--wear, 0) * 3px), transparent calc(9px + var(--wear, 0) * 5px)),
+    /* 4 trails running down from the head, at the book's own offsets */
+    linear-gradient(90deg, transparent 0 12%, rgba(200, 189, 166, 0.22) 18% 23%, transparent 29% 57%, rgba(196, 185, 162, 0.17) 63% 69%, transparent 75%),
+    /* 5 sun-fade: the exposed head is paler than the shadowed foot, and the
+       strength follows the binding's --fade (0 is no extra fade at all) */
+    linear-gradient(180deg, rgba(232, 220, 198, calc(0.28 * var(--fade, 0))), rgba(232, 220, 198, calc(0.09 * var(--fade, 0))) 26%, transparent 58%),
+    /* 6,7 foxing: two soft rust spots, placed by the book's seed */
+    radial-gradient(1.9px 1.3px at calc(20% + var(--wear, 0) * 48%) 58%, rgba(120, 80, 36, 0.5), transparent 72%),
+    radial-gradient(1.5px 1.1px at calc(76% - var(--wear, 0) * 36%) 33%, rgba(120, 80, 36, 0.38), transparent 72%),
+    /* 8,9,10 dirt caught in the foot, in clumps rather than an even band */
+    radial-gradient(9px 7px at calc(6% + var(--wear, 0) * 22%) 100%, rgba(14, 9, 4, 0.75), transparent 72%),
+    radial-gradient(7px 6px at calc(72% - var(--wear, 0) * 26%) 100%, rgba(14, 9, 4, 0.65), transparent 72%),
+    radial-gradient(5px 5px at calc(38% + var(--wear, 0) * 30%) 100%, rgba(14, 9, 4, 0.55), transparent 75%),
+    /* 11,12 the head is crushed at both corners */
+    radial-gradient(6px 5px at 0 0, rgba(0, 0, 0, 0.42), transparent 72%),
+    radial-gradient(6px 5px at 100% 0, rgba(0, 0, 0, 0.42), transparent 72%);
+  background-repeat: no-repeat;
+  background-position: 0 100%, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 100%, 0 100%, 0 100%, 0 0, 100% 0;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% calc(14px + var(--wear, 0) * 12px), 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  box-shadow:
+    inset 1px 0 0 rgba(236, 226, 204, 0.13),
+    inset -1px 0 0 rgba(0, 0, 0, 0.42);
+}
+
+/* Real grit: pale specks where the dust has settled, dark grit where it has
+   not. The mask keeps both bands at the two ends of the spine. */
+.spine .dust i {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+
+.spine .dust .dust-head {
+  top: 0;
+  height: 18px;
+  opacity: 0.42;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.42' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -0.74'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 46px 46px;
+  /* The same grain never lands twice: each binding offsets it by its wear. */
+  background-position: calc(var(--wear, 0) * 46px) calc(var(--wear, 0) * 46px);
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 1px, rgba(0, 0, 0, 0.3) 4px, transparent 16px);
+  mask-image: linear-gradient(180deg, #000 0, #000 1px, rgba(0, 0, 0, 0.3) 4px, transparent 16px);
+}
+
+.spine .dust .dust-foot {
+  bottom: 0;
+  height: 46px;
+  opacity: 0.8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.5' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.5 -0.55'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 46px 46px;
+  background-position: calc(var(--wear, 0) * -46px) calc(var(--wear, 0) * 46px);
+  -webkit-mask-image: linear-gradient(0deg, #000 0, #000 3px, rgba(0, 0, 0, 0.5) 10px, transparent 42px);
+  mask-image: linear-gradient(0deg, #000 0, #000 3px, rgba(0, 0, 0, 0.5) 10px, transparent 42px);
+}
+
+/* A scaly chip on each head corner, only on the more sun-faded books. */
+.spine .dust::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: calc(0.85 * var(--fade, 0));
+  background-image:
+    radial-gradient(3px 4px at 0 0, rgba(206, 190, 158, 0.85), rgba(122, 96, 58, 0.5) 52%, transparent 78%),
+    radial-gradient(3px 3px at 100% 0, rgba(200, 184, 152, 0.7), rgba(118, 92, 54, 0.45) 52%, transparent 78%);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 /* Gold hairlines at the head and tail sit above the scrim, alongside a narrow
@@ -336,7 +442,7 @@
   position: absolute;
   top: var(--spine-head, 24px);
   right: 1px;
-  bottom: var(--lower-reserve, 26px);
+  bottom: calc(var(--art-foot, 30%) + 4px);
   left: 1px;
   z-index: 4;
   display: flex;
@@ -385,19 +491,11 @@
     0 0 4px rgba(0, 0, 0, 0.5);
 }
 
-/* Cloth and Typography centre the title and author as one block. If the title
-   grows to absorb the free run, a short title pins to the head and the pair
-   drifts below centre; let it take its natural size and shrink if it must. */
-.spine:not([data-style="art"]) .st {
-  flex: 0 1 auto;
-}
-
-/* A short run is not tracked out to fill the box. Art centres it, as the
-   Studio canvas does; Cloth and Typography start it at the head so the title
-   and author still read as one centred block. RTL runs stay centred rather
-   than sliding to the tail. */
+/* A short run is not tracked out to fill the box. Every face centres it, as
+   the Studio canvas does, so the title reads the same on Art, Cloth and
+   Typography. RTL runs stay centred rather than sliding to the tail. */
 .spine .st.is-short {
-  text-align: start;
+  text-align: center;
 }
 
 .spine[data-style="art"] .st.is-short,

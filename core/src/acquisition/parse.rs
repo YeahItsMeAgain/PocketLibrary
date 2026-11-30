@@ -7,7 +7,9 @@
 
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
+use super::audio_quality::{AudioEvidence, row_evidence};
 use super::links::{absolute, expand_libgen_mirrors, host_label, inline_cover_url, row_cover_url};
 use super::mirror::Mirror;
 use crate::error::{Error, Result};
@@ -177,9 +179,16 @@ pub(crate) enum ParseOutcome {
 /// Internet Archive honours both, plus language and the year range. Language,
 /// format and the year range are also applied to the returned page, so a
 /// provider that cannot express a field still narrows honestly here.
+///
+/// `query`, `publisher`, `isbn` and `md5` remain on the wire for the source
+/// discovery paths: an identifier lookup and the Open Library index use them,
+/// and they are accepted from older callers and tests even though the desk no
+/// longer shows a free-text box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
+    #[serde(default)]
+    pub query: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -196,6 +205,12 @@ pub struct SearchQuery {
     /// Books, audio, or both. Defaults to books so older callers are unchanged.
     #[serde(default)]
     pub media: MediaFilter,
+    #[serde(default)]
+    pub publisher: String,
+    #[serde(default)]
+    pub isbn: String,
+    #[serde(default)]
+    pub md5: String,
     #[serde(default = "first_page")]
     pub page: u32,
 }
@@ -207,6 +222,7 @@ fn first_page() -> u32 {
 impl Default for SearchQuery {
     fn default() -> Self {
         Self {
+            query: String::new(),
             title: String::new(),
             author: String::new(),
             year_from: None,
@@ -214,6 +230,9 @@ impl Default for SearchQuery {
             language: String::new(),
             format: String::new(),
             media: MediaFilter::Books,
+            publisher: String::new(),
+            isbn: String::new(),
+            md5: String::new(),
             page: first_page(),
         }
     }
@@ -221,9 +240,18 @@ impl Default for SearchQuery {
 
 impl SearchQuery {
     /// True when there is nothing to search for. A filter alone is not a
-    /// search: every provider needs a title or an author.
+    /// search: every provider needs a title, an author, or an identifier.
     pub fn is_empty(&self) -> bool {
-        self.title.trim().is_empty() && self.author.trim().is_empty()
+        [
+            &self.query,
+            &self.title,
+            &self.author,
+            &self.publisher,
+            &self.md5,
+        ]
+        .iter()
+        .all(|value| value.trim().is_empty())
+            && normalize_isbn(&self.isbn).is_empty()
     }
 
     /// Validate before touching the network.
@@ -298,7 +326,7 @@ impl SearchQuery {
     }
 }
 
-fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
+pub(crate) fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
     let Some(actual) = actual else {
         return false;
     };
@@ -321,13 +349,140 @@ fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
     }
 }
 
+/// Put the rows that answer the user's words first.
+///
+/// LG+ has no relevance order. The index bridge narrows the candidate set to
+/// one work, but translations of that work and ISBN collisions can still lead
+/// the page. This score is deliberately small and deterministic: title
+/// coverage outranks author coverage, an exact or prefix title match wins, and
+/// the requested language and EPUB break the remaining ties.
+///
+/// Text is compared after case, accent and punctuation folding, so `Pokémon:`
+/// matches `pokemon` and `Dune:` matches `dune`.
+///
+/// Audio rows carry one more tiebreak: within an equal score, a measured
+/// narration sits above one whose provider reported no length or size, and a
+/// row known to be too short sits last. That only separates equally relevant
+/// rows: it never lifts an unmeasured audiobook above a closer title, and it
+/// never hides a row (the runtime floor lives in [`SearchQuery::matches_filters`]
+/// and the providers' own evidence checks).
+pub(crate) fn rank_results(results: &mut [LibgenResult], query: &SearchQuery) {
+    let title_text = if !query.title.trim().is_empty() {
+        query.title.as_str()
+    } else if !query.query.trim().is_empty() {
+        query.query.as_str()
+    } else {
+        // An author-only search ranks the name it was given.
+        query.author.as_str()
+    };
+    let title_terms = words(title_text);
+    let author_terms = words(&query.author);
+    let language = query.language.trim();
+    if title_terms.is_empty() && author_terms.is_empty() && language.is_empty() {
+        return;
+    }
+    results.sort_by_key(|result| {
+        (
+            std::cmp::Reverse(score(result, &title_terms, &author_terms, language)),
+            evidence_rank(result),
+        )
+    });
+}
+
+/// Books are always verified. Audio rows the provider could not measure rank
+/// below measured ones, and a row known to be too short ranks last; none are
+/// hidden by the ranking itself.
+fn evidence_rank(result: &LibgenResult) -> u8 {
+    if result.media == MediaKind::Book {
+        return 0;
+    }
+    match row_evidence(result) {
+        AudioEvidence::Verified => 0,
+        AudioEvidence::Unknown => 1,
+        AudioEvidence::Rejected => 2,
+    }
+}
+
+fn score(
+    result: &LibgenResult,
+    title_terms: &[String],
+    author_terms: &[String],
+    language: &str,
+) -> u32 {
+    let title = words(&result.title).join(" ");
+    let authors = words(&result.authors.join(" ")).join(" ");
+    let wanted = title_terms.join(" ");
+    let mut score = 0;
+    if !wanted.is_empty() {
+        if title == wanted {
+            score += 1_000;
+        } else if title.starts_with(&wanted) {
+            score += 500;
+        }
+        if title_terms.iter().all(|term| title.contains(term.as_str())) {
+            score += 200;
+        }
+        score += 40
+            * title_terms
+                .iter()
+                .filter(|term| title.contains(term.as_str()))
+                .count() as u32;
+    }
+    score += 30
+        * author_terms
+            .iter()
+            .filter(|term| authors.contains(term.as_str()))
+            .count() as u32;
+    if !language.is_empty() && language_matches(language, result.language.as_deref()) {
+        // A tiebreaker, never stronger than a title term: a translation of the
+        // right book still beats an unrelated book in the right language.
+        score += 100;
+    }
+    if result.extension.eq_ignore_ascii_case("epub") {
+        score += 10;
+    }
+    if result.year.is_some() {
+        score += 2;
+    }
+    score
+}
+
+/// Case-, accent- and punctuation-insensitive words, so `Dune:` and `dune`
+/// compare equal and `Pokémon` folds to `pokemon`.
+fn words(value: &str) -> Vec<String> {
+    let lowered: String = value
+        .nfkd()
+        .filter(|character| !unicode_normalization::char::is_combining_mark(*character))
+        .flat_map(char::to_lowercase)
+        .collect();
+    let mut out = String::with_capacity(lowered.len());
+    let mut space = false;
+    for character in lowered.chars() {
+        if character.is_alphanumeric() {
+            out.push(character);
+            space = false;
+        } else if !space && !out.is_empty() {
+            out.push(' ');
+            space = true;
+        }
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.split_whitespace().map(str::to_owned).collect()
+}
+
 /// Build `GET /index.php` for one page of results.
 ///
-/// `title` and `author` are the only fields LG+ can search. Language, format
-/// and the year range are applied after parsing, because the mirror has no
-/// column for them. The search is scoped to the title and author columns; a
-/// bare term would make LG+ scan every field, including years and publishers,
-/// and turn `1984` into hundreds of thousands of rows.
+/// `publisher` and `ISBN` are folded in where LG+ supports them. `columns[]`
+/// scopes the terms to title/author/publisher, which is the only server-side
+/// field filtering the mirror honours. Language, format and the year range are
+/// applied after parsing, because LG+ has no column for them.
+///
+/// A title or author search always sends `columns[]=t&columns[]=a`: leaving
+/// `columns[]` off makes LG+ search every field, including year and publisher,
+/// which turns `1984` into hundreds of thousands of rows. An MD5 lookup uses
+/// `gmode=1`; an ISBN batch uses `columns[]=i`, where `|` means OR.
 ///
 /// Text searches also restrict `topics[]` to the book topics (Libgen, Fiction,
 /// Fiction RUS). LG+ otherwise includes comics, magazines, standards and
@@ -336,30 +491,48 @@ fn language_matches(wanted: &str, actual: Option<&str>) -> bool {
 pub fn search_url(base: &str, query: &SearchQuery) -> String {
     let mut params: Vec<(String, String)> = Vec::new();
 
-    let title = query.title.trim();
-    let author = query.author.trim();
-    let mut terms: Vec<&str> = Vec::new();
-    if !title.is_empty() {
-        terms.push(title);
-    }
-    if !author.is_empty() {
-        terms.push(author);
-    }
-    params.push(("req".into(), terms.join(" ")));
+    let md5 = query.md5.trim().to_ascii_lowercase();
+    let isbn = isbn_batch(&query.isbn);
+    if !md5.is_empty() {
+        params.push(("req".into(), format!("md5:{md5}")));
+        params.push(("gmode".into(), "1".into()));
+    } else if !isbn.is_empty() {
+        params.push(("req".into(), isbn));
+        params.push(("columns[]".into(), "i".into()));
+    } else {
+        let has_query = !query.query.trim().is_empty();
+        let mut terms: Vec<String> = Vec::new();
+        if !query.title.trim().is_empty() {
+            terms.push(query.title.trim().to_owned());
+        }
+        if !query.author.trim().is_empty() {
+            terms.push(query.author.trim().to_owned());
+        }
+        if !query.publisher.trim().is_empty() {
+            terms.push(query.publisher.trim().to_owned());
+        }
+        if has_query {
+            terms.push(query.query.trim().to_owned());
+        }
+        params.push(("req".into(), terms.join(" ")));
 
-    let mut columns: Vec<&str> = Vec::new();
-    if !title.is_empty() {
-        columns.push("t");
-    }
-    if !author.is_empty() {
-        columns.push("a");
-    }
-    for column in columns {
-        params.push(("columns[]".into(), column.into()));
-    }
+        let mut columns: Vec<&str> = Vec::new();
+        if !query.title.trim().is_empty() || has_query {
+            columns.push("t");
+        }
+        if !query.author.trim().is_empty() || has_query {
+            columns.push("a");
+        }
+        if !query.publisher.trim().is_empty() {
+            columns.push("p");
+        }
+        for column in columns {
+            params.push(("columns[]".into(), column.into()));
+        }
 
-    for topic in ["l", "f", "r"] {
-        params.push(("topics[]".into(), topic.into()));
+        for topic in ["l", "f", "r"] {
+            params.push(("topics[]".into(), topic.into()));
+        }
     }
 
     params.push(("res".into(), "25".into()));
@@ -378,6 +551,29 @@ pub fn search_url(base: &str, query: &SearchQuery) -> String {
         .collect::<Vec<_>>()
         .join("&");
     format!("{}/index.php?{encoded}", base.trim_end_matches('/'))
+}
+
+/// ISBNs are printed with hyphens on the book and pasted with them, but LG+
+/// only matches the bare digits (plus a trailing `X`). Keep alphanumerics and
+/// drop spaces, hyphens and the various dash characters.
+pub(crate) fn normalize_isbn(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .map(|ch| ch.to_ascii_uppercase())
+        .collect()
+}
+
+/// LG+ treats `|` as OR inside `columns[]=i`, so one request can ask for every
+/// edition ISBN Open Library returned. A single ISBN keeps its old shape; the
+/// separators are the only change.
+pub(crate) fn isbn_batch(value: &str) -> String {
+    value
+        .split('|')
+        .map(normalize_isbn)
+        .filter(|isbn| !isbn.is_empty())
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// RFC 3986 form encoding; spaces become `+` like the Libgen search form.
@@ -780,5 +976,245 @@ mod tests {
         // No badge and no cover cell = no cover URL, not a parse failure.
         assert_eq!(page.results[2].cover_url, None);
         assert_eq!(page.results[2].title, "A Row With No Badge");
+    }
+
+    #[test]
+    fn an_isbn_batch_survives_normalisation_as_an_or_query() {
+        let query = SearchQuery {
+            isbn: "978-0-441-17271-9 | 2266320548 | 9780441172719".into(),
+            ..SearchQuery::default()
+        };
+        let url = search_url("https://libgen.li", &query);
+        assert!(
+            url.contains("req=9780441172719%7C2266320548%7C9780441172719"),
+            "{url}"
+        );
+        assert!(url.contains("columns%5B%5D=i"), "{url}");
+    }
+
+    #[test]
+    fn a_single_isbn_is_unchanged() {
+        let query = SearchQuery {
+            isbn: "978-0-00-837100-5".into(),
+            ..SearchQuery::default()
+        };
+        assert!(search_url("https://libgen.li", &query).contains("req=9780008371005&"));
+    }
+
+    fn ranked(index: u32, title: &str, authors: &[&str], language: &str) -> LibgenResult {
+        LibgenResult {
+            md5: format!("md5-{index}"),
+            title: title.to_owned(),
+            authors: authors.iter().map(|author| (*author).to_owned()).collect(),
+            publisher: None,
+            year: Some(2021),
+            language: Some(language.to_owned()),
+            pages: Some(300),
+            size_text: "1 MB".to_owned(),
+            size_bytes: Some(1_000_000),
+            extension: "epub".to_owned(),
+            file_id: None,
+            cover_url: None,
+            source: "libgen.li".to_owned(),
+            mirrors: Vec::new(),
+            ..LibgenResult::default()
+        }
+    }
+
+    #[test]
+    fn relevance_puts_the_named_book_before_translations_and_collisions() {
+        let mut results = vec![
+            ranked(
+                0,
+                "Will Shetterly - Tangled Lands",
+                &["Will Shetterly"],
+                "English",
+            ),
+            ranked(1, "Le cycle de Dune 1", &["Frank Herbert"], "French"),
+            ranked(
+                2,
+                "Phra Ajaan Dune Atulo - Gifts He Left Behind",
+                &["Atulo"],
+                "English",
+            ),
+            ranked(3, "Dune 1 - Dune", &["Frank Herbert"], "English"),
+        ];
+        let query = SearchQuery {
+            query: "Dune".into(),
+            language: "English".into(),
+            ..SearchQuery::default()
+        };
+        rank_results(&mut results, &query);
+        assert_eq!(results[0].title, "Dune 1 - Dune");
+        assert_eq!(
+            results[1].title, "Phra Ajaan Dune Atulo - Gifts He Left Behind",
+            "the requested language breaks the title tie"
+        );
+        assert_eq!(results[2].title, "Le cycle de Dune 1");
+        assert_eq!(
+            results.last().expect("last").title,
+            "Will Shetterly - Tangled Lands"
+        );
+    }
+
+    #[test]
+    fn rank_without_terms_is_stable() {
+        let mut results = vec![
+            ranked(0, "First", &[], "English"),
+            ranked(1, "Second", &[], "English"),
+        ];
+        rank_results(&mut results, &SearchQuery::default());
+        assert_eq!(results[0].title, "First");
+        assert_eq!(results[1].title, "Second");
+    }
+
+    #[test]
+    fn author_terms_lift_the_matching_author() {
+        let mut results = vec![
+            ranked(0, "Dune", &["Someone Else"], "English"),
+            ranked(1, "Dune", &["Frank Herbert"], "English"),
+        ];
+        let query = SearchQuery {
+            title: "Dune".into(),
+            author: "Frank Herbert".into(),
+            ..SearchQuery::default()
+        };
+        rank_results(&mut results, &query);
+        assert_eq!(results[0].authors, vec!["Frank Herbert"]);
+    }
+
+    // --- The audiobook branch's relevance floor -------------------------
+    //
+    // Moved here from `acquisition::relevance` when ranking folded into the
+    // parser with master's Open Library work. They describe the desk's
+    // ordering: exact title, then prefix, then loose by word coverage, with
+    // audio evidence only separating rows of equal relevance.
+
+    fn row(title: &str, author: &str) -> LibgenResult {
+        LibgenResult {
+            title: title.to_owned(),
+            authors: vec![author.to_owned()],
+            ..LibgenResult::default()
+        }
+    }
+
+    fn title_query(term: &str) -> SearchQuery {
+        SearchQuery {
+            title: term.to_owned(),
+            ..SearchQuery::default()
+        }
+    }
+
+    fn titles(results: &[LibgenResult]) -> Vec<&str> {
+        results.iter().map(|row| row.title.as_str()).collect()
+    }
+
+    #[test]
+    fn exact_then_prefix_then_loose_then_unrelated() {
+        let mut results = vec![
+            row("S&L Podcast - Ready Player One Kick-off", "Podcast"),
+            row("Ready Player Two", "Ernest Cline"),
+            row("Ready Player One Ernest Cline", "Ernest Cline"),
+            row("Ready Player One", "Ernest Cline"),
+        ];
+        rank_results(&mut results, &title_query("ready player one"));
+        // Among loose rows, one that carries the whole phrase beats one that
+        // only shares two words.
+        assert_eq!(
+            titles(&results),
+            vec![
+                "Ready Player One",
+                "Ready Player One Ernest Cline",
+                "S&L Podcast - Ready Player One Kick-off",
+                "Ready Player Two",
+            ]
+        );
+    }
+
+    #[test]
+    fn case_accents_and_punctuation_do_not_hide_an_exact_title() {
+        let mut results = vec![
+            row("Pokémon: The Novel", "Author"),
+            row("Pokemon The Novel And More", "Author"),
+            row("POKEMON THE NOVEL", "Author"),
+        ];
+        rank_results(&mut results, &title_query("pokemon the novel"));
+        // Both spellings normalise to the exact title; the longer title is a
+        // prefix match and therefore ranks below them.
+        assert_eq!(
+            titles(&results),
+            vec![
+                "Pokémon: The Novel",
+                "POKEMON THE NOVEL",
+                "Pokemon The Novel And More",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_author_only_search_ranks_the_author() {
+        let mut results = vec![row("A Book", "Alice Feeney"), row("Another", "Alice")];
+        let mut author_query = SearchQuery {
+            author: "alice feeney".to_owned(),
+            ..SearchQuery::default()
+        };
+        rank_results(&mut results, &author_query);
+        assert_eq!(titles(&results), vec!["A Book", "Another"]);
+
+        // The title field, when present, is what the search is about.
+        author_query.title = "another".to_owned();
+        rank_results(&mut results, &author_query);
+        assert_eq!(titles(&results), vec!["Another", "A Book"]);
+    }
+
+    #[test]
+    fn ties_keep_the_provider_order_and_audio_rows_rank_like_books() {
+        let mut results = vec![
+            LibgenResult {
+                media: MediaKind::Set,
+                duration_seconds: Some(9 * 3600),
+                ..row("The Whisper Man", "Alex North")
+            },
+            LibgenResult {
+                media: MediaKind::File,
+                duration_seconds: Some(9 * 3600),
+                ..row("Ready Player One", "Ernest Cline")
+            },
+            row("Ready Player One", "Ernest Cline"),
+        ];
+        rank_results(&mut results, &title_query("ready player one"));
+        assert_eq!(
+            titles(&results),
+            vec!["Ready Player One", "Ready Player One", "The Whisper Man"]
+        );
+        // The two equal titles retain their original relative order.
+        assert_eq!(results[0].media, MediaKind::File);
+        assert_eq!(results[1].media, MediaKind::Book);
+    }
+
+    #[test]
+    fn an_unmeasured_audio_row_ranks_below_a_measured_one_of_the_same_title() {
+        let mut results = vec![
+            LibgenResult {
+                media: MediaKind::File,
+                ..row("Ready Player One", "Ernest Cline")
+            },
+            LibgenResult {
+                media: MediaKind::File,
+                duration_seconds: Some(9 * 3600),
+                ..row("Ready Player One", "Ernest Cline")
+            },
+        ];
+        rank_results(&mut results, &title_query("ready player one"));
+        assert_eq!(results[0].duration_seconds, Some(9 * 3600));
+        // Still shown: no size is not proof of a song.
+        assert_eq!(results.len(), 2);
+    }
+
+    #[test]
+    fn an_empty_search_leaves_the_page_alone() {
+        let mut results = vec![row("B", "Author"), row("A", "Author")];
+        rank_results(&mut results, &SearchQuery::default());
+        assert_eq!(titles(&results), vec!["B", "A"]);
     }
 }

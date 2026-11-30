@@ -91,7 +91,7 @@ test("the desk remembers the last search across a reload", async ({ page }) => {
 test("each source names the fields it cannot use and the app filters them", async ({
   page,
 }) => {
-  await boot(page, { motwEnabled: true });
+  await boot(page, { includeMotw: true });
 
   await page.getByTestId("search-title").fill("Rock Paper Scissors");
   await page.getByTestId("search-advanced-toggle").click();

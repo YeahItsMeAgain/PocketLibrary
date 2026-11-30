@@ -139,6 +139,8 @@ PLAYWRIGHT_FAST_SPECS=(
   tests/e2e/spine-layout.spec.ts
   tests/e2e/spine-presentation.spec.ts
   tests/e2e/spine-studio.spec.ts
+  tests/e2e/shelf-lean.spec.ts
+  tests/e2e/shelf-wear.spec.ts
   tests/e2e/pdf-reader.spec.ts
   tests/e2e/reader.spec.ts
   tests/e2e/reader-listen.spec.ts

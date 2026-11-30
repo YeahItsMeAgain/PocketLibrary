@@ -459,7 +459,9 @@ export function SearchView({
         </div>
         <p className="search-intro">
           Libgen, the Internet Archive and the Goldenaudiobooks /
-          HDAudiobooks network, in one search. Give a title, an author, or
+          HDAudiobooks network, in one search. A title or author is matched at
+          Open Library first, so the desk asks for that book's editions instead
+          of every file that repeats the word. Give a title, an author, or
           both, then narrow the answer with More options. Each source lists
           anything it cannot filter itself.
         </p>

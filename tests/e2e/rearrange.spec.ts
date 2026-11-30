@@ -137,10 +137,15 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
     );
     return {
       stripWidth: strip.getBoundingClientRect().width,
-      spines: spines.map((spine) => ({
-        left: spine.offsetLeft,
-        width: spine.offsetWidth,
-      })),
+      spines: spines.map((spine) => {
+        const style = getComputedStyle(spine);
+        return {
+          left: spine.offsetLeft,
+          width: spine.offsetWidth,
+          marginLeft: Number.parseFloat(style.marginLeft) || 0,
+          marginRight: Number.parseFloat(style.marginRight) || 0,
+        };
+      }),
     };
   });
 
@@ -148,11 +153,14 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
   // The first book sits against the left of the shelf, not its centre.
   expect(layout.spines[0].left).toBeLessThanOrEqual(1);
   // Spines are separated by the normal gap, not stretched over the board.
+  // A leaning book also reserves the wedge its head needs on the lean side,
+  // so an adjacent gap may be that reserve instead of the ordinary 1px.
   for (let index = 1; index < layout.spines.length; index += 1) {
-    const gap =
-      layout.spines[index].left -
-      (layout.spines[index - 1].left + layout.spines[index - 1].width);
-    expect(gap).toBeLessThanOrEqual(4);
+    const previous = layout.spines[index - 1];
+    const current = layout.spines[index];
+    const gap = current.left - (previous.left + previous.width);
+    const leanSpace = Math.max(previous.marginRight, current.marginLeft);
+    expect(gap).toBeLessThanOrEqual(4 + leanSpace + 0.01);
   }
   const last = layout.spines[layout.spines.length - 1];
   const emptyRight = layout.stripWidth - (last.left + last.width);

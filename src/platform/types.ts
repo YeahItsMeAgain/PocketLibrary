@@ -740,7 +740,7 @@ export function isLibraryUnavailable(error: unknown): error is ApiError {
 export interface Platform {
   appInfo(): Promise<AppInfo>;
   searchLibgen(query: SearchQuery): Promise<SearchPage>;
-  /** Every enabled catalogue; identical to `searchLibgen` when MOTW is off. */
+  /** Libgen plus Memory of the World for every text search. */
   searchCatalog(query: SearchQuery): Promise<SearchPage>;
   /**
    * The opening seconds of one audio row. HTTP rows are a bounded range;
@@ -750,8 +750,6 @@ export interface Platform {
   audioPreview(result: LibgenResult, seconds?: number): Promise<AudioPreview>;
   /** Stop a preview that is still preparing and remove its temp data. */
   cancelAudioPreview(key: string): Promise<void>;
-  motwEnabled(): Promise<boolean>;
-  setMotwEnabled(enabled: boolean): Promise<boolean>;
   sourceStatus(): Promise<SourceStatus>;
   refreshSources(): Promise<SourceStatus>;
   resultCover(

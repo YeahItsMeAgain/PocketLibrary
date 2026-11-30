@@ -5,6 +5,7 @@ import type {
   MockSpineConfig,
   SpineArtifact,
 } from "../../src/platform";
+import { installLayoutHelpers } from "./layout-helpers";
 
 function book(id: number, overrides: Partial<Book> = {}): Book {
   return {
@@ -91,6 +92,7 @@ async function boot(
     extra?: Record<string, unknown>;
   } = {},
 ) {
+  await installLayoutHelpers(page);
   await page.addInitScript(
     ({ books, spine, extra }) => {
       (
@@ -831,20 +833,24 @@ test("the shelf shows the generated strip only for Art", async ({
         const title = spine.querySelector<HTMLElement>(".st")!;
         const author = spine.querySelector<HTMLElement>(".sa")!;
         const scrim = spine.querySelector<HTMLElement>(".spine-smoke");
-        const rect = spine.getBoundingClientRect();
-        const titleRect = title.getBoundingClientRect();
-        const authorRect = author.getBoundingClientRect();
-        return {
-          centre: rect.width / 2,
-          titleCentre: titleRect.x + titleRect.width / 2 - rect.x,
-          authorCentre: authorRect.x + authorRect.width / 2 - rect.x,
-          titleBottom: titleRect.bottom,
-          authorTop: authorRect.top,
-          titleClientHeight: title.clientHeight,
-          titleScrollHeight: title.scrollHeight,
-          scrimImage: scrim ? getComputedStyle(scrim).backgroundImage : null,
-          titleColor: getComputedStyle(title).color,
-        };
+        // The row may lean. Measure the spine's layout box with the lean
+        // transform off, not its rotated bounding rect, so this asserts the
+        // title's centring rule rather than the lean's geometry.
+        return window.__pocketLibraryLayout!.untransformed(spine, (rect) => {
+          const titleRect = title.getBoundingClientRect();
+          const authorRect = author.getBoundingClientRect();
+          return {
+            centre: rect.width / 2,
+            titleCentre: titleRect.x + titleRect.width / 2 - rect.x,
+            authorCentre: authorRect.x + authorRect.width / 2 - rect.x,
+            titleBottom: titleRect.bottom,
+            authorTop: authorRect.top,
+            titleClientHeight: title.clientHeight,
+            titleScrollHeight: title.scrollHeight,
+            scrimImage: scrim ? getComputedStyle(scrim).backgroundImage : null,
+            titleColor: getComputedStyle(title).color,
+          };
+        });
       });
 
   for (const style of ["art", "cloth", "typography"] as const) {

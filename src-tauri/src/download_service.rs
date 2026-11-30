@@ -446,7 +446,7 @@ pub(crate) fn watch(app: AppHandle) {
                     // A repeated start is idempotent in the service (same row
                     // keeps its bytes and lock) and recovers a service the
                     // system stopped while the process and queue lived on.
-                    let started_again = ticks % 30 == 0;
+                    let started_again = ticks.is_multiple_of(30);
                     if started_again {
                         if let Some(row) = rows.iter().find(|row| row.id == id) {
                             let result = tauri::async_runtime::block_on(start_if_running(

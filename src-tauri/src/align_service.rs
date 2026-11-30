@@ -423,7 +423,7 @@ fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<Al
 /// Isolated matches in the margin are discarded along with anything the
 /// aligner could not place; the longest run is the stretch the window's audio
 /// actually covers.
-fn matched_run<'a>(sentences: &'a [AlignedSentence], window_seconds: f32) -> &'a [AlignedSentence] {
+fn matched_run(sentences: &[AlignedSentence], window_seconds: f32) -> &[AlignedSentence] {
     let mut best_start = 0usize;
     let mut best_len = 0usize;
     let mut run_start = 0usize;

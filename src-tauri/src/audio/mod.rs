@@ -233,7 +233,7 @@ fn on_native_state(payload: &str) {
         }
         // The listener's Position is written here, off the page: the WebView
         // may already be suspended, and the service will be gone on a kill.
-        persist_position_soon(&app, &next);
+        persist_position_soon(app, &next);
     });
     if result.is_err() {
         eprintln!("pocketlibrary: playback state report could not be handled");
@@ -462,12 +462,12 @@ pub async fn playback_state(app: AppHandle) -> Result<PlaybackState, ApiError> {
         // A fresh read covers a change that happened while the WebView was
         // suspended, before the next JNI tick refreshed the mirror.
         if app.try_state::<android::AndroidAudio>().is_some() {
-            if let Ok(live) = invoke_plugin(&app, "state", serde_json::json!({})).await {
-                if live.book_id.is_some() || live.status != PlaybackStatus::Idle {
-                    let state = app.state::<PlaybackBridge>().apply(live);
-                    let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
-                    return Ok(state);
-                }
+            if let Ok(live) = invoke_plugin(&app, "state", serde_json::json!({})).await
+                && (live.book_id.is_some() || live.status != PlaybackStatus::Idle)
+            {
+                let state = app.state::<PlaybackBridge>().apply(live);
+                let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                return Ok(state);
             }
             // The service died with the process, but the Position it wrote
             // through Rust did not. Reopen paused at the last played moment.

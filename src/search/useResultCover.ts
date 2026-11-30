@@ -132,8 +132,12 @@ export function useResultCover(
 /**
  * Flip to `true` the first time the node approaches the viewport. Falls back
  * to eager loading where IntersectionObserver is unavailable.
+ *
+ * The margin is four hundred pixels: the ledger, the filter bar and the merged
+ * source notices sit above the list, so the first row can start below the fold
+ * on a phone. The margin still keeps a full page of results lazy.
  */
-export function useInView<T extends Element>(margin = "240px") {
+export function useInView<T extends Element>(margin = "400px") {
   const ref = useRef<T | null>(null);
   const [inView, setInView] = useState(false);
 

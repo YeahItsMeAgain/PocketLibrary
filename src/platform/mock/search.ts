@@ -16,7 +16,7 @@ import {
 export function mockSearch(
   config: MockConfig,
   query: SearchQuery,
-  motwEnabled = false,
+  includeMotw = true,
 ): SearchPage {
   const mode = config.searchMode ?? "ok";
   if (mode === "offline") {
@@ -125,12 +125,21 @@ export function mockSearch(
   const perPage = 25;
   const start = (page - 1) * perPage;
   const results = matches.slice(start, start + perPage);
-  const motwResults =
-    motwEnabled && wantsBooks && mode !== "empty"
-      ? MOCK_MOTW_RESULTS.filter(
-          (row) => matchesText(row) && matchesFilters(row),
-        )
-      : [];
+  // Memory of the World joins every text search. It has no ISBN/MD5 route,
+  // so an identifier lookup skips it and the report says so, matching the
+  // native command.
+  const motwApplicable =
+    includeMotw &&
+    wantsBooks &&
+    mode !== "empty" &&
+    !(query.isbn ?? "").trim() &&
+    !(query.md5 ?? "").trim() &&
+    Boolean(query.title.trim() || query.author.trim() || (query.query ?? "").trim());
+  // The source has no ISBN/MD5 route and no combined text field; skipping
+  // it keeps an identifier search honest instead of guessing. A text search is
+  // answered for its own term by the source, so the mock does not re-filter
+  // its rows by title here.
+  const motwResults = motwApplicable ? MOCK_MOTW_RESULTS.filter(matchesFilters) : [];
   const audioOnly = wantsAudio && !wantsBooks;
   const sources = audioOnly
     ? [
@@ -151,7 +160,7 @@ export function mockSearch(
           ignored: ignoredFieldsFor("ipaudio", query),
         },
       ]
-    : motwEnabled
+    : includeMotw
       ? [
           {
             id: "libgen",
@@ -164,7 +173,7 @@ export function mockSearch(
           {
             id: "motw",
             label: "Memory of the World",
-            state: "ok" as const,
+            state: motwApplicable ? ("ok" as const) : ("skipped" as const),
             count: motwResults.length,
             error: null,
             ignored: ignoredFieldsFor("motw", query),
@@ -175,8 +184,8 @@ export function mockSearch(
     results: [...results, ...motwResults],
     page,
     perPage,
-    total: total + (motwEnabled ? MOCK_MOTW_RESULTS.length : 0),
-    totalIsExact: motwEnabled
+    total: total + motwResults.length,
+    totalIsExact: motwApplicable
       ? false
       : (config.searchTotalIsExact ?? true),
     onPageBeforeFilters:
@@ -192,7 +201,7 @@ export function mockSearch(
     filtersApplied,
     sourceMirror: audioOnly
       ? "archive.org and goldenaudiobooks.com"
-      : motwEnabled
+      : includeMotw
         ? "libgen.li and library.memoryoftheworld.org"
         : "libgen.li",
     health: [

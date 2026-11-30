@@ -1864,8 +1864,6 @@ pub fn run() {
             search::search_catalog,
             search::audio_preview,
             search::cancel_audio_preview,
-            search::motw_enabled,
-            search::set_motw_enabled,
             sources::source_status,
             sources::refresh_sources,
             search::result_cover,

@@ -47,6 +47,10 @@ async function boot(
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
+      // The covers spec supplies its own catalogue and counts exact rows, so
+      // it asks for Libgen alone; the second catalogue is covered by its own
+      // tests.
+      includeMotw: false,
       ...mock,
     };
   }, config);

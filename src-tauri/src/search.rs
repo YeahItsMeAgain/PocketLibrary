@@ -1,7 +1,7 @@
 //! Search commands for the front desk.
 //!
-//! Libgen search and the opt-in Memory of the World catalogue belong to the
-//! headless core; these are the wire wrappers, the provider switch included.
+//! Libgen search, Memory of the World and the audio providers belong to the
+//! headless core; these are the wire wrappers.
 //! They live here rather than in `lib.rs` so the entry point stays setup and
 //! registration, which is its documented follow-up.
 
@@ -19,8 +19,8 @@ pub async fn search_libgen(
     api.search_libgen(query).await
 }
 
-/// Search every enabled catalogue. With Memory of the World off this is
-/// exactly `search_libgen`; with it on the page carries a per-source report.
+/// Search every selected catalogue. A text search carries Libgen and Memory of
+/// the World with a per-source report; an audio search asks the audio sources.
 #[tauri::command]
 pub async fn search_catalog(
     api: tauri::State<'_, Api>,
@@ -45,18 +45,6 @@ pub async fn audio_preview(
 #[tauri::command]
 pub fn cancel_audio_preview(api: tauri::State<'_, Api>, key: String) -> Result<(), ApiError> {
     api.cancel_audio_preview(key)
-}
-
-/// The persisted second-catalogue switch (off by default).
-#[tauri::command]
-pub fn motw_enabled(api: tauri::State<'_, Api>) -> Result<bool, ApiError> {
-    api.motw_enabled()
-}
-
-/// Turn Memory of the World on or off for user searches.
-#[tauri::command]
-pub fn set_motw_enabled(api: tauri::State<'_, Api>, enabled: bool) -> Result<bool, ApiError> {
-    api.set_motw_enabled(enabled)
 }
 
 /// Resolve one result's cover to a data URL. The WebView never fetches a

@@ -343,8 +343,6 @@ fn a_cover_is_fetched_on_demand_then_cached() {
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    assert!(!api.motw_enabled().expect("setting"));
-    api.set_motw_enabled(true).expect("enable");
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
@@ -391,7 +389,6 @@ fn a_foreign_cover_url_is_never_fetched() {
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    api.set_motw_enabled(true).expect("enable");
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
@@ -418,21 +415,34 @@ fn a_foreign_cover_url_is_never_fetched() {
 }
 
 #[test]
-fn the_source_is_off_by_default_and_a_search_never_contacts_it() {
-    let motw_server = FakeServer::start(vec![Reply::Status(500)]);
+fn every_title_search_includes_the_second_catalogue() {
+    let motw_server = FakeServer::start(vec![Reply::Json(ORWELL.to_owned())]);
     let libgen_server = FakeServer::start(vec![Reply::Html(LIBGEN_PAGE_ONE.to_owned())]);
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    assert!(!api.motw_enabled().expect("default"));
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
         .block_on(api.search_catalog(orwell()))
-        .expect("libgen still answers");
+        .expect("both catalogues answer");
     assert!(!page.results.is_empty());
-    assert!(page.sources.is_empty(), "the off path is the old command");
-    assert!(motw_server.requests().is_empty());
+    assert_eq!(
+        motw_server.requests().len(),
+        1,
+        "there is no switch to turn the second catalogue off"
+    );
+    let motw = page
+        .sources
+        .iter()
+        .find(|source| source.id == "motw")
+        .expect("MOTW report");
+    assert_eq!(motw.state, pocketlibrary_core::SourceReportState::Ok);
+    assert!(
+        page.results
+            .iter()
+            .any(|row| row.source == motw_server.host)
+    );
 }
 
 #[test]
@@ -442,7 +452,6 @@ fn a_dead_motw_does_not_fail_a_libgen_search() {
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    api.set_motw_enabled(true).expect("enable");
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
@@ -477,7 +486,6 @@ fn a_merged_page_keeps_both_catalogues_and_marks_the_total_inexact() {
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    api.set_motw_enabled(true).expect("enable");
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page: SearchPage = runtime
@@ -510,7 +518,6 @@ fn an_author_only_search_reaches_both_book_catalogues() {
     let (_dir, path) = database();
     let api = Api::open_with_search_and_motw(&path, libgen(&libgen_server), motw(&motw_server))
         .expect("api");
-    api.set_motw_enabled(true).expect("enable");
 
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let page = runtime
@@ -524,21 +531,6 @@ fn an_author_only_search_reaches_both_book_catalogues() {
         page.sources.iter().any(|source| source.id == "motw"
             && source.state == pocketlibrary_core::SourceReportState::Ok)
     );
-}
-
-#[test]
-fn the_switch_persists_between_api_instances() {
-    let (_dir, path) = database();
-    let server = FakeServer::start(Vec::new());
-    {
-        let api = Api::open_with_search(&path, libgen(&server)).expect("api");
-        assert!(!api.motw_enabled().expect("default"));
-        assert!(api.set_motw_enabled(true).expect("enable"));
-    }
-    let reopened = Api::open_with_search(&path, libgen(&server)).expect("reopen");
-    assert!(reopened.motw_enabled().expect("persisted"));
-    assert!(!reopened.set_motw_enabled(false).expect("disable"));
-    assert!(!reopened.motw_enabled().expect("disabled"));
 }
 
 #[test]

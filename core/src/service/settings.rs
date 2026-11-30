@@ -7,7 +7,6 @@ use crate::models::LibraryStatus;
 const LIBRARY_FOLDER_URI: &str = "library_folder_uri";
 const LIBRARY_FOLDER_NAME: &str = "library_folder_name";
 const DOWNLOAD_NAMING: &str = "download_naming";
-const MOTW_ENABLED: &str = "motw_enabled";
 const PLAYBACK_SPEED: &str = "playback_speed";
 const SLEEP_TIMER_MINUTES: &str = "sleep_timer_minutes";
 
@@ -61,24 +60,6 @@ impl Service {
         }
         self.put_setting(DOWNLOAD_NAMING, pattern)?;
         Ok(pattern.to_owned())
-    }
-
-    /// Whether the second catalogue is allowed to join a user search.
-    ///
-    /// Off unless the reader turned it on in Settings → Sources. Memory of the
-    /// World's `robots.txt` disallows crawling, so the app only contacts it for
-    /// an explicit user search or an opened cover.
-    pub fn motw_enabled(&self) -> Result<bool> {
-        Ok(matches!(
-            self.setting(MOTW_ENABLED)?.as_deref(),
-            Some("1" | "true")
-        ))
-    }
-
-    /// Persist the Memory of the World switch.
-    pub fn set_motw_enabled(&self, enabled: bool) -> Result<bool> {
-        self.put_setting(MOTW_ENABLED, if enabled { "1" } else { "0" })?;
-        Ok(enabled)
     }
 
     /// The service's last playback speed, normal or the persisted one.

@@ -6,7 +6,7 @@ An Android-only reading room for the EPUBs and PDFs you already own. Point it at
 a folder, arrange the books on manual shelves, and read them in place. No
 account, sync service, store or telemetry.
 
-**Latest release 0.1.27** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
+**Latest release 0.1.31** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
 
 ## Features
 
@@ -16,8 +16,8 @@ account, sync service, store or telemetry.
   labels and unread/reading/finished cues. Filters dim books without moving them.
 - **Reader.** EPUB with highlights, notes, bookmarks and position resume; PDF
   with fit-width, pinch zoom, outline and page jump.
-- **Acquisition.** Libgen search with a two-at-a-time download queue, progress,
-  cancel, retry and mirror failover.
+- **Acquisition.** Libgen and Memory of the World search with a two-at-a-time
+  download queue, progress, cancel, retry and mirror failover.
 - **Backup.** Versioned metadata archive with merge-by-default restore and an
   explicit replace option.
 - **Diagnostics.** Local rolling log and a one-tap share-sheet export.
@@ -54,7 +54,7 @@ Download the signed APK from
 sideload it:
 
 ```bash
-adb install -r PocketLibrary-0.1.27.apk
+adb install -r PocketLibrary-0.1.31.apk
 ```
 
 The release is signed with `CN=PocketLibrary`. Installing over an earlier release
@@ -62,8 +62,8 @@ with the same key keeps the database, folder grant and settings. On first launch
 choose a normal subfolder such as `Documents/PocketLibrary`; Android will not
 grant the storage root or `Download`.
 
-APK: `PocketLibrary-0.1.27.apk` · 68,313,677 bytes · SHA-256
-`82499b1358a4caf869673d114450bc86bbd6b3631158457a62d254419c17283f`.
+APK: `PocketLibrary-0.1.31.apk` · 68,331,149 bytes · SHA-256
+`8811d96e74b613a135e7a38d52424d58c352c169871bd1723f01731713d8fe98`.
 
 ## Development
 
@@ -103,7 +103,7 @@ debug APK when no release keystore is configured.
 
 ## Documentation
 
-- [Release notes](docs/release-0.1.27.md) · [Diagnostics](docs/diagnostics.md) ·
+- [Release notes](docs/release-0.1.30.md) · [Diagnostics](docs/diagnostics.md) ·
   [Updates and signing](docs/updates.md) · [Build guide](docs/build.md)
 - [Performance benchmark](docs/perf-shelf-benchmark.md) ·
   [Architecture decisions](docs/adr/) · [Contributing](CONTRIBUTING.md)
