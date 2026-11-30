@@ -56,6 +56,42 @@ fn the_last_audio_position_names_the_book_and_the_millisecond() {
 }
 
 #[test]
+fn listening_writes_the_books_reading_state_and_a_reopen_finds_it() {
+    let (_dir, path, api) = common::database_at();
+    let source = FakeDir::new().dir("Shelf").file("Shelf/Hound.m4b");
+    api.scan(&source).expect("scan the recording");
+    let hound = book_id(&api, "Hound");
+
+    api.record_listening(hound, 45_000, 180_000)
+        .expect("one listening tick");
+
+    let state = api.reading_state(hound).expect("state");
+    assert_eq!(state.status, ReadingStatus::Reading);
+    assert!((state.progress - 0.25).abs() < 0.001);
+    assert_eq!(state.locator.as_deref(), Some("audio:45000"));
+    assert_eq!(api.audio_position(hound).expect("position"), Some(45_000));
+    // The shelf reads the same row, so the Book is not untouched.
+    let shelf = api
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.id == hound)
+        .expect("the Book");
+    assert_eq!(shelf.reading_status, ReadingStatus::Reading);
+    assert!(shelf.last_opened_at.is_some());
+
+    drop(api);
+    let reopened = pocketlibrary_core::Api::open(&path).expect("reopen catalog");
+    let state = reopened.reading_state(hound).expect("reopened state");
+    assert_eq!(state.status, ReadingStatus::Reading);
+    assert!((state.progress - 0.25).abs() < 0.001);
+    assert_eq!(
+        reopened.audio_position(hound).expect("reopened position"),
+        Some(45_000)
+    );
+}
+
+#[test]
 fn speed_and_sleep_timer_choices_survive_a_reopen() {
     let (_dir, path, api) = common::database_at();
 

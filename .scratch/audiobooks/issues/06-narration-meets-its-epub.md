@@ -35,3 +35,8 @@ disabled until the player ticket lands.
 Tests: `core/tests/pairing.rs` covers both arrival orders, rescan idempotence
 (including the narration's own hash), cross-folder title matching, ambiguity,
 PDF refusal, the confirmation merge, and unpair surviving a rescan.
+
+2026-11-30, owner: the paired Flip no longer offers Read and Listen as
+siblings. It offers one Continue reading/Read action at the Book's one
+Position; Listen is a quiet aside there and the primary action only for an
+audio-only Book. See `.scratch/audiobooks/spec.md` user story 7.

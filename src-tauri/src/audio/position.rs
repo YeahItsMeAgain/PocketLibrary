@@ -32,13 +32,9 @@ pub(super) fn persist_position(app: &AppHandle, state: &PlaybackState) {
             let _ = api.set_reading_state(book_id, ReadingStatus::Finished, 1.0, Some(&locator));
         }
         PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused => {
-            // Stop short of 98% so only a real end earns the ribbon.
-            let progress = if state.duration_ms > 0 {
-                (position as f64 / state.duration_ms as f64).clamp(0.0, 0.97)
-            } else {
-                0.0
-            };
-            let _ = api.record_progress(book_id, progress, Some(&locator));
+            // The shared scalar and the exact audio locator are written by
+            // core, so the reader and the shelf read the same Position.
+            let _ = api.record_listening(book_id, position, state.duration_ms);
         }
         PlaybackStatus::Idle | PlaybackStatus::Error => {}
     }

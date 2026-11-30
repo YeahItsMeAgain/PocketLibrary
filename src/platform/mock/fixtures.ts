@@ -613,6 +613,7 @@ export interface StoredReading {
   statusSource: "auto" | "manual";
   progress: number;
   locator: string | null;
+  lastOpenedAt?: number;
 }
 
 export function readStored<T>(key: string, fallback: T): T {

@@ -28,6 +28,11 @@ import { useSpineActivity } from "./spineActivity";
 import { useAlignActivity } from "./alignActivity";
 import { alignmentVerdict } from "../reader/follow";
 import { STATUS_LABELS } from "./spine";
+import {
+  continueAction,
+  listenLabel,
+  sharedPositionMs,
+} from "./continueAction";
 
 // Editing and enrichment review are not on the read path. Loading them only
 // when opened keeps the first tap's chunk smaller; both are idle-prefetched
@@ -182,6 +187,16 @@ export function DetailPanel({
       .then(setDetail)
       .catch(() => {});
   }, [finishedPlayback, bookId]);
+
+  useEffect(() => {
+    // A listening transition writes the same row the Flip is showing; refresh
+    // it so Continue reading and the sticker follow the one Position.
+    if (!playback || playback.bookId !== bookId || playback.status === "idle") {
+      return;
+    }
+    void platform.readingState(bookId).then(setReading).catch(() => {});
+    void platform.getBookDetail(bookId).then(setDetail).catch(() => {});
+  }, [bookId, playback?.bookId, playback?.status]);
 
   useLayoutEffect(() => {
     const el = blurbRef.current;
@@ -353,7 +368,7 @@ export function DetailPanel({
         setPairPicker(false);
         setDetail(await platform.getBookDetail(bookId));
         await refreshPairing();
-        setPairNotice("Paired. This Book now offers Read and Listen.");
+        setPairNotice("Paired. This Book now continues in one place.");
         onShelfChanged?.();
       } catch (error) {
         setPairNotice(
@@ -405,25 +420,14 @@ export function DetailPanel({
   const byline = [authors, editionYear, `Shelf ${shelfMarkLabel}`]
     .filter(Boolean)
     .join(" · ");
-  const readLabel =
-    detail?.readingStatus === "reading"
-      ? "Continue reading"
-      : detail?.readingStatus === "finished"
-        ? "Read again"
-        : "Read";
   const activePlayback = playback?.bookId === bookId ? playback : null;
   const alignVerdict = narration
     ? alignmentVerdict(artifacts[bookId] ?? null)
     : "pending";
-  const listenLabel =
-    activePlayback?.status === "playing" ||
-    activePlayback?.status === "buffering"
-      ? "Listening"
-      : activePlayback?.status === "paused"
-        ? "Resume listening"
-        : activePlayback?.status === "ended"
-          ? "Listen again"
-          : "Listen";
+  const primary = detail
+    ? continueAction(detail, playback, bookId)
+    : null;
+  const narrationLabel = listenLabel(playback, bookId);
   const sticker =
     detail?.readingStatus === "finished"
       ? { kind: "gold" as const, text: "✓" }
@@ -435,6 +439,32 @@ export function DetailPanel({
         : null;
 
   const readingProgress = Math.round((reading?.progress ?? 0) * 100);
+
+  const handleRead = useCallback(() => {
+    if (!detail) return;
+    onRead(detail);
+    // One way in: the reader. If the text moved last and the voice is paused,
+    // put the voice on the shared Position so the two sides agree again.
+    if (
+      !narration ||
+      !activePlayback ||
+      activePlayback.status !== "paused"
+    ) {
+      return;
+    }
+    void platform
+      .readingState(bookId)
+      .then((state) => {
+        const textMovedLast =
+          state.locator !== null && !state.locator.startsWith("audio:");
+        const target = textMovedLast
+          ? sharedPositionMs(state.progress, narration)
+          : null;
+        if (target !== null) void platform.playbackSeek(target).catch(() => {});
+      })
+      .catch(() => {});
+  }, [activePlayback, bookId, detail, narration, onRead]);
+
   return (
     <>
       <button
@@ -615,6 +645,37 @@ export function DetailPanel({
                   >
                     {blurbAnnouncement}
                   </span>
+                </div>
+
+                <div className="detail-actions" data-testid="detail-actions">
+                  {primary?.kind === "read" ? (
+                    <button
+                      type="button"
+                      className="btn-read"
+                      data-testid="detail-read"
+                      onClick={handleRead}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M10 4.4C8.3 3.2 6.2 2.9 3 3.1v12.1c3.2-.2 5.3.1 7 1.3 1.7-1.2 3.8-1.5 7-1.3V3.1c-3.2-.2-5.3.1-7 1.3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                        <path d="M10 4.6v11.9" stroke="currentColor" strokeWidth="1.1" />
+                      </svg>
+                      <span>{primary.label}</span>
+                    </button>
+                  ) : null}
+                  {narration ? (
+                    <button
+                      type="button"
+                      className={`btn-read btn-listen${
+                        primary?.kind === "listen" ? "" : " is-secondary"
+                      }`}
+                      data-testid="detail-listen"
+                      disabled={narration.missing}
+                      onClick={() => openListen(bookId, true)}
+                    >
+                      <span className="note-glyph" aria-hidden="true">♪</span>
+                      <span>{narrationLabel}</span>
+                    </button>
+                  ) : null}
                 </div>
 
                 {detail.readingStatus === "reading" ? (
@@ -826,35 +887,6 @@ export function DetailPanel({
                   </div>
                 ) : null}
 
-                {detail.format !== "audio" ? (
-                <button
-                  type="button"
-                  className="btn-read"
-                  data-testid="detail-read"
-                  onClick={() => onRead(detail)}
-                >
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                    <path d="M10 4.4C8.3 3.2 6.2 2.9 3 3.1v12.1c3.2-.2 5.3.1 7 1.3 1.7-1.2 3.8-1.5 7-1.3V3.1c-3.2-.2-5.3.1-7 1.3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-                    <path d="M10 4.6v11.9" stroke="currentColor" strokeWidth="1.1" />
-                  </svg>
-                  <span>{readLabel}</span>
-                </button>
-                ) : null}
-                {narration ? (
-                  <button
-                    type="button"
-                    className="btn-read btn-listen"
-                    data-testid="detail-listen"
-                    disabled={narration.missing}
-                    onClick={() => openListen(bookId, true)}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                      <path d="M4 11a6 6 0 0 1 12 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-                      <path d="M4 11v3.2c0 .9.7 1.6 1.6 1.6h1.1V11H4zM16 11v3.2c0 .9-.7 1.6-1.6 1.6h-1.1V11H16z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-                    </svg>
-                    <span>{listenLabel}</span>
-                  </button>
-                ) : null}
                 {activePlayback && activePlayback.status !== "idle" ? (
                   <p
                     className="detail-note"

@@ -10,7 +10,7 @@ use crate::acquisition::torrent::parse_infohash;
 use crate::acquisition::{SearchPage, SearchQuery, SourceReport, SourceReportState, rank_results};
 use crate::diagnostics::{Level, log_event};
 use crate::error::{ApiError, ApiResult, Error};
-use crate::models::{BookFormat, Download, DownloadRequest, NarrationFile};
+use crate::models::{BookFormat, Download, DownloadRequest, NarrationFile, ReadingStatus};
 
 use super::Api;
 
@@ -31,6 +31,18 @@ impl Api {
     pub fn narration_files(&self, book_id: i64) -> ApiResult<Vec<NarrationFile>> {
         self.service
             .narration_files(book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Record a listening tick as the Book's one Position.
+    pub fn record_listening(
+        &self,
+        book_id: i64,
+        position_ms: i64,
+        duration_ms: i64,
+    ) -> ApiResult<ReadingStatus> {
+        self.service
+            .record_listening(book_id, position_ms, duration_ms)
             .map_err(ApiError::from)
     }
 }

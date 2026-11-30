@@ -1,4 +1,8 @@
 //! Reading progress, annotations, bookmarks and per-book status.
+//!
+//! Reading and listening share one `reading_state` row per Book: `progress` is
+//! the Position both sides understand, while the side-specific place lives in
+//! `locator` (a reader document, or `audio:<ms>` for the exact narration time).
 
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -138,6 +142,28 @@ impl Service {
     pub fn audio_position(&self, book_id: i64) -> Result<Option<i64>> {
         let state = self.reading_state(book_id)?;
         Ok(parse_audio_locator(state.locator.as_deref()))
+    }
+
+    /// Record the listener's position as the Book's one Position.
+    ///
+    /// `progress` is the shared scalar (position over duration); the exact
+    /// millisecond stays in the `audio:<ms>` locator because a set of files
+    /// cannot be reconstructed from a fraction. A finished Book stays finished;
+    /// otherwise the first tick moves it to reading exactly as the reader does.
+    pub fn record_listening(
+        &self,
+        book_id: i64,
+        position_ms: i64,
+        duration_ms: i64,
+    ) -> Result<ReadingStatus> {
+        let position = position_ms.max(0);
+        // Stop short of 98%: only the service's real `ended` earns the ribbon.
+        let progress = if duration_ms > 0 {
+            (position as f64 / duration_ms as f64).clamp(0.0, 0.97)
+        } else {
+            0.0
+        };
+        self.record_progress(book_id, progress, Some(&format!("audio:{position}")))
     }
 
     /// Record reader progress; the last page or >=98% marks the book finished.

@@ -34,6 +34,8 @@ interface ShelfCaseProps {
   shelf: Shelf;
   books: Book[];
   draggedBookId: number | null;
+  /** The playing Book, else the last one opened; one brass frame on the wall. */
+  currentBookId: number | null;
   generatedSpines: Record<number, string>;
   spineJobs: Record<number, SpineBookState>;
   onOpen: (book: Book) => void;
@@ -455,6 +457,7 @@ export function SpineFace({
 interface SpineProps {
   book: Book;
   dragging: boolean;
+  current: boolean;
   generatedSpine?: string;
   spineState?: SpineBookState;
   onOpen: (book: Book) => void;
@@ -470,6 +473,7 @@ interface SpineProps {
 export const Spine = memo(function Spine({
   book,
   dragging,
+  current,
   generatedSpine,
   spineState,
   onOpen,
@@ -504,11 +508,17 @@ export const Spine = memo(function Spine({
       data-slot={book.slotIndex ?? undefined}
       data-status={book.readingStatus}
       data-style={spineStyle}
+      data-current={current || undefined}
       dir={textDirection(book.title) === "rtl" ? "rtl" : undefined}
       data-spine-state={spineState?.state ?? "waiting"}
       data-dragging={dragging || undefined}
-      title={`${book.title} — ${statusLabel} — ${spineNote}`}
-      aria-label={`${book.title}, ${statusLabel}, ${spineNote}`}
+      title={`${book.title} — ${statusLabel} — ${spineNote}${
+        current ? " — current book" : ""
+      }`}
+      aria-label={`${book.title}, ${statusLabel}, ${spineNote}${
+        current ? ", current book" : ""
+      }`}
+      aria-current={current ? "page" : undefined}
       aria-grabbed={dragging || undefined}
       role="button"
       tabIndex={0}
@@ -536,6 +546,13 @@ export const Spine = memo(function Spine({
         spineStyle={spineStyle}
         generatedSpine={generatedStrip}
       />
+      {current ? (
+        <span
+          className="spine-current"
+          data-testid="spine-current"
+          aria-hidden="true"
+        />
+      ) : null}
     </li>
   );
 }, areSpineEqual);
@@ -544,6 +561,7 @@ function areSpineEqual(prev: SpineProps, next: SpineProps): boolean {
   return (
     prev.book === next.book &&
     prev.dragging === next.dragging &&
+    prev.current === next.current &&
     prev.generatedSpine === next.generatedSpine &&
     prev.spineState === next.spineState
   );
@@ -553,6 +571,7 @@ export const ShelfCase = memo(function ShelfCase({
   shelf,
   books,
   draggedBookId,
+  currentBookId,
   generatedSpines,
   spineJobs,
   onOpen,
@@ -595,6 +614,7 @@ export const ShelfCase = memo(function ShelfCase({
                   key={slot}
                   book={book}
                   dragging={draggedBookId === book.id}
+                  current={currentBookId === book.id}
                   generatedSpine={generatedSpines[book.id]}
                   spineState={spineJobs[book.id]}
                   onOpen={onOpen}
@@ -621,6 +641,7 @@ export const ShelfCase = memo(function ShelfCase({
 
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
+  if (prev.currentBookId !== next.currentBookId) return false;
   if (prev.books.length !== next.books.length) return false;
   for (let index = 0; index < prev.books.length; index += 1) {
     if (prev.books[index] !== next.books[index]) return false;

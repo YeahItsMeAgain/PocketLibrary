@@ -72,6 +72,21 @@
   outline-offset: 2px;
 }
 
+/* One quiet brass frame for the current Book. It is inset so the spine keeps
+   its slot and width, and outline-only so a plain board still reads as a frame
+   rather than a missing strip. */
+.spine-current {
+  position: absolute;
+  inset: 2px;
+  z-index: 5;
+  border: 1px solid var(--brass-bright);
+  border-radius: 1px;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.32),
+    0 0 7px rgba(201, 168, 106, 0.3);
+  pointer-events: none;
+}
+
 .spine:hover:not(.is-dragging-source) {
   transform: rotate(var(--lean)) translateY(-3px);
 }

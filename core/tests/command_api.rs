@@ -92,6 +92,7 @@ fn serialised_books_do_not_leak_filesystem_paths() {
         shelf_id: Some(1),
         slot_index: Some(0),
         reading_status: ReadingStatus::Unread,
+        last_opened_at: None,
         labels: Vec::new(),
     };
 

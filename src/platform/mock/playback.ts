@@ -12,7 +12,12 @@
  * reload (the browser's version of killing the app) reopens where it stopped.
  * Each Book keeps its own Position.
  */
-import type { Narration, PlaybackListener, PlaybackState } from "../types";
+import type {
+  Narration,
+  PlaybackListener,
+  PlaybackState,
+  ReadingStatus,
+} from "../types";
 import { readStored, writeStored } from "./fixtures";
 
 export const MOCK_PLAYBACK_KEY = "pocketlibrary.mock.playback";
@@ -46,8 +51,13 @@ function normalSleepMinutes(value: number | null | undefined): number | null {
 
 export interface MockPlaybackOptions {
   narrations: () => Map<number, Narration>;
-  /** Called once when the fake service reaches a Book's end. */
-  onProgress?: (bookId: number, positionMs: number, finished: boolean) => void;
+  /** Every position the fake service takes, finished or not. */
+  onPosition?: (
+    bookId: number,
+    positionMs: number,
+    durationMs: number,
+    finished: boolean,
+  ) => void;
 }
 
 export interface MockPlayback {
@@ -71,7 +81,7 @@ function clamp(value: number, durationMs: number): number {
 
 export function createMockPlayback({
   narrations,
-  onProgress,
+  onPosition,
 }: MockPlaybackOptions): MockPlayback {
   const stored = readStored<StoredPlayback | null>(MOCK_PLAYBACK_KEY, null);
   const positions = new Map<number, number>(
@@ -135,8 +145,13 @@ export function createMockPlayback({
   ): PlaybackState => {
     state = next;
     persist(next);
-    if (finished && next.bookId !== null) {
-      onProgress?.(next.bookId, next.positionMs, true);
+    if (next.bookId !== null) {
+      onPosition?.(
+        next.bookId,
+        next.positionMs,
+        next.durationMs,
+        finished || next.status === "ended",
+      );
     }
     if (!silent) {
       for (const listener of [...listeners]) listener({ ...next });
@@ -278,6 +293,41 @@ export function createMockPlayback({
   };
   installTestClock(mock);
   return mock;
+}
+
+/** What one listening tick writes to the Book's single reading row. */
+export interface ListeningReadingState {
+  status: ReadingStatus;
+  statusSource: "auto" | "manual";
+  progress: number;
+  locator: string;
+}
+
+export function listeningReadingState(
+  current: { status: ReadingStatus; statusSource: "auto" | "manual" } | undefined,
+  positionMs: number,
+  durationMs: number,
+  finished: boolean,
+): ListeningReadingState {
+  const position = Math.max(0, Math.round(positionMs));
+  const progress = finished
+    ? 1
+    : durationMs > 0
+      ? Math.min(0.97, position / durationMs)
+      : 0;
+  const status: ReadingStatus = finished
+    ? "finished"
+    : current?.statusSource === "manual"
+      ? current.status
+      : current?.status === "finished"
+        ? "finished"
+        : "reading";
+  return {
+    status,
+    statusSource: current?.statusSource ?? "auto",
+    progress,
+    locator: `audio:${position}`,
+  };
 }
 
 function installTestClock(mock: MockPlayback) {

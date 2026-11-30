@@ -504,6 +504,17 @@
   line-height: 1;
 }
 
+.detail .detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.detail .detail-actions .btn-read {
+  margin-top: 0;
+}
+
 .detail .btn-read {
   display: flex;
   align-items: center;
@@ -541,6 +552,19 @@
 .detail .btn-listen {
   margin-top: 10px;
   background: linear-gradient(180deg, #24444a 0%, #173137 55%, #0e2327 100%);
+}
+
+/* The paired Book's second way in is an outline: the page stays primary. */
+.detail .btn-listen.is-secondary {
+  background: rgba(201, 168, 106, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(201, 168, 106, 0.16);
+  color: #e8d6ae;
+}
+
+.detail .note-glyph {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--brass-bright);
 }
 
 .detail .detail-pairing {

@@ -73,7 +73,7 @@ import {
 } from "./fixtures";
 import { mockSearch } from "./search";
 import { mockAudioPreview, MOCK_AUDIO_RESULTS } from "./audioFixtures";
-import { createMockPlayback } from "./playback";
+import { createMockPlayback, listeningReadingState } from "./playback";
 import { createMockAlign, mockAlignCommands } from "./align";
 
 export function createMockPlatform(config: MockConfig = {}): Platform {
@@ -97,15 +97,17 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   const align = createMockAlign(config.align ?? {});
   const playback = createMockPlayback({
     narrations: () => narrations,
-    onProgress: (bookId, _positionMs, finished) => {
-      if (!finished) return;
-      saveReading(bookId, {
-        status: "finished",
-        statusSource: "auto",
-        progress: 1,
-        locator: storedReading[bookId]?.locator ?? null,
-      });
-    },
+    // Listening writes the same row the reader writes: one Position per Book.
+    onPosition: (bookId, positionMs, durationMs, finished) =>
+      saveReading(
+        bookId,
+        listeningReadingState(
+          storedReading[bookId],
+          positionMs,
+          durationMs,
+          finished,
+        ),
+      ),
   });
   const backupScanAdds = config.backupScanAdds
     ? [...config.backupScanAdds]
@@ -645,16 +647,19 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     const stored = storedReading[book.id];
     if (stored) {
       book.readingStatus = stored.status;
+      book.lastOpenedAt = stored.lastOpenedAt ?? null;
       progress.set(book.id, stored.progress);
     }
   }
 
   function saveReading(bookId: number, next: StoredReading) {
-    storedReading[bookId] = next;
+    const openedAt = next.lastOpenedAt ?? Math.floor(Date.now() / 1000);
+    storedReading[bookId] = { ...next, lastOpenedAt: openedAt };
     writeStored(MOCK_READING_KEY, storedReading);
     const book = books.find((candidate) => candidate.id === bookId);
     if (book) {
       book.readingStatus = next.status;
+      book.lastOpenedAt = openedAt;
       books = [...books];
     }
     progress.set(bookId, next.progress);
