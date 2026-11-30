@@ -13,6 +13,7 @@ mod placement;
 mod reading;
 mod scan;
 mod settings;
+mod tidy;
 
 use std::fs;
 use std::path::{Path, PathBuf};

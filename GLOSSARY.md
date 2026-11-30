@@ -16,6 +16,14 @@ _Avoid_: item, document, title
 The single folder the user grants the app read/write access to. The only place books are read from and written to.
 _Avoid_: storage, root, downloads
 
+**Library layout**:
+The deterministic tree inside the library folder: one folder per Book under its first author, `Author/Title/` or `Author/Series/Title/`, with a paired narration and an MP3 set in that same Book folder. Names inside are kept; collisions get ` (2)`, never an overwrite. It is the shape new downloads write and the one-off tidy moves existing files into. See [`docs/adr/0011-library-layout.md`](docs/adr/0011-library-layout.md).
+_Avoid_: directory scheme, naming convention
+
+**Tidy**:
+The explicit Settings action that moves catalogue-known files into the library layout. It is resumable, never moves an unrecognised file, and never deletes or overwrites one. New downloads do not need it; they land in the layout directly.
+_Avoid_: migration, reorganise, clean up
+
 **Shelf**:
 A physical board holding a fixed number of books in an order the user chose. It is furniture, not a query, and it is never reordered automatically.
 _Avoid_: collection, category, list

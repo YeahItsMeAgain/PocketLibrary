@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use pocketlibrary_core::diagnostics::{
     self, Diagnostics, DiagnosticsEnvironment, DiagnosticsSummary, Level,
@@ -24,6 +24,7 @@ use pocketlibrary_core::{
     DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
+    TidyProgress, TidyReport,
 };
 
 mod align_assets;
@@ -1568,6 +1569,28 @@ async fn rescan_library(app: AppHandle) -> Result<ScanReport, ApiError> {
 }
 
 #[tauri::command]
+async fn tidy_library(app: AppHandle) -> Result<TidyReport, ApiError> {
+    blocking(move || {
+        let api = app.state::<Api>();
+        let sink = AppDownloadSink { app: app.clone() };
+        let report = api.tidy_library(&sink, &mut |progress: TidyProgress| {
+            let _ = app.emit("library-tidy://progress", progress);
+        })?;
+        log_diag(
+            &app,
+            Level::Info,
+            "library.tidy",
+            &format!(
+                "total {} moved {} already {} failed {} pending {}",
+                report.total, report.moved, report.already, report.failed, report.pending
+            ),
+        );
+        Ok(report)
+    })
+    .await
+}
+
+#[tauri::command]
 fn move_book(
     api: tauri::State<'_, Api>,
     book_id: i64,
@@ -1880,6 +1903,7 @@ pub fn run() {
             library_status,
             choose_library_folder,
             rescan_library,
+            tidy_library,
             move_book,
             delete_book,
             get_shelf_capacity,

@@ -63,6 +63,8 @@ import type {
   SpineProgress,
   SpineQueueState,
   SpineStatus,
+  TidyProgress,
+  TidyReport,
   UpdateCheck,
   UpdateDownloadEvent,
   UpdateInstallResult,
@@ -174,6 +176,11 @@ export function createTauriPlatform(call: Invoke): Platform {
     chooseLibraryFolder: () =>
       call<LibraryStatus>("choose_library_folder"),
     rescanLibrary: () => call<ScanReport>("rescan_library"),
+    tidyLibrary: () => call<TidyReport>("tidy_library"),
+    onTidyProgress: (handler) =>
+      listen<TidyProgress>("library-tidy://progress", (event) =>
+        handler(event.payload),
+      ),
     getShelfCapacity: () => call<number>("get_shelf_capacity"),
     setShelfCapacity: (capacity) =>
       call<number>("set_shelf_capacity", { capacity }),

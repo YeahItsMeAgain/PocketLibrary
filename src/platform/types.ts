@@ -606,6 +606,20 @@ export interface ScanReport {
   placements: Placement[];
 }
 
+/** How far a "Tidy the library" run has got. */
+export interface TidyProgress {
+  done: number; total: number; moved: number; failed: number;
+}
+
+/** One file the tidy left where it was, and why. */
+export interface TidyFailure { path: string; reason: string; }
+
+/** What a "Tidy the library" run changed. */
+export interface TidyReport {
+  total: number; moved: number; already: number;
+  failed: number; pending: number; failures: TidyFailure[];
+}
+
 /** The naming pattern used until the user saves another one. */
 export const DEFAULT_DOWNLOAD_NAMING = "{author} - {title} ({year})";
 
@@ -880,6 +894,10 @@ export interface Platform {
   libraryStatus(): Promise<LibraryStatus>;
   chooseLibraryFolder(): Promise<LibraryStatus>;
   rescanLibrary(): Promise<ScanReport>;
+  /** Move catalogue-known files into the author/title tree. */
+  tidyLibrary(): Promise<TidyReport>;
+  /** Subscribe to `library-tidy://progress`; resolves to an unsubscribe. */
+  onTidyProgress(handler: (progress: TidyProgress) => void): Promise<() => void>;
   getShelfCapacity(): Promise<number>;
   setShelfCapacity(capacity: number): Promise<number>;
   getDownloadNaming(): Promise<string>;

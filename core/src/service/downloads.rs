@@ -328,12 +328,15 @@ impl Service {
         Ok(url)
     }
 
-    /// Hash and ingest a downloaded file, placing it like a scan would.
+    /// Hash and ingest a downloaded file already written at `path`.
     ///
-    /// If the bytes already exist, nothing is written to the catalogue and the
-    /// existing book is returned so the queue can link to it.
-    pub fn land_download(&self, filename: &str, bytes: &[u8]) -> Result<Landing> {
-        let format = match Path::new(filename)
+    /// `path` is the library-relative path the sink actually created, so the
+    /// catalogue records the Book folder and not the library root. If the bytes
+    /// already exist, nothing is written to the catalogue and the existing book
+    /// is returned so the queue can link to it.
+    pub fn land_download(&self, path: &str, bytes: &[u8]) -> Result<Landing> {
+        let name = crate::library_layout::basename(path);
+        let format = match Path::new(name)
             .extension()
             .and_then(|extension| extension.to_str())
             .map(|extension| extension.to_ascii_lowercase())
@@ -348,7 +351,7 @@ impl Service {
             return Ok(Landing::Duplicate { book_id });
         }
         let parsed =
-            metadata::extract(format, bytes, filename).map_err(|_| Error::DownloadInvalidBook)?;
+            metadata::extract(format, bytes, name).map_err(|_| Error::DownloadInvalidBook)?;
         let cover = cover::ensure(
             &self.cover_dir,
             &content_hash,
@@ -361,8 +364,8 @@ impl Service {
         );
         let quick_key = identity::quick_key(bytes);
         let scanned = ScannedBook {
-            name: filename.to_owned(),
-            path: filename.to_owned(),
+            name: name.to_owned(),
+            path: path.to_owned(),
             handle: String::new(),
             format,
         };

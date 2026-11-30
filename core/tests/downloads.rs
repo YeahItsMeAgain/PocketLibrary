@@ -276,7 +276,27 @@ impl FakeSink {
 
 impl DownloadSink for FakeSink {
     fn list_root(&self) -> pocketlibrary_core::Result<Vec<String>> {
-        Ok(self.names())
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter(|name| !name.contains('/'))
+            .cloned()
+            .collect())
+    }
+
+    fn list_dir(&self, dir: &str) -> pocketlibrary_core::Result<Vec<String>> {
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter_map(|name| {
+                let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+                (parent == dir).then(|| leaf.to_owned())
+            })
+            .collect())
     }
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
@@ -358,6 +378,10 @@ fn request(server: &TestServer, md5: &str, format: BookFormat) -> DownloadReques
     }
 }
 
+fn landed(name: &str) -> String {
+    format!("Alice Feeney/Rock Paper Scissors/{name}")
+}
+
 fn run(api: &Api, sink: &dyn DownloadSink) {
     tokio::runtime::Runtime::new()
         .expect("runtime")
@@ -406,7 +430,7 @@ fn a_result_downloads_through_the_307_chain_and_lands_on_the_lowest_shelf() {
     assert_eq!(download.bytes, EPUB.len() as u64);
 
     let file = sink
-        .file("Alice Feeney - Rock Paper Scissors (2021).epub")
+        .file(&landed("Alice Feeney - Rock Paper Scissors (2021).epub"))
         .expect("written file");
     assert_eq!(file, EPUB);
 
@@ -587,7 +611,7 @@ fn a_truncated_download_fails_then_resumes_with_range() {
         request.path.contains("/cdn/book.epub") && request.range() == Some("bytes=100-")
     }));
     assert_eq!(
-        sink.file("Alice Feeney - Rock Paper Scissors (2021).epub"),
+        sink.file(&landed("Alice Feeney - Rock Paper Scissors (2021).epub")),
         Some(EPUB.to_vec())
     );
 }
@@ -669,7 +693,7 @@ fn cancel_keeps_the_partial_and_retry_resumes_with_range() {
         request.path.contains("/cdn/book.epub") && request.range() == Some("bytes=100-")
     }));
     assert_eq!(
-        sink.file("Alice Feeney - Rock Paper Scissors (2021).epub"),
+        sink.file(&landed("Alice Feeney - Rock Paper Scissors (2021).epub")),
         Some(EPUB.to_vec())
     );
 }
@@ -937,7 +961,7 @@ fn a_collision_gets_a_number_before_the_extension() {
     let (_dir, path) = database();
     let api = api(&path);
     let sink = FakeSink::with_file(
-        "Alice Feeney - Rock Paper Scissors (2021).epub",
+        &landed("Alice Feeney - Rock Paper Scissors (2021).epub"),
         b"an existing book",
     );
     api.enqueue_download(request(&server, "abc", BookFormat::Epub))
@@ -950,8 +974,10 @@ fn a_collision_gets_a_number_before_the_extension() {
         Some("Alice Feeney - Rock Paper Scissors (2021) (2).epub")
     );
     assert!(
-        sink.file("Alice Feeney - Rock Paper Scissors (2021) (2).epub")
-            .is_some()
+        sink.file(&landed(
+            "Alice Feeney - Rock Paper Scissors (2021) (2).epub"
+        ))
+        .is_some()
     );
 }
 
@@ -981,7 +1007,7 @@ fn a_custom_naming_pattern_names_the_landed_file() {
         Some("Rock Paper Scissors [Alice Feeney] 2021.epub")
     );
     assert!(
-        sink.file("Rock Paper Scissors [Alice Feeney] 2021.epub")
+        sink.file(&landed("Rock Paper Scissors [Alice Feeney] 2021.epub"))
             .is_some()
     );
 }
@@ -1253,7 +1279,7 @@ fn a_mirror_that_fails_mid_file_is_replaced_by_a_fresh_mint() {
         "the second mirror was asked for a fresh key"
     );
     assert_eq!(
-        sink.file("Alice Feeney - Rock Paper Scissors (2021).epub"),
+        sink.file(&landed("Alice Feeney - Rock Paper Scissors (2021).epub")),
         Some(EPUB.to_vec())
     );
 }
@@ -1309,8 +1335,8 @@ fn concurrent_downloads_with_the_same_name_get_distinct_files() {
     assert_eq!(
         names,
         vec![
-            "Alice Feeney - Rock Paper Scissors (2021) (2).epub".to_owned(),
-            "Alice Feeney - Rock Paper Scissors (2021).epub".to_owned(),
+            landed("Alice Feeney - Rock Paper Scissors (2021) (2).epub"),
+            landed("Alice Feeney - Rock Paper Scissors (2021).epub"),
         ]
     );
 }
@@ -1346,7 +1372,7 @@ fn a_mirror_that_fails_once_then_serves_the_file_completes_without_a_manual_retr
         "the transient 500 was retried"
     );
     assert_eq!(
-        sink.file("Alice Feeney - Rock Paper Scissors (2021).epub"),
+        sink.file(&landed("Alice Feeney - Rock Paper Scissors (2021).epub")),
         Some(EPUB.to_vec())
     );
 }

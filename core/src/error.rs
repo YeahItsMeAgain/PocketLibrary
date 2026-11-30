@@ -138,6 +138,9 @@ pub enum Error {
     #[error("the downloaded file could not be written: {message}")]
     DownloadDisk { message: String },
 
+    #[error("a library file could not be moved: {message}")]
+    LibraryFile { message: String },
+
     #[error("this file is already in the library")]
     DownloadDuplicate { book_id: i64 },
 
@@ -221,6 +224,7 @@ impl Error {
             Self::DownloadTruncated => "truncated_file",
             Self::DownloadWrongMagic { .. } => "wrong_magic",
             Self::DownloadDisk { .. } => "disk",
+            Self::LibraryFile { .. } => "library_file",
             Self::DownloadDuplicate { .. } => "duplicate",
             Self::DownloadNotFound { .. } => "download_not_found",
             Self::DownloadInvalidBook => "invalid_book",
@@ -327,6 +331,7 @@ impl Error {
                 "The mirror sent a file that is not the requested book."
             }
             Self::DownloadDisk { .. } => "The book could not be written to the library folder.",
+            Self::LibraryFile { .. } => "A library file could not be moved.",
             Self::DownloadDuplicate { .. } => "That book is already in your library.",
             Self::DownloadNotFound { .. } => "That download could not be found.",
             Self::DownloadInvalidBook => "The downloaded file could not be read as a book.",

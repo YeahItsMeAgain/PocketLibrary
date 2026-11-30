@@ -19,7 +19,7 @@ use crate::models::{BookFormat, Download, DownloadPhase, Landing};
 use crate::service::LandedAudioFile;
 
 use super::audio;
-use super::filename::{audio_filename, audio_folder, part_filename, unique_filename};
+use super::filename::{audio_filename, part_filename, unique_filename};
 use super::torrent::{TorrentOptions, TorrentPlan, TorrentSource, assert_no_upload};
 use super::{
     DownloadManager, DownloadSink, FIRST_BYTE_TIMEOUT, MIRROR_BACKOFF, MIRROR_PASSES,
@@ -158,39 +158,30 @@ impl DownloadManager {
             .service
             .update_download_phase(download.id, DownloadPhase::Landing);
         let mut landed = Vec::with_capacity(plan.parts.len());
-        let landed_name;
+        let (landing_folder, landed_name);
         {
             let _guard = self.write_lock.lock().map_err(|_| Error::LockPoisoned)?;
-            let root = sink.list_root()?;
-            let folder = plan
-                .is_set
-                .then(|| audio_folder(root.clone(), download, &pattern));
-            let mut taken: Vec<String> = Vec::new();
+            let folder = self.service.audio_download_folder(download)?;
+            let mut taken = sink.list_dir(&folder).unwrap_or_default();
             for (index, part) in plan.parts.iter().enumerate() {
                 let path = parts_dir.join(format!("{index:04}.part"));
-                let name = if folder.is_some() {
-                    let base = part_filename(part.title.as_deref(), index, &plan.extension);
-                    unique_filename(taken.clone(), &base)
+                let base = if plan.is_set {
+                    part_filename(part.title.as_deref(), index, &plan.extension)
                 } else {
-                    unique_filename(
-                        root.clone(),
-                        &audio_filename(download, &pattern, &plan.extension),
-                    )
+                    audio_filename(download, &pattern, &plan.extension)
                 };
+                let name = unique_filename(taken.clone(), &base);
                 taken.push(name.clone());
-                let sink_name = folder
-                    .as_ref()
-                    .map(|folder| format!("{folder}/{name}"))
-                    .unwrap_or_else(|| name.clone());
+                let sink_name = crate::library_layout::join(&folder, &name);
                 let bytes = fs::read(&path).map_err(|error| Error::DownloadDisk {
                     message: error.to_string(),
                 })?;
                 let parsed = metadata::extract(BookFormat::Audio, &bytes, &name)
                     .map_err(|_| Error::DownloadInvalidBook)?;
-                sink.write_file(&sink_name, &bytes)?;
+                let actual = sink.write_file_at(&sink_name, &bytes)?;
                 landed.push(LandedAudioFile {
-                    name: sink_name.clone(),
-                    path: sink_name,
+                    name: crate::library_layout::basename(&actual).to_owned(),
+                    path: actual,
                     content_hash: identity::content_hash(&bytes),
                     quick_key: identity::quick_key(&bytes),
                     bytes: bytes.len() as u64,
@@ -199,18 +190,24 @@ impl DownloadManager {
                 });
                 drop(bytes);
             }
-            landed_name = folder.unwrap_or_else(|| {
+            landing_folder = landed
+                .first()
+                .map(|file| crate::library_layout::folder_of(&file.path).to_owned())
+                .unwrap_or_default();
+            landed_name = if plan.is_set {
+                landing_folder.clone()
+            } else {
                 landed
                     .first()
-                    .map(|file| file.name.clone())
+                    .map(|file| file.path.clone())
                     .unwrap_or_default()
-            });
+            };
         }
 
         let cover = self.acquisition_cover(download).await;
         let landing = match self.service.land_audio_download(
             download,
-            plan.is_set.then_some(landed_name.as_str()),
+            Some(landing_folder.as_str()),
             &landed,
             cover.as_deref(),
         ) {
@@ -459,14 +456,12 @@ impl DownloadManager {
         if finished.is_empty() {
             return Err(Error::DownloadInvalidBook);
         }
-        let pattern = self.service.download_naming()?;
         let mut landed = Vec::with_capacity(finished.len());
         let folder_name;
         {
             let _guard = self.write_lock.lock().map_err(|_| Error::LockPoisoned)?;
-            let root = sink.list_root()?;
-            let folder = audio_folder(root, download, &pattern);
-            let mut taken: Vec<String> = Vec::new();
+            let folder = self.service.audio_download_folder(download)?;
+            let mut taken = sink.list_dir(&folder).unwrap_or_default();
             for (index, staged) in finished.iter().enumerate() {
                 let relative = staged
                     .strip_prefix(&staging)
@@ -480,7 +475,7 @@ impl DownloadManager {
                 let base = part_filename(Some(&relative), index, extension);
                 let name = unique_filename(taken.clone(), &base);
                 taken.push(name.clone());
-                let sink_name = format!("{folder}/{name}");
+                let sink_name = crate::library_layout::join(&folder, &name);
                 let bytes = fs::metadata(staged)
                     .map(|meta| meta.len())
                     .map_err(|error| Error::DownloadDisk {
@@ -490,10 +485,10 @@ impl DownloadManager {
                 // The narration itself never goes through a slice: the sink
                 // copies the staged file in bounded chunks, which is what lets
                 // a 900 MB M4B land on a phone.
-                sink.write_file_from_path(&sink_name, staged)?;
+                let actual = sink.write_file_from_path_at(&sink_name, staged)?;
                 landed.push(LandedAudioFile {
-                    name: sink_name.clone(),
-                    path: sink_name,
+                    name: crate::library_layout::basename(&actual).to_owned(),
+                    path: actual,
                     content_hash: identity::content_hash_path(staged).map_err(|error| {
                         Error::DownloadDisk {
                             message: error.to_string(),
@@ -509,7 +504,10 @@ impl DownloadManager {
                     title: parsed.and_then(|parsed| parsed.title),
                 });
             }
-            folder_name = folder;
+            folder_name = landed
+                .first()
+                .map(|file| crate::library_layout::folder_of(&file.path).to_owned())
+                .unwrap_or_default();
         }
         let cover = self.acquisition_cover(download).await;
         let landing = self.service.land_audio_download(

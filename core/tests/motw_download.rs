@@ -223,7 +223,13 @@ struct FakeSink {
 
 impl FakeSink {
     fn file(&self, name: &str) -> Option<Vec<u8>> {
-        self.files.lock().expect("files").get(name).cloned()
+        let files = self.files.lock().expect("files");
+        files.get(name).cloned().or_else(|| {
+            files
+                .iter()
+                .find(|(path, _)| path.rsplit_once('/').is_some_and(|(_, leaf)| leaf == name))
+                .map(|(_, bytes)| bytes.clone())
+        })
     }
 
     fn is_empty(&self) -> bool {
@@ -233,7 +239,27 @@ impl FakeSink {
 
 impl DownloadSink for FakeSink {
     fn list_root(&self) -> pocketlibrary_core::Result<Vec<String>> {
-        Ok(self.files.lock().expect("files").keys().cloned().collect())
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter(|name| !name.contains('/'))
+            .cloned()
+            .collect())
+    }
+
+    fn list_dir(&self, dir: &str) -> pocketlibrary_core::Result<Vec<String>> {
+        Ok(self
+            .files
+            .lock()
+            .expect("files")
+            .keys()
+            .filter_map(|name| {
+                let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+                (parent == dir).then(|| leaf.to_owned())
+            })
+            .collect())
     }
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
@@ -719,14 +745,24 @@ impl DownloadSink for FileSink {
     }
 
     fn write_file(&self, name: &str, bytes: &[u8]) -> pocketlibrary_core::Result<()> {
-        fs::write(self.dir.join(name), bytes)
+        let target = self.dir.join(name);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))?;
+        }
+        fs::write(&target, bytes)
             .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))
     }
 
     fn write_file_from_path(&self, name: &str, source: &Path) -> pocketlibrary_core::Result<()> {
         // A live harness lands real books into a real folder; the kernel copy is
         // the same destination the SAF sink writes, without a whole-file Vec.
-        fs::copy(source, self.dir.join(name))
+        let target = self.dir.join(name);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))?;
+        }
+        fs::copy(source, &target)
             .map(|_| ())
             .map_err(|error| Error::Io(std::io::Error::new(error.kind(), error.to_string())))
     }
