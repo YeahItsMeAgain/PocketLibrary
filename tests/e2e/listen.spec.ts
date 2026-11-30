@@ -438,3 +438,25 @@ test("a suspended page catches up with the service on return", async ({
   });
   await expect(page.getByTestId("mini-bar-time")).toHaveText("0:30");
 });
+
+test("the scrubber's ring leaves the elapsed clock readable", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+
+  // The thumb sat on top of the elapsed clock: the range input's box ended
+  // below where the times row started, so it painted over "0:00".
+  const ring = await page.getByTestId("listen-scrubber").boundingBox();
+  const elapsed = await page.getByTestId("listen-elapsed").boundingBox();
+  const remaining = await page.getByTestId("listen-remaining").boundingBox();
+  expect(ring).not.toBeNull();
+  expect(elapsed).not.toBeNull();
+  expect(remaining).not.toBeNull();
+  if (!ring || !elapsed || !remaining) return;
+
+  expect(ring.y + ring.height).toBeLessThanOrEqual(elapsed.y);
+  expect(ring.y + ring.height).toBeLessThanOrEqual(remaining.y);
+});

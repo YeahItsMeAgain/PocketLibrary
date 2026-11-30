@@ -13,7 +13,9 @@ use super::pairing::{PairCandidate, folder_of, merge_narration, pick_pair_target
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, read_setting, shelf_capacity, unix_timestamp};
 use crate::error::Result;
-use crate::models::{BookFormat, CoverSource, Placement, ScanIssue, ScanIssueReason, ScanReport};
+use crate::models::{
+    BookFormat, CoverSource, NarrationShape, Placement, ScanIssue, ScanIssueReason, ScanReport,
+};
 use crate::source::{FileSource, ScannedBook, collect_books};
 use crate::{cover, identity, metadata};
 
@@ -552,6 +554,16 @@ impl Service {
                     }
                 }
 
+                // A container owns no chapter rows. Writing the empty list
+                // instead of COALESCE clears the synthetic "one chapter per
+                // file" list a row carried when it was recorded as a set, so
+                // the Listen view stops showing the file's ASIN as a chapter.
+                let stored_chapters = if representative.shape() == NarrationShape::Mp3Set.as_str()
+                {
+                    refreshed_chapters.as_deref()
+                } else {
+                    Some("[]")
+                };
                 tx.execute(
                     "UPDATE narrations
                      SET path = ?1, quick_key = ?2, shape = ?3,
@@ -561,7 +573,7 @@ impl Service {
                         representative.narration_path(),
                         representative.quick_key,
                         representative.shape(),
-                        refreshed_chapters.as_deref(),
+                        stored_chapters,
                         narration.book_id
                     ],
                 )?;

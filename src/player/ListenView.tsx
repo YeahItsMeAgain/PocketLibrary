@@ -233,9 +233,14 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
               ? detail.authors.join(" · ") || "Unknown author"
               : "Unknown author"}
           </p>
-          <p className="listen-chapter" data-testid="listen-chapter">
-            {chapter}
-          </p>
+          {/* A container with no chapter marks has nothing to name here; the
+              row used to fall back to "Narration", and a stale set list named
+              the file's ASIN. Both are noise over the cover. */}
+          {chapters.length > 0 ? (
+            <p className="listen-chapter" data-testid="listen-chapter">
+              {chapter}
+            </p>
+          ) : null}
 
           <div className="listen-scrub">
             <span className="listen-track" aria-hidden="true">
