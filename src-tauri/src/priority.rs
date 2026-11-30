@@ -14,6 +14,10 @@
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
 const SCHED_IDLE_CLASS: libc::c_int = 5;
+/// `SCHED_OTHER`, the kernel's default class. Older libc bindings omit the
+/// constant for Android, and the value is fixed for Linux.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+const SCHED_OTHER_CLASS: libc::c_int = 0;
 
 /// Put the calling thread in the idle class. Returns false where unsupported.
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -29,8 +33,8 @@ pub fn idle_this_thread() -> bool {
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub fn restore_this_thread() -> bool {
     let param = libc::sched_param { sched_priority: 0 };
-    // SAFETY: as above; `SCHED_OTHER` (0) is the kernel's default class.
-    unsafe { libc::sched_setscheduler(0, libc::SCHED_OTHER, &param) == 0 }
+    // SAFETY: as above; `SCHED_OTHER` is the kernel's default class.
+    unsafe { libc::sched_setscheduler(0, SCHED_OTHER_CLASS, &param) == 0 }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
@@ -41,4 +45,26 @@ pub fn idle_this_thread() -> bool {
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
 pub fn restore_this_thread() -> bool {
     false
+}
+
+/// Free memory the kernel says is available, when the platform exposes it.
+///
+/// Alignment keeps a quantised model and a ten-minute clip of samples in this
+/// process; asking first is how it declines instead of being killed.
+#[cfg(target_os = "android")]
+pub fn available_memory_bytes() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("MemAvailable:") else {
+            continue;
+        };
+        let kb = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+        return Some(kb.saturating_mul(1024));
+    }
+    None
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn available_memory_bytes() -> Option<u64> {
+    None
 }

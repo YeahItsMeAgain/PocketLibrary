@@ -628,20 +628,26 @@ fn run_worker(app: AppHandle) {
             queue.set_model(AlignModelStatus::ready());
         }
         queue.stage_started(&item, AlignStage::Transcribing);
-        let result = service.align_chapter(
-            &app,
-            item.book_id,
-            item.chapter_index,
-            item.window,
-            &queue.cancel,
-            &mut |phase| {
-                let stage = match phase {
-                    AlignPhase::Transcribing => AlignStage::Transcribing,
-                    AlignPhase::Matching => AlignStage::Matching,
-                };
-                queue.stage_started(&item, stage);
-            },
-        );
+        // A panic in decoding or inference must not take the app down or leave
+        // the queue believing a worker is still running: turn it into a normal
+        // failure the queue can report and retry later.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            service.align_chapter(
+                &app,
+                item.book_id,
+                item.chapter_index,
+                item.window,
+                &queue.cancel,
+                &mut |phase| {
+                    let stage = match phase {
+                        AlignPhase::Transcribing => AlignStage::Transcribing,
+                        AlignPhase::Matching => AlignStage::Matching,
+                    };
+                    queue.stage_started(&item, stage);
+                },
+            )
+        }))
+        .unwrap_or_else(|_| Err("the aligner stopped unexpectedly".to_owned()));
         match result {
             Ok(_) => queue.complete_current(),
             Err(error) if error == "cancelled" => {

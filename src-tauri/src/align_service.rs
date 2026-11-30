@@ -136,12 +136,27 @@ impl AlignService {
         let Some(paths) = align_assets::model_paths(&self.app_data_dir) else {
             return Err("The alignment model is not installed yet.".to_owned());
         };
+        if let Some(free) = crate::priority::available_memory_bytes() {
+            // The model plus a ten-minute window's samples needs a few hundred
+            // megabytes. Refusing with a sentence is better than being killed
+            // by the system mid-window, which looks like a crash.
+            if free < 400 * 1024 * 1024 {
+                return Err(format!(
+                    "not enough free memory to align right now ({} MB free)",
+                    free / (1024 * 1024)
+                ));
+            }
+        }
         let mut guard = self
             .aligner
             .lock()
             .map_err(|_| "The aligner lock is poisoned.".to_owned())?;
         if guard.is_none() {
-            let aligner = CtcAligner::new(&paths.model, &paths.vocab, 2)
+            // One thread on Android: the worker already runs in the idle class,
+            // and a second encoder thread competes for the phone's big cores
+            // exactly when the interface needs them.
+            let threads = if cfg!(target_os = "android") { 1 } else { 2 };
+            let aligner = CtcAligner::new(&paths.model, &paths.vocab, threads)
                 .map_err(|error| format!("The alignment model could not be loaded: {error}"))?;
             *guard = Some(aligner);
         }

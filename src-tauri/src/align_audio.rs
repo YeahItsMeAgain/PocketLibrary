@@ -15,6 +15,15 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
+/// The most audio one decode may hold in memory.
+///
+/// Decoding is the only place the aligner accumulates samples: a stereo 22-hour
+/// container would be gigabytes, which is how a phone runs out of memory and
+/// dies mid-transcription. Every caller passes a bounded window; this is the
+/// backstop that turns a mistaken whole-book request into an error instead of
+/// an allocation.
+const MAX_DECODE_MS: i64 = 20 * 60 * 1000;
+
 /// Decode `duration_ms` from `start_ms`. The caller owns cancellation at the
 /// chapter boundary; decoding one chapter is bounded by the chapter length.
 pub fn decode_chapter(
@@ -23,6 +32,17 @@ pub fn decode_chapter(
     start_ms: i64,
     duration_ms: i64,
 ) -> Result<AudioClip, String> {
+    if duration_ms <= 0 {
+        return Err(format!(
+            "cannot decode {path}: the requested span has no length"
+        ));
+    }
+    if duration_ms > MAX_DECODE_MS {
+        return Err(format!(
+            "cannot decode {} minutes at once; alignment takes one bounded window at a time",
+            duration_ms / 60_000
+        ));
+    }
     let file = open_audio(app, path)?;
     let extension = Path::new(path)
         .extension()
