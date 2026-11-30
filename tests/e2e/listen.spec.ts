@@ -214,6 +214,33 @@ test("the mini-bar follows play and pause from the shelf", async ({
   await expect(page.getByTestId("mini-bar")).toBeVisible();
 });
 
+test("the mini-bar can be put away and comes back on the next play", async ({
+  page,
+}) => {
+  await boot(page, [book(1, "audio", "The Dispossessed")], [narration(1)]);
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await page.getByTestId("listen-back").click();
+  await expect(page.getByTestId("mini-bar")).toBeVisible();
+
+  // It otherwise followed every surface, with no way out.
+  await page.getByTestId("mini-bar-dismiss").click();
+  await expect(page.getByTestId("mini-bar")).toHaveCount(0);
+
+  // Every surface stays clean after it steps aside.
+  await page.getByTestId("detail-back").click();
+  await expect(page.getByTestId("library-wall")).toBeVisible();
+  await expect(page.getByTestId("mini-bar")).toHaveCount(0);
+
+  // A fresh play is a fresh request for it.
+  await openFlip(page, "The Dispossessed");
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await page.getByTestId("listen-back").click();
+  await expect(page.getByTestId("mini-bar")).toBeVisible();
+});
+
 test("a seek survives the kill and the room resumes there", async ({
   page,
 }) => {

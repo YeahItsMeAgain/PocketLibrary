@@ -39,6 +39,9 @@ export function MiniBar({ enabled }: MiniBarProps) {
     usePlayback();
   const [detail, setDetail] = useState<BookDetail | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
+  // The bar can be put away; the next play brings it back. Without this it
+  // followed every surface with no way out, including over the shelf.
+  const [putAway, setPutAway] = useState(false);
 
   const bookId = state?.bookId ?? null;
 
@@ -71,7 +74,14 @@ export function MiniBar({ enabled }: MiniBarProps) {
     listen === null &&
     state !== null &&
     state.bookId !== null &&
-    !QUIET.has(state.status);
+    !QUIET.has(state.status) &&
+    !putAway;
+
+  useEffect(() => {
+    // A put-away bar is a decision about *this* pause; playing again (from the
+    // room, the Flip or the bar itself) is a fresh request for it.
+    if (state?.status === "playing") setPutAway(false);
+  }, [state?.status, state?.bookId]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -194,6 +204,26 @@ export function MiniBar({ enabled }: MiniBarProps) {
             <path d="M4 2.5 13 8l-9 5.5z" fill="currentColor" />
           </svg>
         )}
+      </button>
+      <button
+        type="button"
+        className="mini-bar-dismiss"
+        data-testid="mini-bar-dismiss"
+        aria-label="Put the player away"
+        onClick={() => {
+          setPutAway(true);
+          if (playing) void pause().catch(() => {});
+        }}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path
+            d="M2 2l8 8M10 2l-8 8"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </svg>
       </button>
       <span className="mini-bar-hair" aria-hidden="true">
         <i style={{ width: `${progress}%` }} />

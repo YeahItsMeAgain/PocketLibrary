@@ -29,9 +29,14 @@
 }
 
 /* The Flip scrolls; its last action clears the bar rather than hiding under
-   it. The reader reserves its own space in reader.css. */
+   it. The reader reserves its own space in reader.css, and so does the shelf
+   so the case can end above the bar instead of behind it. */
 html[data-mini-bar="on"] .d3-wrap {
   padding-bottom: calc(34px + 72px);
+}
+
+html[data-mini-bar="on"] .library-wall {
+  padding-bottom: calc(38px + 64px);
 }
 
 /* A reading desk is a sheet over the whole room; the bar steps aside. */
@@ -144,6 +149,24 @@ html[data-reader-desk="open"] .mini-bar {
 
 .mini-bar-toggle:active {
   background: rgba(201, 168, 106, 0.16);
+}
+
+/* The way out: the bar otherwise follows every surface. */
+.mini-bar-dismiss {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 24px;
+  height: 34px;
+  margin-left: -2px;
+  border-radius: 2px;
+  color: var(--cream);
+  opacity: 0.5;
+}
+
+.mini-bar-dismiss:active {
+  background: rgba(201, 168, 106, 0.16);
+  opacity: 0.9;
 }
 
 .mini-bar-hair {
