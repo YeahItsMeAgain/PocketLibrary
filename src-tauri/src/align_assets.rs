@@ -42,8 +42,11 @@ const BUNDLE: [BundleFile; 4] = [
     BundleFile {
         remote: "onnx/model_quantized.onnx",
         local: "model.onnx",
-        bytes: 95_212_816,
-        sha256: "1d9a366c27b2966625cd5035ac3db8847c53bba617169912bb251b42975a3a22",
+        // Re-pinned 2026-11-30: Xenova replaced the quantised weights upstream
+        // (95,212,816 -> 95,286,046 bytes), so every download failed the hash
+        // check and the alignment chip reported "the model failed to load".
+        bytes: 95_286_046,
+        sha256: "cd5040c147381580ed73258143dd8e0c28e800a09e74ee42ee2b3e8cb4d760a3",
     },
     BundleFile {
         remote: "config.json",
