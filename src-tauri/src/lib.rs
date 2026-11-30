@@ -190,6 +190,11 @@ fn spawn_download_worker(app: AppHandle) {
     {
         return;
     }
+    // The foreground service is a view of the queue, not of the page: a
+    // throttled or destroyed WebView must not be able to leave a transfer
+    // without its notification and partial wake lock.
+    #[cfg(target_os = "android")]
+    download_service::watch(app.clone());
     tauri::async_runtime::spawn(async move {
         {
             let api = app.state::<Api>();
@@ -1927,6 +1932,20 @@ pub fn run() {
                 && let Some(diagnostics) = app.try_state::<Arc<Diagnostics>>()
             {
                 diagnostics.end_session();
+            }
+            // A swipe destroys the activity, and Tauri would exit the process
+            // with it. Keep the process alive while the queue is transferring;
+            // the download service owns the notification and wake lock, and
+            // the next `MainActivity.onResume` asks for a fresh window through
+            // `WindowBridge` (the Android side of tauri-apps/tauri#15671).
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+                && download_service::transfer_active(app)
+            {
+                download_service::mark_window_detached();
+                api.prevent_exit();
             }
             // Android resumes the activity after the external reader handoff
             // (and after a cancelled chooser). Mark the pending book then,

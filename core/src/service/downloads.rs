@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::pairing::{normalise, normalise_authors};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
 use super::{Service, shelf_capacity, unix_timestamp};
+use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::models::{
     BookFormat, CoverSource, Download, DownloadPhase, DownloadRequest, Landing, NarrationShape,
@@ -23,13 +24,31 @@ const DOWNLOAD_COLUMNS: &str =
 impl Service {
     /// Put interrupted rows back in the queue. A row that was running when the
     /// process died keeps its bytes so the next attempt can use a Range.
+    ///
+    /// Only the start of a worker calls this: a live transfer is also
+    /// `running`, so calling it while a worker is alive would requeue a
+    /// transfer that is already moving (the shell has one worker per process
+    /// and keeps the service alive across a swipe).
     pub fn recover_downloads(&self) -> Result<()> {
         let conn = self.connection()?;
-        conn.execute(
+        let recovered = conn.execute(
             "UPDATE downloads SET state = 'queued', phase = 'queued', updated_at = ?1
              WHERE state = 'running'",
             [unix_timestamp()],
         )?;
+        if recovered > 0 {
+            // A row was still `running` at launch, which means the previous
+            // process went away without finishing it: the system killed the
+            // service, the user force-stopped the app, or it crashed. The
+            // diagnostic explains why a transfer stopped in a bug report.
+            log_event(
+                Level::Warn,
+                "download.recovered",
+                &format!(
+                    "{recovered} interrupted download(s) were still running at launch; requeued with their bytes"
+                ),
+            );
+        }
         Ok(())
     }
 
