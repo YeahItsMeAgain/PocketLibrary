@@ -89,6 +89,38 @@ only the remaining hole pixels are replaced. Flat-ring fill runs first exactly
 as in v8. With `Models::migan == None`, the deterministic ring-median +
 masked-smoothing substitute is used and the verdict is unchanged.
 
+## Aligner
+
+`align.rs` is the crate's other model: wav2vec2-base-960h, int8, used as a CTC
+acoustic model over the book's own characters rather than as a transcriber (ADR
+0009). It starts `ort_env::encoder_threads` intra-op threads — three on a phone
+that reports eight cores, fewer on a small machine. The alignment worker already
+runs in the kernel's idle class, so those threads only take cores the interface
+does not want; three is where the graph stopped getting faster on the host.
+
+The aligner has a host benchmark that reports each stage on real narration —
+decode, encoder at several thread counts, the Viterbi pass, the pairing probe
+and the whole seam — as wall time and as a realtime ratio:
+
+```bash
+ALIGN_MODELS_DIR=/tmp/align-models \
+ALIGN_BENCH_AUDIO=/path/to/chapter.mp3 \
+ALIGN_BENCH_TEXT=/path/to/sentences.txt \
+ORT_DYLIB_PATH=/path/to/libonnxruntime.so \
+cargo test --release --lib -- --ignored align_bench --nocapture
+```
+
+`ALIGN_BENCH_SECONDS` sets the window (default 600), `ALIGN_BENCH_START_MS` its
+offset, `ALIGN_BENCH_THREADS` the sweep (default `1,2,4,8`) and
+`ALIGN_BENCH_ROUNDS` how many interleaved rounds to take the best of.
+`--features bench-xnnpack` with `ALIGN_BENCH_EP=xnnpack` measures the XNNPACK
+execution provider instead of the CPU one; the feature is a host experiment and
+is not compiled into the app. Two companions answer other questions:
+`align_quality` reports median and p95 sentence-start error against a
+`.scratch/audiobooks` ground truth, and `align_dp_budget` measures the matcher at
+one and at twice the window's text, which is the width the shell's margin hands
+it.
+
 ## Build and test
 
 ```bash

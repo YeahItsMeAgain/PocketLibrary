@@ -775,13 +775,18 @@ mod tests {
 
     #[test]
     fn a_window_counts_down_and_reports_aligned_audio() {
+        let budget = (10.0 * 60.0 * ALIGN_WINDOW_WALL_RATE).round() as i64 * 1_000;
         let progress = estimate_window_progress(window(0), 0);
         assert_eq!(progress.aligned_ms, 0);
-        assert_eq!(progress.eta_ms, 30 * 60_000, "ten minutes at the 3x floor");
+        assert_eq!(progress.eta_ms, budget, "ten minutes at the wall rate");
 
-        let half = estimate_window_progress(window(0), 10 * 60_000);
-        assert_eq!(half.aligned_ms, 10 * 60_000 / 3);
-        assert_eq!(half.eta_ms, 20 * 60_000);
+        let half_at = budget / 2;
+        let half = estimate_window_progress(window(0), half_at);
+        assert_eq!(
+            half.aligned_ms,
+            (half_at as f64 / ALIGN_WINDOW_WALL_RATE).round() as i64
+        );
+        assert_eq!(half.eta_ms, budget - half_at);
 
         let done = estimate_window_progress(window(0), 99 * 60_000);
         assert_eq!(done.aligned_ms, 10 * 60_000);

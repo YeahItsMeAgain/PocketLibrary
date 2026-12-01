@@ -608,8 +608,8 @@ fn locate_start(
     Ok(best_frame.saturating_sub(lead))
 }
 
-/// Forced alignment over the whole chapter, or a coarse pass plus windows when
-/// the global backpointer table would be too large for a phone.
+/// Forced alignment over the whole chapter, or in bounded windows when the
+/// global backpointer table would be too large for a phone.
 fn forced_alignment(
     log_probs: &[f32],
     frames: usize,
@@ -638,6 +638,23 @@ fn forced_alignment(
     let stride =
         COARSE_STRIDE.min(((frames as f32) / (1.3 * ids.len().max(1) as f32)).max(1.0) as usize);
     let coarse_frames = frames.div_ceil(stride);
+    // A stride only pays while the coarse grid still has a frame per label;
+    // past that the coarse table is the whole window again and there is no
+    // guide to buy. The shell hands a window its own text plus half a window on
+    // each side, which is exactly that case: twice the text in the same audio
+    // means at least 1.3 frames per label, so the table is over the budget and,
+    // at one byte per cell, over what a phone will give the process.
+    if coarse_frames.saturating_mul(states) > GLOBAL_MAX_CELLS {
+        return windowed_alignment(
+            log_probs,
+            frames,
+            classes,
+            ids,
+            blank,
+            frame_seconds,
+            cancel,
+        );
+    }
     let mut coarse = Vec::with_capacity(coarse_frames * classes);
     for frame in (0..frames).step_by(stride) {
         coarse.extend_from_slice(&log_probs[frame * classes..(frame + 1) * classes]);
@@ -694,17 +711,6 @@ fn forced_alignment(
             }
         }
         let (path, _) = viterbi(window, window_frames, classes, &ids[from..to], blank)?;
-        let emit: Vec<usize> = path
-            .iter()
-            .map(|state| {
-                let state = *state as usize;
-                if state.is_multiple_of(2) {
-                    blank
-                } else {
-                    ids[from + (state - 1) / 2] as usize
-                }
-            })
-            .collect();
         for frame in 0..window_frames {
             let state = path[frame] as usize;
             if state.is_multiple_of(2) {
@@ -714,7 +720,7 @@ fn forced_alignment(
             if position < times.len() && times[position] < 0.0 {
                 times[position] = (frame_start + frame) as f32 * frame_seconds;
                 probabilities[position] =
-                    log_probs[(frame_start + frame) * classes + emit[frame]].exp();
+                    log_probs[(frame_start + frame) * classes + ids[position] as usize].exp();
             }
         }
         frame_start = frame_end;
@@ -736,13 +742,34 @@ fn forced_alignment(
     Ok((times, probabilities))
 }
 
-/// One CTC Viterbi pass. Returns the state per frame and the path score.
+/// One CTC Viterbi pass that must reach the last label.
+///
+/// This is what a whole chapter wants: every character has to be placed
+/// somewhere, and an unread one shows up as a low posterior.
 fn viterbi(
     log_probs: &[f32],
     frames: usize,
     classes: usize,
     ids: &[u16],
     blank: usize,
+) -> Result<(Vec<u16>, f32)> {
+    viterbi_ending(log_probs, frames, classes, ids, blank, true)
+}
+
+/// One CTC Viterbi pass. Returns the state per frame and the path score.
+///
+/// `force_end` picks the last label as the final state. A window that carries
+/// more text than its audio does must not: forcing it makes the path emit
+/// characters the narrator has not reached, because something has to fill the
+/// frames. Left open, the path ends where the text stops fitting, which is the
+/// only honest answer to "how much of this slice did this audio speak".
+fn viterbi_ending(
+    log_probs: &[f32],
+    frames: usize,
+    classes: usize,
+    ids: &[u16],
+    blank: usize,
+    force_end: bool,
 ) -> Result<(Vec<u16>, f32)> {
     let labels = ids.len();
     let states = 2 * labels + 1;
@@ -789,10 +816,20 @@ fn viterbi(
         }
         std::mem::swap(&mut alpha, &mut next);
     }
-    let mut state = if states > 1 && alpha[states - 2] >= alpha[states - 1] {
-        states - 2
+    let mut state = if force_end {
+        if states > 1 && alpha[states - 2] >= alpha[states - 1] {
+            states - 2
+        } else {
+            states - 1
+        }
     } else {
-        states - 1
+        let mut best = 0usize;
+        for candidate in 1..states {
+            if alpha[candidate] > alpha[best] {
+                best = candidate;
+            }
+        }
+        best
     };
     let score = alpha[state];
     let mut path = vec![0u16; frames];
@@ -827,6 +864,12 @@ fn path_positions(
     }
     (positions, probabilities)
 }
+
+#[cfg(test)]
+mod bench;
+mod window;
+
+use window::windowed_alignment;
 
 #[cfg(test)]
 mod tests {

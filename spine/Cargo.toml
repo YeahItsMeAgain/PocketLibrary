@@ -24,6 +24,14 @@ symphonia = { version = "0.5", default-features = false, features = ["aac", "iso
 fontdue = "0.9"
 sha2 = "0.10"
 
+[dev-dependencies]
+
+[features]
+# Host measurement only: lets `align::bench` build a session with the XNNPACK
+# execution provider. It is not compiled into the app until a device run says
+# the provider is a win; see `align_bench` in the alignment module.
+bench-xnnpack = ["ort/xnnpack"]
+
 [profile.release]
 opt-level = 3
 lto = "thin"
