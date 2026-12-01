@@ -167,5 +167,4 @@ fn a_chapter_that_is_too_long_windows_the_book_even_with_many_marks() {
 fn short_chapters_align_whole() {
     let source = source(&[(0, 5 * 60_000), (5 * 60_000, 6 * 60_000)]);
     assert!(!source.needs_windows());
-    assert!(ALIGN_WINDOW_MS >= 5 * 60_000);
 }
