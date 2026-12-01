@@ -22,10 +22,10 @@ use std::collections::HashMap;
 
 use pocketlibrary_core::align::{
     ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_MS, ALIGN_WINDOW_TEXT_MARGIN,
-    AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span, text_window,
-    window_at,
+    AlignAnchor, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span,
+    window_at, window_text_span,
 };
-use pocketlibrary_core::align_text::{BookText, extract_epub};
+use pocketlibrary_core::align_text::{BookText, extract_epub, sentence_fraction};
 use pocketlibrary_spine::align::{Aligner, CtcAligner};
 use pocketlibrary_spine::audio::{decode_path, describe_path};
 
@@ -121,8 +121,15 @@ fn a_real_book_reaches_a_verdict() {
     }
 
     println!("\n=== model ===");
-    let mut aligner = CtcAligner::new(&models.join("model.onnx"), &models.join("vocab.json"), 2)
-        .expect("load aligner");
+    // The same rule the shell uses, so a window here costs what a window costs
+    // on the machine this runs on.
+    let threads = pocketlibrary_spine::ort_env::encoder_threads();
+    let mut aligner = CtcAligner::new(
+        &models.join("model.onnx"),
+        &models.join("vocab.json"),
+        threads,
+    )
+    .expect("load aligner");
     let transcript = aligner
         .transcribe(&probe_audio, seconds as f32, &mut |_| true)
         .expect("transcribe");
@@ -168,63 +175,131 @@ fn a_real_book_reaches_a_verdict() {
     assert!(!transcript.is_empty(), "the model must hear something");
 
     // Optional: run the stage after the probe, so a verdict that passes can
-    // still be checked against the user-visible alignment. Slow (a ten-minute
-    // window), so it is opt-in.
+    // still be checked against the user-visible alignment. Slow (ten minutes of
+    // audio per window), so it is opt-in. `ALIGN_PROBE_WINDOWS` runs several
+    // consecutive windows the way the queue does, refining the anchor after
+    // each from the sentences the window placed confidently — the same code
+    // path the shell takes, so the numbers are the phone's numbers.
     if std::env::var_os("ALIGN_PROBE_ALIGN").is_some() {
-        let window = window_at(
-            unit.start_ms,
-            unit.duration_ms,
-            unit.start_ms,
-            ALIGN_WINDOW_MS,
-        );
-        let (audio_start, audio_ms) = source(&mp3_path, total_ms).decode_span(&unit, Some(window));
-        let window_audio = decode_path(std::path::Path::new(&mp3_path), audio_start, audio_ms)
-            .expect("decode window");
-        let (from, to) = text_window(
-            unit.start_ms,
-            unit.duration_ms,
-            window,
-            ALIGN_WINDOW_TEXT_MARGIN,
-        );
-        let slice = book.chapter_slice(from, to).to_vec();
-        let started = std::time::Instant::now();
-        let alignment = match aligner.align_with_progress(&window_audio, &slice, &mut |_| true) {
-            Ok(alignment) => alignment,
-            Err(error) => {
-                println!(
-                    "\n=== alignment of the first {} min window ===\n\
-                     decoded {:.1} s, text {} chars, FAILED after {:.1} s: {error}",
-                    window.duration_ms / 60_000,
-                    window_audio.duration_s(),
-                    slice
-                        .iter()
-                        .map(|sentence| sentence.chars().count())
-                        .sum::<usize>(),
-                    started.elapsed().as_secs_f32()
-                );
-                return;
+        let windows: usize = std::env::var("ALIGN_PROBE_WINDOWS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        let mut anchor = probe.text_offset.map(|offset| AlignAnchor {
+            unit_index: unit.index,
+            unit_start_ms: unit.start_ms,
+            text_fraction: sentence_fraction(&probe_text, offset, fraction_start, fraction_end),
+            support: probe.matched_tokens,
+        });
+        let total = std::time::Instant::now();
+        for index in 0..windows {
+            let start = unit.start_ms + index as i64 * ALIGN_WINDOW_MS;
+            let window = window_at(unit.start_ms, unit.duration_ms, start, ALIGN_WINDOW_MS);
+            if window.start_ms >= unit.start_ms + unit.duration_ms {
+                break;
             }
-        };
-        let kept = alignment
-            .sentences
-            .iter()
-            .filter(|sentence| {
-                sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
-                    && sentence.end_s > sentence.start_s
-                    && sentence.start_s < window_audio.duration_s()
-            })
-            .count();
+            let (audio_start, audio_ms) =
+                source(&mp3_path, total_ms).decode_span(&unit, Some(window));
+            let window_audio = decode_path(std::path::Path::new(&mp3_path), audio_start, audio_ms)
+                .expect("decode window");
+            let (from, to) = window_text_span(
+                unit.index,
+                unit.start_ms,
+                unit.duration_ms,
+                total_ms,
+                window,
+                ALIGN_WINDOW_TEXT_MARGIN,
+                anchor.as_ref(),
+            );
+            let slice = book.chapter_slice(from, to).to_vec();
+            println!(
+                "\n=== window {} ({} min) ===\n\
+                 audio {:.1} s, text {from:.5}..{to:.5} of the book, {} sentences, \
+                 anchor {}",
+                index + 1,
+                window.duration_ms / 60_000,
+                window_audio.duration_s(),
+                slice.len(),
+                anchor.map_or_else(
+                    || "none".to_owned(),
+                    |anchor| format!("{:.5} (support {})", anchor.text_fraction, anchor.support)
+                )
+            );
+            println!(
+                "  first sentence in slice: {:?}",
+                slice
+                    .first()
+                    .map(|sentence| sentence.chars().take(70).collect::<String>())
+            );
+            let started = std::time::Instant::now();
+            let alignment = match aligner.align_with_progress(&window_audio, &slice, &mut |_| true)
+            {
+                Ok(alignment) => alignment,
+                Err(error) => {
+                    println!(
+                        "  FAILED after {:.1} s: {error}",
+                        started.elapsed().as_secs_f32()
+                    );
+                    break;
+                }
+            };
+            let kept: Vec<(usize, &pocketlibrary_spine::align::AlignedSentence)> = alignment
+                .sentences
+                .iter()
+                .enumerate()
+                .filter(|(_, sentence)| {
+                    sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+                        && sentence.end_s > sentence.start_s
+                        && sentence.start_s < window_audio.duration_s()
+                })
+                .collect();
+            let placed: Vec<f32> = alignment
+                .sentences
+                .iter()
+                .filter(|sentence| sentence.confidence > 0.05)
+                .map(|sentence| sentence.start_s)
+                .collect();
+            println!(
+                "  confidence {:.3}, {}/{} sentences confident, {:.1} s of model work",
+                alignment.confidence,
+                kept.len(),
+                alignment.sentences.len(),
+                started.elapsed().as_secs_f32()
+            );
+            if let (Some(first), Some(last)) = (placed.first(), placed.last()) {
+                println!(
+                    "  text support {:.3}, placed {} sentences from {:.0} s to {:.0} s of the audio",
+                    alignment.text_support,
+                    placed.len(),
+                    first,
+                    last
+                );
+            }
+            if let Some(current) = anchor {
+                let shifts: Vec<f64> = kept
+                    .iter()
+                    .map(|(position, sentence)| {
+                        let text = sentence_fraction(&slice, *position, from, to);
+                        let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
+                        // The same rule as `align_service::refine_anchor`.
+                        let proportional = (heard_ms - unit.start_ms).max(0) as f64
+                            / unit.duration_ms.max(1) as f64;
+                        text - proportional
+                    })
+                    .collect();
+                if let Some(refined) = current.refined(&shifts, slice.len()) {
+                    println!(
+                        "  anchor {:.5} -> {:.5} from {} confident sentences",
+                        current.text_fraction, refined.text_fraction, refined.support
+                    );
+                    anchor = Some(refined);
+                }
+            }
+            let _ = &kept;
+        }
         println!(
-            "\n=== alignment of the first {} min window ===\n\
-             decoded {:.1} s, text {} sentences, confidence {:.3}, \
-             {}/{} sentences confident, {:.1} s of model work",
-            window.duration_ms / 60_000,
-            window_audio.duration_s(),
-            slice.len(),
-            alignment.confidence,
-            kept,
-            alignment.sentences.len(),
-            started.elapsed().as_secs_f32()
+            "\n=== {windows} window(s) in {:.1} s ===\n",
+            total.elapsed().as_secs_f32()
         );
     }
 }

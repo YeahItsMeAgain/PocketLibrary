@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
 
 use pocketlibrary_core::align::{
-    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_TEXT_MARGIN, AlignWindow,
-    AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span, text_window,
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_TEXT_MARGIN, AlignAnchor,
+    AlignWindow, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span,
+    window_text_span,
 };
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment, alignment_key,
 };
-use pocketlibrary_core::align_text::{BookText, extract_epub};
+use pocketlibrary_core::align_text::{BookText, extract_epub, sentence_fraction};
 use pocketlibrary_core::diagnostics::{Diagnostics, Level};
 use pocketlibrary_spine::align::{AlignPhase, AlignedSentence, Aligner, CtcAligner};
 
@@ -184,26 +185,10 @@ impl AlignService {
         let (start_ms, duration_ms) = source.decode_span(&chapter, window);
         let audio = crate::align_audio::decode_chapter(app, &chapter.path, start_ms, duration_ms)?;
         let window_seconds = audio.duration_s();
-        let text_slice: &[String] = match window {
-            Some(window) => {
-                let (start, end) = text_window(
-                    chapter.start_ms,
-                    chapter.duration_ms,
-                    window,
-                    ALIGN_WINDOW_TEXT_MARGIN,
-                );
-                text.chapter_slice(start, end)
-            }
-            None => chapter_text(&text, &source, &units, &chapter),
-        };
-        if text_slice.is_empty() {
-            return Err("No sentences fall inside this chapter window.".to_owned());
-        }
-
         let mut artifact = existing.unwrap_or_else(|| {
             AlignmentArtifact::new(book_id, &text.hash, &source.identity, BUNDLE_ID)
         });
-        if artifact.pairing.is_none() {
+        if artifact.needs_probe() {
             // The probe listens to the narration's opening, not the window's.
             // A first window deep in a 21-hour file must still compare the pair
             // against the words the book itself starts with; the text margin is
@@ -251,7 +236,18 @@ impl AlignService {
                         error.to_string()
                     }
                 })?;
-            artifact.record_pairing(probe.confidence);
+            // Where the probe found these words is the one measured fact about
+            // how the narration lines up with the text. Keep it with the
+            // verdict: it is a property of the pair, not of this window, and a
+            // window that starts in the praise pages is a window that spends
+            // its audio on words nobody reads.
+            let anchor = probe.text_offset.map(|offset| AlignAnchor {
+                unit_index: chapter.index,
+                unit_start_ms: chapter.start_ms,
+                text_fraction: sentence_fraction(&probe_text, offset, probe_start, probe_end),
+                support: probe.matched_tokens,
+            });
+            artifact.record_pairing(probe.confidence, anchor);
             cache
                 .write(&key, &artifact)
                 .map_err(|error| error.to_string())?;
@@ -288,6 +284,44 @@ impl AlignService {
             }
         }
 
+        let mut window_span: Option<(f64, f64)> = None;
+        let text_slice: &[String] = match window {
+            Some(window) => {
+                let (start, end) = window_text_span(
+                    chapter.index,
+                    chapter.start_ms,
+                    chapter.duration_ms,
+                    book_total_ms(&source, &units, &chapter),
+                    window,
+                    ALIGN_WINDOW_TEXT_MARGIN,
+                    artifact.anchor.as_ref(),
+                );
+                let slice = text.chapter_slice(start, end);
+                log_align(
+                    app,
+                    Level::Info,
+                    "align.window",
+                    &format!(
+                        "book {book_id} window {}..{} text {start:.5}..{end:.5} \
+                         anchor={} sentences={}",
+                        window.start_ms,
+                        window.end_ms(),
+                        artifact.anchor.map_or_else(
+                            || "none".to_owned(),
+                            |anchor| format!("{:.5}", anchor.text_fraction)
+                        ),
+                        slice.len()
+                    ),
+                );
+                window_span = Some((start, end));
+                slice
+            }
+            None => chapter_text(&text, &source, &units, &chapter),
+        };
+        if text_slice.is_empty() {
+            return Err("No sentences fall inside this chapter window.".to_owned());
+        }
+
         let alignment = aligner
             .align_with_progress(&audio, text_slice, &mut |phase| {
                 on_phase(phase);
@@ -319,10 +353,10 @@ impl AlignService {
         // A window's text slice is deliberately wider than its audio. Keep only
         // the longest contiguous run of sentences the aligner actually placed
         // with confidence, so the margin costs time but never invents text.
-        let kept: &[AlignedSentence] = match window {
+        let kept_range = match window {
             Some(_) => {
                 let run = matched_run(&alignment.sentences, window_seconds);
-                if run.len() < 2.min(text_slice.len()) {
+                if run.1 < 2.min(text_slice.len()) {
                     return Err(
                         "The text estimate for this alignment window did not match the audio."
                             .to_owned(),
@@ -330,8 +364,9 @@ impl AlignService {
                 }
                 run
             }
-            None => &alignment.sentences,
+            None => (0, alignment.sentences.len()),
         };
+        let kept = &alignment.sentences[kept_range.0..kept_range.0 + kept_range.1];
 
         let chapter_start = window.map_or(chapter.start_ms, |window| window.start_ms);
         let sentences = kept
@@ -363,6 +398,37 @@ impl AlignService {
             sentences,
         };
 
+        // A constant anchor describes the narration's opening. Fifteen hours
+        // later the book may have an index, a note or an abridged passage the
+        // text does not, and the offset moves. A completed window is a fresh
+        // measurement of the same correspondence: take the median shift over
+        // its confident sentences, so one stray match cannot move the map.
+        if let (Some(window), Some((slice_from, slice_to))) = (window, window_span) {
+            if let Some(refined) = refine_anchor(
+                &artifact,
+                &chapter,
+                window,
+                (slice_from, slice_to),
+                text_slice,
+                kept,
+                kept_range.0,
+            ) {
+                log_align(
+                    app,
+                    Level::Info,
+                    "align.anchor",
+                    &format!(
+                        "book {book_id} window {} anchor {:.5} -> {:.5}                          matched={} kept={}",
+                        window.start_ms,
+                        artifact.anchor.map_or(0.0, |anchor| anchor.text_fraction),
+                        refined.text_fraction,
+                        refined.support,
+                        kept.len()
+                    ),
+                );
+                artifact.anchor = Some(refined);
+            }
+        }
         artifact.upsert_chapter(completed.clone());
         if window.is_none() {
             artifact.finish(units.len());
@@ -416,6 +482,39 @@ fn alignment_source(app: &AppHandle, book_id: i64) -> Result<Option<AlignmentSou
         .map_err(|error| error.message)
 }
 
+/// What a completed window says about where the narration is in the text.
+///
+/// Each sentence it placed confidently pairs a text fraction with the audio
+/// time the aligner gave it, and the difference between those two is the shift
+/// this window implies. `AlignAnchor::refined` takes the median.
+fn refine_anchor(
+    artifact: &AlignmentArtifact,
+    unit: &AlignmentChapterSource,
+    window: AlignWindow,
+    span: (f64, f64),
+    slice: &[String],
+    kept: &[AlignedSentence],
+    kept_start: usize,
+) -> Option<AlignAnchor> {
+    let current = artifact.anchor?;
+    let (from, to) = span;
+    let unit_duration = unit.duration_ms.max(1) as f64;
+    let shifts: Vec<f64> = kept
+        .iter()
+        .enumerate()
+        .map(|(index, sentence)| {
+            let text = sentence_fraction(slice, kept_start + index, from, to);
+            let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
+            // Where the proportional estimate puts this sentence's audio time.
+            // The difference from where its text actually sits is the offset
+            // this window measures; the anchor takes its median.
+            let proportional = (heard_ms - unit.start_ms).max(0) as f64 / unit_duration;
+            text - proportional
+        })
+        .collect();
+    current.refined(&shifts, slice.len())
+}
+
 /// Keep a queued window inside its unit; a stale queue must not seek past it.
 fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<AlignWindow, String> {
     let unit_end = unit.start_ms.saturating_add(unit.duration_ms.max(0));
@@ -436,7 +535,7 @@ fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<Al
 /// Isolated matches in the margin are discarded along with anything the
 /// aligner could not place; the longest run is the stretch the window's audio
 /// actually covers.
-fn matched_run(sentences: &[AlignedSentence], window_seconds: f32) -> &[AlignedSentence] {
+fn matched_run(sentences: &[AlignedSentence], window_seconds: f32) -> (usize, usize) {
     let mut best_start = 0usize;
     let mut best_len = 0usize;
     let mut run_start = 0usize;
@@ -458,7 +557,7 @@ fn matched_run(sentences: &[AlignedSentence], window_seconds: f32) -> &[AlignedS
             run_len = 0;
         }
     }
-    &sentences[best_start..best_start + best_len]
+    (best_start, best_len)
 }
 
 /// The chapter's share of the audio selects the same share of the text.

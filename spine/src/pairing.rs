@@ -24,6 +24,15 @@ pub struct PairingProbe {
     pub confidence: f32,
     pub matched_tokens: usize,
     pub heard_tokens: usize,
+    /// The sentence in `text` where the matched window starts.
+    ///
+    /// A right pair's opening words sit somewhere in the caller's search region;
+    /// this is where. The shell turns it into a fraction of the book and keeps
+    /// it with the verdict, so a window's text can be chosen from where the
+    /// narration measurably is rather than from the proportional estimate.
+    /// `None` when nothing matched: a pair with no words in common has no
+    /// opening to point at.
+    pub text_offset: Option<usize>,
 }
 
 /// How much of the narration's opening the pairing probe listens to.
@@ -108,13 +117,15 @@ impl CtcAligner {
                 confidence: 0.0,
                 matched_tokens: 0,
                 heard_tokens: heard,
+                text_offset: None,
             });
         }
-        let matched = best_window_match(&book_words, &transcript);
+        let (matched, word_start) = best_window(&book_words, &transcript);
         Ok(PairingProbe {
             confidence: matched as f32 / heard as f32,
             matched_tokens: matched,
             heard_tokens: heard,
+            text_offset: (matched > 0).then(|| sentence_at_word(text, word_start)),
         })
     }
 }
@@ -127,19 +138,25 @@ impl CtcAligner {
 /// can. Candidates step by a twentieth of a window, so a true start is never
 /// missed by more than that, and the step grows for a large region to bound
 /// the work at about a thousand LCS passes.
-fn best_window_match(book_words: &[String], transcript: &[String]) -> usize {
+/// The same search, reporting where the best window starts as well.
+fn best_window(book_words: &[String], transcript: &[String]) -> (usize, usize) {
     let heard = transcript.len();
     if book_words.is_empty() || heard == 0 {
-        return 0;
+        return (0, 0);
     }
     let width = heard.min(book_words.len());
     let overlap = (width / 20).max(1);
     let step = overlap.max(book_words.len() / 1024);
     let mut best = 0usize;
+    let mut best_start = 0usize;
     let mut start = 0usize;
     loop {
         let end = (start + width).min(book_words.len());
-        best = best.max(longest_common_tokens(&book_words[start..end], transcript));
+        let matched = longest_common_tokens(&book_words[start..end], transcript);
+        if matched > best {
+            best = matched;
+            best_start = start;
+        }
         if best == width {
             break;
         }
@@ -151,11 +168,27 @@ fn best_window_match(book_words: &[String], transcript: &[String]) -> usize {
     // The last window may end exactly at the book's end; a stride that skips
     // it would leave the final words of a short region unsearched.
     let last = book_words.len().saturating_sub(width);
-    best = best.max(longest_common_tokens(
-        &book_words[last..last + width],
-        transcript,
-    ));
-    best
+    let matched = longest_common_tokens(&book_words[last..last + width], transcript);
+    if matched > best {
+        best = matched;
+        best_start = last;
+    }
+    (best, best_start)
+}
+
+/// Which sentence of `text` holds the word at `word_index`.
+///
+/// The search works in words and the caller indexes sentences, so the two are
+/// counted with the same tokeniser in the same order.
+fn sentence_at_word(text: &[String], word_index: usize) -> usize {
+    let mut seen = 0usize;
+    for (index, sentence) in text.iter().enumerate() {
+        seen += tokenise_words(sentence).len();
+        if seen > word_index {
+            return index;
+        }
+    }
+    text.len().saturating_sub(1)
 }
 
 /// Greedy CTC decode into normalised words.
@@ -244,10 +277,32 @@ mod tests {
             "More text afterwards that the narrator has not reached yet.",
         ));
         assert_eq!(
-            best_window_match(&region, &heard),
+            best_window(&region, &heard).0,
             heard.len(),
             "the search must step past the front matter the narrator skipped"
         );
+        // And the words it points at are the heard ones, not the praise page:
+        // an anchor taken from here starts the Book where the voice does.
+        let (_, word_start) = best_window(&region, &heard);
+        assert_eq!(
+            word_start,
+            tokenise_words("Praise for the novel. Copyright page. Dedication.").len(),
+            "the anchor must sit where the narrator starts, not at the front matter"
+        );
+    }
+
+    #[test]
+    fn the_anchor_is_the_first_sentence_of_the_matched_words() {
+        let text = vec![
+            "Praise for the novel.".to_owned(),
+            "Copyright page.".to_owned(),
+            "Everyone my age remembers where they were.".to_owned(),
+            "You know what that is?".to_owned(),
+        ];
+        let heard =
+            tokenise_words("Everyone my age remembers where they were. You know what that is?");
+        let (_, word_start) = best_window(&tokenise_words(&text.join(" ")), &heard);
+        assert_eq!(sentence_at_word(&text, word_start), 2);
     }
 
     #[test]
@@ -261,7 +316,7 @@ mod tests {
              fortune must be in want of a wife.",
         );
         assert!(
-            best_window_match(&foreign, &heard) * 2 < heard.len(),
+            best_window(&foreign, &heard).0 * 2 < heard.len(),
             "a different novel must stay well below the pairing threshold"
         );
     }
