@@ -60,9 +60,8 @@ use crate::saf::SafSource;
 #[cfg(target_os = "android")]
 const MAX_BOOK_BYTES: u64 = 100 * 1024 * 1024;
 
-/// Metadata archives carry only the manifest and cached covers. This ceiling
-/// is generous for covers but stops a mistakenly picked book or video from
-/// being loaded whole into memory.
+/// Metadata archives carry only the manifest and cached covers: generous for
+/// covers, tight enough to stop a video being loaded whole into memory.
 const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A device cover image is decoded in Rust; refuse an unreasonably large pick
