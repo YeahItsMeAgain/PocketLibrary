@@ -21,11 +21,12 @@
 use std::collections::HashMap;
 
 use pocketlibrary_core::align::{
-    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, AlignmentChapterSource, AlignmentSource,
-    AlignmentVerdict, probe_text_span,
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_MS, ALIGN_WINDOW_TEXT_MARGIN,
+    AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span, text_window,
+    window_at,
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub};
-use pocketlibrary_spine::align::CtcAligner;
+use pocketlibrary_spine::align::{Aligner, CtcAligner};
 use pocketlibrary_spine::audio::{decode_path, describe_path};
 
 const DEFAULT_SECONDS: i64 = 180;
@@ -165,6 +166,53 @@ fn a_real_book_reaches_a_verdict() {
         );
     }
     assert!(!transcript.is_empty(), "the model must hear something");
+
+    // Optional: run the stage after the probe, so a verdict that passes can
+    // still be checked against the user-visible alignment. Slow (a ten-minute
+    // window), so it is opt-in.
+    if std::env::var_os("ALIGN_PROBE_ALIGN").is_some() {
+        let window = window_at(
+            unit.start_ms,
+            unit.duration_ms,
+            unit.start_ms,
+            ALIGN_WINDOW_MS,
+        );
+        let (audio_start, audio_ms) = source(&mp3_path, total_ms).decode_span(&unit, Some(window));
+        let window_audio = decode_path(std::path::Path::new(&mp3_path), audio_start, audio_ms)
+            .expect("decode window");
+        let (from, to) = text_window(
+            unit.start_ms,
+            unit.duration_ms,
+            window,
+            ALIGN_WINDOW_TEXT_MARGIN,
+        );
+        let slice = book.chapter_slice(from, to).to_vec();
+        let started = std::time::Instant::now();
+        let alignment = aligner
+            .align_with_progress(&window_audio, &slice, &mut |_| true)
+            .expect("align window");
+        let kept = alignment
+            .sentences
+            .iter()
+            .filter(|sentence| {
+                sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+                    && sentence.end_s > sentence.start_s
+                    && sentence.start_s < window_audio.duration_s()
+            })
+            .count();
+        println!(
+            "\n=== alignment of the first {} min window ===\n\
+             decoded {:.1} s, text {} sentences, confidence {:.3}, \
+             {}/{} sentences confident, {:.1} s of model work",
+            window.duration_ms / 60_000,
+            window_audio.duration_s(),
+            slice.len(),
+            alignment.confidence,
+            kept,
+            alignment.sentences.len(),
+            started.elapsed().as_secs_f32()
+        );
+    }
 }
 
 fn source(path: &str, duration_ms: i64) -> AlignmentSource {
