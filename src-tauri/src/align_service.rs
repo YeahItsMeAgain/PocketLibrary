@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
 
 use pocketlibrary_core::align::{
-    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_WINDOW_TEXT_MARGIN, AlignWindow, AlignmentChapterSource,
-    AlignmentSource, AlignmentVerdict, text_window,
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_TEXT_MARGIN, AlignWindow,
+    AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span, text_window,
 };
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment, alignment_key,
@@ -216,14 +216,17 @@ impl AlignService {
                 None => None,
             };
             let probe_audio = opening_audio.as_ref().unwrap_or(&audio);
-            let probe_text: &[String] = match window {
-                Some(_) => {
-                    let mut opening = chapter.clone();
-                    opening.duration_ms = PAIRING_PROBE_MS.min(chapter.duration_ms.max(1));
-                    chapter_text(&text, &source, &units, &opening)
-                }
-                None => text_slice,
-            };
+            // The estimate is proportional, so front matter the narrator skips
+            // makes it early. Search a wider span either side of it and let the
+            // probe find the window these words are actually in; a wrong pair
+            // still has to match them in order.
+            let (probe_start, probe_end) = probe_text_span(
+                chapter.start_ms,
+                book_total_ms(&source, &units, &chapter),
+                PAIRING_PROBE_MS.min(chapter.duration_ms.max(1)),
+                ALIGN_PROBE_TEXT_SEARCH,
+            );
+            let probe_text = text.chapter_slice(probe_start, probe_end);
             let probe = aligner
                 .probe_pairing(probe_audio, probe_text, &mut |phase| {
                     on_phase(phase);
@@ -261,7 +264,7 @@ impl AlignService {
                      matched={}/{} verdict={}",
                     probe.confidence,
                     probe.matched_tokens,
-                    probe.book_tokens,
+                    probe.heard_tokens,
                     if probe.confidence >= ALIGN_CONFIDENCE_THRESHOLD {
                         AlignmentVerdict::Matched.as_str()
                     } else {
@@ -456,7 +459,19 @@ fn chapter_text<'a>(
     units: &[AlignmentChapterSource],
     chapter: &AlignmentChapterSource,
 ) -> &'a [String] {
-    let total = source
+    let total = book_total_ms(source, units, chapter);
+    let start = (chapter.start_ms as f64 / total as f64).clamp(0.0, 1.0);
+    let end = ((chapter.start_ms + chapter.duration_ms) as f64 / total as f64).clamp(0.0, 1.0);
+    text.chapter_slice(start, end.max(start))
+}
+
+/// The book's duration on the timeline the text fractions are measured in.
+fn book_total_ms(
+    source: &AlignmentSource,
+    units: &[AlignmentChapterSource],
+    chapter: &AlignmentChapterSource,
+) -> i64 {
+    source
         .duration_ms
         .filter(|duration| *duration > 0)
         .or_else(|| {
@@ -464,10 +479,7 @@ fn chapter_text<'a>(
             (sum > 0).then_some(sum)
         })
         .unwrap_or(chapter.duration_ms.max(1))
-        .max(1);
-    let start = (chapter.start_ms as f64 / total as f64).clamp(0.0, 1.0);
-    let end = ((chapter.start_ms + chapter.duration_ms) as f64 / total as f64).clamp(0.0, 1.0);
-    text.chapter_slice(start, end.max(start))
+        .max(1)
 }
 
 #[cfg(target_os = "android")]
