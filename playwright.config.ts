@@ -8,7 +8,14 @@ export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  // The fast gate runs the Rust suites and this suite at the same time on one
+  // machine, and a handful of reader tests wait on a reflow settling. A single
+  // retry separates "the machine was busy" from a real failure; CI already
+  // allows two, and a retry leaves a trace to read.
+  retries: process.env.CI ? 2 : 1,
+  // A wait that never comes true should fail on the assertion's own terms, not
+  // because a saturated CPU took six seconds to settle a layout.
+  expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL,
