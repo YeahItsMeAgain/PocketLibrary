@@ -64,3 +64,19 @@ model download instead of two, and the verdict threshold is re-calibrated on
 device. Caveat carried forward: this rests on one five-minute chapter with a
 model-derived reference, and the hard, music and MP3-set fixtures were built but
 never measured; the device re-measure list stands.
+
+**Re-measured, 2026-12-01.** Three seconds of work per second of audio was
+describing a pipeline with one encoder thread, not the model. The same int8
+bundle on a six-core host, over the 5:28 clean fixture, took 249 s on one thread
+and 66 s on three (0.76x and 0.20x realtime) with the same sentence starts — 58
+of 58, median error 0.57 s, p95 2.53 s, confidence 0.718. A ten-minute window of
+real narration encoded in 441 s on one thread and 181 s on three, measured with
+the host itself loaded, so both are pessimistic in the same direction; four
+threads was no better than three. The worker's threads inherit the idle
+scheduling class, so the two extra only take cores the interface is not using;
+the encoder now asks for `cores - 2` threads capped at three. The displayed wait
+is one second of work per second of audio, five times the measured host rate,
+because a phone core is a few times slower and the window runs in the idle class
+under a thumb. That is still an allowance rather than a measurement: the next
+step is to time one completed window on a device and show the measured rate for
+the windows after it.

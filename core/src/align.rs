@@ -40,13 +40,18 @@ pub const ALIGN_WINDOW_TEXT_MARGIN: f64 = 0.5;
 
 /// Conservative wall-clock estimate: milliseconds of work per audio millisecond.
 ///
-/// ADR 0009 measured 0.97x realtime on the host. A phone is slower, and the
-/// worker runs in the kernel's idle class so the interface keeps its cores:
-/// under a thumb the same window takes longer than on an idle screen. Three
-/// times the host rate covers both without pretending. Being pessimistic is the
-/// point: the UI shows "/ ~40s", and a shorter real run is honest, a longer one
-/// is not.
-pub const ALIGN_WINDOW_WALL_RATE: f64 = 3.0;
+/// ADR 0009 measured 0.97x realtime for the bundle on a host, and the phone
+/// allowance over that host number is what made this three. Measured again on
+/// 2026-12-01 with the encoder on three threads instead of one, the same work
+/// runs at 0.20x on the host (0.76x at one thread, sentence starts identical),
+/// so three described a pipeline the app no longer runs. This is five times the
+/// measured host rate: it covers a phone core a few times slower than a host
+/// core and a window that only gets the idle class while the listener is using
+/// the app. It is still a host number times an allowance; the honest way to
+/// replace it is to time one completed window on a device and show that rate
+/// for the windows after it. Being pessimistic is the point: a shorter real run
+/// is honest, a longer one is not.
+pub const ALIGN_WINDOW_WALL_RATE: f64 = 1.0;
 
 /// A bounded slice of a narration, in milliseconds from the narration's start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
