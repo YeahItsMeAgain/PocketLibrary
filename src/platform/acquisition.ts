@@ -62,6 +62,14 @@ export function ignoredFieldsFor(
     if (nonAudioFormat) ignored.push("format");
     return ignored;
   }
+  // The site's search takes one term and a torrent flag, nothing else, and
+  // every row it returns is already an audiobook.
+  if (sourceId === "audiobookbay") {
+    if (year) ignored.push("year");
+    if (language) ignored.push("language");
+    if (nonAudioFormat) ignored.push("format");
+    return ignored;
+  }
   if (year) ignored.push("year");
   if (language) ignored.push("language");
   if (format.length > 0) ignored.push("format");

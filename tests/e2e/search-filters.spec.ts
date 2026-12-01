@@ -133,24 +133,25 @@ test("the source strip counts the page and filters it without a new search", asy
     "Showing 5 of 5 results on this page",
   );
   // Labels come from the page's reports where there is one, and from the
-  // provider (or host) otherwise.
+  // provider (or host) otherwise. Each plate is a real button with its count.
   await expect(
-    page.getByTestId("search-filter-source-libgen").locator(".."),
+    page.getByTestId("search-filter-source-libgen"),
   ).toContainText("Libgen");
+  await expect(page.getByTestId("search-filter-source-libgen")).toHaveAttribute(
+    "data-count",
+    "2",
+  );
   await expect(
-    page.getByTestId("search-filter-source-libgen").locator(".."),
-  ).toContainText("2");
-  await expect(
-    page.getByTestId("search-filter-source-archive").locator(".."),
+    page.getByTestId("search-filter-source-archive"),
   ).toContainText("Internet Archive");
   await expect(
-    page.getByTestId("search-filter-source-audiobookbay").locator(".."),
+    page.getByTestId("search-filter-source-audiobookbay"),
   ).toContainText("AudiobookBay");
   await expect(
-    page.getByTestId("search-filter-source-motw").locator(".."),
+    page.getByTestId("search-filter-source-motw"),
   ).toContainText("Memory of the World");
 
-  await page.getByTestId("search-filter-source-libgen").check();
+  await page.getByTestId("search-filter-source-libgen").click();
   await expect(page.getByTestId("search-result")).toHaveCount(2);
   await expect(page.getByTestId("search-showing")).toHaveText(
     "Showing 2 of 5 results on this page",
@@ -164,6 +165,84 @@ test("the source strip counts the page and filters it without a new search", asy
   await expect(
     page.getByTestId("search-clear-result-filters"),
   ).toHaveCount(0);
+});
+
+test("the Source group is pressed plates with format-aware counts and removable chips", async ({
+  page,
+}) => {
+  await boot(page, shelfRows());
+  await searchAll(page);
+
+  // A labelled group of real buttons: "aria-pressed" is the selection, and the
+  // accessible name carries the row count the option would show.
+  await expect(page.getByRole("group", { name: "Source" })).toBeVisible();
+  await expect(page.getByTestId("search-filter-source-summary")).toHaveText(
+    "All sources",
+  );
+  const libgen = page.getByTestId("search-filter-source-libgen");
+  const archive = page.getByTestId("search-filter-source-archive");
+  const bay = page.getByTestId("search-filter-source-audiobookbay");
+  await expect(libgen).toHaveAttribute("aria-pressed", "false");
+  await expect(libgen).toHaveAttribute("aria-label", "Libgen: 2 rows");
+  await expect(page.getByTestId("search-filter-chips")).toHaveCount(0);
+
+  // Counts answer "what would this show under the current format"; a source
+  // with no row of that kind stays listed at 0 instead of vanishing.
+  await page.getByRole("radio", { name: "Books", exact: true }).check();
+  await expect(libgen).toHaveAttribute("data-count", "2");
+  await expect(archive).toHaveAttribute("data-count", "0");
+  await expect(bay).toHaveAttribute("data-count", "0");
+
+  await page.getByRole("radio", { name: "Audiobooks", exact: true }).check();
+  await expect(libgen).toHaveAttribute("data-count", "0");
+  await expect(archive).toHaveAttribute("data-count", "1");
+  await expect(bay).toHaveAttribute("data-count", "1");
+
+  await bay.click();
+  await expect(bay).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("search-filter-source-summary")).toHaveText(
+    "1 of 4 sources",
+  );
+  await expect(page.getByTestId("search-result")).toHaveCount(1);
+  await expect(page.getByTestId("search-result").first()).toContainText(
+    "Shelf Torrent Delta",
+  );
+  await expect(page.getByTestId("search-filter-chips")).toContainText(
+    "AudiobookBay",
+  );
+
+  // The chip is the undo: remove it and every source is back.
+  await page.getByTestId("search-filter-chip-source-audiobookbay").click();
+  await expect(page.getByTestId("search-filter-source-summary")).toHaveText(
+    "All sources",
+  );
+  await expect(page.getByTestId("search-result")).toHaveCount(2);
+
+  // Multi-select is a union, and selecting every source is no filter again.
+  await archive.click();
+  await bay.click();
+  await expect(page.getByTestId("search-filter-source-summary")).toHaveText(
+    "2 of 4 sources",
+  );
+  await expect(page.getByTestId("search-result")).toHaveCount(2);
+  await archive.click();
+  await bay.click();
+  await expect(page.getByTestId("search-filter-source-summary")).toHaveText(
+    "All sources",
+  );
+
+  // The format is a chip too, and removing it leaves the sources and the sort.
+  await page.getByTestId("search-sort").selectOption("title");
+  await expect(page.getByTestId("search-filter-chip-format")).toContainText(
+    "Audiobooks",
+  );
+  await page.getByTestId("search-filter-chip-format").click();
+  await expect(
+    page.getByRole("radio", { name: "All", exact: true }),
+  ).toBeChecked();
+  await expect(page.getByTestId("search-result")).toHaveCount(5);
+  await expect(page.getByTestId("search-sort")).toHaveValue("title");
+  await expect(page.getByTestId("search-filter-chips")).toHaveCount(0);
 });
 
 test("format radios split books from narrations and the empty state names the filters", async ({
@@ -187,7 +266,7 @@ test("format radios split books from narrations and the empty state names the fi
 
   // A source with no books plus the Books format hides every row: say so,
   // naming the filters, instead of claiming the search found nothing.
-  await page.getByTestId("search-filter-source-audiobookbay").check();
+  await page.getByTestId("search-filter-source-audiobookbay").click();
   await expect(page.getByTestId("search-result")).toHaveCount(0);
   await expect(page.getByTestId("search-empty")).toHaveCount(0);
   const empty = page.getByTestId("search-filtered-empty");
@@ -273,7 +352,7 @@ test("the sort survives a new query and a source that vanished stops filtering",
   await searchAll(page);
 
   await page.getByTestId("search-sort").selectOption("title");
-  await page.getByTestId("search-filter-source-audiobookbay").check();
+  await page.getByTestId("search-filter-source-audiobookbay").click();
   await expect(page.getByTestId("search-result")).toHaveCount(1);
   await expect(page.getByTestId("search-result").first()).toContainText(
     "Shelf Torrent Delta",
@@ -332,6 +411,8 @@ test("the filter bar fits 390 and 320 without horizontal overflow", async ({
       "search-filter-format-audiobooks",
       "search-sort",
       "search-filter-source-libgen",
+      "search-filter-source-audiobookbay",
+      "search-filter-source-archive",
     ]) {
       const box = await page.getByTestId(testId).boundingBox();
       expect(box, testId).not.toBeNull();
@@ -341,4 +422,17 @@ test("the filter bar fits 390 and 320 without horizontal overflow", async ({
       );
     }
   }
+
+  // An active chip wraps inside the plate too, rather than widening the page.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.getByTestId("search-filter-source-audiobookbay").click();
+  const chip = page.getByTestId("search-filter-chip-source-audiobookbay");
+  await expect(chip).toBeVisible();
+  const chipBox = await chip.boundingBox();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  expect(chipBox).not.toBeNull();
+  expect((chipBox?.x ?? 0) + (chipBox?.width ?? 0)).toBeLessThanOrEqual(321);
 });

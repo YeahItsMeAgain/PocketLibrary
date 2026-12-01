@@ -8,14 +8,17 @@ import { describe, test } from "node:test";
 import type { LibgenResult, SourceReport } from "../../src/platform/types.ts";
 import {
   DEFAULT_RESULT_FILTERS,
+  activeFilterChips,
   activeFilterLabels,
   applyResultFilters,
   effectiveSort,
   effectiveSourceKeys,
   isFiltered,
+  removeFilterChip,
   sortOptions,
   sortResults,
   sourceFacets,
+  toggleSourceSelection,
 } from "../../src/search/filters.ts";
 
 type Seeded = LibgenResult & { seeders?: number | null };
@@ -224,6 +227,85 @@ describe("search result filters", () => {
       "Internet Archive",
       "Libgen",
     ]);
+  });
+
+  test("a facet count answers what the option would show under the format", () => {
+    const results = [
+      row("book-a", { source: "libgen.li" }),
+      row("book-b", { source: "libgen.li" }),
+      row("audio", {
+        source: "archive.org",
+        media: "file",
+        extension: "audio",
+      }),
+      row("torrent", { source: "audiobookbay.lu", media: "torrent" }),
+    ];
+    const facets = sourceFacets(results, [], "audiobooks");
+    assert.deepEqual(
+      facets.map((facet) => [facet.key, facet.count]),
+      [
+        ["audiobookbay", 1],
+        ["archive", 1],
+        ["libgen", 0],
+      ],
+      "a source with no audiobooks is still listed, at 0",
+    );
+    assert.deepEqual(
+      sourceFacets(results, [], "books").map((facet) => facet.count),
+      [0, 0, 2],
+    );
+  });
+
+  test("ticking every source is All sources; one click from All narrows to it", () => {
+    const start = { ...DEFAULT_RESULT_FILTERS };
+    const one = toggleSourceSelection(start, facets, "libgen");
+    assert.deepEqual(one.sources, ["libgen"]);
+    const both = toggleSourceSelection(one, facets, "archive");
+    assert.deepEqual(
+      both.sources,
+      [],
+      "selecting the last missing source equals no source filter",
+    );
+    assert.equal(effectiveSourceKeys(both.sources, facets), null);
+
+    // From "All sources", clicking a plate narrows to it instead of clearing
+    // every other source one at a time.
+    const narrowed = toggleSourceSelection(both, facets, "archive");
+    assert.deepEqual(narrowed.sources, ["archive"]);
+    assert.deepEqual(
+      toggleSourceSelection(narrowed, facets, "archive").sources,
+      [],
+      "toggling the only selected source returns to All sources",
+    );
+  });
+
+  test("active filters become removable chips and removing one keeps the rest", () => {
+    const filters = {
+      ...DEFAULT_RESULT_FILTERS,
+      format: "audiobooks" as const,
+      sources: ["libgen", "archive"],
+    };
+    const chips = activeFilterChips(filters, facets);
+    assert.deepEqual(
+      chips.map((chip) => [chip.id, chip.label]),
+      [
+        ["format", "Audiobooks"],
+        ["source:archive", "Internet Archive"],
+        ["source:libgen", "Libgen"],
+      ],
+    );
+
+    const withoutLibgen = removeFilterChip(filters, facets, chips[2]);
+    assert.deepEqual(withoutLibgen.sources, ["archive"]);
+    assert.equal(withoutLibgen.format, "audiobooks");
+
+    const formatOff = removeFilterChip(filters, facets, chips[0]);
+    assert.equal(formatOff.format, "all");
+    assert.deepEqual(formatOff.sources, ["libgen", "archive"]);
+
+    const onlyArchive = removeFilterChip(withoutLibgen, facets, chips[1]);
+    assert.deepEqual(onlyArchive.sources, []);
+    assert.equal(effectiveSourceKeys(onlyArchive.sources, facets), null);
   });
 });
 
