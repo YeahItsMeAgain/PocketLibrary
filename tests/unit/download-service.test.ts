@@ -10,9 +10,9 @@ import {
   SERVICE_IDLE,
   SERVICE_UPDATE_MS,
   finishedMessage,
+  downloadInFlight,
   isTorrentDownload,
   nextServiceStep,
-  torrentInFlight,
 } from "../../src/downloads/service.ts";
 
 function download(overrides: Partial<Download> = {}): Download {
@@ -42,23 +42,28 @@ function download(overrides: Partial<Download> = {}): Download {
   };
 }
 
-describe("torrent rows", () => {
+describe("the row the service follows", () => {
   test("only an infohash key is a torrent", () => {
     assert.equal(isTorrentDownload(download()), true);
     assert.equal(isTorrentDownload(download({ md5: "d41d8cd98f00b204" })), false);
   });
 
-  test("a running book download never reaches the service", () => {
-    assert.equal(torrentInFlight([download({ md5: "d41d8cd98f00b204" })]), null);
+  test("a running HTTP download holds the service too", () => {
+    const row = download({
+      md5: "d41d8cd98f00b204",
+      source: "archive",
+      format: "epub",
+    });
+    assert.equal(downloadInFlight([row])?.id, row.id);
   });
 
-  test("a queued torrent is not started until it runs", () => {
-    assert.equal(torrentInFlight([download({ state: "queued" })]), null);
+  test("a queued row is not started until it runs", () => {
+    assert.equal(downloadInFlight([download({ state: "queued" })]), null);
   });
 });
 
 describe("service steps", () => {
-  test("the first running torrent starts it, with its label and size", () => {
+  test("the first running row starts it, with its label and size", () => {
     const row = download();
     const { step, shown } = nextServiceStep(SERVICE_IDLE, [row], 1_000);
     assert.equal(step.kind, "start");

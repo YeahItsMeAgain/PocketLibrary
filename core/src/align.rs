@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_unmarked_long_single_file_needs_windows() {
+    fn a_unit_longer_than_a_window_needs_windows() {
         assert!(unit().needs_windows());
 
         let mut marked = unit();
@@ -385,8 +385,8 @@ mod tests {
             },
         ];
         assert!(
-            !marked.needs_windows(),
-            "a parsed chapter keeps its own path"
+            marked.needs_windows(),
+            "a half-hour mark is more than one bounded window"
         );
 
         let mut short = unit();
@@ -417,17 +417,20 @@ mod tests {
     }
 
     #[test]
-    fn several_real_chapters_stay_on_the_chapter_path() {
+    fn real_chapters_short_enough_to_decode_stay_on_the_chapter_path() {
         let mut chaptered = unit();
         chaptered.chapters = (0..3)
             .map(|index| AlignmentChapterSource {
                 index,
                 title: format!("Chapter {}", index + 1),
                 path: "book.m4b".to_owned(),
-                start_ms: index as i64 * 30 * MINUTE,
-                duration_ms: 30 * MINUTE,
+                start_ms: index as i64 * 8 * MINUTE,
+                duration_ms: 8 * MINUTE,
             })
             .collect();
-        assert!(!chaptered.needs_windows());
+        assert!(
+            !chaptered.needs_windows(),
+            "eight-minute chapters are each their own unit"
+        );
     }
 }

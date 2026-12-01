@@ -46,13 +46,22 @@ pub use torrent::{
     TorrentProgress, TorrentSource, TorrentTransfer,
 };
 
-/// How many times the whole mirror list is walked for a transient failure:
-/// the initial pass plus one retry. A second full walk rarely helps a host that
-/// never sent headers, and every extra pass doubles the time the user waits.
-const MIRROR_PASSES: usize = 2;
-/// Bounded waits between mirror-list passes: short enough to feel like a tap,
-/// long enough to outlast a momentary 5xx.
-const MIRROR_BACKOFF: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(500)];
+/// How many times the whole mirror list is walked for a transient failure.
+///
+/// The first pass is the attempt. The rest exist for the phone, not the host:
+/// a screen going off puts the radio down for a moment, and a transfer that
+/// treated that as fatal failed in the background while the same file
+/// downloaded fine in the foreground. Four waits add up to under a minute,
+/// which outlasts a doze dip without pretending a dead connection will heal.
+const MIRROR_PASSES: usize = 5;
+/// Waits between mirror-list passes: a flicker is retried at once, a radio
+/// that went down with the screen gets time to come back.
+const MIRROR_BACKOFF: [Duration; 4] = [
+    Duration::from_millis(400),
+    Duration::from_secs(3),
+    Duration::from_secs(10),
+    Duration::from_secs(25),
+];
 /// How often a backoff checks the cancel flag.
 const CANCEL_POLL: Duration = Duration::from_millis(25);
 /// Longest a running body may go without a byte before the mirror is treated
@@ -302,10 +311,10 @@ impl DownloadManager {
         };
         let mut last_error = None;
         let mut landed = false;
-        // A 5xx from one owner can lift seconds later, so give the whole list a
-        // couple more passes after short backoffs. Only transient mirror
-        // failures are worth repeating; offline, disk, truncated and
-        // wrong-magic failures stay terminal.
+        // A 5xx from one owner can lift seconds later, and a radio that slept
+        // with the screen comes back by itself, so the whole list is walked
+        // again after bounded waits. Disk, truncated and wrong-magic failures
+        // are about the bytes and stay terminal.
         for pass in 0..MIRROR_PASSES {
             if pass > 0 {
                 let delay = MIRROR_BACKOFF[(pass - 1).min(MIRROR_BACKOFF.len() - 1)];
@@ -368,7 +377,12 @@ impl DownloadManager {
                     break;
                 }
             }
-            if landed || !matches!(last_error, Some(Error::DownloadMirrorFailed { .. })) {
+            if landed
+                || !matches!(
+                    last_error,
+                    Some(Error::DownloadMirrorFailed { .. }) | Some(Error::Offline)
+                )
+            {
                 break;
             }
         }

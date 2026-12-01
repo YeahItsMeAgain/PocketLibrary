@@ -13,14 +13,18 @@ export function isTorrentDownload(download: Download): boolean {
   return download.md5.toLowerCase().startsWith("torrent:");
 }
 
-/** The one row the service follows: the first running torrent, if any. */
-export function torrentInFlight(downloads: Download[]): Download | null {
-  return (
-    downloads.find(
-      (download) =>
-        isTorrentDownload(download) && download.state === "running",
-    ) ?? null
-  );
+/**
+ * The one row the service follows: the first running download, whatever moves
+ * it.
+ *
+ * A torrent needs the service so its engine is not frozen between announces.
+ * An HTTP file needs it just as much: the service holds the partial wake lock
+ * that keeps the radio from parking mid-file when the screen goes off, and a
+ * background archive.org download that lost the lock failed where the same
+ * file succeeded in the foreground.
+ */
+export function downloadInFlight(downloads: Download[]): Download | null {
+  return downloads.find((download) => download.state === "running") ?? null;
 }
 
 /** The row the service is showing, and when the page last told it the bytes. */
@@ -56,8 +60,8 @@ export type ServiceStep =
  *
  * A row that leaves `running` for anything but `completed` stops the service;
  * a completed row keeps its row long enough to draw one completion line, then
- * the service is idle. Only one torrent is followed at a time, which is what
- * the notification can honestly show.
+ * the service is idle. Only one row is followed at a time, which is what the
+ * notification can honestly show.
  */
 export function nextServiceStep(
   shown: ServiceShown,
@@ -65,7 +69,7 @@ export function nextServiceStep(
   now: number,
 ): { shown: ServiceShown; step: ServiceStep } {
   if (shown.downloadId === null) {
-    const running = torrentInFlight(downloads);
+    const running = downloadInFlight(downloads);
     if (!running) return { shown: SERVICE_IDLE, step: { kind: "idle" } };
     return {
       shown: {
