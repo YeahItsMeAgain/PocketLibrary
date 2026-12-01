@@ -53,6 +53,8 @@ pub use torrent::{
 /// in the background that was fine in the foreground. The waits add up to
 /// under a minute, which outlasts a doze dip without pretending a dead
 /// connection will heal.
+const MIRROR_PASSES: usize = 5;
+/// Waits between the passes: a flicker at once, a sleeping radio in seconds.
 const MIRROR_BACKOFF: [Duration; 4] = [
     Duration::from_millis(400),
     Duration::from_secs(3),
