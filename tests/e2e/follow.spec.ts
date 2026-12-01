@@ -459,3 +459,81 @@ test("a mismatch is a verdict in the Flip and the reader, with Unpair offered", 
     "Unpaired",
   );
 });
+
+test("the Flip says how far the alignment reaches", async ({ page }) => {
+  await boot(page, { alignment: ALIGNMENT });
+  await openDetail(page);
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "ready");
+  await expect(line).toContainText(
+    "Aligned through the whole recording, to 0:28",
+  );
+});
+
+test("the Flip shows the window in flight with its honest countdown", async ({
+  page,
+}) => {
+  await boot(page, {
+    alignQueue: {
+      running: true,
+      currentBookId: 1,
+      currentChapter: null,
+      stage: "transcribing",
+      window: {
+        startMs: 0,
+        durationMs: 600_000,
+        alignedMs: 40_000,
+        etaMs: 30_000,
+      },
+    },
+  });
+  await openDetail(page);
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "running");
+  await expect(line).toContainText("Aligning your place · 0:40 of 10:00");
+  await expect(line).toContainText("about 30s left");
+});
+
+test("a failed alignment says why, where the reader is looking", async ({
+  page,
+}) => {
+  await boot(page, {
+    alignQueue: {
+      running: true,
+      currentBookId: 1,
+      stage: "preparing",
+    },
+  });
+  await openDetail(page);
+  await expect(page.getByTestId("detail-align-status")).toHaveAttribute(
+    "data-state",
+    "running",
+  );
+
+  // The worker reports the failure the way the shell does: the item stops and
+  // an error lands in the queue. It used to be a log line only.
+  await page.evaluate(() => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_ALIGN__?: { fail: (message: string) => void };
+      }
+    ).__POCKETLIBRARY_ALIGN__?.fail(
+      "This book is too large to read for alignment.",
+    );
+  });
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "failed");
+  await expect(line).toContainText(
+    "Alignment stopped: This book is too large to read for alignment.",
+  );
+  await expect(page.getByTestId("detail-align-retry")).toBeVisible();
+
+  // The reader says the same thing instead of a blank "until it is aligned".
+  await openReader(page);
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "alignment stopped: This book is too large to read for alignment.",
+  );
+});

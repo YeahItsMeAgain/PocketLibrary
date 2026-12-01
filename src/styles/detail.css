@@ -432,6 +432,45 @@
   letter-spacing: 0.08em;
 }
 
+/* Alignment is one quiet line: what it is doing now, or how far it reaches. */
+.detail .detail-align {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 0;
+  color: #a98f68;
+  font-size: 10px;
+  line-height: 1.45;
+  letter-spacing: 0.06em;
+}
+
+.detail .detail-align.is-running,
+.detail .detail-align.is-ready {
+  color: #cdb185;
+}
+
+.detail .detail-align.is-failed {
+  color: #d8a08a;
+}
+
+.detail .detail-align-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #d8b97f;
+  font: inherit;
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.detail .detail-align-action:hover,
+.detail .detail-align-action:focus-visible {
+  color: #f0d7a4;
+}
+
 /* An offered match is a line the reader can open, not a sheet over the Flip. */
 .detail .detail-offer-open {
   padding: 0;

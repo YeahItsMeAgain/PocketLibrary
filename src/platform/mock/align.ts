@@ -17,6 +17,18 @@ import type {
   Platform,
 } from "../types";
 
+/** A test can report a worker failure the way the shell does. */
+export function installAlignHook(mock: MockAlign) {
+  if (typeof window === "undefined") return;
+  (
+    window as unknown as {
+      __POCKETLIBRARY_ALIGN__?: { fail: (message: string) => void };
+    }
+  ).__POCKETLIBRARY_ALIGN__ = {
+    fail: (message) => mock.fail(message),
+  };
+}
+
 export interface MockAlignConfig {
   /** Cached maps keyed by book id. */
   artifacts?: Record<number, AlignmentArtifact>;
@@ -34,6 +46,8 @@ export interface MockAlign {
   book(bookId: number): void;
   pause(paused: boolean): void;
   stop(): void;
+  /** Report the failure the shell would record after its item broke. */
+  fail(message: string): void;
   invalidate(bookId: number): void;
   subscribeQueue(handler: AlignQueueListener): () => void;
   subscribeProgress(handler: AlignProgressListener): () => void;
@@ -107,6 +121,17 @@ export function createMockAlign(config: MockAlignConfig): MockAlign {
     },
     stop: () => {
       queue = { ...queue, stopped: true, paused: false, pending: 0 };
+      emit();
+    },
+    fail: (message) => {
+      queue = emptyQueue({
+        ...queue,
+        currentBookId: null,
+        stage: null,
+        running: false,
+        failed: queue.failed + 1,
+        error: message,
+      });
       emit();
     },
     invalidate: (bookId) => {

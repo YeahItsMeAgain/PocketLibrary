@@ -75,7 +75,7 @@ import {
 import { mockSearch } from "./search";
 import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
 import { createMockPlayback, listeningReadingState } from "./playback";
-import { createMockAlign, mockAlignCommands } from "./align";
+import { createMockAlign, installAlignHook, mockAlignCommands } from "./align";
 import {
   mockNarrationCandidates,
   mockRelinkNarration,
@@ -102,6 +102,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     ]),
   );
   const align = createMockAlign(config.align ?? {});
+  installAlignHook(align);
   const playback = createMockPlayback({
     narrations: () => narrations,
     // Listening writes the same row the reader writes: one Position per Book.

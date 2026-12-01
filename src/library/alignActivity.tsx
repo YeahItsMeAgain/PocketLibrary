@@ -24,6 +24,12 @@ export interface AlignActivityValue {
   status: AlignStatus | null;
   /** Present once a Book's artifact has been read; `null` means none. */
   artifacts: Record<number, AlignmentArtifact | null>;
+  /**
+   * The last failure the worker reported while this Book was the one it was
+   * aligning. The shell keeps a single error string with no Book attached, so
+   * it is pinned here, where the transition is still known.
+   */
+  errors: Record<number, string>;
   reload(bookId: number): Promise<AlignmentArtifact | null>;
   stop(): void;
   resume(): void;
@@ -32,6 +38,7 @@ export interface AlignActivityValue {
 const fallback: AlignActivityValue = {
   status: null,
   artifacts: {},
+  errors: {},
   reload: async () => null,
   stop: () => {
     void platform.alignStop().catch(() => {});
@@ -52,6 +59,7 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
   const [artifacts, setArtifacts] = useState<
     Record<number, AlignmentArtifact | null>
   >({});
+  const [errors, setErrors] = useState<Record<number, string>>({});
   const previous = useRef<AlignStatus | null>(null);
   const artifactsRef = useRef(artifacts);
   artifactsRef.current = artifacts;
@@ -75,11 +83,22 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
       const before = previous.current;
       previous.current = next;
       setStatus(next);
-      if (
-        before?.queue.currentBookId != null &&
-        next.queue.completed > before.queue.completed
-      ) {
-        void reload(before.queue.currentBookId);
+      if (before?.queue.currentBookId != null) {
+        const bookId = before.queue.currentBookId;
+        if (next.queue.completed > before.queue.completed) {
+          void reload(bookId);
+          // A completed pass is a fresh truth: this Book is not failed.
+          setErrors((current) => {
+            if (!(bookId in current)) return current;
+            const cleared = { ...current };
+            delete cleared[bookId];
+            return cleared;
+          });
+        }
+        const failure = next.queue.error;
+        if (failure && failure !== before.queue.error) {
+          setErrors((current) => ({ ...current, [bookId]: failure }));
+        }
       }
     },
     [reload],
@@ -125,8 +144,8 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
   }, [handleStatus]);
 
   const value = useMemo<AlignActivityValue>(
-    () => ({ status, artifacts, reload, stop, resume }),
-    [status, artifacts, reload, stop, resume],
+    () => ({ status, artifacts, errors, reload, stop, resume }),
+    [status, artifacts, errors, reload, stop, resume],
   );
 
   return (

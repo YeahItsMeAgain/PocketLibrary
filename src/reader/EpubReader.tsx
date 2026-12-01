@@ -190,14 +190,17 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const {
     status: alignStatus,
     artifacts,
+    errors: alignErrors,
     reload: reloadAlignment,
   } = useAlignActivity();
   const artifact = artifacts[book.id] ?? null;
   const positionMs =
     playback.state?.bookId === book.id ? playback.state.positionMs : -1;
+  const alignError = alignErrors[book.id] ?? null;
   const availability = useMemo(
-    () => followAvailability(artifact, alignStatus, book.id, positionMs),
-    [alignStatus, artifact, book.id, positionMs],
+    () =>
+      followAvailability(artifact, alignStatus, book.id, positionMs, alignError),
+    [alignStatus, artifact, book.id, positionMs, alignError],
   );
   const spoken = sentenceAt(artifact, positionMs);
   const followReady = availability.state === "ready";

@@ -1,0 +1,174 @@
+/**
+ * One honest line about this Book's alignment.
+ *
+ * Follow is the reader's promise that the text keeps up with the voice, and
+ * until now the only place that said anything about it was inside the reader.
+ * The Flip is where a reader asks "is this recording aligned, and if not why",
+ * so it answers here: the window in flight with its own clock and a
+ * conservative ETA, how far the map already reaches, or the failure the worker
+ * reported — which used to exist only as a log line.
+ */
+import { platform, type AlignStage } from "../platform";
+import { alignedEnd, formatEta } from "../reader/follow";
+import { useAlignActivity } from "./alignActivity";
+
+const STAGE: Record<AlignStage, string> = {
+  preparing: "reading the narration",
+  transcribing: "listening to the window",
+  matching: "matching the text",
+};
+
+/** "0:42", "1:12:40": a position in the recording. */
+function clock(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${minutes}:${pad(seconds)}`;
+}
+
+function Line({
+  state,
+  text,
+}: {
+  state: string;
+  text: string;
+}) {
+  return (
+    <p
+      className={`detail-align is-${state}`}
+      data-testid="detail-align-status"
+      data-state={state}
+      role="status"
+    >
+      {text}
+    </p>
+  );
+}
+
+export function AlignStatus({ bookId }: { bookId: number }) {
+  const { status, artifacts, errors } = useAlignActivity();
+  if (!status) return null;
+  const queue = status.queue;
+  const artifact = artifacts[bookId] ?? null;
+
+  // The worker is on this Book right now.
+  if (queue.currentBookId === bookId) {
+    if (queue.paused) {
+      return (
+        <Line
+          state="paused"
+          text="Alignment is paused. It carries on when this book plays."
+        />
+      );
+    }
+    if (queue.window) {
+      const { alignedMs, durationMs, etaMs } = queue.window;
+      return (
+        <Line
+          state="running"
+          text={`Aligning your place · ${clock(alignedMs)} of ${clock(
+            durationMs,
+          )} · about ${formatEta(etaMs)} left`}
+        />
+      );
+    }
+    return (
+      <Line
+        state="running"
+        text={`Aligning · ${STAGE[queue.stage ?? "preparing"]}`}
+      />
+    );
+  }
+
+  const end = alignedEnd(artifact);
+  if (end !== null && end > 0 && artifact?.pairing !== "mismatch") {
+    return (
+      <Line
+        state="ready"
+        text={
+          artifact?.complete
+            ? `Aligned through the whole recording, to ${clock(end)}.`
+            : `Aligned up to ${clock(end)}. More follows your place.`
+        }
+      />
+    );
+  }
+
+  const failure = errors[bookId];
+  if (failure) {
+    return (
+      <p
+        className="detail-align is-failed"
+        data-testid="detail-align-status"
+        data-state="failed"
+        role="status"
+      >
+        <span>Alignment stopped: {failure}</span>
+        <button
+          type="button"
+          className="detail-align-action"
+          data-testid="detail-align-retry"
+          onClick={() => {
+            void platform.alignBook(bookId).catch(() => {});
+          }}
+        >
+          Try again
+        </button>
+      </p>
+    );
+  }
+
+  if (status.model.state === "downloading") {
+    const percent = Math.round(
+      (status.model.receivedBytes / Math.max(1, status.model.totalBytes)) * 100,
+    );
+    return (
+      <Line state="model" text={`Downloading the alignment model · ${percent}%`} />
+    );
+  }
+  if (status.model.state === "missing") {
+    return (
+      <Line
+        state="model"
+        text="The alignment model is not installed, so Follow cannot start."
+      />
+    );
+  }
+  if (status.model.state === "error") {
+    return (
+      <Line
+        state="model"
+        text="The alignment model could not be loaded, so Follow cannot start."
+      />
+    );
+  }
+  if (queue.stopped) {
+    return (
+      <Line
+        state="stopped"
+        text="Alignment is stopped. Play to start it again."
+      />
+    );
+  }
+  if (queue.pending > 0) {
+    return <Line state="queued" text="Waiting to align your place." />;
+  }
+  if (queue.currentBookId !== null) {
+    return (
+      <Line
+        state="queued"
+        text="Another Book is aligning. This one follows it."
+      />
+    );
+  }
+  return (
+    <Line
+      state="idle"
+      text="Not aligned yet. Play this book and the text follows your place."
+    />
+  );
+}

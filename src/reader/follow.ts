@@ -123,6 +123,7 @@ export function formatEta(ms: number): string {
 export function alignJobLabel(
   status: AlignStatus | null,
   bookId: number,
+  failure?: string | null,
 ): string | null {
   if (!status) return null;
   const queue = status.queue;
@@ -139,6 +140,9 @@ export function alignJobLabel(
   if (status.model.state === "error") return "the alignment model failed to load";
   if (queue.pending > 0) return "waiting to align";
   if (queue.currentBookId !== null) return "another Book is aligning";
+  // The worker's last failure on this Book. The shell keeps one error string,
+  // so the caller pins it to a Book before asking.
+  if (failure) return `alignment stopped: ${failure}`;
   return null;
 }
 
@@ -147,6 +151,7 @@ export function followAvailability(
   status: AlignStatus | null,
   bookId: number,
   positionMs = 0,
+  failure?: string | null,
 ): FollowAvailability {
   const verdict = alignmentVerdict(artifact);
   if (verdict === "mismatch") {
@@ -155,7 +160,7 @@ export function followAvailability(
   if (alignedAt(artifact, positionMs)) {
     return { state: "ready", job: null };
   }
-  const job = alignJobLabel(status, bookId);
+  const job = alignJobLabel(status, bookId, failure);
   if (artifact && artifact.chapters.length > 0) {
     const end = alignedEnd(artifact);
     // Past the edge the page should stop with an honest "ahead" note rather

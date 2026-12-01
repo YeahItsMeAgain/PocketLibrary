@@ -4,6 +4,7 @@ import type {
   NarrationCandidate,
   TextCandidate,
 } from "../platform";
+import { AlignStatus } from "./AlignStatus";
 
 /** The two directions of an explicit pairing request. */
 export interface PairRequest {
@@ -104,7 +105,9 @@ export function NarrationBlock({
               Expected:{" "}
               {narration.missingFiles.join(", ") || "the original recording"}
             </p>
-          ) : null}
+          ) : (
+            <AlignStatus bookId={bookId} />
+          )}
           {alignVerdict === "mismatch" ? (
             <p
               className="detail-note"
