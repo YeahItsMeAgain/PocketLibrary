@@ -161,10 +161,11 @@ impl AlignService {
             .lock()
             .map_err(|_| "The aligner lock is poisoned.".to_owned())?;
         if guard.is_none() {
-            // One thread on Android: the worker already runs in the idle class,
-            // and a second encoder thread competes for the phone's big cores
-            // exactly when the interface needs them.
-            let threads = if cfg!(target_os = "android") { 1 } else { 2 };
+            // The worker thread is in the kernel's idle class and the encoder's
+            // threads inherit it, so more of them only costs the phone its spare
+            // big cores while the interface is busy; `encoder_threads` is where
+            // the threads stop paying and how many cores it leaves alone.
+            let threads = pocketlibrary_spine::ort_env::encoder_threads();
             let aligner = CtcAligner::new(&paths.model, &paths.vocab, threads)
                 .map_err(|error| format!("The alignment model could not be loaded: {error}"))?;
             *guard = Some(aligner);
