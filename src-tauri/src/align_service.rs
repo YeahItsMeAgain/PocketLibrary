@@ -28,12 +28,14 @@ pub const MISMATCH_PREFIX: &str = "mismatch:";
 
 /// How much of a chapter the pairing probe listens to.
 ///
+/// The engine owns the length; the clip decoded here and the audio the probe
+/// transcribes must be the same three minutes.
+///
 /// One minute was too short: a publisher's announcement, a music bed or a
 /// narrator's introduction fills it often enough that the probe condemned
 /// pairs that were right, and the verdict is terminal until the Book is
 /// unpaired. Three minutes is a scene, and it costs seconds on the phone.
-/// Keep this in step with `PROBE_SECONDS` in the aligner.
-pub const PAIRING_PROBE_MS: i64 = 3 * 60 * 1000;
+pub const PAIRING_PROBE_MS: i64 = pocketlibrary_spine::pairing::PROBE_MS;
 
 /// A queue file from before windowing asked for a whole unmarked book; the
 /// worker drops that job and queues the playhead window instead.

@@ -29,9 +29,10 @@ pub struct PairingProbe {
 /// How much of the narration's opening the pairing probe listens to.
 ///
 /// One minute was too little evidence: an announcement or an intro can fill it,
-/// and a low score makes the pair a terminal mismatch. The shell hands over a
-/// clip of this length; keep the two in step.
-pub const PROBE_SECONDS: f32 = 180.0;
+/// and a low score makes the pair a terminal mismatch. The shell decodes a clip
+/// of this length; both sides read this constant so they cannot drift apart.
+pub const PROBE_MS: i64 = 180_000;
+pub const PROBE_SECONDS: f32 = PROBE_MS as f32 / 1000.0;
 
 impl CtcAligner {
     /// Transcribe the opening `limit_s` seconds greedily, as normalised words.
