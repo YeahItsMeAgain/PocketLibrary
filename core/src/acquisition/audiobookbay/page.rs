@@ -288,7 +288,11 @@ pub fn parse_detail_page_at(body: &str, page_url: &str) -> Result<Detail> {
     let content = flatten_document(&document, "div.postContent");
     let info = flatten_document(&document, "div.postInfo");
     let format = labelled(&content, "Format:").and_then(clean_format);
-    let bitrate_kbps = labelled(&content, "Bitrate:").and_then(parse_bitrate);
+    // The detail body writes `Bit Rate:` with a space; older posts and the
+    // search blurb write `Bitrate:`. Both are the same field.
+    let bitrate_kbps = labelled(&content, "Bitrate:")
+        .or_else(|| labelled(&content, "Bit Rate:"))
+        .and_then(parse_bitrate);
     // The table's own cell is the authority: the search blurb can contain a
     // trailing tips block whose "Combined File Size:" contains the substring
     // "File Size:", and a naive label scan would run into it.

@@ -320,3 +320,23 @@ GET …/wp/v2/posts?per_page=1 → X-WP-Total 5897 (golden 2111, hot 953)
 GET https://hotaudiobooks.com/wp-json/wp/v2/posts/70?_fields=content
 → the same ipaudio.club /GOLN/Ready Player One/ URLs
 ```
+
+### Re-probe (2026-12-01), the page-one path
+
+The markup is unchanged (plain `div.post` rows, `div.postTitle h2 a`,
+`Format:`/`Bitrate:`/`File Size:`, `Info Hash:` and the tracker table), but
+nginx now rejects a request target that does not start with `/`:
+
+```
+GET https://audiobookbay.lu/?s=dune&tt=1   → 200, 35,834 bytes, 9 posts
+GET https://audiobookbay.lu?s=dune&tt=1    → 400 Bad Request, 150 bytes
+GET …/abss/dune-frank-herbert-2/           → 200; 1.12 GBs M4B; Info Hash
+                                             061850ead3eb6f1c5c6d8420211b4bbf2d4ee3e2;
+                                             `Bit Rate: 125 kbps`; 10 trackers; no magnet
+```
+
+curl and a browser normalise the missing slash; the app's `wreq` client does
+not, which is why the provider reported every base as `did not answer`. The
+first page is built as `{base}/?s=<term>&tt=1`, and a unit test pins the path.
+The site publishes no seeder or leecher count on either page, so a row still
+carries none rather than inventing a zero.

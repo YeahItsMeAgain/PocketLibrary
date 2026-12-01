@@ -765,9 +765,15 @@ fn empty_page(query: &SearchQuery, base: String) -> SearchPage {
     }
 }
 
+/// The search URL, with a slash before the query on page one.
+///
+/// The base is an origin with no trailing slash, so building the first page as
+/// `{base}?s=` produces a request target with no path. nginx answers that with
+/// `400 Bad Request` while a browser and curl quietly normalise it, so the
+/// page never arrives. A target always begins with `/`.
 fn search_url(base: &str, term: &str, page: u32) -> String {
     let path = if page <= 1 {
-        String::new()
+        "/".to_owned()
     } else {
         format!("/page/{page}/")
     };
@@ -814,5 +820,26 @@ pub fn install_production() -> bool {
     match AudiobookBayProvider::new() {
         Ok(provider) => install_shared(provider),
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The live site answers `400 Bad Request` when the page-one URL has no
+    /// path (`https://audiobookbay.lu?s=dune`), because the request target
+    /// starts with `?` instead of `/`. Every other test serves the stub from a
+    /// path that already has one, so only this guards the real URL.
+    #[test]
+    fn the_search_url_always_starts_its_path_with_a_slash() {
+        assert_eq!(
+            search_url("https://audiobookbay.lu", "dune", 1),
+            "https://audiobookbay.lu/?s=dune&tt=1"
+        );
+        assert_eq!(
+            search_url("http://audiobookbay.is", "ready player one", 2),
+            "http://audiobookbay.is/page/2/?s=ready+player+one&tt=1"
+        );
     }
 }
