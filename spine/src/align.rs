@@ -977,6 +977,9 @@ fn path_positions(
 }
 
 #[cfg(test)]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
