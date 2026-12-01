@@ -211,7 +211,9 @@ export function mockSearch(
     unsupportedRows: audioOnly ? 0 : (config.searchUnsupportedRows ?? 0),
     filtersApplied,
     sourceMirror: audioOnly
-      ? "archive.org and goldenaudiobooks.com"
+      ? bayCount > 0
+        ? "archive.org and goldenaudiobooks.com and audiobookbay.is"
+        : "archive.org and goldenaudiobooks.com"
       : includeMotw
         ? "libgen.li and library.memoryoftheworld.org"
         : "libgen.li",

@@ -149,6 +149,9 @@ export function sourceFacets(
 ): SourceFacet[] {
   const present = new Map<string, number>();
   const shown = new Map<string, number>();
+  // A catalogue that answered and found nothing still belongs on the strip:
+  // its 0 is the honest explanation, and hiding it reads as "never asked".
+  for (const report of reports) present.set(report.id, 0);
   for (const result of results) {
     const key = providerKey(result.source);
     present.set(key, (present.get(key) ?? 0) + 1);

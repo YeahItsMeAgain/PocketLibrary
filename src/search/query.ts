@@ -167,17 +167,6 @@ export function hasSearchTerm(form: SearchForm): boolean {
   return [form.title, form.author].map((value) => value.trim()).some(Boolean);
 }
 
-/** What each audio source needs before a row can be called a book. */
-export function audioSourceRule(sourceId: string): string {
-  if (sourceId === "archive") {
-    return "Internet Archive: music collections and items under 20 minutes or 20 MB are left out.";
-  }
-  if (sourceId === "ipaudio") {
-    return "Goldenaudiobooks / HDAudiobooks: uploads under 20 minutes (or under 20 MB when the length is unknown) are left out.";
-  }
-  return "";
-}
-
 export function searchErrorCopy(error: ApiError): { title: string; body: string } {
   switch (error.code) {
     case "offline":

@@ -848,6 +848,7 @@ mod tests {
             file_cover_source: None,
             file_description: None,
             added_at: 0,
+            last_opened_at: None,
             shelf_id: None,
             slot_index: None,
             reading_status: pocketlibrary_core::ReadingStatus::Unread,

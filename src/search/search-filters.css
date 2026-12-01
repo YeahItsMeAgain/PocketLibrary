@@ -199,6 +199,13 @@
   border-top: 1px dashed rgba(201, 168, 106, 0.22);
 }
 
+/* The dashed rule is the group's top border, so the legend is notched out of
+   it. Keep a gap so the rule reads as a divider, not as an underline running
+   out of the word. */
+.search-filter-sources > legend {
+  padding-right: 12px;
+}
+
 .search-filter-sort {
   display: flex;
   flex: 1 1 150px;

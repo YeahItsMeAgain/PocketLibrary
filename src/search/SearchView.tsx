@@ -18,7 +18,6 @@ import {
   SEARCH_LANGUAGES,
   SEARCH_MEDIA,
   type SearchForm,
-  audioSourceRule,
   downloadFormatFor,
   formatDuration,
   formatForMedia,
@@ -70,12 +69,14 @@ function sentenceList(fields: string[]): string {
   return `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
 }
 
-function sourceStatusText(source: SourceReport): string {
-  if (source.state === "failed") {
-    return source.error?.trim() || "did not answer";
-  }
-  if (source.state === "skipped") return "was skipped";
-  return source.count === 1 ? "answered · 1 row" : `answered · ${source.count} rows`;
+/**
+ * A failed catalogue in one clause, with the reason it gave when it gave one.
+ * The counts of a healthy source live in the Source filter, once; the ledger
+ * never repeats them.
+ */
+function failedSourceText(source: SourceReport): string {
+  const error = source.error?.trim();
+  return error ? `${source.label} (${error})` : source.label;
 }
 
 function ignoredNote(source: SourceReport): string {
@@ -380,6 +381,16 @@ export function SearchView({
   const shownResults = visibleResults.length;
   const failedSources =
     pageData?.sources.filter((source) => source.state === "failed") ?? [];
+  // What a catalogue could not take into its own search. This is the only
+  // per-source line the ledger keeps: the counts and the source names already
+  // sit in the Source filter right below it, and the audio rule is stated once
+  // on the form, so printing either twice made one screen look like two.
+  const sourceNotes =
+    pageData?.sources.flatMap((source) => {
+      if (source.state !== "ok") return [];
+      const note = ignoredNote(source);
+      return note ? [{ id: source.id, note }] : [];
+    }) ?? [];
   const mergedCatalogues =
     pageData?.sources.some(
       (source) => source.id === "motw" && source.state === "ok",
@@ -651,7 +662,7 @@ export function SearchView({
 
         {!error && pageData && pageData.results.length > 0 ? (
           <section className="search-results" aria-labelledby="results-heading">
-            <div className="search-summary">
+            <div className="search-summary" data-testid="search-ledger">
               <h3 id="results-heading">Front desk ledger</h3>
               <p data-testid="search-counts">
                 <strong>{total}</strong>{" "}
@@ -663,7 +674,7 @@ export function SearchView({
                     : "at Libgen"}{" "}
                 · {shownResults} shown on this page
                 {hiddenByFilters > 0
-                  ? ` · ${hiddenByFilters} hidden by your filters`
+                  ? ` · ${hiddenByFilters} hidden by your search filters`
                   : ""}
                 {unsupportedRows > 0
                   ? ` · ${unsupportedRows} non-EPUB/PDF hidden`
@@ -671,42 +682,27 @@ export function SearchView({
                 {" · "}
                 answered by {pageData.sourceMirror}
               </p>
-              {pageData.sources.length > 0 ? (
+              {sourceNotes.length > 0 ? (
                 <ul
-                  className="search-sources"
-                  data-testid="search-sources"
-                  aria-label="Sources"
+                  className="search-source-notes"
+                  data-testid="search-source-notes"
+                  aria-label="What the catalogues left out"
                 >
-                  {pageData.sources.map((source) => (
+                  {sourceNotes.map((source) => (
                     <li
                       key={source.id}
                       data-testid={`source-status-${source.id}`}
-                      data-state={source.state}
+                      data-state="ok"
                     >
-                      <strong>{source.label}</strong>
-                      <span>{sourceStatusText(source)}</span>
-                      {ignoredNote(source) ? (
-                        <span
-                          className="search-source-ignored"
-                          data-testid="source-ignored"
-                        >
-                          {ignoredNote(source)}
-                        </span>
-                      ) : null}
-                      {audioSourceRule(source.id) &&
-                      source.state === "ok" ? (
-                        <span className="search-source-rule">
-                          {audioSourceRule(source.id)}
-                        </span>
-                      ) : null}
+                      {source.note}
                     </li>
                   ))}
                 </ul>
               ) : null}
               {failedSources.length > 0 ? (
                 <p data-testid="search-source-note" role="status">
-                  {failedSources.map((source) => source.label).join(" and ")}{" "}
-                  did not answer. Showing what the other catalogue returned.
+                  {failedSources.map(failedSourceText).join(" and ")} did not
+                  answer. Showing what the other catalogue returned.
                 </p>
               ) : null}
             </div>

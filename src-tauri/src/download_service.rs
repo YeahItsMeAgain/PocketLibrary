@@ -61,10 +61,10 @@ pub(crate) fn install(app: AppHandle) {
     let _ = APP_HANDLE.set(app);
 }
 
-/// Start the notification for one torrent row.
+/// Start the notification for one running row.
 ///
 /// `download_id` is what a pause or cancel from the shade names, so the row can
-/// be stopped without guessing which torrent is "the" one; `total_bytes` is 0
+/// be stopped without guessing which transfer is "the" one; `total_bytes` is 0
 /// when the metadata has not declared a size yet.
 #[tauri::command]
 pub async fn start_download(
@@ -366,7 +366,7 @@ fn restore_window(app: &AppHandle) {
 /// The page is a convenience driver while it is visible, but a backgrounded
 /// Chromium throttles its timers (the bar froze at 36% while 190 MB arrived),
 /// and a swipe destroys it entirely. This thread starts the service when a
-/// torrent begins, advances it every second from the persisted byte counter,
+/// transfer begins, advances it every second from the persisted byte counter,
 /// re-arms it every thirty seconds, and stops or finishes it when the row
 /// leaves `running`. The service is only a view: every decision here is read
 /// from the queue, and each command is idempotent, so the page and this watcher
@@ -533,15 +533,18 @@ enum WatchStep {
 
 /// What the service should show next, given the one row it follows.
 ///
-/// Only torrents get a foreground service, so only a torrent row starts the
-/// watcher's attention. A row that leaves `running` for anything but
-/// `completed` stops the service; the queue keeps it for Retry.
+/// Any running row gets the service: a torrent so its engine keeps announcing
+/// with the screen off, and an HTTP file because the service also holds the
+/// partial wake lock that stops the radio parking mid-file. The shell follows
+/// the same row the page does — the first running row — so a backgrounded
+/// WebView no longer leaves the shade frozen at whatever the page last sent.
+/// A row that leaves `running` for anything but `completed` stops the service;
+/// the queue keeps it for Retry.
 #[cfg(any(target_os = "android", test))]
 fn watch_step(shown: Option<i64>, rows: &[Download]) -> (Option<i64>, WatchStep) {
     let running = || {
-        rows.iter().find(|row| {
-            row.md5.starts_with("torrent:") && matches!(row.state, DownloadState::Running)
-        })
+        rows.iter()
+            .find(|row| matches!(row.state, DownloadState::Running))
     };
     let Some(id) = shown else {
         return match running() {
@@ -802,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn the_watcher_starts_and_follows_one_running_torrent() {
+    fn the_watcher_follows_the_first_running_row_whatever_moves_it() {
         let (shown, step) = watch_step(None, &[row(3, DownloadState::Running)]);
         assert_eq!(shown, Some(3));
         assert_eq!(
@@ -825,10 +828,22 @@ mod tests {
             }
         ));
 
-        // A non-torrent row has no service, so it must not capture the watcher.
+        // An HTTP row is followed too: the service is also the partial wake
+        // lock that keeps the radio from parking with the screen off, and a
+        // backgrounded WebView must not be the only thing advancing the shade.
         let mut book = row(4, DownloadState::Running);
         book.md5 = "d41d8cd98f00b204".to_owned();
-        assert_eq!(watch_step(None, &[book]), (None, WatchStep::Nothing));
+        assert_eq!(
+            watch_step(None, &[book]),
+            (
+                Some(4),
+                WatchStep::Start {
+                    id: 4,
+                    title: "Book 4".to_owned(),
+                    total_bytes: Some(1_000),
+                }
+            )
+        );
     }
 
     #[test]

@@ -89,6 +89,20 @@ describe("search source facets", () => {
     );
   });
 
+  test("a catalogue that answered with nothing keeps a 0 on the strip", () => {
+    const facets = sourceFacets(
+      [row("A", { source: "archive.org" })],
+      [report("archive", "Internet Archive"), report("ipaudio", "Goldenaudiobooks / HDAudiobooks")],
+    );
+    assert.deepEqual(
+      facets.map((facet) => [facet.key, facet.count]),
+      [
+        ["ipaudio", 0],
+        ["archive", 1],
+      ],
+    );
+  });
+
   test("a report label wins over the provider fallback", () => {
     const facets = sourceFacets(
       [row("A", { source: "library.memoryoftheworld.org" })],
@@ -96,7 +110,6 @@ describe("search source facets", () => {
     );
     assert.equal(facets[0].label, "The Memory of the World");
   });
-
   test("counts add up and an unknown host is named as itself", () => {
     const facets = sourceFacets([
       row("A", { source: "libgen.li" }),

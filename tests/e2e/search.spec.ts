@@ -157,7 +157,7 @@ test("advanced fields filter client-side and report what was hidden", async ({
   await expect(page.getByTestId("search-result")).toHaveCount(1);
   await expect(page.getByTestId("search-result")).toContainText("PDF");
   await expect(page.getByTestId("search-counts")).toContainText(
-    "hidden by your filters",
+    "hidden by your search filters",
   );
 });
 
@@ -528,8 +528,20 @@ test("an audio search answers from all three catalogues and the Source filter na
   await page.getByTestId("search-submit").click();
 
   await expect(page.getByTestId("search-result")).toHaveCount(2);
-  await expect(page.getByTestId("source-status-audiobookbay")).toContainText(
-    "answered · 1 row",
+  // The ledger names who answered; the count belongs to the Source plate.
+  await expect(page.getByTestId("search-counts")).toContainText("audiobookbay");
+  // A source is listed once. A healthy source gets no line in the ledger at
+  // all: no count, and no repetition of the audio rule already on the form.
+  await expect(page.getByTestId("search-sources")).toHaveCount(0);
+  await expect(page.getByTestId("search-ledger")).not.toContainText("rows");
+  await expect(page.getByTestId("search-ledger")).not.toContainText(
+    "answered ·",
+  );
+  await expect(page.getByTestId("search-ledger")).not.toContainText(
+    "left out",
+  );
+  await expect(page.getByTestId("search-audio-rule")).toContainText(
+    "at least 20 minutes",
   );
 
   const bay = page.getByTestId("search-filter-source-audiobookbay");

@@ -1,10 +1,11 @@
 /**
  * What Android's download foreground service should be showing (ADR 0010).
  *
- * The page is the only progress source: the queue poll owns the byte counter
- * and the service only draws it. This is a pure reducer so the transitions can
- * be tested without a phone, and so the service keeps holding no torrent state
- * of its own.
+ * The page drives the service while it is visible; the shell's queue watcher
+ * drives it when the WebView is throttled or gone, so the shade keeps moving
+ * with the screen off. This is a pure reducer so the transitions can be tested
+ * without a phone, and so the service keeps holding no transfer state of its
+ * own.
  */
 import type { Download } from "../platform";
 
