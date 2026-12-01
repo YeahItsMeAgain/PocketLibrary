@@ -48,14 +48,11 @@ pub use torrent::{
 
 /// How many times the whole mirror list is walked for a transient failure.
 ///
-/// The first pass is the attempt. The rest exist for the phone, not the host:
-/// a screen going off puts the radio down for a moment, and a transfer that
-/// treated that as fatal failed in the background while the same file
-/// downloaded fine in the foreground. Four waits add up to under a minute,
-/// which outlasts a doze dip without pretending a dead connection will heal.
-const MIRROR_PASSES: usize = 5;
-/// Waits between mirror-list passes: a flicker is retried at once, a radio
-/// that went down with the screen gets time to come back.
+/// The extra passes exist for the phone, not the host: a screen going off puts
+/// the radio down for a moment, and treating that as fatal failed a download
+/// in the background that was fine in the foreground. The waits add up to
+/// under a minute, which outlasts a doze dip without pretending a dead
+/// connection will heal.
 const MIRROR_BACKOFF: [Duration; 4] = [
     Duration::from_millis(400),
     Duration::from_secs(3),
@@ -311,10 +308,8 @@ impl DownloadManager {
         };
         let mut last_error = None;
         let mut landed = false;
-        // A 5xx from one owner can lift seconds later, and a radio that slept
-        // with the screen comes back by itself, so the whole list is walked
-        // again after bounded waits. Disk, truncated and wrong-magic failures
-        // are about the bytes and stay terminal.
+        // A 5xx can lift, and a radio that slept comes back by itself. Disk,
+        // truncated and wrong-magic failures are about the bytes: terminal.
         for pass in 0..MIRROR_PASSES {
             if pass > 0 {
                 let delay = MIRROR_BACKOFF[(pass - 1).min(MIRROR_BACKOFF.len() - 1)];
