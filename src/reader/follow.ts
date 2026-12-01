@@ -7,6 +7,7 @@
  */
 import { ALIGN_CONFIDENCE_THRESHOLD, ALIGN_BUNDLE_ID } from "../alignSpec.ts";
 import type {
+  AlignOwed,
   AlignStage,
   AlignStatus,
   AlignmentArtifact,
@@ -97,6 +98,64 @@ export function alignedEnd(
   return ends.length > 0 ? Math.max(...ends) : null;
 }
 
+/** "0:42", "1:12:40": a position in the recording. */
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${minutes}:${pad(seconds)}`;
+}
+
+export interface OwedSummary {
+  /** `gap` is a hole the policy stopped trying; `retrying` is still owed. */
+  state: "gap" | "retrying";
+  text: string;
+}
+
+/**
+ * One honest line about a window the map is missing.
+ *
+ * The Flip must never answer "Aligned up to 3:40" while a window behind that
+ * point has no map: Follow stops there, so the Book is not aligned through it.
+ * The line names the first hole, how many follow and, while the worker still
+ * owes it, when the next attempt is due.
+ */
+export function owedSummary(
+  owed: readonly AlignOwed[],
+  end: number | null,
+): OwedSummary | null {
+  if (owed.length === 0) return null;
+  const first = owed.find((item) => item.exhausted) ?? owed[0];
+  const more = owed.length > 1 ? ` and ${owed.length - 1} more` : "";
+  const label = first.window
+    ? `a window from ${formatClock(first.window.startMs)}–${formatClock(
+        first.window.startMs + first.window.durationMs,
+      )}${more}`
+    : `chapter ${first.chapterIndex + 1}${more}`;
+  const named = label.charAt(0).toUpperCase() + label.slice(1);
+  if (first.exhausted) {
+    const reach = end !== null ? ` Aligned up to ${formatClock(end)}.` : "";
+    return { state: "gap", text: `${named} could not be aligned.${reach}` };
+  }
+  const wait =
+    first.dueInMs > 0
+      ? `trying again in ${formatEta(first.dueInMs)}`
+      : "trying again now";
+  const reach =
+    end !== null
+      ? `Aligned up to ${formatClock(end)}, but `
+      : "";
+  const verb = owed.length > 1 ? "are" : "is";
+  return {
+    state: "retrying",
+    text: `${reach}${label} ${verb} still to align · ${wait}.`,
+  };
+}
+
 function stageLabel(stage: AlignStage | null): string {
   switch (stage) {
     case "preparing":
@@ -138,6 +197,12 @@ export function alignJobLabel(
   if (status.model.state === "downloading") return "downloading the alignment model";
   if (status.model.state === "missing") return "the alignment model is not installed";
   if (status.model.state === "error") return "the alignment model failed to load";
+  const owed = status.queue.owed.filter((item) => item.bookId === bookId);
+  if (owed.length > 0) {
+    return owed.some((item) => item.exhausted)
+      ? "a window could not be aligned here"
+      : "retrying a window that failed";
+  }
   if (queue.pending > 0) return "waiting to align";
   if (queue.currentBookId !== null) return "another Book is aligning";
   // The worker's last failure on this Book. The shell keeps one error string,

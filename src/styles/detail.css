@@ -446,11 +446,13 @@
 }
 
 .detail .detail-align.is-running,
-.detail .detail-align.is-ready {
+.detail .detail-align.is-ready,
+.detail .detail-align.is-retrying {
   color: #cdb185;
 }
 
-.detail .detail-align.is-failed {
+.detail .detail-align.is-failed,
+.detail .detail-align.is-gap {
   color: #d8a08a;
 }
 

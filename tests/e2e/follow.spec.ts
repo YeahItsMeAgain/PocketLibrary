@@ -93,6 +93,7 @@ function queue(overrides: Partial<AlignQueueState> = {}): AlignQueueState {
     priority: 0,
     completed: 0,
     failed: 0,
+    owed: [],
     currentBookId: null,
     currentChapter: null,
     stage: null,
@@ -536,4 +537,33 @@ test("a failed alignment says why, where the reader is looking", async ({
   await expect(page.getByTestId("reader-follow-note")).toContainText(
     "alignment stopped: This book is too large to read for alignment.",
   );
+});
+
+test("a window the map is missing is visible, not rounded away", async ({
+  page,
+}) => {
+  await boot(page, {
+    alignQueue: {
+      owed: [
+        {
+          bookId: 1,
+          chapterIndex: 0,
+          window: { startMs: 600_000, durationMs: 600_000 },
+          attempts: 2,
+          dueInMs: 0,
+          code: "decode failed",
+          exhausted: true,
+        },
+      ],
+    },
+  });
+  await openDetail(page);
+
+  // The artifact is complete in this mock, but a window with no map is not
+  // "aligned through the whole recording": the line names the hole.
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "gap");
+  await expect(line).toContainText("10:00–20:00");
+  await expect(line).toContainText("could not be aligned");
+  await expect(page.getByTestId("detail-align-retry")).toBeVisible();
 });

@@ -62,6 +62,7 @@ function emptyQueue(overrides: Partial<AlignQueueState> = {}): AlignQueueState {
     priority: 0,
     completed: 0,
     failed: 0,
+    owed: [],
     currentBookId: null,
     currentChapter: null,
     stage: null,

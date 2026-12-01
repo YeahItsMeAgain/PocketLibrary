@@ -16,6 +16,22 @@ export interface AlignWindowProgress {
   etaMs: number;
 }
 
+/** Mirrors `pocketlibrary_core::align_queue::AlignOwed`. */
+export interface AlignOwed {
+  bookId: number;
+  chapterIndex: number;
+  /** The audio window, or null for a chaptered Book. */
+  window: { startMs: number; durationMs: number } | null;
+  /** Attempts already paid for. */
+  attempts: number;
+  /** Milliseconds until the next attempt; 0 when due now or given up. */
+  dueInMs: number;
+  /** The failure that put the job back. */
+  code: string;
+  /** True once the policy stopped trying: a hole, not a pending job. */
+  exhausted: boolean;
+}
+
 /** Mirrors `pocketlibrary_core::align_queue::AlignQueueState`. */
 export interface AlignQueueState {
   running: boolean;
@@ -26,6 +42,8 @@ export interface AlignQueueState {
   priority: number;
   completed: number;
   failed: number;
+  /** Jobs the queue owes: retrying now, or given up on and still a hole. */
+  owed: AlignOwed[];
   currentBookId: number | null;
   currentChapter: number | null;
   stage: AlignStage | null;

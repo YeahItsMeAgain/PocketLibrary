@@ -20,10 +20,12 @@ import {
   followAvailability,
   followExplanation,
   followStorageKey,
+  formatClock,
   formatEta,
   initialFollowEnabled,
   loadFollowPreference,
   normaliseMatch,
+  owedSummary,
   saveFollowPreference,
   sentenceAt,
   sentenceAtOffset,
@@ -116,6 +118,7 @@ function status(overrides: Partial<AlignStatus["queue"]> = {}): AlignStatus {
       priority: 0,
       completed: 0,
       failed: 0,
+      owed: [],
       currentBookId: null,
       currentChapter: null,
       stage: null,
@@ -297,5 +300,60 @@ describe("the sentence under a position or a tap", () => {
     assert.equal(sentenceAtOffset(text, 6, SENTENCES)?.startMs, 0);
     assert.equal(sentenceAtOffset(text, 40, SENTENCES)?.startMs, 4_000);
     assert.equal(normaliseMatch("  The   lamp  "), "the lamp");
+  });
+});
+
+describe("a window the map is missing", () => {
+  const owed = {
+    bookId: 7,
+    chapterIndex: 0,
+    window: { startMs: 600_000, durationMs: 600_000 },
+    attempts: 1,
+    dueInMs: 0,
+    code: "decode failed",
+    exhausted: false,
+  };
+
+  test("says a window is owed instead of claiming the map reaches further", () => {
+    const summary = owedSummary([owed], 1_200_000);
+    if (!summary) throw new Error("the owed window must be visible");
+    assert.equal(summary.state, "retrying");
+    assert.match(summary.text, /Aligned up to 20:00/);
+    assert.match(summary.text, /10:00–20:00/);
+    assert.match(summary.text, /still to align/);
+    assert.match(summary.text, /trying again now/);
+  });
+
+  test("the retry countdown and the number of holes are in the line", () => {
+    const summary = owedSummary(
+      [
+        { ...owed, dueInMs: 30_000 },
+        { ...owed, window: { startMs: 1_200_000, durationMs: 600_000 } },
+      ],
+      1_800_000,
+    );
+    assert.match(summary?.text ?? "", /trying again in 30s/);
+    assert.match(summary?.text ?? "", /and 1 more/);
+    assert.equal(owedSummary([], 1_200_000), null);
+
+    // A chaptered Book names the chapter, not a window it does not have.
+    const chapter = owedSummary([{ ...owed, window: null, chapterIndex: 2 }], 1_200_000);
+    assert.match(chapter?.text ?? "", /chapter 3 is still to align/);
+  });
+
+  test("a given-up window is a hole, not an alignment in progress", () => {
+    const summary = owedSummary([{ ...owed, attempts: 2, exhausted: true }], 1_200_000);
+    assert.equal(summary?.state, "gap");
+    assert.match(summary?.text ?? "", /could not be aligned/);
+    assert.match(summary?.text ?? "", /Aligned up to 20:00/);
+    assert.match(
+      alignJobLabel(status({ owed: [{ ...owed, exhausted: true }] }), 7) ?? "",
+      /could not be aligned/,
+    );
+  });
+
+  test("a clock reads a position in the recording", () => {
+    assert.equal(formatClock(42_000), "0:42");
+    assert.equal(formatClock(4_360_000), "1:12:40");
   });
 });

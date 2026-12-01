@@ -5,11 +5,17 @@
  * until now the only place that said anything about it was inside the reader.
  * The Flip is where a reader asks "is this recording aligned, and if not why",
  * so it answers here: the window in flight with its own clock and a
- * conservative ETA, how far the map already reaches, or the failure the worker
- * reported — which used to exist only as a log line.
+ * conservative ETA, how far the map already reaches, the window it is missing
+ * and why, or the failure the worker reported — which used to exist only as a
+ * log line.
  */
 import { platform, type AlignStage } from "../platform";
-import { alignedEnd, formatEta } from "../reader/follow";
+import {
+  alignedEnd,
+  formatClock as clock,
+  formatEta,
+  owedSummary,
+} from "../reader/follow";
 import { useAlignActivity } from "./alignActivity";
 
 const STAGE: Record<AlignStage, string> = {
@@ -17,18 +23,6 @@ const STAGE: Record<AlignStage, string> = {
   transcribing: "listening to the window",
   matching: "matching the text",
 };
-
-/** "0:42", "1:12:40": a position in the recording. */
-function clock(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
-    : `${minutes}:${pad(seconds)}`;
-}
 
 function Line({
   state,
@@ -85,6 +79,32 @@ export function AlignStatus({ bookId }: { bookId: number }) {
   }
 
   const end = alignedEnd(artifact);
+  const owed = queue.owed.filter((item) => item.bookId === bookId);
+  const hole = owedSummary(owed, end);
+  if (hole) {
+    return (
+      <p
+        className={`detail-align is-${hole.state}`}
+        data-testid="detail-align-status"
+        data-state={hole.state}
+        role="status"
+      >
+        <span>{hole.text}</span>
+        {owed.some((item) => item.exhausted) ? (
+          <button
+            type="button"
+            className="detail-align-action"
+            data-testid="detail-align-retry"
+            onClick={() => {
+              void platform.alignBook(bookId).catch(() => {});
+            }}
+          >
+            Try again
+          </button>
+        ) : null}
+      </p>
+    );
+  }
   if (end !== null && end > 0 && artifact?.pairing !== "mismatch") {
     return (
       <Line
