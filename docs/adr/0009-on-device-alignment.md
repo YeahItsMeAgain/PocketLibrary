@@ -64,3 +64,24 @@ model download instead of two, and the verdict threshold is re-calibrated on
 device. Caveat carried forward: this rests on one five-minute chapter with a
 model-derived reference, and the hard, music and MP3-set fixtures were built but
 never measured; the device re-measure list stands.
+
+**Corrected, 2026-12-01.** A real right pair was condemned: *Ready Player One*,
+one 15.7-hour MP3 and its EPUB. The transcript was clean ("this is one random
+house audio presents ready player one … chapter one"), so the model and the
+decode were fine. The EPUB opens with advance-praise pages, copyright and a
+dedication that the narrator never reads, so chapter one begins at 0.54% of the
+text while the proportional estimate for the first three minutes ends at 0.32%.
+The probe compared the transcript with those unread words and divided by *their*
+count: 55/447 = 0.12, below the 0.45 floor, and the verdict became terminal.
+
+The probe now treats the caller's text as a search region. `probe_text_span`
+widens the estimate by 5% of the book either side (front matter and wrong
+chapter marks), and the probe scores the best text window whose length is what
+it heard, dividing by the *heard* words. On this Book that is 343/425 = 0.81; the
+same transcript against *Pride and Prejudice* scores 0.15 at best, so the 0.45
+floor still separates the pair. The harness that measured it is
+`core/tests/align_probe.rs` (ignored; run it with `ALIGN_PROBE_EPUB`,
+`ALIGN_PROBE_MP3` and `ALIGN_MODELS_DIR`). The lesson is kept as a rule: a probe
+that must not lie about a wrong pair also must not divide by text the narrator
+was never going to read.
+

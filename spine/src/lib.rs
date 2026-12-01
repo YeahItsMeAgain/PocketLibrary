@@ -31,6 +31,7 @@
 //! `fallback` (type-on-cloth, reserved for unreadable input).
 
 pub mod align;
+pub mod audio;
 pub mod crop;
 pub mod detect;
 pub mod engine;
@@ -41,6 +42,7 @@ pub mod migan;
 pub mod ocr;
 pub mod ops;
 pub mod ort_env;
+pub mod pairing;
 pub mod qa;
 
 pub use crop::{SPINE_ASPECT, SPINE_H, SPINE_W};

@@ -18,7 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::align::{ALIGN_CONFIDENCE_THRESHOLD, AlignWindow, AlignmentVerdict};
+use crate::align::{
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_VERSION, AlignWindow, AlignmentVerdict,
+};
 
 /// Total bytes allowed across all cached alignment artifacts.
 pub const ALIGN_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
@@ -95,6 +97,10 @@ pub struct AlignmentArtifact {
     /// The probe's verdict. `None` is an artifact written before the probe.
     #[serde(default)]
     pub pairing: Option<AlignmentVerdict>,
+    /// Which probe logic produced [`pairing`](Self::pairing). Missing on
+    /// artifacts from before the field, which are version 1.
+    #[serde(default)]
+    pub pairing_probe: Option<u32>,
     /// Completed chapters only, in listening order. Partial is the point.
     pub chapters: Vec<ChapterAlignment>,
     pub updated_at: i64,
@@ -112,6 +118,7 @@ impl AlignmentArtifact {
             book_confidence: 0.0,
             pairing_confidence: None,
             pairing: None,
+            pairing_probe: None,
             chapters: Vec::new(),
             updated_at: unix_millis(),
         }
@@ -220,7 +227,26 @@ impl AlignmentArtifact {
         } else {
             AlignmentVerdict::Mismatch
         });
+        self.pairing_probe = Some(ALIGN_PROBE_VERSION);
         self.updated_at = unix_millis();
+    }
+
+    /// Drop a terminal mismatch that a different probe logic produced.
+    ///
+    /// The verdict is only as good as the question that produced it. After a
+    /// probe change that could flip a verdict, an old mismatch must be asked
+    /// again rather than blocking the Book forever; the chapters already
+    /// aligned stay. Returns whether the verdict was cleared.
+    pub fn forget_stale_mismatch(&mut self) -> bool {
+        if self.pairing == Some(AlignmentVerdict::Mismatch)
+            && self.pairing_probe != Some(ALIGN_PROBE_VERSION)
+        {
+            self.pairing = None;
+            self.pairing_confidence = None;
+            self.updated_at = unix_millis();
+            return true;
+        }
+        false
     }
 
     /// The pair's verdict. A failed probe wins even before every chapter is in;
@@ -609,11 +635,39 @@ mod tests {
         let object = legacy.as_object_mut().expect("object");
         object.remove("pairing");
         object.remove("pairingConfidence");
+        object.remove("pairingProbe");
         object.insert("complete".to_owned(), serde_json::Value::Bool(true));
         object.insert("bookConfidence".to_owned(), serde_json::json!(0.8));
         let legacy: AlignmentArtifact = serde_json::from_value(legacy).expect("legacy");
         assert_eq!(legacy.pairing, None);
         assert_eq!(legacy.verdict(), AlignmentVerdict::Matched);
+    }
+
+    #[test]
+    fn a_mismatch_from_an_older_probe_is_asked_again() {
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.record_pairing(0.2);
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Mismatch);
+        assert!(
+            !artifact.forget_stale_mismatch(),
+            "the current probe's verdict is still evidence"
+        );
+
+        // An artifact written before the probe changed carries an older
+        // version (or none at all). The pair must be asked again, and its
+        // completed chapters must survive.
+        artifact.pairing_probe = Some(ALIGN_PROBE_VERSION - 1);
+        artifact.upsert_chapter(chapter(0, 0.9));
+        assert!(artifact.forget_stale_mismatch());
+        assert_eq!(artifact.pairing, None);
+        assert_eq!(artifact.pairing_confidence, None);
+        assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
+        assert!(artifact.has_chapter(0), "aligned chapters are kept");
+
+        artifact.record_pairing(0.2);
+        artifact.pairing_probe = None;
+        assert!(artifact.forget_stale_mismatch(), "missing means version 1");
+        assert_eq!(artifact.pairing, None);
     }
 
     #[test]
