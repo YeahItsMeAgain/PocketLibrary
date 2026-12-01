@@ -804,6 +804,8 @@ export interface Platform {
   playbackPlay(bookId: number, positionMs?: number): Promise<PlaybackState>;
   /** Pause the native player, keeping its Book and position. */
   playbackPause(): Promise<PlaybackState>;
+  /** Stop and unload: the transport is put away, not held paused. */
+  playbackStop(): Promise<PlaybackState>;
   /** Seek the native player to a position in the narration. */
   playbackSeek(positionMs: number): Promise<PlaybackState>;
   /** Change the service's playback rate; it persists for the next start. */

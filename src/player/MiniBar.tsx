@@ -43,6 +43,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
   const {
     state,
     pause,
+    stop,
     play,
     seek,
     openListen,
@@ -175,7 +176,11 @@ export function MiniBar({ enabled }: MiniBarProps) {
     void clearReadingStatus(bookId).catch(() => {
       // The bar's decision stands even if the shell cannot record the mark.
     });
-    if (playing) void pause().catch(() => {});
+    // Not a pause: the transport is put away, so the shade, the media session
+    // and the wall's brass frame go with it. The command writes the Position
+    // first, so the same Book resumes where it stopped. A Book merely read has
+    // nothing loaded, and another Book's player is not ours to stop.
+    if (state?.bookId === bookId) void stop().catch(() => {});
   };
 
   return (

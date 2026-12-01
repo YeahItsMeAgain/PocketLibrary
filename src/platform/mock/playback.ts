@@ -63,6 +63,7 @@ export interface MockPlaybackOptions {
 export interface MockPlayback {
   play(bookId: number, positionMs?: number): PlaybackState;
   pause(): PlaybackState;
+  stop(): PlaybackState;
   seek(positionMs: number): PlaybackState;
   setSpeed(speed: number): PlaybackState;
   setSleepTimer(minutes: number | null): PlaybackState;
@@ -193,6 +194,17 @@ export function createMockPlayback({
       state.bookId === null || state.status === "ended"
         ? { ...state }
         : publish({ ...state, status: "paused" }),
+    // Putting the transport away unloads the Book: the Position stays in the
+    // stored map, but nothing is "current" any more.
+    stop: () =>
+      publish({
+        ...state,
+        bookId: null,
+        status: "idle",
+        positionMs: 0,
+        durationMs: 0,
+        error: null,
+      }),
     seek: (positionMs) => {
       if (state.bookId === null) return { ...state };
       const next = clamp(positionMs, state.durationMs);

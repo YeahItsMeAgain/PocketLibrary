@@ -1894,6 +1894,7 @@ pub fn run() {
             align_queue::align_artifact,
             audio::playback_play,
             audio::playback_pause,
+            audio::playback_stop,
             audio::playback_seek,
             audio::playback_set_speed,
             audio::playback_set_sleep_timer,

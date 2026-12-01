@@ -120,6 +120,7 @@ export function createTauriPlatform(call: Invoke): Platform {
     playbackPlay: (bookId, positionMs) =>
       call<PlaybackState>("playback_play", { bookId, positionMs }),
     playbackPause: () => call<PlaybackState>("playback_pause"),
+    playbackStop: () => call<PlaybackState>("playback_stop"),
     playbackSeek: (positionMs) =>
       call<PlaybackState>("playback_seek", { positionMs }),
     playbackSetSpeed: (speed) =>
