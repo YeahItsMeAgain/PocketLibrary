@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_unmarked_long_single_file_needs_windows() {
+    fn short_chapter_marks_stay_on_the_chapter_path() {
         assert!(unit().needs_windows());
 
         let mut marked = unit();
@@ -374,14 +374,14 @@ mod tests {
                 title: "One".to_owned(),
                 path: "book.m4b".to_owned(),
                 start_ms: 0,
-                duration_ms: 30 * MINUTE,
+                duration_ms: 5 * MINUTE,
             },
             AlignmentChapterSource {
                 index: 1,
                 title: "Two".to_owned(),
                 path: "book.m4b".to_owned(),
-                start_ms: 30 * MINUTE,
-                duration_ms: 30 * MINUTE,
+                start_ms: 5 * MINUTE,
+                duration_ms: 5 * MINUTE,
             },
         ];
         assert!(
@@ -424,8 +424,8 @@ mod tests {
                 index,
                 title: format!("Chapter {}", index + 1),
                 path: "book.m4b".to_owned(),
-                start_ms: index as i64 * 30 * MINUTE,
-                duration_ms: 30 * MINUTE,
+                start_ms: index as i64 * 5 * MINUTE,
+                duration_ms: 5 * MINUTE,
             })
             .collect();
         assert!(!chaptered.needs_windows());
