@@ -14,6 +14,19 @@ use serde::{Deserialize, Serialize};
 /// device re-calibration that still stands.
 pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
 
+/// The pairing probe's logic version, for terminal verdicts.
+///
+/// A mismatch is terminal: the queue refuses the Book until it is unpaired.
+/// That is only honest while the probe that produced it is the probe that
+/// would run now. Bump this when a probe change could flip a verdict, so an
+/// artifact from the old logic is re-probed instead of rejecting the pair
+/// forever; completed chapters are kept.
+///
+/// 1 (implicit, before the field existed): compared the first `probed/duration`
+/// of the text estimate and divided by its words. 2: searches a wider region
+/// for the best window of the heard length and divides by the heard words.
+pub const ALIGN_PROBE_VERSION: u32 = 2;
+
 /// The longest audio slice aligned in one go.
 ///
 /// A container with no parsed chapter marks used to become one whole-book unit;

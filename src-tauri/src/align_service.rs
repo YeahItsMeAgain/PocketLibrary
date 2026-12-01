@@ -125,7 +125,13 @@ impl AlignService {
         }
         let key = alignment_key(&text.hash, &source.identity, BUNDLE_ID);
         let cache = AlignCache::new(&self.app_data_dir);
-        let existing = cache.read(&key);
+        let mut existing = cache.read(&key);
+        if let Some(artifact) = existing.as_mut() {
+            // A mismatch is terminal, but only the probe that produced it can
+            // justify that. An upgrade may have fixed the question, so ask it
+            // again instead of leaving the Book condemned.
+            artifact.forget_stale_mismatch();
+        }
         if existing
             .as_ref()
             .is_some_and(|artifact| artifact.pairing == Some(AlignmentVerdict::Mismatch))
