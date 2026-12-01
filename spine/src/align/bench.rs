@@ -16,8 +16,8 @@
 //! `ALIGN_BENCH_PROBE_SECONDS` (default 180) and `ALIGN_BENCH_THREADS`
 //! (default `1,2,4,8`).
 //!
-//! The decode loop mirrors `src-tauri/src/align_audio.rs` because that module
-//! lives in the shell crate and needs a Tauri handle; same crate, same options.
+//! Decoding goes through `crate::audio`, the same code the phone runs, so a
+//! stage measured here is the stage the shell pays for.
 
 use std::path::Path;
 use std::time::Instant;
@@ -37,99 +37,13 @@ fn env_i64(name: &str, fallback: i64) -> i64 {
         .unwrap_or(fallback)
 }
 
-/// Decode `duration_ms` from `start_ms` with symphonia, as the shell does.
+/// Decode `duration_ms` from `start_ms` with the engine's own decoder.
 fn decode(path: &Path, start_ms: i64, duration_ms: i64) -> Result<Decoded> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
-    use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
-    use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
-    use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
-    use symphonia::core::units::Time;
-
     let started = Instant::now();
-    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
-        hint.with_extension(extension);
-    }
-    let stream = MediaSourceStream::new(
-        Box::new(file),
-        MediaSourceStreamOptions {
-            buffer_len: 64 * 1024,
-        },
-    );
-    let probed = symphonia::default::get_probe().format(
-        &hint,
-        stream,
-        &FormatOptions {
-            enable_gapless: true,
-            ..FormatOptions::default()
-        },
-        &MetadataOptions::default(),
-    )?;
-    let mut format = probed.format;
-    let (track_id, codec_params) = {
-        let track = format
-            .tracks()
-            .iter()
-            .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
-            .ok_or_else(|| anyhow::anyhow!("no decodable track"))?;
-        (track.id, track.codec_params.clone())
-    };
-    let mut decoder =
-        symphonia::default::get_codecs().make(&codec_params, &DecoderOptions::default())?;
-    if start_ms > 0 {
-        format.seek(
-            SeekMode::Accurate,
-            SeekTo::Time {
-                time: Time::new(
-                    start_ms as u64 / 1000,
-                    (start_ms.rem_euclid(1000) as f64) / 1000.0,
-                ),
-                track_id: Some(track_id),
-            },
-        )?;
-    }
-    let mut samples: Vec<f32> = Vec::new();
-    let mut sample_buffer: Option<SampleBuffer<f32>> = None;
-    let mut rate = codec_params.sample_rate.unwrap_or(44_100);
-    let stop_after = (duration_ms.max(0) as u64).saturating_mul(rate as u64) / 1000;
-    while let Ok(packet) = format.next_packet() {
-        if packet.track_id() != track_id {
-            continue;
-        }
-        let decoded = match decoder.decode(&packet) {
-            Ok(decoded) => decoded,
-            Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
-            Err(_) => break,
-        };
-        let spec = *decoded.spec();
-        rate = spec.rate;
-        let channels = spec.channels.count();
-        if channels == 0 {
-            continue;
-        }
-        if sample_buffer.is_none() {
-            sample_buffer = Some(SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        }
-        let buffer = sample_buffer.as_mut().expect("buffer");
-        buffer.copy_interleaved_ref(decoded);
-        for frame in buffer.samples().chunks(channels) {
-            samples.push(frame.iter().sum::<f32>() / channels as f32);
-        }
-        if samples.len() as u64 >= stop_after {
-            break;
-        }
-    }
-    if samples.is_empty() {
-        bail!("{} produced no audio", path.display());
-    }
+    let clip = crate::audio::decode_path(path, start_ms, duration_ms)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok(Decoded {
-        clip: AudioClip {
-            sample_rate: rate,
-            samples,
-        },
+        clip,
         decode_s: started.elapsed().as_secs_f64(),
     })
 }
@@ -470,9 +384,10 @@ fn align_bench() -> Result<()> {
 /// What the matcher costs when the text slice is as wide as the shell makes it.
 ///
 /// `text_window` hands the aligner twice the window's own text, because the
-/// audio-to-text rate is an estimate. This measures the coarse pass at that
-/// width: it is the largest allocation in the pipeline and the one place a
-/// long window can refuse to align at all.
+/// audio-to-text rate is an estimate. This prints the full grid that implies,
+/// which path the matcher takes for it (`global`, `coarse` or `windowed`) and
+/// the largest backpointer table that path actually allocates — the number that
+/// decides whether a phone can finish the window at all.
 #[test]
 #[ignore = "host check; needs ALIGN_MODELS_DIR and real audio"]
 fn align_dp_budget() -> Result<()> {
@@ -497,13 +412,29 @@ fn align_dp_budget() -> Result<()> {
         audio.duration_s()
     );
 
+    let step_frames = (WINDOW_S / HOP_S) as usize;
     for factor in [1usize, 2] {
         let mut widened = Vec::new();
         for _ in 0..factor {
             widened.extend(text.iter().cloned());
         }
         let ids = aligner.text_ids(&widened);
-        let cells = frames as f64 * (2 * ids.ids.len() + 1) as f64;
+        let states = 2 * ids.ids.len() + 1;
+        let grid = frames.saturating_mul(states);
+        let stride = COARSE_STRIDE
+            .min(((frames as f32) / (1.3 * ids.ids.len().max(1) as f32)).max(1.0) as usize);
+        let coarse = frames.div_ceil(stride).saturating_mul(states);
+        let (path, table) = if grid <= GLOBAL_MAX_CELLS {
+            ("global", grid)
+        } else if coarse <= GLOBAL_MAX_CELLS {
+            ("coarse", coarse)
+        } else {
+            // One 20 s window, with the 1.6 labels-per-frame ceiling.
+            (
+                "windowed",
+                step_frames * (2 * (1.6 * step_frames as f32) as usize + 1),
+            )
+        };
         let started = Instant::now();
         let result = forced_alignment(
             &log_probs,
@@ -517,15 +448,17 @@ fn align_dp_budget() -> Result<()> {
         let elapsed = started.elapsed().as_secs_f64();
         match result {
             Ok((times, _)) => println!(
-                "text x{factor}: {} ids, {:.0} M cells, {elapsed:.2} s, ok (last start {:.1} s)",
+                "text x{factor}: {:>6} ids, full grid {:>5.0} M cells -> {path:<9} table {:>4.0} M cells, {elapsed:>6.2} s, ok (last start {:>5.1} s)",
                 ids.ids.len(),
-                cells / 1e6,
+                grid as f64 / 1e6,
+                table as f64 / 1e6,
                 times.last().copied().unwrap_or(-1.0)
             ),
             Err(error) => println!(
-                "text x{factor}: {} ids, {:.0} M cells, {elapsed:.2} s, FAILED: {error}",
+                "text x{factor}: {:>6} ids, full grid {:>5.0} M cells -> {path:<9} table {:>4.0} M cells, {elapsed:>6.2} s, FAILED: {error}",
                 ids.ids.len(),
-                cells / 1e6
+                grid as f64 / 1e6,
+                table as f64 / 1e6
             ),
         }
     }
@@ -585,6 +518,46 @@ fn align_quality() -> Result<()> {
         }
     }
     errors.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+    let mut worst: Vec<(usize, f64)> = Vec::new();
+    for (index, start) in &reference {
+        if let Some(sentence) = alignment.sentences.get(*index) {
+            if sentence.confidence > 0.0 {
+                worst.push((*index, (sentence.start_s as f64 - start).abs()));
+            }
+        }
+    }
+    worst.sort_by(|left, right| {
+        right
+            .1
+            .partial_cmp(&left.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for (index, error) in worst.iter().take(6) {
+        println!(
+            "  worst: sentence {index} error {error:.2} s (at {:.1} s, confidence {:.2})",
+            alignment.sentences[*index].start_s, alignment.sentences[*index].confidence
+        );
+    }
+    // What the artifact keeps: `matched_run` drops anything under the floor,
+    // so the sentences a reader actually gets timings for are the confident
+    // ones. Report those separately from the raw list.
+    let mut kept: Vec<f64> = Vec::new();
+    for (index, start) in &reference {
+        if let Some(sentence) = alignment.sentences.get(*index) {
+            if sentence.confidence >= 0.45 {
+                kept.push((sentence.start_s as f64 - start).abs());
+            }
+        }
+    }
+    kept.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+    println!(
+        "kept (confidence >= 0.45): {} sentences, median {:.2} s, p95 {:.2} s",
+        kept.len(),
+        kept.get(kept.len() / 2).copied().unwrap_or(f64::NAN),
+        kept.get((kept.len() as f64 * 0.95) as usize)
+            .copied()
+            .unwrap_or(f64::NAN)
+    );
     let median = errors.get(errors.len() / 2).copied().unwrap_or(f64::NAN);
     let p95 = errors
         .get((errors.len() as f64 * 0.95) as usize)

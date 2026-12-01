@@ -201,6 +201,7 @@ export function LibraryWall({
     if (
       playback &&
       playback.bookId !== null &&
+      !dismissed.includes(playback.bookId) &&
       playback.status !== "idle" &&
       playback.status !== "error"
     ) {

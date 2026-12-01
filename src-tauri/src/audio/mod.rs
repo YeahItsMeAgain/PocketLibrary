@@ -346,6 +346,32 @@ pub async fn playback_pause(app: AppHandle) -> Result<PlaybackState, ApiError> {
     }
 }
 
+/// Stop the player and unload the Book.
+///
+/// This is the listener putting the transport away, not a pause: the shade, the
+/// media session and the wall's brass frame all go with it. The Position is
+/// written first, so the same Book resumes where it stopped when it is played
+/// again.
+#[tauri::command]
+pub async fn playback_stop(app: AppHandle) -> Result<PlaybackState, ApiError> {
+    let current = app.state::<PlaybackBridge>().snapshot();
+    if current.book_id.is_some() {
+        persist_position(&app, &current);
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let _ = call_plugin(&app, "stop", serde_json::json!({})).await;
+    }
+
+    let idle = app
+        .state::<PlaybackBridge>()
+        .apply(PlaybackState::default());
+    app.state::<PlaybackBridge>().clear_timeline();
+    let _ = app.emit(PLAYBACK_STATE_EVENT, idle.clone());
+    Ok(idle)
+}
+
 /// Seek the native player, coalescing nothing: the service owns the position.
 #[tauri::command]
 pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackState, ApiError> {

@@ -43,6 +43,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
   const {
     state,
     pause,
+    stop,
     play,
     seek,
     openListen,
@@ -168,14 +169,22 @@ export function MiniBar({ enabled }: MiniBarProps) {
     }
   };
 
-  const putItAway = () => {
+  const putItAway = async () => {
     if (leaving) return;
     setLeaving(true);
     dismissPlayer(bookId);
-    void clearReadingStatus(bookId).catch(() => {
-      // The bar's decision stands even if the shell cannot record the mark.
+    // Not a pause: the transport is put away, so the shade, the media session
+    // and the wall's brass frame go with it. Stopping writes the Position, and
+    // that write says "reading" — so the mark is cleared *after* it, or a red
+    // ribbon would appear on a Book the listener has just set down.
+    if (state?.bookId === bookId) {
+      await stop().catch(() => {
+        // The bar's decision stands even if the service cannot be stopped.
+      });
+    }
+    await clearReadingStatus(bookId).catch(() => {
+      // The mark is the core's; the bar is put away either way.
     });
-    if (playing) void pause().catch(() => {});
   };
 
   return (
@@ -269,7 +278,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
         className="mini-bar-dismiss"
         data-testid="mini-bar-dismiss"
         aria-label="Put the player away"
-        onClick={putItAway}
+        onClick={() => void putItAway()}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <path

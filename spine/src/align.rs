@@ -178,20 +178,6 @@ pub struct Alignment {
     pub text_support: f32,
 }
 
-/// A transcript comparison over the narration's opening, without timings.
-///
-/// The forced aligner must place every book character somewhere, so it stays
-/// confident on the wrong book. This probe lets the same acoustic model speak
-/// for itself: decode the first minute greedily, then measure how much of the
-/// book text that transcript accounts for in order.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PairingProbe {
-    /// Matched book tokens divided by the book tokens in the probed span.
-    pub confidence: f32,
-    pub matched_tokens: usize,
-    pub book_tokens: usize,
-}
-
 /// A real stage the chip can show. The model reports these, not the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlignPhase {
@@ -228,10 +214,10 @@ impl std::error::Error for Cancelled {}
 
 /// wav2vec2-base-960h CTX aligner loaded from the bundle.
 pub struct CtcAligner {
-    session: Session,
-    labels: Vec<char>,
+    pub(crate) session: Session,
+    pub(crate) labels: Vec<char>,
     label_id: HashMap<char, u16>,
-    blank: u16,
+    pub(crate) blank: u16,
 }
 
 impl CtcAligner {
@@ -281,7 +267,7 @@ impl CtcAligner {
     }
 
     /// Run the encoder in overlapping 10 s chunks so RSS stays flat.
-    fn encode(
+    pub(crate) fn encode(
         &mut self,
         samples: &[f32],
         cancel: &mut dyn FnMut() -> bool,
@@ -408,140 +394,6 @@ impl CtcAligner {
             spans,
         }
     }
-
-    /// Transcribe the opening minute and compare it with the same span's text.
-    ///
-    /// This is the pairing gate from ADR 0009. It deliberately uses the loaded
-    /// CTC model rather than a second whisper bundle: a phone downloads one
-    /// model, and a greedy transcript from the model that will time the chapter
-    /// is enough to answer "is this the right book?".
-    pub fn probe_pairing(
-        &mut self,
-        audio: &AudioClip,
-        text: &[String],
-        on_phase: &mut dyn FnMut(AlignPhase) -> bool,
-    ) -> Result<PairingProbe> {
-        let audio = audio.at_16k();
-        let duration = audio.duration_s();
-        if duration < 8.0 || text.is_empty() {
-            bail!("the narration is too short to probe");
-        }
-        if !on_phase(AlignPhase::Transcribing) {
-            return Err(anyhow::Error::new(Cancelled));
-        }
-        let (log_probs, frames, classes) =
-            self.encode(&audio.samples, &mut || !on_phase(AlignPhase::Transcribing))?;
-        let probed_seconds = duration.min(PROBE_SECONDS);
-        let probe_frames = ((probed_seconds / duration) * frames as f32)
-            .ceil()
-            .max(1.0) as usize;
-        let probe_frames = probe_frames.min(frames);
-        let transcript = greedy_transcript(
-            &log_probs[..probe_frames * classes],
-            probe_frames,
-            classes,
-            &self.labels,
-            self.blank as usize,
-        );
-
-        let sentence_count = ((text.len() as f32 * probed_seconds / duration).ceil() as usize)
-            .max(1)
-            .min(text.len());
-        let book_words: Vec<String> = text[..sentence_count]
-            .iter()
-            .flat_map(|sentence| tokenise_words(sentence))
-            .collect();
-        if book_words.is_empty() {
-            return Ok(PairingProbe {
-                confidence: 0.0,
-                matched_tokens: 0,
-                book_tokens: 0,
-            });
-        }
-        let matched = longest_common_tokens(&book_words, &transcript);
-        Ok(PairingProbe {
-            confidence: matched as f32 / book_words.len() as f32,
-            matched_tokens: matched,
-            book_tokens: book_words.len(),
-        })
-    }
-}
-
-/// How much of the narration's opening the pairing probe listens to.
-///
-/// One minute was too little evidence: an announcement or an intro can fill it,
-/// and a low score makes the pair a terminal mismatch. The shell hands over a
-/// clip of this length; keep the two in step.
-const PROBE_SECONDS: f32 = 180.0;
-
-/// Greedy CTC decode into normalised words.
-fn greedy_transcript(
-    log_probs: &[f32],
-    frames: usize,
-    classes: usize,
-    labels: &[char],
-    blank: usize,
-) -> Vec<String> {
-    let mut raw = String::new();
-    let mut previous = usize::MAX;
-    for frame in 0..frames {
-        let row = &log_probs[frame * classes..(frame + 1) * classes];
-        let mut best = 0usize;
-        for (index, value) in row.iter().enumerate() {
-            if *value > row[best] {
-                best = index;
-            }
-        }
-        if best == blank || best == previous {
-            previous = best;
-            continue;
-        }
-        previous = best;
-        if let Some(character) = labels.get(best) {
-            if *character == '|' || character.is_whitespace() {
-                raw.push(' ');
-            } else {
-                raw.push(*character);
-            }
-        }
-    }
-    tokenise_words(&raw)
-}
-
-/// Lowercase ASCII words, matching the bench's book-token normalisation.
-fn tokenise_words(text: &str) -> Vec<String> {
-    let text = text.replace('\u{2019}', "'");
-    text.split(|character: char| !character.is_ascii_alphanumeric() && character != '\'')
-        .filter_map(|word| {
-            let normalised: String = word
-                .chars()
-                .filter(|character| character.is_ascii_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect();
-            (!normalised.is_empty()).then_some(normalised)
-        })
-        .collect()
-}
-
-/// Longest common subsequence length over two short token lists.
-fn longest_common_tokens(book: &[String], transcript: &[String]) -> usize {
-    if book.is_empty() || transcript.is_empty() {
-        return 0;
-    }
-    let mut previous = vec![0usize; transcript.len() + 1];
-    let mut current = vec![0usize; transcript.len() + 1];
-    for word in book {
-        for (index, heard) in transcript.iter().enumerate() {
-            current[index + 1] = if word == heard {
-                previous[index] + 1
-            } else {
-                previous[index + 1].max(current[index])
-            };
-        }
-        std::mem::swap(&mut previous, &mut current);
-        current.fill(0);
-    }
-    previous[transcript.len()]
 }
 
 impl Aligner for CtcAligner {
@@ -756,8 +608,8 @@ fn locate_start(
     Ok(best_frame.saturating_sub(lead))
 }
 
-/// Forced alignment over the whole chapter, or a coarse pass plus windows when
-/// the global backpointer table would be too large for a phone.
+/// Forced alignment over the whole chapter, or in bounded windows when the
+/// global backpointer table would be too large for a phone.
 fn forced_alignment(
     log_probs: &[f32],
     frames: usize,
@@ -786,6 +638,23 @@ fn forced_alignment(
     let stride =
         COARSE_STRIDE.min(((frames as f32) / (1.3 * ids.len().max(1) as f32)).max(1.0) as usize);
     let coarse_frames = frames.div_ceil(stride);
+    // A stride only pays while the coarse grid still has a frame per label;
+    // past that the coarse table is the whole window again and there is no
+    // guide to buy. The shell hands a window its own text plus half a window on
+    // each side, which is exactly that case: twice the text in the same audio
+    // means at least 1.3 frames per label, so the table is over the budget and,
+    // at one byte per cell, over what a phone will give the process.
+    if coarse_frames.saturating_mul(states) > GLOBAL_MAX_CELLS {
+        return windowed_alignment(
+            log_probs,
+            frames,
+            classes,
+            ids,
+            blank,
+            frame_seconds,
+            cancel,
+        );
+    }
     let mut coarse = Vec::with_capacity(coarse_frames * classes);
     for frame in (0..frames).step_by(stride) {
         coarse.extend_from_slice(&log_probs[frame * classes..(frame + 1) * classes]);
@@ -842,17 +711,6 @@ fn forced_alignment(
             }
         }
         let (path, _) = viterbi(window, window_frames, classes, &ids[from..to], blank)?;
-        let emit: Vec<usize> = path
-            .iter()
-            .map(|state| {
-                let state = *state as usize;
-                if state.is_multiple_of(2) {
-                    blank
-                } else {
-                    ids[from + (state - 1) / 2] as usize
-                }
-            })
-            .collect();
         for frame in 0..window_frames {
             let state = path[frame] as usize;
             if state.is_multiple_of(2) {
@@ -862,7 +720,7 @@ fn forced_alignment(
             if position < times.len() && times[position] < 0.0 {
                 times[position] = (frame_start + frame) as f32 * frame_seconds;
                 probabilities[position] =
-                    log_probs[(frame_start + frame) * classes + emit[frame]].exp();
+                    log_probs[(frame_start + frame) * classes + ids[position] as usize].exp();
             }
         }
         frame_start = frame_end;
@@ -884,13 +742,34 @@ fn forced_alignment(
     Ok((times, probabilities))
 }
 
-/// One CTC Viterbi pass. Returns the state per frame and the path score.
+/// One CTC Viterbi pass that must reach the last label.
+///
+/// This is what a whole chapter wants: every character has to be placed
+/// somewhere, and an unread one shows up as a low posterior.
 fn viterbi(
     log_probs: &[f32],
     frames: usize,
     classes: usize,
     ids: &[u16],
     blank: usize,
+) -> Result<(Vec<u16>, f32)> {
+    viterbi_ending(log_probs, frames, classes, ids, blank, true)
+}
+
+/// One CTC Viterbi pass. Returns the state per frame and the path score.
+///
+/// `force_end` picks the last label as the final state. A window that carries
+/// more text than its audio does must not: forcing it makes the path emit
+/// characters the narrator has not reached, because something has to fill the
+/// frames. Left open, the path ends where the text stops fitting, which is the
+/// only honest answer to "how much of this slice did this audio speak".
+fn viterbi_ending(
+    log_probs: &[f32],
+    frames: usize,
+    classes: usize,
+    ids: &[u16],
+    blank: usize,
+    force_end: bool,
 ) -> Result<(Vec<u16>, f32)> {
     let labels = ids.len();
     let states = 2 * labels + 1;
@@ -937,10 +816,20 @@ fn viterbi(
         }
         std::mem::swap(&mut alpha, &mut next);
     }
-    let mut state = if states > 1 && alpha[states - 2] >= alpha[states - 1] {
-        states - 2
+    let mut state = if force_end {
+        if states > 1 && alpha[states - 2] >= alpha[states - 1] {
+            states - 2
+        } else {
+            states - 1
+        }
     } else {
-        states - 1
+        let mut best = 0usize;
+        for candidate in 1..states {
+            if alpha[candidate] > alpha[best] {
+                best = candidate;
+            }
+        }
+        best
     };
     let score = alpha[state];
     let mut path = vec![0u16; frames];
@@ -978,6 +867,9 @@ fn path_positions(
 
 #[cfg(test)]
 mod bench;
+mod window;
+
+use window::windowed_alignment;
 
 #[cfg(test)]
 mod tests {
@@ -1027,52 +919,6 @@ mod tests {
         let (positions, probabilities) = path_positions(&path, &log_probs, classes, &ids, 0);
         assert_eq!(positions, vec![2.0, 5.0, 9.0]);
         assert!(probabilities.iter().all(|value| *value > 0.9));
-    }
-
-    #[test]
-    fn a_greedy_transcript_separates_the_right_book_from_a_foreign_one() {
-        // Labels 1..=3 spell A, B, C; 4 is the word separator; 0 is blank.
-        let labels = ['\0', 'A', 'B', 'C', '|'];
-        let classes = labels.len();
-        // Frames for "A B C": A, blank, separator, B, blank, separator, C.
-        let mut logits = vec![0.0f32; 7 * classes];
-        for (frame, label) in [(0, 1usize), (1, 0), (2, 4), (3, 2), (4, 0), (5, 4), (6, 3)] {
-            logits[frame * classes + label] = 12.0;
-        }
-        let mut log_probs = vec![0.0f32; logits.len()];
-        for frame in 0..7 {
-            let max = logits[frame * classes..(frame + 1) * classes]
-                .iter()
-                .copied()
-                .fold(f32::MIN, f32::max);
-            let sum: f32 = logits[frame * classes..(frame + 1) * classes]
-                .iter()
-                .map(|value| (value - max).exp())
-                .sum();
-            let log_sum = max + sum.ln();
-            for class in 0..classes {
-                log_probs[frame * classes + class] = logits[frame * classes + class] - log_sum;
-            }
-        }
-
-        let transcript = greedy_transcript(&log_probs, 7, classes, &labels, 0);
-        assert_eq!(transcript, vec!["a", "b", "c"]);
-        assert_eq!(
-            longest_common_tokens(&tokenise_words("A B C."), &transcript),
-            3
-        );
-        assert_eq!(
-            longest_common_tokens(&tokenise_words("An unrelated story entirely."), &transcript),
-            0
-        );
-    }
-
-    #[test]
-    fn word_tokens_drop_punctuation_and_case() {
-        assert_eq!(
-            tokenise_words("\u{201c}The lamp\u{2019}s light, before rain!\u{201d}"),
-            vec!["the", "lamps", "light", "before", "rain"]
-        );
     }
 
     #[test]

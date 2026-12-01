@@ -148,9 +148,11 @@ test("putting the player away is remembered, and clears the reading mark", async
   await expect(page.getByTestId("mini-bar")).toHaveCount(0);
   await closeReader(page);
 
-  // The Book is no longer marked: the ribbon went with the player.
+  // The Book is no longer marked: the ribbon went with the player, and so did
+  // the brass frame that says "this is what is playing".
   await expect(page.getByTestId("spine-gold-ribbon")).toHaveCount(0);
   await expect(page.getByTestId("spine-reading-ribbon")).toHaveCount(0);
+  await expect(page.getByTestId("spine-current")).toHaveCount(0);
 
   // Reopening the app does not undo the decision.
   await page.reload();

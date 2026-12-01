@@ -14,6 +14,19 @@ use serde::{Deserialize, Serialize};
 /// device re-calibration that still stands.
 pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
 
+/// The pairing probe's logic version, for terminal verdicts.
+///
+/// A mismatch is terminal: the queue refuses the Book until it is unpaired.
+/// That is only honest while the probe that produced it is the probe that
+/// would run now. Bump this when a probe change could flip a verdict, so an
+/// artifact from the old logic is re-probed instead of rejecting the pair
+/// forever; completed chapters are kept.
+///
+/// 1 (implicit, before the field existed): compared the first `probed/duration`
+/// of the text estimate and divided by its words. 2: searches a wider region
+/// for the best window of the heard length and divides by the heard words.
+pub const ALIGN_PROBE_VERSION: u32 = 2;
+
 /// The longest audio slice aligned in one go.
 ///
 /// A container with no parsed chapter marks used to become one whole-book unit;
@@ -141,6 +154,41 @@ pub fn text_window(
     (
         (start - margin).clamp(0.0, 1.0),
         (end + margin).clamp(0.0, 1.0),
+    )
+}
+
+/// How far each side of a window's text estimate the pairing probe searches.
+///
+/// The probe must not condemn a right pair because the text estimate is early.
+/// The estimate is proportional, so an unread title page, praise pages or a
+/// foreword shifts the real words backwards; missing or wrong chapter marks
+/// shift them anywhere within their chapter. A twentieth of the book is wider
+/// than the front matter in the books measured (Ready Player One's praise and
+/// copyright pages are 0.54% of its text) and still small enough that a wrong
+/// book has to contain most of the heard words in order to pass. The probe
+/// scores a text window the length of what it heard, so widening the search
+/// costs time but cannot inflate the score by giving it more words to hit.
+pub const ALIGN_PROBE_TEXT_SEARCH: f64 = 0.05;
+
+/// The text fraction range the pairing probe searches for a unit's opening.
+///
+/// The probe hears the first `probe_ms` of the unit; the text estimate for
+/// those words is `unit_start_ms` to `unit_start_ms + probe_ms` on the book
+/// timeline. That estimate is widened by `search` on both sides because the
+/// narration need not begin exactly where proportional text says it does.
+pub fn probe_text_span(
+    unit_start_ms: i64,
+    total_ms: i64,
+    probe_ms: i64,
+    search: f64,
+) -> (f64, f64) {
+    let total = total_ms.max(1) as f64;
+    let start = (unit_start_ms.max(0) as f64 / total).clamp(0.0, 1.0);
+    let end = ((unit_start_ms.max(0).saturating_add(probe_ms)) as f64 / total).clamp(0.0, 1.0);
+    let search = search.max(0.0);
+    (
+        (start - search).clamp(0.0, 1.0),
+        (end + search).clamp(0.0, 1.0),
     )
 }
 
@@ -312,6 +360,29 @@ mod tests {
             duration_ms: Some(21 * 60 * MINUTE),
             chapters: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_probe_searches_wider_than_its_estimate() {
+        // Ready Player One: the estimate for the first three minutes is
+        // 0.000..0.0032 of the book, but chapter one does not start until
+        // 0.0054 because the praise and copyright pages are never read.
+        let (start, end) = probe_text_span(0, 940 * MINUTE, 3 * MINUTE, 0.05);
+        assert_eq!(start, 0.0);
+        assert!(end >= 0.053, "the search must reach chapter one, got {end}");
+        // A later unit keeps the same width on both sides.
+        let (start, end) = probe_text_span(500 * MINUTE, 940 * MINUTE, 3 * MINUTE, 0.05);
+        assert!((start - (500.0 / 940.0 - 0.05)).abs() < 1e-9);
+        assert!((end - (503.0 / 940.0 + 0.05)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_probe_search_never_leaves_the_book() {
+        assert_eq!(probe_text_span(0, 60 * MINUTE, MINUTE, 0.5).0, 0.0);
+        assert_eq!(
+            probe_text_span(59 * MINUTE, 60 * MINUTE, MINUTE, 0.5).1,
+            1.0
+        );
     }
 
     #[test]

@@ -46,6 +46,8 @@ interface PlaybackContextValue {
   state: PlaybackState | null;
   play: (bookId: number, positionMs?: number) => Promise<PlaybackState>;
   pause: () => Promise<PlaybackState>;
+  /** Stop and unload the transport, so nothing is "current" any more. */
+  stop: () => Promise<PlaybackState>;
   seek: (positionMs: number) => Promise<PlaybackState>;
   setSpeed: (speed: number) => Promise<PlaybackState>;
   setSleepTimer: (minutes: number | null) => Promise<PlaybackState>;
@@ -162,6 +164,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     return next;
   }, [apply]);
 
+  const stop = useCallback(async () => {
+    const next = await platform.playbackStop();
+    apply(next);
+    return next;
+  }, [apply]);
+
   const seek = useCallback(
     async (positionMs: number) => {
       const next = await platform.playbackSeek(positionMs);
@@ -223,6 +231,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       state,
       play,
       pause,
+      stop,
       seek,
       setSpeed,
       setSleepTimer,
@@ -243,6 +252,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       state,
       play,
       pause,
+      stop,
       seek,
       setSpeed,
       setSleepTimer,

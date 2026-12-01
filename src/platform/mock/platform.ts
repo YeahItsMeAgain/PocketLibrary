@@ -1096,6 +1096,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     },
     playbackPlay: async (bookId, positionMs) => playback.play(bookId, positionMs),
     playbackPause: async () => playback.pause(),
+    playbackStop: async () => playback.stop(),
     playbackSeek: async (positionMs) => playback.seek(positionMs),
     playbackSetSpeed: async (speed) => playback.setSpeed(speed),
     playbackSetSleepTimer: async (minutes) =>
