@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::align::{
-    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_VERSION, AlignWindow, AlignmentVerdict,
+    ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_VERSION, AlignAnchor, AlignWindow, AlignmentVerdict,
 };
 
 /// Total bytes allowed across all cached alignment artifacts.
@@ -101,6 +101,12 @@ pub struct AlignmentArtifact {
     /// artifacts from before the field, which are version 1.
     #[serde(default)]
     pub pairing_probe: Option<u32>,
+    /// Where the probed opening's words sit in the text, when the probe found
+    /// them. Missing on an artifact from probe logic 1 or 2, which is why
+    /// [`Self::needs_probe`] asks again rather than trusting a verdict with no
+    /// anchor.
+    #[serde(default)]
+    pub anchor: Option<AlignAnchor>,
     /// Completed chapters only, in listening order. Partial is the point.
     pub chapters: Vec<ChapterAlignment>,
     pub updated_at: i64,
@@ -119,6 +125,7 @@ impl AlignmentArtifact {
             pairing_confidence: None,
             pairing: None,
             pairing_probe: None,
+            anchor: None,
             chapters: Vec::new(),
             updated_at: unix_millis(),
         }
@@ -218,17 +225,32 @@ impl AlignmentArtifact {
         self.updated_at = unix_millis();
     }
 
-    /// Record the pairing probe's token match.
-    pub fn record_pairing(&mut self, confidence: f32) {
+    /// Record the pairing probe's token match and where it found the words.
+    ///
+    /// The anchor is only stored for a matched pair: a verdict that the words
+    /// came from somewhere else says nothing about where this narration starts,
+    /// and a mismatch is terminal anyway.
+    pub fn record_pairing(&mut self, confidence: f32, anchor: Option<AlignAnchor>) {
         let confidence = confidence.clamp(0.0, 1.0);
         self.pairing_confidence = Some(confidence);
-        self.pairing = Some(if confidence >= ALIGN_CONFIDENCE_THRESHOLD {
+        let matched = confidence >= ALIGN_CONFIDENCE_THRESHOLD;
+        self.pairing = Some(if matched {
             AlignmentVerdict::Matched
         } else {
             AlignmentVerdict::Mismatch
         });
+        self.anchor = anchor.filter(|_| matched);
         self.pairing_probe = Some(ALIGN_PROBE_VERSION);
         self.updated_at = unix_millis();
+    }
+
+    /// Whether the probe must run before this Book can be aligned.
+    ///
+    /// No verdict yet, or a verdict from logic that could not record an anchor:
+    /// the second case keeps its completed chapters, and re-probing gives the
+    /// remaining windows a measured start instead of a proportional one.
+    pub fn needs_probe(&self) -> bool {
+        self.pairing.is_none() || self.pairing_probe != Some(ALIGN_PROBE_VERSION)
     }
 
     /// Drop a terminal mismatch that a different probe logic produced.
@@ -560,7 +582,7 @@ mod tests {
     #[test]
     fn a_failed_probe_wins_even_before_the_book_is_complete() {
         let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
-        artifact.record_pairing(0.04);
+        artifact.record_pairing(0.04, None);
         assert_eq!(artifact.pairing, Some(AlignmentVerdict::Mismatch));
         assert_eq!(artifact.pairing_confidence, Some(0.04));
         assert_eq!(artifact.verdict(), AlignmentVerdict::Mismatch);
@@ -568,13 +590,13 @@ mod tests {
         // A probe that matches cannot rescue a forced alignment whose own
         // confidence is below the floor.
         let mut rescued = AlignmentArtifact::new(8, "text", "narration", "align-v1");
-        rescued.record_pairing(0.96);
+        rescued.record_pairing(0.96, None);
         rescued.upsert_chapter(chapter(0, 0.1));
         rescued.finish(1);
         assert_eq!(rescued.verdict(), AlignmentVerdict::Mismatch);
 
         let mut good = AlignmentArtifact::new(9, "text", "narration", "align-v1");
-        good.record_pairing(0.96);
+        good.record_pairing(0.96, None);
         good.upsert_chapter(chapter(0, 0.9));
         good.finish(1);
         assert_eq!(good.verdict(), AlignmentVerdict::Matched);
@@ -583,7 +605,7 @@ mod tests {
     #[test]
     fn a_partial_window_is_usable_only_where_it_covers() {
         let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
-        artifact.record_pairing(0.96);
+        artifact.record_pairing(0.96, None);
         artifact.upsert_chapter(ChapterAlignment {
             index: 600_000,
             title: "Part 2".to_owned(),
@@ -617,12 +639,47 @@ mod tests {
     }
 
     #[test]
+    fn an_anchor_is_kept_with_the_pair_and_asked_again_when_it_is_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache = AlignCache::new(dir.path());
+        let key = alignment_key("text", "narration", "bundle");
+        let mut artifact = AlignmentArtifact::new(1, "text", "narration", "bundle");
+        let anchor = AlignAnchor {
+            unit_index: 0,
+            unit_start_ms: 0,
+            text_fraction: 0.0054,
+            support: 343,
+        };
+        artifact.record_pairing(0.81, Some(anchor));
+        assert_eq!(artifact.anchor, Some(anchor));
+        cache.write(&key, &artifact).expect("write");
+        let read = cache.read(&key).expect("read");
+        assert_eq!(read.anchor, Some(anchor), "the anchor survives a restart");
+        assert!(
+            !read.needs_probe(),
+            "a current verdict with an anchor asks nothing again"
+        );
+
+        // A verdict from older probe logic keeps its chapters but has no
+        // anchor, so the pair is asked again to gain one.
+        let mut old = artifact.clone();
+        old.pairing_probe = Some(2);
+        old.anchor = None;
+        assert!(old.needs_probe());
+        // A mismatch never carries an anchor: the words were somewhere else.
+        let mut mismatched = AlignmentArtifact::new(1, "text", "narration", "bundle");
+        mismatched.record_pairing(0.12, Some(anchor));
+        assert_eq!(mismatched.anchor, None);
+        assert_eq!(mismatched.pairing, Some(AlignmentVerdict::Mismatch));
+    }
+
+    #[test]
     fn pairing_round_trips_and_old_artifacts_fall_back_to_alignment_confidence() {
         let temp = tempfile::tempdir().expect("tempdir");
         let cache = AlignCache::new(temp.path());
         let key = alignment_key("text", "narration", "align-v1");
         let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
-        artifact.record_pairing(0.2);
+        artifact.record_pairing(0.2, None);
         cache.write(&key, &artifact).expect("write");
         let read = cache.read(&key).expect("read");
         assert_eq!(read.pairing, Some(AlignmentVerdict::Mismatch));
@@ -646,7 +703,7 @@ mod tests {
     #[test]
     fn a_mismatch_from_an_older_probe_is_asked_again() {
         let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
-        artifact.record_pairing(0.2);
+        artifact.record_pairing(0.2, None);
         assert_eq!(artifact.verdict(), AlignmentVerdict::Mismatch);
         assert!(
             !artifact.forget_stale_mismatch(),
@@ -664,7 +721,7 @@ mod tests {
         assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
         assert!(artifact.has_chapter(0), "aligned chapters are kept");
 
-        artifact.record_pairing(0.2);
+        artifact.record_pairing(0.2, None);
         artifact.pairing_probe = None;
         assert!(artifact.forget_stale_mismatch(), "missing means version 1");
         assert_eq!(artifact.pairing, None);

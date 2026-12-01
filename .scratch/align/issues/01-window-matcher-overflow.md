@@ -100,3 +100,28 @@ this: the failure is a capacity bug in the matcher, not a confidence question.
 Related: the estimate shown while a window runs (`ALIGN_WINDOW_WALL_RATE`) is
 separate and was corrected on 2026-12-01; it was never the reason a window
 failed.
+
+## Anchor drift (follow-up, 2026-12-02)
+
+The anchor learns where the narration's words start and refines it after each
+window from the median offset of the sentences it placed confidently. On Ready
+Player One the refined value creeps upward instead of settling:
+
+| window | anchor before | anchor after | confident |
+|---|---|---|---|
+| 1 | 0.00442 | 0.00596 | 10/86 |
+| 2 | 0.00596 | 0.00995 | 54/92 |
+| 3 | 0.00995 | 0.01498 | 28/119 |
+
+The refinement adds the window's offset from the *proportional* estimate to the
+anchor, but the window's slice was already shifted by the anchor in force, so
+part of the offset is counted twice. Measuring the offset relative to the
+applied mapping instead was tried and regressed: window 1 has only ten confident
+sentences (its audio opens with an announcement), and its median then pulls the
+anchor the wrong way (0.00442 -> 0.00155, window 2 down to 7/94).
+
+The fix is to do both: measure the offset relative to the mapping in force, and
+require stronger support (a quarter of the window's sentences rather than a
+tenth) before a window may move the anchor — accepting that a first window with
+an announcement refines nothing. That needs its own three-window measurement on
+this Book before it ships.

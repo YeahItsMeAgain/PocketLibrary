@@ -100,3 +100,34 @@ because a phone core is a few times slower and the window runs in the idle class
 under a thumb. That is still an allowance rather than a measurement: the next
 step is to time one completed window on a device and show the measured rate for
 the windows after it.
+
+**Anchored, 2026-12-01.** A window's text was chosen by a proportional estimate,
+which assumes the words and the voice start together. *Ready Player One* does
+not: its EPUB opens with advance-praise pages and copyright, so chapter one is
+at 0.54% of the text while the estimate for the first three minutes ends at
+0.42%. The pairing probe already finds those words — it has to, to score the
+pair — so it now reports where they are, and the pair keeps that anchor with its
+verdict. An anchored window starts at measured words and keeps only a tenth of
+a window of margin either side, because the half-window margin exists to cover
+an estimate nothing had checked; measured, it would only put minutes of unread
+text in front of the first sentence for the matcher to place.
+
+The anchor belongs to one unit's opening and is ignored for any other unit, so
+a folder set cannot inherit it by accident. A completed window refines it: the
+sentences it placed confidently pair a text fraction with an audio time, and the
+median residual moves the anchor, so an offset that drifts over fifteen hours —
+a skipped note, an index, a chapter heading the narrator omits — is corrected
+rather than compounding. Three confident sentences are the minimum, and a
+residual larger than the probe's own search width is refused: that is a window
+that matched the wrong text, not a Book that moved.
+
+Measured on the real Book, three consecutive ten-minute windows, before and
+after: window 2 went from 7 of 165 sentences confident to 54 of 92 (confidence
+0.101 to 0.545), window 3 from under 20% to 28 of 119, and window 1 stayed poor
+(10 of 86) because its audio opens with a publisher's announcement that no text
+matches. The wrong pair is unaffected: the same narration against *Pride and
+Prejudice* scores 0.153 and is refused by the 0.45 floor. The anchor is the
+probe's own measurement, so front matter cannot become the anchor: the window
+the probe keeps is the one that covers the most *heard* words, and a page nobody
+read covers none of them.
+

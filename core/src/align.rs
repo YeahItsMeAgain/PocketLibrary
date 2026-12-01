@@ -25,7 +25,11 @@ pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
 /// 1 (implicit, before the field existed): compared the first `probed/duration`
 /// of the text estimate and divided by its words. 2: searches a wider region
 /// for the best window of the heard length and divides by the heard words.
-pub const ALIGN_PROBE_VERSION: u32 = 2;
+/// 3: also records where that window starts, so a window's text can be chosen
+/// from a measured correspondence instead of the proportional estimate. An
+/// artifact from 2 keeps its verdict but has no anchor, so it is re-probed to
+/// gain one.
+pub const ALIGN_PROBE_VERSION: u32 = 3;
 
 /// The longest audio slice aligned in one go.
 ///
@@ -189,6 +193,158 @@ pub fn probe_text_span(
     (
         (start - search).clamp(0.0, 1.0),
         (end + search).clamp(0.0, 1.0),
+    )
+}
+
+/// Where the narration's opening words actually sit in the text.
+///
+/// The proportional estimate assumes the text and the voice start together. A
+/// book whose EPUB opens with praise pages, copyright or a foreword does not:
+/// on *Ready Player One* chapter one begins at 0.54% of the text while the
+/// estimate for the first three minutes ends at 0.42%, and a window that began
+/// at the estimate spent most of its audio on words the narrator never reads.
+///
+/// The pairing probe already finds those words, because it must to score the
+/// pair. Recording where it found them lets every window start from a measured
+/// correspondence instead of a guess. It belongs to the pair — text hash plus
+/// narration identity — exactly as the verdict does, so it is stored in the
+/// same artifact and survives restarts.
+///
+/// It is measured on one unit's opening, so it describes that unit's start and
+/// nothing else: [`AlignAnchor::shift`] ignores it for another unit rather than
+/// applying a guess.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlignAnchor {
+    /// The unit whose opening was probed.
+    pub unit_index: usize,
+    pub unit_start_ms: i64,
+    /// The fraction of the book's text where that opening's words begin.
+    pub text_fraction: f64,
+    /// How much evidence stands behind it: the probe's matched words, or a
+    /// window's confident sentences after a refinement.
+    pub support: usize,
+}
+
+/// The text margin a window keeps once an anchor has measured where its words
+/// are.
+///
+/// The wide margin exists because the proportional estimate could be minutes
+/// off before anything had been measured; half a window of text either side is
+/// what makes an unanchored window robust. With an anchor the window starts at
+/// measured words, so the only remaining uncertainty is how the narration's
+/// pace drifts over the next minutes. A tenth of the window covers that; a half
+/// would put five minutes of unread text in front of the first sentence, which
+/// the matcher then has to place somewhere.
+pub const ALIGN_ANCHORED_TEXT_MARGIN: f64 = 0.1;
+
+/// The furthest an anchor may move the proportional estimate.
+///
+/// An anchor is only trusted inside the region the probe searched: outside it
+/// there is no evidence, and a wrong unit or a corrupted artifact must not drag
+/// a window into another chapter. It is the same width as
+/// [`ALIGN_PROBE_TEXT_SEARCH`], so the two cannot drift apart.
+pub const ALIGN_ANCHOR_MAX_SHIFT: f64 = ALIGN_PROBE_TEXT_SEARCH;
+
+/// The least a window must have placed confidently before it may move the
+/// anchor. Three sentences inside one window is already a correspondence; one
+/// is a coincidence with a repeated phrase.
+pub const ALIGN_ANCHOR_MIN_SUPPORT: usize = 3;
+
+impl AlignAnchor {
+    /// The anchor a completed window implies, from each kept sentence's shift.
+    ///
+    /// A shift is how far the sentence's real text fraction sits from where the
+    /// proportional estimate put its audio time. The anchor is their median:
+    /// one sentence matched into the wrong paragraph cannot move the map, and
+    /// half the window disagreeing is enough to outvote any single one.
+    ///
+    /// `None` when there is too little evidence, or when the window would move
+    /// the anchor further than the probe's search could have found it — that is
+    /// a sign the window matched the wrong text, not that the Book drifted.
+    pub fn refined(&self, shifts: &[f64], considered: usize) -> Option<Self> {
+        let mut sorted: Vec<f64> = shifts
+            .iter()
+            .copied()
+            .filter(|shift| shift.is_finite())
+            .collect();
+        // A window that placed a tenth of its own text confidently has a
+        // mapping worth believing; one that placed fewer has an announcement or
+        // a mismatch in it, and its median would drag the map into the wrong
+        // place.
+        if sorted.len() < ALIGN_ANCHOR_MIN_SUPPORT || sorted.len() * 10 < considered {
+            return None;
+        }
+        sorted.sort_by(|left, right| left.partial_cmp(right).expect("finite shifts"));
+        let median = sorted[sorted.len() / 2];
+        if median.abs() > ALIGN_ANCHOR_MAX_SHIFT {
+            return None;
+        }
+        let fraction = self.text_fraction + median;
+        if !(0.0..=1.0).contains(&fraction) {
+            return None;
+        }
+        Some(Self {
+            text_fraction: fraction,
+            support: sorted.len(),
+            ..*self
+        })
+    }
+
+    /// How far this anchor moves the proportional estimate for a unit.
+    ///
+    /// Only for a unit that is the whole narration. There the unit's text
+    /// fractions and the book's are the same number, which is what the anchor
+    /// measures; a unit inside a longer book would need its own measurement,
+    /// and applying this one to it would be a guess dressed as evidence. That
+    /// is also the case the anchor exists for: an unmarked narration is one
+    /// unit, and its proportional estimate is the one with nothing to check it.
+    pub fn shift(&self, unit_index: usize, unit_start_ms: i64, spans_book: bool) -> f64 {
+        if !spans_book || self.unit_index != unit_index || self.unit_start_ms != unit_start_ms {
+            return 0.0;
+        }
+        // The unit starts at zero on the book timeline, so the proportional
+        // estimate puts its words at fraction zero.
+        self.text_fraction
+            .clamp(-ALIGN_ANCHOR_MAX_SHIFT, ALIGN_ANCHOR_MAX_SHIFT)
+    }
+}
+
+/// The text fraction range for one window, anchored when there is an anchor.
+///
+/// The window keeps its margin: the anchor moves the estimate, it does not
+/// narrow it. Rate variation over a ten-minute window is what the margin is
+/// for, and the anchor is a constant offset measured at the unit's opening.
+pub fn window_text_span(
+    unit_index: usize,
+    unit_start_ms: i64,
+    unit_duration_ms: i64,
+    total_ms: i64,
+    window: AlignWindow,
+    margin: f64,
+    anchor: Option<&AlignAnchor>,
+) -> (f64, f64) {
+    let spans_book = unit_start_ms.max(0) == 0
+        && unit_duration_ms.max(0) as f64 >= total_ms.max(1) as f64 * 0.99;
+    let applies = anchor.is_some_and(|anchor| {
+        spans_book && anchor.unit_index == unit_index && anchor.unit_start_ms == unit_start_ms
+    });
+    // An anchored range starts where the probe measured the words, so it keeps
+    // only the margin that covers a pace change: half a window of unread text
+    // in front of the first sentence is what the wide margin costs, and the
+    // matcher has to place all of it somewhere.
+    let margin = if applies {
+        ALIGN_ANCHORED_TEXT_MARGIN
+    } else {
+        margin
+    };
+    let (start, end) = text_window(unit_start_ms, unit_duration_ms, window, margin);
+    let shift = anchor.map_or(0.0, |anchor| {
+        anchor.shift(unit_index, unit_start_ms, spans_book)
+    });
+    (
+        (start + shift).clamp(0.0, 1.0),
+        (end + shift).clamp(0.0, 1.0),
     )
 }
 
@@ -443,6 +599,107 @@ mod tests {
                 duration_ms: 0
             }
         );
+    }
+
+    fn anchor() -> AlignAnchor {
+        AlignAnchor {
+            unit_index: 0,
+            unit_start_ms: 0,
+            // Ready Player One's chapter one: 0.54% of the text, with the
+            // proportional estimate for a three-minute opening at ~0.0042.
+            text_fraction: 0.0054,
+            support: 343,
+        }
+    }
+
+    #[test]
+    fn an_anchor_moves_the_window_where_the_probe_found_the_words() {
+        let total = 15 * 60 * MINUTE;
+        let window = window_at(0, total, 0, ALIGN_WINDOW_MS);
+        let (plain_from, plain_to) = window_text_span(0, 0, total, total, window, 0.5, None);
+        let (anchored_from, anchored_to) =
+            window_text_span(0, 0, total, total, window, 0.5, Some(&anchor()));
+        // It starts where the voice starts, not at the book's first page.
+        assert!((anchored_from - anchor().text_fraction).abs() < 1e-9);
+        // And it keeps only the margin that covers a pace change: a tenth of a
+        // window either side instead of half of one.
+        let (narrow_from, narrow_to) = text_window(0, total, window, ALIGN_ANCHORED_TEXT_MARGIN);
+        assert!((anchored_from - (narrow_from + anchor().text_fraction)).abs() < 1e-9);
+        assert!((anchored_to - (narrow_to + anchor().text_fraction)).abs() < 1e-9);
+        let width = anchored_to - anchored_from;
+        assert!(
+            width < plain_to - plain_from,
+            "an anchored window is narrower"
+        );
+        assert!(
+            width >= window.duration_ms as f64 / total as f64,
+            "but never narrower than the audio's own text"
+        );
+    }
+
+    #[test]
+    fn an_anchor_only_belongs_to_the_unit_it_was_measured_on() {
+        let total = 15 * 60 * MINUTE;
+        let window = window_at(0, total, 0, ALIGN_WINDOW_MS);
+        let (plain_from, plain_to) = window_text_span(0, 0, total, total, window, 0.5, None);
+        // Another unit index leaves the proportional estimate alone: the anchor
+        // measured one opening and says nothing about another unit's.
+        let other_unit = window_text_span(1, 0, total, total, window, 0.5, Some(&anchor()));
+        assert_eq!(other_unit, (plain_from, plain_to));
+        // So does a unit that is only part of the narration, even at the same
+        // unit index and start: its text fractions are its own.
+        let part_plain = window_text_span(0, 0, 60 * MINUTE, total, window, 0.5, None);
+        let part = window_text_span(0, 0, 60 * MINUTE, total, window, 0.5, Some(&anchor()));
+        assert_eq!(part, part_plain);
+        // And a unit that starts later.
+        let later = window_at(30 * MINUTE, 60 * MINUTE, 30 * MINUTE, ALIGN_WINDOW_MS);
+        let later_plain = window_text_span(0, 30 * MINUTE, 60 * MINUTE, total, later, 0.5, None);
+        let later_anchored = window_text_span(
+            0,
+            30 * MINUTE,
+            60 * MINUTE,
+            total,
+            later,
+            0.5,
+            Some(&anchor()),
+        );
+        assert_eq!(later_anchored, later_plain);
+    }
+
+    #[test]
+    fn an_anchor_cannot_move_the_estimate_further_than_the_probe_searched() {
+        let mut far = anchor();
+        far.text_fraction = 0.5;
+        let total = 15 * 60 * MINUTE;
+        let window = window_at(0, total, 0, ALIGN_WINDOW_MS);
+        let (from, _) = window_text_span(0, 0, total, total, window, 0.5, Some(&far));
+        assert!(
+            (from - ALIGN_ANCHOR_MAX_SHIFT).abs() < 1e-9,
+            "a corrupted anchor moves the map by the search width, not to half the book"
+        );
+    }
+
+    #[test]
+    fn a_completed_window_refines_the_anchor_by_its_median_shift() {
+        let anchor = anchor();
+        // Two sentences agree the Book is 0.001 later than the anchor says; one
+        // matched into the wrong paragraph and claims otherwise.
+        let refined = anchor
+            .refined(&[0.0010, 0.0012, 0.0008, -0.0200], 16)
+            .expect("four agreeing sentences of sixteen are enough");
+        // The window's own measurement of the offset, added to the anchor it
+        // was chosen with; the outlier does not move the median.
+        assert!((refined.text_fraction - (0.0054 + 0.0010)).abs() < 1e-9);
+        assert_eq!(refined.support, 4);
+        assert_eq!(refined.unit_index, anchor.unit_index);
+        // Two sentences are a coincidence, not a correspondence.
+        assert!(anchor.refined(&[0.001, 0.001], 4).is_none());
+        // A window that placed a twentieth of its text has something wrong in
+        // it, and its median must not move the map.
+        assert!(anchor.refined(&[0.001, 0.001, 0.001, 0.001], 80).is_none());
+        // A window that would drag the anchor past the probe's search did not
+        // match this text.
+        assert!(anchor.refined(&[0.2, 0.21, 0.19], 12).is_none());
     }
 
     #[test]

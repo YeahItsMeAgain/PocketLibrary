@@ -26,6 +26,25 @@ pub struct BookText {
     total_chars: usize,
 }
 
+/// The fraction of a sentence range where one sentence starts.
+///
+/// [`BookText::chapter_slice`] selects sentences by character offset, so this
+/// inverse counts characters too: the probe reports a sentence index and the
+/// rest of the shell addresses text by fraction, and mixing the two by count
+/// would put an anchor a few sentences off in a chapter of short lines.
+pub fn sentence_fraction(slice: &[String], offset: usize, from: f64, to: f64) -> f64 {
+    let total: usize = slice.iter().map(|sentence| sentence.chars().count()).sum();
+    if total == 0 {
+        return from;
+    }
+    let before: usize = slice
+        .iter()
+        .take(offset.min(slice.len()))
+        .map(|sentence| sentence.chars().count())
+        .sum();
+    from + (to - from) * (before as f64 / total as f64)
+}
+
 impl BookText {
     pub fn from_sentences(sentences: Vec<String>) -> Self {
         let sentences: Vec<String> = sentences
