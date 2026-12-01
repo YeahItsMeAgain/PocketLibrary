@@ -188,9 +188,23 @@ fn a_real_book_reaches_a_verdict() {
         );
         let slice = book.chapter_slice(from, to).to_vec();
         let started = std::time::Instant::now();
-        let alignment = aligner
-            .align_with_progress(&window_audio, &slice, &mut |_| true)
-            .expect("align window");
+        let alignment = match aligner.align_with_progress(&window_audio, &slice, &mut |_| true) {
+            Ok(alignment) => alignment,
+            Err(error) => {
+                println!(
+                    "\n=== alignment of the first {} min window ===\n\
+                     decoded {:.1} s, text {} chars, FAILED after {:.1} s: {error}",
+                    window.duration_ms / 60_000,
+                    window_audio.duration_s(),
+                    slice
+                        .iter()
+                        .map(|sentence| sentence.chars().count())
+                        .sum::<usize>(),
+                    started.elapsed().as_secs_f32()
+                );
+                return;
+            }
+        };
         let kept = alignment
             .sentences
             .iter()

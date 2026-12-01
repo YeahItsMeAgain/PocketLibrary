@@ -55,3 +55,24 @@ changes the probed span (default 180).
 
 A wrong text is the same command with `ALIGN_PROBE_EPUB` pointing at another
 book; it should print a confidence well below 0.45 and `verdict mismatch`.
+
+## Separate bug found: windowed alignment exceeds the Viterbi cell guard
+
+`ALIGN_PROBE_ALIGN=1` also runs the stage after the probe (the first ten-minute
+window). On this Book it fails before any matching:
+
+```
+decoded 600.0 s, text 12293 chars,
+FAILED: alignment window is too large (700370809 cells)
+```
+
+The guard is `400_000_000` cells in `spine/src/align.rs::viterbi`, and the
+coarse pass does not reduce it because `stride` targets 1.3 frames per label:
+the first window's text slice is 12.3k characters against 30k frames
+(700M cells, stride 1). The next window is 16.4k characters (953M cells,
+stride 1), so this is not only the unread front matter: every ten-minute window
+carries the 50% text margin and cannot fit. The windowed path was never
+measured on a real Book (ADR 0009's caveat), so the verdict fix unblocks the
+queue only to meet this. It needs a decision shared with the alignment-speed
+work: a shorter window, a budget-aware coarse stride, or a text slice located
+by the probe. The harness prints the failure rather than hiding it.
