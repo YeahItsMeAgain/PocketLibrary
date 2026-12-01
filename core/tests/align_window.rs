@@ -49,7 +49,7 @@ fn a_completed_window_is_a_partial_but_usable_artifact() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cache = AlignCache::new(dir.path());
     let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
-    artifact.record_pairing(0.94);
+    artifact.record_pairing(0.94, None);
 
     let audio = window(10 * 60_000);
     let chapter = ChapterAlignment {

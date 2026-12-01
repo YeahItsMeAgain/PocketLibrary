@@ -688,14 +688,14 @@ mod tests {
             .refined(&[0.0010, 0.0012, 0.0008, -0.0200], 16)
             .expect("four agreeing sentences of sixteen are enough");
         // The window's own measurement of the offset, added to the anchor it
-        // was chosen with.
-        assert!((refined.text_fraction - (0.0054 + 0.0005)).abs() < 1e-9);
+        // was chosen with; the outlier does not move the median.
+        assert!((refined.text_fraction - (0.0054 + 0.0010)).abs() < 1e-9);
         assert_eq!(refined.support, 4);
         assert_eq!(refined.unit_index, anchor.unit_index);
         // Two sentences are a coincidence, not a correspondence.
         assert!(anchor.refined(&[0.001, 0.001], 4).is_none());
-        // A window that placed a tenth of its text has something wrong in it,
-        // and its median must not move the map.
+        // A window that placed a twentieth of its text has something wrong in
+        // it, and its median must not move the map.
         assert!(anchor.refined(&[0.001, 0.001, 0.001, 0.001], 80).is_none());
         // A window that would drag the anchor past the probe's search did not
         // match this text.
