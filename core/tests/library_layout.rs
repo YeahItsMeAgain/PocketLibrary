@@ -479,3 +479,46 @@ fn an_unknown_file_is_never_moved() {
     assert!(root.join("Manual.pdf").exists());
     assert!(root.join("notes.txt").exists());
 }
+
+#[test]
+fn tidying_a_loose_set_moves_every_part_into_one_folder() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let root = dir.path().join("library");
+    let sink = DiskSink::new(root.clone());
+    fs::write(root.join("Dune Part 1.mp3"), minimal_mp3("one", 3)).expect("part one");
+    fs::write(root.join("Dune Part 2.mp3"), minimal_mp3("two", 4)).expect("part two");
+
+    let (_db, api) = database_at(dir.path());
+    let report = api.scan(&DiskSource::new(root.clone())).expect("scan");
+    assert_eq!(report.added, 1, "the two parts are one Book");
+    let report = api.tidy_library(&sink, &mut |_| {}).expect("tidy");
+    assert_eq!(report.failed, 0, "{:?}", report.failures);
+    assert_eq!(report.pending, 0);
+
+    let books = api.list_books().expect("books");
+    assert_eq!(books.len(), 1);
+    let files: Vec<String> = api
+        .narration_files(books[0].id)
+        .expect("narration files")
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(
+        files
+            .iter()
+            .all(|path| path.starts_with("Unknown author/Dune/")),
+        "{files:?}"
+    );
+    let tree = tree(&root);
+    assert!(
+        tree.iter().any(|entry| entry == "Unknown author/Dune"),
+        "{tree:?}"
+    );
+    assert!(
+        !tree
+            .iter()
+            .any(|entry| entry.ends_with(".mp3") && !entry.starts_with("Unknown author/")),
+        "no part may be left behind: {tree:?}"
+    );
+}

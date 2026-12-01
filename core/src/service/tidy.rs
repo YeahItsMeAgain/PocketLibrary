@@ -345,8 +345,21 @@ fn build_plan(conn: &Connection) -> Result<TidyPlan> {
                 push(&chapter.path, target, TidyKind::File);
             }
         } else {
-            let target = join(folder, basename(&narration.path));
-            push(&narration.path, target, TidyKind::File);
+            // A loose set's parts are separate files wherever they were found;
+            // they all belong in the Book's folder together. Moving only the
+            // representative would leave the rest behind and split the set.
+            let mut members: Vec<String> = narration
+                .chapters
+                .iter()
+                .map(|chapter| chapter.path.clone())
+                .collect();
+            if !members.contains(&narration.path) {
+                members.push(narration.path.clone());
+            }
+            for path in members {
+                let target = join(folder, basename(&path));
+                push(&path, target, TidyKind::File);
+            }
         }
     }
 
@@ -438,8 +451,12 @@ fn load_narrations(conn: &Connection) -> Result<Vec<LayoutNarration>> {
         let chapters: Vec<StoredNarrationChapter> =
             serde_json::from_str(&chapters_json).unwrap_or_default();
         let path: String = row.get(1)?;
+        // A set's path is its folder; a loose part, however many siblings it
+        // has, is a file. Testing the count alone treated a loose set as a
+        // folder and tried to create a directory where its first part lived.
         let folder = shape == NarrationShape::Mp3Set.as_str()
-            && !(chapters.len() == 1 && chapters[0].path == path);
+            && !chapters.is_empty()
+            && !chapters.iter().any(|chapter| chapter.path == path);
         Ok(LayoutNarration {
             book_id: row.get(0)?,
             path,

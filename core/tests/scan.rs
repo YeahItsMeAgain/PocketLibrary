@@ -1016,3 +1016,86 @@ fn deleting_a_single_file_narration_lists_its_one_file() {
         "the Book path and the narration path are the same file, listed once"
     );
 }
+
+#[test]
+fn loose_parts_with_a_marker_are_one_narration() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .file_with("Dune Part 1.mp3", minimal_mp3("one", 2))
+        .file_with("Dune Part 2.mp3", minimal_mp3("two", 3));
+
+    api.scan(&source).expect("scan loose parts");
+    let books = api.list_books().expect("books");
+
+    assert_eq!(books.len(), 1, "two parts are one Book, not two");
+    assert_eq!(books[0].format, BookFormat::Audio);
+    assert_eq!(books[0].title, "Dune");
+    let narration = api
+        .narration(books[0].id)
+        .expect("narration")
+        .expect("a loose set");
+    assert_eq!(narration.shape, NarrationShape::Mp3Set);
+    let titles: Vec<&str> = narration
+        .chapters
+        .iter()
+        .map(|chapter| chapter.title.as_str())
+        .collect();
+    assert_eq!(titles, vec!["Dune Part 1", "Dune Part 2"]);
+}
+
+#[test]
+fn a_lone_part_stays_one_book() {
+    let (_dir, api) = database();
+    let source = FakeDir::new().file_with("Dune Part 1.mp3", minimal_mp3("one", 2));
+
+    api.scan(&source).expect("scan a lone part");
+    let books = api.list_books().expect("books");
+
+    assert_eq!(books.len(), 1);
+    let narration = api
+        .narration(books[0].id)
+        .expect("narration")
+        .expect("a narration of one chapter");
+    assert_eq!(narration.chapters.len(), 1);
+}
+
+#[test]
+fn an_audio_only_book_has_no_alignment_source() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("Recording")
+        .file_with("Recording/01.mp3", minimal_mp3("one", 2));
+
+    api.scan(&source).expect("scan an audio-only Book");
+    let book = api.list_books().expect("books").remove(0);
+    assert_eq!(book.format, BookFormat::Audio);
+
+    // An audio-only Book has no text to align against. Queuing it read the
+    // whole recording as the text and refused a 1.2 GB narration as too large.
+    assert!(
+        api.alignment_source(book.id)
+            .expect("alignment source")
+            .is_none(),
+        "an audio-only Book is never an alignment job"
+    );
+}
+
+#[test]
+fn a_paired_text_book_still_has_an_alignment_source() {
+    let (_dir, api) = database();
+    let source = FakeDir::new()
+        .dir("The Hound")
+        .file("The Hound/The Hound.epub")
+        .file_with("The Hound/01.mp3", minimal_mp3("one", 2))
+        .file_with("The Hound/02.mp3", minimal_mp3("two", 3));
+
+    api.scan(&source).expect("scan a paired set");
+    let book = api.list_books().expect("books").remove(0);
+    assert_eq!(book.format, BookFormat::Epub);
+    assert!(
+        api.alignment_source(book.id)
+            .expect("alignment source")
+            .is_some(),
+        "the text Book is the job"
+    );
+}

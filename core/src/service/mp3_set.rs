@@ -69,6 +69,59 @@ impl HashedFile {
     }
 }
 
+/// A loose MP3's shared base and its part number, when its name carries one.
+///
+/// Two files that differ only by "Part 1" and "Part 2" are one narration, not
+/// two Books with a title each. The marker is the last `part`/`pt`/`disc`/`cd`
+/// that is followed by a number ("Part1", "Part 2", "CD03", "…ReadyPlayerOne
+/// Part1_ep6"); the base is everything the marker does not own, so siblings
+/// only join when their names agree around the number. A name with no marker,
+/// or a part with no sibling, stays a Book of its own.
+pub(super) fn part_marker(name: &str) -> Option<(String, u32)> {
+    let stem = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name);
+    let lower = stem.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut best: Option<(usize, usize, u32)> = None;
+    for marker in ["part", "pt", "disc", "cd"] {
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(marker) {
+            let start = from + at;
+            // A two-letter marker must start a word: "script1" is not a part.
+            let letter_before = start > 0 && bytes[start - 1].is_ascii_alphabetic();
+            let mut cursor = start + marker.len();
+            if marker.len() == 2 && letter_before {
+                from = start + marker.len();
+                continue;
+            }
+            while matches!(bytes.get(cursor), Some(b' ' | b'_' | b'-' | b'.' | b':')) {
+                cursor += 1;
+            }
+            let digits_at = cursor;
+            while matches!(bytes.get(cursor), Some(byte) if byte.is_ascii_digit()) {
+                cursor += 1;
+            }
+            if cursor > digits_at {
+                if let Ok(number) = lower[digits_at..cursor].parse::<u32>() {
+                    if best.is_none_or(|(earliest, _, _)| start >= earliest) {
+                        best = Some((start, cursor, number));
+                    }
+                }
+            }
+            from = start + marker.len();
+        }
+    }
+    let (start, end, number) = best?;
+    let mut base = String::with_capacity(stem.len());
+    base.push_str(&stem[..start]);
+    base.push_str(&stem[end..]);
+    let display = base
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some((display, number))
+}
+
 pub(super) fn is_mp3_file(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("mp3"))
@@ -87,6 +140,18 @@ pub(super) fn set_scanned(folder: &str, files: &[QuickFile]) -> ScannedBook {
     }
 }
 
+/// The representative of a set whose members are loose siblings rather than a
+/// folder: the first part names the path, and any member's tags may name it.
+pub(super) fn loose_set_scanned(title: &str, files: &[QuickFile]) -> ScannedBook {
+    let first = &files[0];
+    ScannedBook {
+        name: title.to_owned(),
+        path: first.scanned.path.clone(),
+        handle: first.scanned.handle.clone(),
+        format: BookFormat::Audio,
+    }
+}
+
 /// Read every chapter, sum its declared duration and write the chapter list.
 ///
 /// One unreadable or unplayable member refuses the whole set: a narration with
@@ -94,7 +159,8 @@ pub(super) fn set_scanned(folder: &str, files: &[QuickFile]) -> ScannedBook {
 pub(super) fn build_mp3_set(
     source: &dyn FileSource,
     files: &[QuickFile],
-    folder: &str,
+    folder: Option<&str>,
+    title: &str,
     quick_key: &str,
     skipped: &mut Vec<ScanIssue>,
 ) -> Option<HashedFile> {
@@ -102,6 +168,10 @@ pub(super) fn build_mp3_set(
     let mut chapters = Vec::with_capacity(files.len());
     let mut started = 0i64;
     let mut failed = false;
+    // A loose set has no folder to name it, so the Book's metadata comes from
+    // whichever part carries tags ("Ready Player One"), never from the raw
+    // file name of the first part.
+    let mut tagged_handle: Option<String> = None;
 
     for file in files {
         let bytes = match source.read_file(&file.scanned.handle) {
@@ -126,6 +196,15 @@ pub(super) fn build_mp3_set(
                 break;
             }
         };
+        if folder.is_none()
+            && tagged_handle.is_none()
+            && parsed
+                .title
+                .as_deref()
+                .is_some_and(|title| !title.trim().is_empty())
+        {
+            tagged_handle = Some(file.scanned.handle.clone());
+        }
         let duration_ms = parsed.duration_ms.unwrap_or(0);
         fingerprints.push((identity::content_hash(&bytes), bytes.len() as u64));
         chapters.push(StoredNarrationChapter {
@@ -141,13 +220,20 @@ pub(super) fn build_mp3_set(
         return None;
     }
     let chapters = serde_json::to_string(&chapters).ok()?;
+    let mut scanned = match folder {
+        Some(folder) => set_scanned(folder, files),
+        None => loose_set_scanned(title, files),
+    };
+    if let Some(handle) = tagged_handle {
+        scanned.handle = handle;
+    }
 
     Some(HashedFile {
-        scanned: set_scanned(folder, files),
+        scanned,
         content_hash: identity::set_content_hash(&fingerprints),
         quick_key: quick_key.to_owned(),
         set: Some(AudioSet {
-            folder: Some(folder.to_owned()),
+            folder: folder.map(str::to_owned),
             duration_ms: Some(started),
             chapters: Some(chapters),
             members: set_members(files),
@@ -234,7 +320,7 @@ pub(super) fn single_mp3_set(bytes: &[u8], scanned: &ScannedBook) -> Option<Audi
     })
 }
 
-fn folder_name(path: &str) -> String {
+pub(super) fn folder_name(path: &str) -> String {
     path.rsplit('/')
         .next()
         .filter(|name| !name.is_empty())

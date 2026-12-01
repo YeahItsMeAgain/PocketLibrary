@@ -7,12 +7,25 @@
 use super::Service;
 use crate::align::{AlignmentChapterSource, AlignmentSource};
 use crate::error::Result;
-use crate::models::StoredNarrationChapter;
+use crate::models::{BookFormat, StoredNarrationChapter};
 
 impl Service {
     /// The alignment source for a paired Book, when it has a narration.
+    ///
+    /// Only a text Book can be aligned: an audio-only Book has no text to
+    /// match against, and reading its own recording as the text is how a
+    /// 1.2 GB audiobook ended up refused with "too large to read" instead of
+    /// simply not being a job at all.
     pub fn alignment_source(&self, book_id: i64) -> Result<Option<AlignmentSource>> {
         let conn = self.connection()?;
+        let format: Option<BookFormat> = conn
+            .query_row("SELECT format FROM books WHERE id = ?1", [book_id], |row| {
+                row.get(0)
+            })
+            .ok();
+        if format != Some(BookFormat::Epub) {
+            return Ok(None);
+        }
         let row: Option<(String, String, Option<i64>, String)> = conn
             .query_row(
                 "SELECT path, content_hash, duration_ms, chapters

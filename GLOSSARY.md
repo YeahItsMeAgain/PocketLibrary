@@ -69,7 +69,7 @@ The in-app view that renders an EPUB or PDF and tracks reading position.
 _Avoid_: viewer, renderer
 
 **Narration**:
-The audio recording of a book: one or more audio files in the library folder, with a duration and chapters, hung off its Book rather than standing as a book of its own. The Book keeps one spine, one shelf slot and one reading status.
+The audio recording of a book: one or more audio files in the library folder, with a duration and chapters, hung off its Book rather than standing as a book of its own. The Book keeps one spine, one shelf slot and one reading status. Parts that name a number — `… Part 1`, `…Part2`, `CD2` — are one narration even before they share a folder; a part with no sibling is a Book of its own.
 _Avoid_: audiobook, audio file, track, recording
 
 **Audiobook**:
