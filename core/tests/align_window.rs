@@ -4,7 +4,9 @@
 //! playhead window jumps background chapters, a completed window is written as
 //! a partial artifact, and that artifact is usable only where it covers.
 
-use pocketlibrary_core::align::{ALIGN_WINDOW_MS, AlignWindow, AlignmentVerdict};
+use pocketlibrary_core::align::{
+    ALIGN_WINDOW_MS, AlignWindow, AlignmentChapterSource, AlignmentSource, AlignmentVerdict,
+};
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment,
 };
@@ -111,4 +113,59 @@ fn a_completed_window_is_a_partial_but_usable_artifact() {
     assert_eq!(artifact.chapters.len(), 2);
     assert!(artifact.aligned_at(10 * 60_000 + 2_000));
     assert!(artifact.aligned_at(20 * 60_000 + 2_000));
+}
+
+fn source(units: &[(i64, i64)]) -> AlignmentSource {
+    AlignmentSource {
+        book_id: 7,
+        identity: "narration".to_owned(),
+        shape: "m4b".to_owned(),
+        path: "Dune.m4b".to_owned(),
+        duration_ms: Some(units.iter().map(|(_, duration)| *duration).sum()),
+        chapters: units
+            .iter()
+            .enumerate()
+            .map(|(index, (start, duration))| AlignmentChapterSource {
+                index,
+                title: format!("Chapter {}", index + 1),
+                path: "Dune.m4b".to_owned(),
+                start_ms: *start,
+                duration_ms: *duration,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_chapter_that_is_too_long_windows_the_book_even_with_many_marks() {
+    // The case that failed on the phone: a 22-hour M4B whose first mark spans
+    // 501 minutes. Counting marks said "many chapters, align them whole", and
+    // the decoder refused anything past twenty minutes.
+    let source = source(&[
+        (0, 501 * 60_000),
+        (501 * 60_000, 20 * 60_000),
+        (521 * 60_000, 9 * 60_000),
+    ]);
+    assert!(source.needs_windows(), "an oversized unit needs windows");
+
+    let unit = source
+        .unit_at(510 * 60_000)
+        .expect("a unit at the playhead");
+    assert_eq!(
+        unit.index, 1,
+        "the window belongs to the chapter the voice is in"
+    );
+    let unit = source.unit_at(0).expect("the first unit");
+    assert_eq!(unit.index, 0);
+    let unit = source
+        .unit_at(501 * 60_000)
+        .expect("the boundary belongs to the next unit");
+    assert_eq!(unit.index, 1);
+}
+
+#[test]
+fn short_chapters_align_whole() {
+    let source = source(&[(0, 5 * 60_000), (5 * 60_000, 6 * 60_000)]);
+    assert!(!source.needs_windows());
+    assert!(ALIGN_WINDOW_MS >= 5 * 60_000);
 }

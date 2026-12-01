@@ -145,7 +145,14 @@ impl AlignQueue {
             if let Ok(mut core) = self.core.lock() {
                 core.remove_book(book_id);
             }
-            self.enqueue_playhead_window(book_id, &source, &units[0], None, true);
+            let total = source
+                .duration_ms
+                .unwrap_or_else(|| units.iter().map(|unit| unit.duration_ms).sum());
+            let position = self.playhead_position(book_id, total);
+            let Some(unit) = source.unit_at(position) else {
+                return;
+            };
+            self.enqueue_playhead_window(book_id, &source, &unit, None, true);
             return;
         }
         let anchor = self.anchor_chapter(book_id, &source, units.len());
@@ -275,14 +282,10 @@ impl AlignQueue {
         if !source.needs_windows() {
             return;
         }
-        let units = source.units();
-        let Some(unit) = units.first() else {
+        // The window belongs to the chapter the voice is in, not the first one.
+        let Some(unit) = source.unit_at(position) else {
             return;
         };
-        let unit_end = unit.start_ms.saturating_add(unit.duration_ms);
-        if position < unit.start_ms || position >= unit_end {
-            return;
-        }
         let cursor = self
             .window_cursor
             .lock()
@@ -315,7 +318,7 @@ impl AlignQueue {
                 true,
             ),
         };
-        self.enqueue_playhead_window(book_id, &source, unit, Some(start), replace);
+        self.enqueue_playhead_window(book_id, &source, &unit, Some(start), replace);
     }
 
     /// The player ticks once a second; the database and EPUB only need a

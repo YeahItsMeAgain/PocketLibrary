@@ -232,11 +232,32 @@ impl AlignmentSource {
         if self.shape == "mp3-set" {
             return false;
         }
+        // One oversized unit is enough. Chapter marks say nothing about size:
+        // a 22-hour M4B can carry fifty marks with a 501-minute first chapter,
+        // and the decoder refuses anything past twenty minutes whatever the
+        // mark count is.
+        self.units()
+            .iter()
+            .any(|unit| unit.duration_ms > ALIGN_WINDOW_MS)
+    }
+
+    /// The unit the listener is in.
+    ///
+    /// A window starts inside the chapter that holds the voice, never at the
+    /// first chapter of the file. A position past the last unit's end lands on
+    /// that last unit; one before the first lands on the first.
+    pub fn unit_at(&self, position_ms: i64) -> Option<AlignmentChapterSource> {
         let units = self.units();
-        match units.as_slice() {
-            [only] => only.duration_ms > ALIGN_WINDOW_MS,
-            _ => false,
-        }
+        let position = position_ms.max(0);
+        units
+            .iter()
+            .find(|unit| {
+                position >= unit.start_ms
+                    && position < unit.start_ms.saturating_add(unit.duration_ms)
+            })
+            .or_else(|| units.iter().find(|unit| unit.start_ms > position))
+            .or_else(|| units.last())
+            .cloned()
     }
 }
 
