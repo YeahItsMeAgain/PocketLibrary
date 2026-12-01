@@ -5,9 +5,10 @@ use std::fs;
 
 use rusqlite::params;
 
+use super::audio_parts::{hash_one, loose_part_sets};
 use super::mp3_set::{
-    AudioSet, HashedFile, QuickFile, build_mp3_set, is_mp3_file, loose_set_scanned, natural_cmp,
-    part_marker, refreshed_set_chapters, set_members, set_scanned, single_mp3_set,
+    AudioSet, HashedFile, QuickFile, build_mp3_set, is_mp3_file, natural_cmp, part_marker,
+    refreshed_set_chapters, set_members, set_scanned,
 };
 use super::pairing::{PairCandidate, folder_of, merge_narration, pick_pair_target, source_extras};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
@@ -23,51 +24,6 @@ const COVER_RENDERER_VERSION: &str = "cover_renderer_version";
 /// Bump when cover extraction changes enough that cached covers must be made
 /// again. Version 2 skips PDF title pages in favour of a cover-like page.
 const COVER_RENDERER_VERSION_CURRENT: &str = "2";
-
-/// Hash one standing file: an unchanged quick key reuses its identity, and a
-/// loose MP3 is read only when its bytes are not already known.
-fn hash_one(
-    source: &dyn FileSource,
-    file: ScannedBook,
-    quick_key: String,
-    known_quick_keys: &HashMap<String, String>,
-    hashed: &mut Vec<HashedFile>,
-    skipped: &mut Vec<ScanIssue>,
-) {
-    if let Some(content_hash) = known_quick_keys.get(&quick_key) {
-        hashed.push(HashedFile {
-            quick_key,
-            content_hash: content_hash.clone(),
-            scanned: file,
-            set: None,
-        });
-        return;
-    }
-    match source.read_file(&file.handle) {
-        Ok(bytes) => {
-            let set = is_mp3_file(&file.name)
-                .then(|| single_mp3_set(&bytes, &file))
-                .flatten();
-            if is_mp3_file(&file.name) && set.is_none() {
-                skipped.push(ScanIssue {
-                    name: file.name,
-                    reason: ScanIssueReason::InvalidAudio,
-                });
-                return;
-            }
-            hashed.push(HashedFile {
-                quick_key,
-                content_hash: identity::content_hash(&bytes),
-                scanned: file,
-                set,
-            });
-        }
-        Err(_) => skipped.push(ScanIssue {
-            name: file.name,
-            reason: ScanIssueReason::Unreadable,
-        }),
-    }
-}
 
 impl Service {
     /// Walk `source` and reconcile the catalog with it by content hash.
@@ -217,63 +173,13 @@ impl Service {
             }
         }
 
-        let mut mp3_bases: Vec<String> = mp3_by_base.keys().cloned().collect();
-        mp3_bases.sort();
-        for base in mp3_bases {
-            let (display, mut members) = mp3_by_base
-                .remove(&base)
-                .unwrap_or_else(|| (base.clone(), Vec::new()));
-            members.sort_by_key(|(part, _)| *part);
-            // Two files claiming the same part are a duplicate, not a chapter
-            // pair; the later one keeps its own bookshelf row if its bytes
-            // differ, which the content grouping catches below.
-            members.dedup_by_key(|(part, _)| *part);
-            let files: Vec<QuickFile> = members.into_iter().map(|(_, file)| file).collect();
-            if files.len() < 2 {
-                let Some(file) = files.into_iter().next() else {
-                    continue;
-                };
-                let quick_key = file.quick_key.clone();
-                hash_one(
-                    source,
-                    file.scanned,
-                    quick_key,
-                    &known_quick_keys,
-                    &mut hashed,
-                    &mut skipped,
-                );
-                continue;
-            }
-
-            let quick_pairs: Vec<(String, u64)> = files
-                .iter()
-                .map(|file| (file.quick_key.clone(), file.quick.length))
-                .collect();
-            let set_quick_key = identity::set_quick_key(&quick_pairs);
-            let title = display;
-            let scanned = loose_set_scanned(&title, &files);
-
-            if let Some(content_hash) = known_quick_keys.get(&set_quick_key) {
-                hashed.push(HashedFile {
-                    quick_key: set_quick_key,
-                    content_hash: content_hash.clone(),
-                    scanned,
-                    set: Some(AudioSet {
-                        folder: None,
-                        duration_ms: None,
-                        chapters: None,
-                        members: set_members(&files),
-                    }),
-                });
-                continue;
-            }
-
-            if let Some(file) =
-                build_mp3_set(source, &files, None, &title, &set_quick_key, &mut skipped)
-            {
-                hashed.push(file);
-            }
-        }
+        loose_part_sets(
+            source,
+            &known_quick_keys,
+            mp3_by_base,
+            &mut hashed,
+            &mut skipped,
+        );
 
         // Group by content so one file can never land twice. Groups keep first
         // discovery order, which is path order, so placement is stable.

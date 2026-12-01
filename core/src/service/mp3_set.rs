@@ -100,12 +100,11 @@ pub(super) fn part_marker(name: &str) -> Option<(String, u32)> {
             while matches!(bytes.get(cursor), Some(byte) if byte.is_ascii_digit()) {
                 cursor += 1;
             }
-            if cursor > digits_at {
-                if let Ok(number) = lower[digits_at..cursor].parse::<u32>() {
-                    if best.is_none_or(|(earliest, _, _)| start >= earliest) {
-                        best = Some((start, cursor, number));
-                    }
-                }
+            if cursor > digits_at
+                && let Ok(number) = lower[digits_at..cursor].parse::<u32>()
+                && best.is_none_or(|(earliest, _, _)| start >= earliest)
+            {
+                best = Some((start, cursor, number));
             }
             from = start + marker.len();
         }

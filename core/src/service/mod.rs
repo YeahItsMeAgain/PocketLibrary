@@ -4,6 +4,7 @@
 //! block for one concern, so the public API stays on one type.
 
 mod align;
+mod audio_parts;
 mod catalog;
 mod downloads;
 mod edit;
