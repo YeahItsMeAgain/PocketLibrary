@@ -577,3 +577,58 @@ fn align_quality() -> Result<()> {
     );
     Ok(())
 }
+
+/// Does starting the text at the probe's located sentence rescue the window?
+///
+/// The proportional estimate starts a window at the fraction where the audio
+/// is, but a book whose EPUB opens with unread front matter starts its words
+/// later. The probe already finds that offset; this measures what the matcher
+/// would do with it, without a second encode: one encode, two matchers, one on
+/// each slice.
+#[test]
+#[ignore = "host check; needs ALIGN_MODELS_DIR and real audio"]
+fn align_slice_anchor() -> Result<()> {
+    let (model, vocab) = model_paths()?;
+    let audio_path = std::env::var("ALIGN_BENCH_AUDIO")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| anyhow::anyhow!("set ALIGN_BENCH_AUDIO"))?;
+    let text_path = std::env::var("ALIGN_BENCH_TEXT")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| anyhow::anyhow!("set ALIGN_BENCH_TEXT"))?;
+    let seconds = env_i64("ALIGN_BENCH_SECONDS", 600);
+    let skip = env_i64("ALIGN_BENCH_SKIP_SENTENCES", 0).max(0) as usize;
+    let threads = env_i64("ALIGN_BENCH_THREADS_DEFAULT", 3) as usize;
+
+    let decoded = decode(&audio_path, 0, seconds * 1000)?;
+    let audio = decoded.clip.at_16k();
+    let text = sentences(&text_path)?;
+    let mut aligner = CtcAligner::new(&model, &vocab, threads)?;
+    let (log_probs, frames, classes) = aligner.encode(&audio.samples, &mut || false)?;
+    let frame_seconds = audio.duration_s() / frames.max(1) as f32;
+
+    for (label, sentences) in [
+        ("proportional slice", &text[..]),
+        ("probe-anchored slice", &text[skip.min(text.len())..]),
+    ] {
+        let ids = aligner.text_ids(sentences);
+        let started = Instant::now();
+        let (times, probabilities) = forced_alignment(
+            &log_probs,
+            frames,
+            classes,
+            &ids.ids,
+            aligner.blank as usize,
+            frame_seconds,
+            &mut || false,
+        )?;
+        let elapsed = started.elapsed().as_secs_f64();
+        let confident = probabilities.iter().filter(|value| **value >= 0.5).count();
+        let placed = times.iter().filter(|time| **time >= 0.0).count();
+        println!(
+            "{label:<22} {} sentences, {} ids, {confident}/{placed} confident characters, {elapsed:.2} s",
+            sentences.len(),
+            ids.ids.len()
+        );
+    }
+    Ok(())
+}
