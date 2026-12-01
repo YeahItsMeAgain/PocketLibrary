@@ -239,6 +239,17 @@ impl AlignmentSource {
             .any(|unit| unit.duration_ms > ALIGN_WINDOW_MS)
     }
 
+    /// The opening of one unit, in that unit's own file.
+    ///
+    /// The pairing probe listens to the start of the chapter the listener is
+    /// in, not to the start of the Book: a folder set's file begins at zero
+    /// however far into the Book the chapter sits, and seeking to the Book
+    /// offset inside it lands hours past the words being compared.
+    pub fn unit_opening(&self, unit: &AlignmentChapterSource, limit_ms: i64) -> (i64, i64) {
+        let (start, _) = self.decode_span(unit, None);
+        (start, limit_ms.max(1).min(unit.duration_ms.max(1)))
+    }
+
     /// The span to hand the decoder for one unit.
     ///
     /// A container's chapter marks are offsets in one file, so the window's
@@ -482,6 +493,25 @@ mod tests {
             5 * MINUTE - ALIGN_WINDOW_LEAD_MS
         );
         assert_eq!(source.decode_span(&part_two, None), (0, 940 * MINUTE));
+        // The pairing probe listens to the start of the chapter's own file,
+        // not to the book offset that would land hours past it.
+        assert_eq!(source.unit_opening(&part_two, 3 * MINUTE), (0, 3 * MINUTE));
+
+        let mut container_source = source.clone();
+        container_source.shape = "m4b".to_owned();
+        let mut container = part_two.clone();
+        container.path = "book.m4b".to_owned();
+        container.start_ms = 60 * MINUTE;
+        assert_eq!(
+            container_source.unit_opening(&container, 3 * MINUTE),
+            (60 * MINUTE, 3 * MINUTE)
+        );
+        // Never past the end of a short unit.
+        container.duration_ms = MINUTE;
+        assert_eq!(
+            container_source.unit_opening(&container, 3 * MINUTE),
+            (60 * MINUTE, MINUTE)
+        );
     }
 
     #[test]

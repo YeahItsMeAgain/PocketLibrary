@@ -26,6 +26,15 @@ use crate::align_assets::{self, BUNDLE_ID};
 /// The queue stops retrying a pair that the probe rejected.
 pub const MISMATCH_PREFIX: &str = "mismatch:";
 
+/// How much of a chapter the pairing probe listens to.
+///
+/// One minute was too short: a publisher's announcement, a music bed or a
+/// narrator's introduction fills it often enough that the probe condemned
+/// pairs that were right, and the verdict is terminal until the Book is
+/// unpaired. Three minutes is a scene, and it costs seconds on the phone.
+/// Keep this in step with `PROBE_SECONDS` in the aligner.
+pub const PAIRING_PROBE_MS: i64 = 3 * 60 * 1000;
+
 /// A queue file from before windowing asked for a whole unmarked book; the
 /// worker drops that job and queues the playhead window instead.
 pub const WINDOWED_PREFIX: &str = "windowed:";
@@ -189,14 +198,18 @@ impl AlignService {
             // The probe listens to the narration's opening, not the window's.
             // A first window deep in a 21-hour file must still compare the pair
             // against the words the book itself starts with; the text margin is
-            // there for alignment, not for the probe.
+            // there for alignment, not for the probe. It is three minutes of
+            // audio, not one: a publisher's announcement or a music bed fills
+            // the first minute often enough that a minute was condemning good
+            // pairs, and the verdict is terminal until the Book is unpaired.
             let opening_audio = match window {
                 Some(_) => {
-                    let opening_ms = 60_000.min(chapter.duration_ms.max(1));
+                    let (opening_start, opening_ms) =
+                        source.unit_opening(&chapter, PAIRING_PROBE_MS);
                     Some(crate::align_audio::decode_chapter(
                         app,
                         &chapter.path,
-                        chapter.start_ms,
+                        opening_start,
                         opening_ms,
                     )?)
                 }
@@ -206,7 +219,7 @@ impl AlignService {
             let probe_text: &[String] = match window {
                 Some(_) => {
                     let mut opening = chapter.clone();
-                    opening.duration_ms = 60_000.min(chapter.duration_ms.max(1));
+                    opening.duration_ms = PAIRING_PROBE_MS.min(chapter.duration_ms.max(1));
                     chapter_text(&text, &source, &units, &opening)
                 }
                 None => text_slice,

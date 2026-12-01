@@ -468,7 +468,11 @@ impl CtcAligner {
 }
 
 /// How much of the narration's opening the pairing probe listens to.
-const PROBE_SECONDS: f32 = 60.0;
+///
+/// One minute was too little evidence: an announcement or an intro can fill it,
+/// and a low score makes the pair a terminal mismatch. The shell hands over a
+/// clip of this length; keep the two in step.
+const PROBE_SECONDS: f32 = 180.0;
 
 /// Greedy CTC decode into normalised words.
 fn greedy_transcript(

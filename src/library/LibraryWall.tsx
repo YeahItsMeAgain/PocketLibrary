@@ -130,7 +130,13 @@ export function LibraryWall({
     bulkHydrationFailed,
     hydrateVisible,
   } = useSpineActivity();
-  const { setReaderOpen, finished, state: playback } = usePlayback();
+  const {
+    setReaderBook: publishReaderBook,
+    finished,
+    cleared,
+    dismissed,
+    state: playback,
+  } = usePlayback();
   const [range, setRange] = useState<ShelfRange>({ start: 0, end: 0 });
   const rangeRef = useRef(range);
   rangeRef.current = range;
@@ -201,7 +207,7 @@ export function LibraryWall({
       return playback.bookId;
     }
     return null;
-  }, [playback?.bookId, playback?.status]);
+  }, [playback?.bookId, playback?.status, dismissed]);
 
   useEffect(() => {
     // The bulk cache projection failed. Repair the visible shelf one book at
@@ -238,10 +244,25 @@ export function LibraryWall({
 
   useEffect(() => {
     // The reader overlays the wall but the mini-bar still belongs to the
-    // shelf's document; the bar uses this to sit above the paper dock.
-    setReaderOpen(readerBook !== null);
-    return () => setReaderOpen(false);
-  }, [readerBook, setReaderOpen]);
+    // shelf's document. Naming the Book lets the bar stand for the narration
+    // in front of the reader, and sit above the paper dock.
+    publishReaderBook(readerBook?.id ?? null);
+    return () => publishReaderBook(null);
+  }, [readerBook, publishReaderBook]);
+
+  useEffect(() => {
+    if (!cleared) return;
+    // Putting the player away clears the Book's reading mark: no ribbon on a
+    // Book the listener has set aside. Repaint now, reload to settle the rest.
+    setBooks((current) =>
+      current.map((book) =>
+        book.id === cleared.bookId
+          ? { ...book, readingStatus: "unread" as const }
+          : book,
+      ),
+    );
+    void refreshWallData();
+  }, [cleared, refreshWallData]);
 
   useEffect(() => {
     if (!finished) return;
@@ -259,10 +280,13 @@ export function LibraryWall({
 
   useEffect(() => {
     // Listening is reading: the same Position lights the spine's reading
-    // ribbon the moment the service starts, not only after a reload.
+    // ribbon the moment the service starts, not only after a reload. A Book
+    // whose player was put away is the exception: that decision cleared the
+    // mark, and a pause left behind by it must not paint the ribbon again.
     if (!playback || playback.bookId === null) return;
     if (playback.status === "idle" || playback.status === "error") return;
     const bookId = playback.bookId;
+    if (dismissed.includes(bookId)) return;
     const ended = playback.status === "ended";
     setBooks((current) => {
       let changed = false;
@@ -276,7 +300,7 @@ export function LibraryWall({
       });
       return changed ? next : current;
     });
-  }, [playback?.bookId, playback?.status]);
+  }, [playback?.bookId, playback?.status, dismissed]);
 
   const updateBook = useCallback(
     (patch: {

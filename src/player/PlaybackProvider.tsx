@@ -18,10 +18,21 @@ import {
 } from "react";
 
 import { platform, type PlaybackState } from "../platform";
+import {
+  dismissedBooks,
+  dismissPlayer as rememberDismissal,
+  restorePlayer as forgetDismissal,
+} from "./dismissed";
 
 export interface FinishedPlayback {
   bookId: number;
   /** Bumped on every end so a second listen reloads the wall again. */
+  seq: number;
+}
+
+export interface ClearedReading {
+  bookId: number;
+  /** Bumped on every clear so the wall repaints again. */
   seq: number;
 }
 
@@ -41,9 +52,20 @@ interface PlaybackContextValue {
   listen: ListenRequest | null;
   openListen: (bookId: number, autoplay?: boolean) => void;
   closeListen: () => void;
+  /** True while a reader covers the wall. */
   readerOpen: boolean;
-  setReaderOpen: (open: boolean) => void;
+  /** The Book the reader has open, which owns the bar when nothing is playing. */
+  readerBookId: number | null;
+  setReaderBook: (bookId: number | null) => void;
   finished: FinishedPlayback | null;
+  /** A Book whose reading status was cleared, for the wall to repaint. */
+  cleared: ClearedReading | null;
+  /** Forget this Book's reading mark: the player was put away. */
+  clearReadingStatus: (bookId: number) => Promise<void>;
+  /** Books whose player the listener has put away, remembered across launches. */
+  dismissed: number[];
+  dismissPlayer: (bookId: number) => void;
+  restorePlayer: (bookId: number) => void;
 }
 
 const PlaybackContext = createContext<PlaybackContextValue | null>(null);
@@ -51,8 +73,10 @@ const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PlaybackState | null>(null);
   const [listen, setListen] = useState<ListenRequest | null>(null);
-  const [readerOpen, setReaderOpen] = useState(false);
+  const [readerBookId, setReaderBook] = useState<number | null>(null);
   const [finished, setFinished] = useState<FinishedPlayback | null>(null);
+  const [cleared, setCleared] = useState<ClearedReading | null>(null);
+  const [dismissed, setDismissed] = useState<number[]>(() => dismissedBooks());
   const previous = useRef<PlaybackState | null>(null);
 
   const apply = useCallback((next: PlaybackState) => {
@@ -169,6 +193,29 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setListen({ bookId, autoplay });
   }, []);
 
+  const dismissPlayer = useCallback((bookId: number) => {
+    setDismissed((current) =>
+      current.includes(bookId) ? current : [...current, bookId],
+    );
+    rememberDismissal(bookId);
+  }, []);
+
+  const restorePlayer = useCallback((bookId: number) => {
+    setDismissed((current) =>
+      current.includes(bookId)
+        ? current.filter((id) => id !== bookId)
+        : current,
+    );
+    forgetDismissal(bookId);
+  }, []);
+
+  const clearReadingStatus = useCallback(async (bookId: number) => {
+    // The mark is the core's, so a relaunch agrees with the shelf. Publishing
+    // it lets the wall drop the ribbon without waiting for a full reload.
+    await platform.setReadingStatus(bookId, "unread");
+    setCleared((current) => ({ bookId, seq: (current?.seq ?? 0) + 1 }));
+  }, []);
+
   const closeListen = useCallback(() => setListen(null), []);
 
   const value = useMemo(
@@ -182,9 +229,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       listen,
       openListen,
       closeListen,
-      readerOpen,
-      setReaderOpen,
+      readerOpen: readerBookId !== null,
+      readerBookId,
+      setReaderBook,
       finished,
+      cleared,
+      clearReadingStatus,
+      dismissed,
+      dismissPlayer,
+      restorePlayer,
     }),
     [
       state,
@@ -196,8 +249,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       listen,
       openListen,
       closeListen,
-      readerOpen,
+      readerBookId,
       finished,
+      cleared,
+      clearReadingStatus,
+      dismissed,
+      dismissPlayer,
+      restorePlayer,
     ],
   );
 
