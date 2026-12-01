@@ -50,3 +50,28 @@ storage, sharing and reader gestures are only covered here.
       the Audiobook from its Flip and confirm playback stops before the row goes.
 - [ ] Battery, half an hour: play with the screen off at the default volume and
       record the starting and ending charge on this phone.
+- [ ] Start alignment on a Book whose narration is not yet aligned, turn the
+      screen off and leave it for ten minutes, then return: the `Aligning …`
+      notification is still there and the window clock advanced by roughly the
+      time you were away. This is the check the foreground service exists for.
+- [ ] While alignment runs, swipe PocketLibrary away from Recents, wait a
+      minute, and reopen it: alignment continued (the window moved), the
+      notification never vanished, and the app has a page rather than a blank
+      window.
+- [ ] Press **Stop** on the alignment notification from the shade: the
+      notification goes, the chip says paused, and **Resume** continues the same
+      window instead of starting the chapter again. Press it once more while the
+      phone is in Doze.
+- [ ] Let an unplugged phone fall below 15% during alignment: the queue pauses,
+      the notification goes, diagnostics record `align.battery_paused`, and
+      Resuming on a cable continues from the same window. Then force-stop
+      PocketLibrary mid-window, reopen, and confirm the pending window resumes
+      and no second notification is left behind.
+- [ ] On a hot phone, record the temperature and time for one ten-minute
+      alignment window; the ADR only promises the platform's limits, not
+      thermal handling.
+- [ ] With playback paused from the media notification and the app backgrounded,
+      start an alignment pass (for example by pairing a Book while playback is
+      paused) and confirm whether the alignment notification appears; if Android
+      refuses the background start, the log says `align.service_refused` and the
+      queue must still resume at the next launch.
