@@ -138,6 +138,30 @@ DOWNLOAD_SERVICE = """        <!-- The dataSync service keeps a torrent alive wi
             android:foregroundServiceType="dataSync" />
 """
 
+# Alignment is minutes of inference, not a transfer (ADR 0012). `specialUse` is
+# the only honest type: dataSync would pretend it is a download and inherit the
+# six-hour daily cap, and mediaProcessing is for producing media files.
+ALIGN_PERMISSION = (
+    'android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"',
+    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n',
+)
+
+ALIGN_SERVICE = """        <!-- Alignment is computation, not a transfer or playback (ADR 0012). -->
+        <service
+            android:name="app.pocketlibrary.AlignService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FOREGROUND_SERVICE"
+                android:value="On-device narration alignment is minutes of continuous inference that must finish with the screen off; it is not a download, playback, media export or sensor use." />
+        </service>
+"""
+
+# The audited use of `specialUse`; kept identical to the manifest text above so
+# the check cannot pass with a service that has lost its justification.
+SPECIAL_USE_PROPERTY = "android.app.PROPERTY_SPECIAL_USE_FOREGROUND_SERVICE"
+
 MEDIA3_DEPENDENCIES = """    implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
 """
@@ -275,6 +299,15 @@ def patch_manifest() -> None:
             1,
         )
 
+    align_marker, align_permission = ALIGN_PERMISSION
+    if align_marker not in text:
+        text = text.replace(
+            '    <uses-permission android:name="android.permission.INTERNET" />\n',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n'
+            + align_permission,
+            1,
+        )
+
     if 'android:screenOrientation="portrait"' not in text:
         anchor = "        <activity\n"
         if anchor not in text:
@@ -290,11 +323,34 @@ def patch_manifest() -> None:
     if "app.pocketlibrary.DownloadService" not in text:
         text = insert_before(text, "    </application>", DOWNLOAD_SERVICE)
 
+    if (
+        "app.pocketlibrary.AlignService" not in text
+        or SPECIAL_USE_PROPERTY not in text
+    ):
+        if "app.pocketlibrary.AlignService" in text:
+            # The service is there but its `specialUse` justification is not:
+            # Android 14 requires the property, so restore the whole block.
+            text = re.sub(
+                r"        <!-- Alignment is computation.*?</service>\n",
+                ALIGN_SERVICE,
+                text,
+                count=1,
+                flags=re.S,
+            )
+        elif DOWNLOAD_SERVICE in text:
+            text = text.replace(DOWNLOAD_SERVICE, DOWNLOAD_SERVICE + ALIGN_SERVICE, 1)
+        else:
+            text = insert_before(text, "    </application>", ALIGN_SERVICE)
+        if "app.pocketlibrary.AlignService" not in text or SPECIAL_USE_PROPERTY not in text:
+            sys.exit(
+                "error: the alignment service could not be repaired in AndroidManifest.xml"
+            )
+
     write_text(
         MANIFEST,
         text,
-        "install permission, FileProvider, playback and download services, "
-        "portrait-only activity",
+        "install permission, FileProvider, playback, download and alignment "
+        "services, portrait-only activity",
     )
 
 

@@ -112,11 +112,23 @@ impl AlignQueue {
         };
         if align_assets::model_paths(&self.app_data_dir).is_some() {
             model = AlignModelStatus::ready();
+        } else if model.state == "downloading" {
+            // The download reports bytes into an atomic on every chunk; the
+            // status field alone would freeze the percentage between stages.
+            model.received_bytes = self.progress.load(Ordering::SeqCst);
         }
         AlignStatus {
             queue: self.snapshot(),
             model,
         }
+    }
+
+    /// Whether the one worker is between `kick` and its final cleanup.
+    ///
+    /// The foreground service follows this, not the WebView: a job is in
+    /// flight exactly while the worker is, which is what the wake lock is for.
+    pub fn worker_active(&self) -> bool {
+        self.worker_running.load(Ordering::SeqCst)
     }
 
     /// Queue a paired Book at the chapter being listened to.
@@ -395,11 +407,27 @@ impl AlignQueue {
             .min(count.saturating_sub(1))
     }
 
+    /// Pause or resume the queue.
+    ///
+    /// A pause has to stop the computation: the foreground service stops with
+    /// it (ADR 0012), so the notification would otherwise disappear while the
+    /// aligner kept burning battery behind it. The window in flight goes back
+    /// at the front of the queue, so Resume continues that window rather than
+    /// starting the chapter again. Completed chapters are already on disk.
     pub fn set_paused(&self, paused: bool) {
         self.user_paused.store(paused, Ordering::SeqCst);
-        if let Ok(mut core) = self.core.lock() {
-            core.set_paused(paused);
+        if paused {
+            self.cancel.store(true, Ordering::SeqCst);
+            if let Ok(mut core) = self.core.lock() {
+                core.pause_and_requeue();
+            }
+        } else {
+            self.cancel.store(false, Ordering::SeqCst);
+            if let Ok(mut core) = self.core.lock() {
+                core.set_paused(false);
+            }
         }
+        self.persist();
         self.emit_queue();
         if !paused {
             self.kick();
@@ -487,6 +515,10 @@ impl AlignQueue {
         let item = self.core.lock().ok()?.take_next_work(allow_background)?;
         self.persist();
         self.emit_queue();
+        // The shade is driven from the queue, not from the page (ADR 0012).
+        // Starting it here means a hydrated queue from the previous process
+        // gets its wake lock without the WebView asking for anything.
+        crate::align_foreground::watch(self.app.clone());
         Some(item)
     }
 

@@ -29,6 +29,7 @@ use pocketlibrary_core::{
 
 mod align_assets;
 mod align_audio;
+mod align_foreground;
 mod align_queue;
 mod align_service;
 mod asset_copy;
@@ -1839,7 +1840,8 @@ pub fn run() {
             .plugin(tauri_plugin_android_fs::init())
             .plugin(updates::android_plugin())
             .plugin(audio::android_plugin())
-            .plugin(download_service::android_plugin());
+            .plugin(download_service::android_plugin())
+            .plugin(align_foreground::android_plugin());
     }
 
     builder
@@ -1959,15 +1961,16 @@ pub fn run() {
                 diagnostics.end_session();
             }
             // A swipe destroys the activity, and Tauri would exit the process
-            // with it. Keep the process alive while the queue is transferring;
-            // the download service owns the notification and wake lock, and
-            // the next `MainActivity.onResume` asks for a fresh window through
+            // with it. Keep the process alive while a download is transferring
+            // or alignment is keeping its foreground service up; the services
+            // own the notification and the wake lock, and the next
+            // `MainActivity.onResume` asks for a fresh window through
             // `WindowBridge` (the Android side of tauri-apps/tauri#15671).
             #[cfg(target_os = "android")]
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = &event
-                && download_service::transfer_active(app)
+                && (download_service::transfer_active(app) || align_foreground::active())
             {
                 download_service::mark_window_detached();
                 api.prevent_exit();

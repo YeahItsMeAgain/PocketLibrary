@@ -174,6 +174,9 @@ pub struct QueueCore {
     priority: VecDeque<AlignWorkItem>,
     pending: VecDeque<AlignWorkItem>,
     current: Option<AlignWorkItem>,
+    /// Whether `current` came from `priority`, so a pause puts it back where a
+    /// resume will find it at the same rank.
+    current_priority: bool,
     paused: bool,
     running: bool,
     stopped: bool,
@@ -295,6 +298,30 @@ impl QueueCore {
         self.stage = None;
     }
 
+    /// Pause and put the item in flight back at the front of its own rank.
+    ///
+    /// A pause from the shade has to stop the computation, because the wake
+    /// lock went with the service; but the chapter already half-aligned must
+    /// not be thrown away, so it is re-queued where a resume takes it next. A
+    /// background chapter returns to the background queue, so a playing Book
+    /// still does not have to wait for it.
+    pub fn pause_and_requeue(&mut self) -> bool {
+        self.paused = true;
+        self.waiting = false;
+        self.stage = None;
+        let Some(item) = self.current.take() else {
+            self.finish_in_flight();
+            return false;
+        };
+        if self.current_priority {
+            self.priority.push_front(item);
+        } else {
+            self.pending.push_front(item);
+        }
+        self.finish_in_flight();
+        true
+    }
+
     /// The worker may run after an explicit stop.
     pub fn is_stopped(&self) -> bool {
         self.stopped
@@ -333,12 +360,12 @@ impl QueueCore {
         if !self.has_work(allow_background) {
             return None;
         }
-        let item = if let Some(item) = self.priority.pop_front() {
-            item
-        } else {
-            self.pending.pop_front()?
+        let (item, priority) = match self.priority.pop_front() {
+            Some(item) => (item, true),
+            None => (self.pending.pop_front()?, false),
         };
         self.current = Some(item.clone());
+        self.current_priority = priority;
         self.running = true;
         self.stage = None;
         self.waiting = false;
@@ -378,6 +405,7 @@ impl QueueCore {
 
     fn finish_in_flight(&mut self) {
         self.running = false;
+        self.current_priority = false;
         self.stage = None;
         self.waiting = false;
         self.item_started_at = None;
@@ -704,6 +732,45 @@ mod tests {
             core.take_next_work(false).expect("priority").window,
             Some(window(30))
         );
+    }
+
+    #[test]
+    fn a_pause_requeues_the_window_in_flight_at_the_front() {
+        let mut core = QueueCore::default();
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
+        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
+        let current = core.take_next_work(false).expect("window");
+        assert_eq!(current.window, Some(window(10)));
+
+        assert!(core.pause_and_requeue());
+        let state = core.snapshot();
+        assert!(state.paused);
+        assert!(!state.running);
+        assert_eq!(state.pending, 2, "nothing was thrown away");
+        assert_eq!(core.snapshot().current_book_id, None);
+
+        // Resuming takes the same window first, then its extension.
+        core.set_paused(false);
+        assert_eq!(
+            core.take_next().expect("same window").window,
+            Some(window(10))
+        );
+    }
+
+    #[test]
+    fn a_pause_returns_a_background_chapter_to_the_background_queue() {
+        let mut core = QueueCore::default();
+        core.enqueue_in_order(2, 3, 0);
+        let current = core.take_next_work(true).expect("chapter");
+        assert_eq!(current.chapter_index, 0);
+
+        core.pause_and_requeue();
+        let state = core.snapshot();
+        assert_eq!(state.priority, 0, "a background chapter stays background");
+        assert_eq!(state.pending, 3);
+        assert!(!core.has_work(false), "it still waits for the player");
+        core.set_paused(false);
+        assert_eq!(core.take_next_work(true).expect("resumed").chapter_index, 0);
     }
 
     #[test]
