@@ -1,6 +1,6 @@
 # A full ten-minute alignment window fails in the matcher
 
-Status: ready-for-human
+Status: resolved
 Type: bug
 
 ## What happens
@@ -58,7 +58,30 @@ text x2: 18011 ids, 1079 M cells, 0.00 s, FAILED: alignment window is too large 
 
 `x2` is the width `text_window`'s 0.5 margin produces for the same window.
 
-## What a fix has to decide
+## Answer
+
+Fixed by walking the window instead of guiding it globally
+(`spine/src/align/window.rs`). When the guided table would not fit the 60 M-cell
+budget, the window is aligned in 20 s pieces: each piece starts where the
+previous one stopped reading, is offered at most one label per frame, and uses
+an open-ended Viterbi so it can stop where the text stops fitting rather than
+being forced to emit text the narrator has not reached. Labels the walk never
+heard are interpolated and keep a low posterior, so the artifact does not claim
+them.
+
+Measured on the real fifteen-hour MP3, window 0 of 600 s (29 941 frames):
+
+| text width | full grid | path | table | matching |
+|---|---|---|---|---|
+| 12 518 ids | 750 M cells | windowed | 3 M cells | 0.14 s |
+| 25 037 ids | 1 499 M cells | windowed | 3 M cells | 0.15 s |
+
+On the 5:28 clean fixture the walk keeps 53 sentences above the 0.45 floor
+against the guided pass's 49, with the same median (0.57 s) and a better p95
+(1.13 s against 2.21 s). The guided path's 367 MB table is gone from every
+case that used it.
+
+## What a fix had to decide
 
 1. Give the coarse pass a cell budget of its own and make the fallback work: a
    stride large enough to fit leaves fewer coarse frames than there are labels,
