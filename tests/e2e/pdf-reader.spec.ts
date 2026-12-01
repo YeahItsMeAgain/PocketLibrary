@@ -68,7 +68,15 @@ async function openReader(page: Page) {
 
 async function openDesk(page: Page, tab: "page" | "contents" | "marks" = "page") {
   await page.getByTestId("reader-pull").click();
-  await expect(page.getByTestId("reader-desk")).toBeVisible();
+  const desk = page.getByTestId("reader-desk");
+  await expect(desk).toBeVisible();
+  // The sheet rises into place over 0.24s. A box read mid-flight is lower than
+  // the desk the person actually sees, so a drag measured from there starts
+  // near the bottom of the viewport and the browser clamps it, which made the
+  // swipe tests fail under load. Wait for the entrance to finish.
+  await desk.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
   if (tab !== "page") {
     await page.getByTestId(`reader-desk-tab-${tab}`).click();
   }

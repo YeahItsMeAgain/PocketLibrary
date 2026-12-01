@@ -163,10 +163,7 @@ impl AlignService {
         let aligner = guard.as_mut().expect("aligner");
 
         on_phase(AlignPhase::Transcribing);
-        let (start_ms, duration_ms) = match window {
-            Some(window) => (window.start_ms, window.duration_ms),
-            None => decode_span(&source, &chapter),
-        };
+        let (start_ms, duration_ms) = source.decode_span(&chapter, window);
         let audio = crate::align_audio::decode_chapter(app, &chapter.path, start_ms, duration_ms)?;
         let window_seconds = audio.duration_s();
         let text_slice: &[String] = match window {
@@ -392,15 +389,6 @@ fn alignment_source(app: &AppHandle, book_id: i64) -> Result<Option<AlignmentSou
     app.state::<pocketlibrary_core::Api>()
         .alignment_source(book_id)
         .map_err(|error| error.message)
-}
-
-/// A folder set seeks inside each file; a container seeks to its chapter mark.
-fn decode_span(source: &AlignmentSource, chapter: &AlignmentChapterSource) -> (i64, i64) {
-    if source.shape == "mp3-set" {
-        (0, chapter.duration_ms)
-    } else {
-        (chapter.start_ms.max(0), chapter.duration_ms)
-    }
 }
 
 /// Keep a queued window inside its unit; a stale queue must not seek past it.

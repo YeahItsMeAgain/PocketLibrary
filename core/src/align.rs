@@ -227,18 +227,38 @@ impl AlignmentSource {
     /// aligning it whole would decode and transcribe for days before the first
     /// sentence was known. A normally chaptered narration keeps the
     /// chapter-by-chapter path so its artifacts and progress mean what they
-    /// did. A folder set is never windowed here because its files are the units.
+    /// did.
+    ///
+    /// A folder set is units only by accident: a ripper that splits a book into
+    /// two 8-hour parts makes each part a unit, and such a part cannot be
+    /// decoded whole either. The file's own length decides, exactly as for a
+    /// container's chapter.
     pub fn needs_windows(&self) -> bool {
-        if self.shape == "mp3-set" {
-            return false;
-        }
-        // One oversized unit is enough. Chapter marks say nothing about size:
-        // a 22-hour M4B can carry fifty marks with a 501-minute first chapter,
-        // and the decoder refuses anything past twenty minutes whatever the
-        // mark count is.
         self.units()
             .iter()
             .any(|unit| unit.duration_ms > ALIGN_WINDOW_MS)
+    }
+
+    /// The span to hand the decoder for one unit.
+    ///
+    /// A container's chapter marks are offsets in one file, so the window's
+    /// book-timeline start is also the seek target. A folder set gives every
+    /// file its own timeline, so a window is measured from the unit's own
+    /// start; without that, a window from part four would seek into part four
+    /// at part one's offset.
+    pub fn decode_span(
+        &self,
+        unit: &AlignmentChapterSource,
+        window: Option<AlignWindow>,
+    ) -> (i64, i64) {
+        match (self.shape.as_str(), window) {
+            ("mp3-set", Some(window)) => {
+                ((window.start_ms - unit.start_ms).max(0), window.duration_ms)
+            }
+            ("mp3-set", None) => (0, unit.duration_ms),
+            (_, Some(window)) => (window.start_ms.max(0), window.duration_ms),
+            (_, None) => (unit.start_ms.max(0), unit.duration_ms),
+        }
     }
 
     /// The unit the listener is in.
@@ -393,9 +413,75 @@ mod tests {
         short.duration_ms = Some(5 * MINUTE);
         assert!(!short.needs_windows());
 
-        let mut folder = unit();
-        folder.shape = "mp3-set".to_owned();
-        assert!(!folder.needs_windows());
+        // A folder set of short parts is units already and stays on the
+        // chapter path; one long part is windowed like any other long unit.
+        let mut parts = unit();
+        parts.shape = "mp3-set".to_owned();
+        parts.duration_ms = Some(10 * MINUTE);
+        parts.chapters = vec![
+            AlignmentChapterSource {
+                index: 0,
+                title: "Part 1".to_owned(),
+                path: "Part 1.mp3".to_owned(),
+                start_ms: 0,
+                duration_ms: 10 * MINUTE,
+            },
+            AlignmentChapterSource {
+                index: 1,
+                title: "Part 2".to_owned(),
+                path: "Part 2.mp3".to_owned(),
+                start_ms: 10 * MINUTE,
+                duration_ms: 10 * MINUTE,
+            },
+        ];
+        assert!(!parts.needs_windows());
+
+        let mut long_parts = parts.clone();
+        long_parts.chapters[1].duration_ms = 940 * MINUTE;
+        assert!(
+            long_parts.needs_windows(),
+            "a folder whose second file is 15 hours long cannot be decoded whole"
+        );
+    }
+
+    #[test]
+    fn a_set_window_is_measured_from_its_own_file() {
+        let mut source = unit();
+        source.shape = "mp3-set".to_owned();
+        source.chapters = vec![
+            AlignmentChapterSource {
+                index: 0,
+                title: "Part 1".to_owned(),
+                path: "Part 1.mp3".to_owned(),
+                start_ms: 0,
+                duration_ms: 60 * MINUTE,
+            },
+            AlignmentChapterSource {
+                index: 1,
+                title: "Part 2".to_owned(),
+                path: "Part 2.mp3".to_owned(),
+                start_ms: 60 * MINUTE,
+                duration_ms: 940 * MINUTE,
+            },
+        ];
+        let part_two = source.units()[1].clone();
+        let window = window_at(
+            part_two.start_ms,
+            part_two.duration_ms,
+            part_two.start_ms + 5 * MINUTE,
+            ALIGN_WINDOW_MS,
+        );
+        // The book timeline says 65 minutes in; the file itself is a lead
+        // before that, not 65 minutes in.
+        assert_eq!(
+            source.decode_span(&part_two, Some(window)),
+            (window.start_ms - part_two.start_ms, window.duration_ms)
+        );
+        assert_eq!(
+            source.decode_span(&part_two, Some(window)).0,
+            5 * MINUTE - ALIGN_WINDOW_LEAD_MS
+        );
+        assert_eq!(source.decode_span(&part_two, None), (0, 940 * MINUTE));
     }
 
     #[test]
