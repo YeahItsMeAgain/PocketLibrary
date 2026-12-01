@@ -5,6 +5,8 @@
 //! and `align://queue` / `align://progress`. Completed chapters are written to
 //! the artifact before the next one starts, so `stop` or a kill keeps them.
 
+mod worker;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -22,11 +24,12 @@ use pocketlibrary_core::align_queue::AlignWorkItem;
 use pocketlibrary_core::align_queue::{
     self, AlignProgress, AlignQueueState, AlignStage, QueueCore,
 };
-use pocketlibrary_spine::align::AlignPhase;
 
 use crate::align_assets::{self, AlignModelStatus};
 use crate::align_service::AlignService;
 use crate::audio::{PlaybackBridge, PlaybackStatus};
+
+use worker::{now_ms, run_worker};
 
 pub const QUEUE_EVENT: &str = "align://queue";
 pub const PROGRESS_EVENT: &str = "align://progress";
@@ -61,13 +64,15 @@ pub struct AlignQueue {
 impl AlignQueue {
     pub fn new(app_data_dir: PathBuf, app: AppHandle) -> Self {
         let mut core = QueueCore::default();
-        let (priority, background) =
-            align_queue::load_queue_split(&align_queue::queue_path(&app_data_dir));
-        for item in priority {
+        let restored = align_queue::load_queue(&align_queue::queue_path(&app_data_dir));
+        for item in restored.priority {
             core.enqueue_priority(item);
         }
-        for item in background {
+        for item in restored.background {
             core.enqueue_item(item);
+        }
+        for item in restored.gaps {
+            core.restore_gap(item);
         }
         let model = align_assets::model_status(&app_data_dir);
         Self {
@@ -87,7 +92,7 @@ impl AlignQueue {
 
     pub fn snapshot(&self) -> AlignQueueState {
         match self.core.lock() {
-            Ok(core) => core.snapshot(),
+            Ok(core) => core.snapshot_at(now_ms()),
             Err(_) => AlignQueueState {
                 running: false,
                 paused: true,
@@ -96,6 +101,7 @@ impl AlignQueue {
                 priority: 0,
                 completed: 0,
                 failed: 0,
+                owed: Vec::new(),
                 current_book_id: None,
                 current_chapter: None,
                 stage: None,
@@ -133,10 +139,17 @@ impl AlignQueue {
 
     /// Queue a paired Book at the chapter being listened to.
     ///
-    /// An unmarked single file is not queued whole. Its first bounded window is
-    /// queued at the playhead; `ensure_playhead` adds the next when the listener
-    /// nears the edge.
+    /// A hole the policy gave up on stays until [`Self::retry_book`].
     pub fn enqueue_book(&self, book_id: i64) {
+        self.enqueue_book_with(book_id, false);
+    }
+
+    /// The Flip's Try again: queue the Book and re-arm its reported holes.
+    pub fn retry_book(&self, book_id: i64) {
+        self.enqueue_book_with(book_id, true);
+    }
+
+    fn enqueue_book_with(&self, book_id: i64, retry_gaps: bool) {
         let Some(source) = self
             .app
             .state::<pocketlibrary_core::Api>()
@@ -155,7 +168,7 @@ impl AlignQueue {
             // A queue file written before windowing may still hold the whole
             // book as one job; drop it for this Book before queuing the window.
             if let Ok(mut core) = self.core.lock() {
-                core.remove_book(book_id);
+                core.clear_chapters(book_id);
             }
             let total = source
                 .duration_ms
@@ -165,12 +178,27 @@ impl AlignQueue {
                 return;
             };
             self.enqueue_playhead_window(book_id, &source, &unit, None, true);
+            // Re-armed after the playhead window, which replaces stale ones.
+            let reopened = match self.core.lock() {
+                Ok(mut core) if retry_gaps => core.reopen_gaps(book_id),
+                _ => 0,
+            };
+            if reopened > 0 {
+                self.persist();
+                self.emit_queue();
+                self.kick();
+            }
             return;
         }
         let anchor = self.anchor_chapter(book_id, &source, units.len());
         self.cancel.store(false, Ordering::SeqCst);
         let added = match self.core.lock() {
-            Ok(mut core) => core.enqueue_in_order(book_id, units.len(), anchor),
+            Ok(mut core) => {
+                if retry_gaps {
+                    core.reopen_gaps(book_id);
+                }
+                core.enqueue_in_order(book_id, units.len(), anchor)
+            }
             Err(_) => 0,
         };
         if added > 0 {
@@ -475,7 +503,7 @@ impl AlignQueue {
     /// Forget a Book's pending work and completed artifact.
     pub fn remove_book(&self, book_id: i64) {
         if let Ok(mut core) = self.core.lock() {
-            core.remove_book(book_id);
+            core.forget_book(book_id);
         }
         if let Ok(mut cursor) = self.window_cursor.lock() {
             cursor.remove(&book_id);
@@ -492,7 +520,7 @@ impl AlignQueue {
     /// artifact that records why.
     fn drop_pending(&self, book_id: i64) {
         if let Ok(mut core) = self.core.lock() {
-            core.remove_book(book_id);
+            core.forget_book(book_id);
         }
         if let Ok(mut cursor) = self.window_cursor.lock() {
             cursor.remove(&book_id);
@@ -507,12 +535,19 @@ impl AlignQueue {
     fn has_work(&self, allow_background: bool) -> bool {
         self.core
             .lock()
-            .map(|core| core.has_work(allow_background))
+            .map(|mut core| {
+                core.set_now_ms(now_ms());
+                core.has_work(allow_background)
+            })
             .unwrap_or(false)
     }
 
     fn begin_next(&self, allow_background: bool) -> Option<AlignWorkItem> {
-        let item = self.core.lock().ok()?.take_next_work(allow_background)?;
+        let item = {
+            let mut core = self.core.lock().ok()?;
+            core.set_now_ms(now_ms());
+            core.take_next_work(allow_background)?
+        };
         self.persist();
         self.emit_queue();
         // The shade is driven from the queue, not from the page (ADR 0012).
@@ -544,7 +579,17 @@ impl AlignQueue {
     fn fail_current(&self, message: &str) {
         eprintln!("pocketlibrary align: {message}");
         if let Ok(mut core) = self.core.lock() {
+            core.set_now_ms(now_ms());
             core.fail_current(message);
+        }
+        self.persist();
+        self.emit_queue();
+    }
+
+    fn abandon_current(&self, message: &str) {
+        eprintln!("pocketlibrary align: {message}");
+        if let Ok(mut core) = self.core.lock() {
+            core.abandon_current(message);
         }
         self.persist();
         self.emit_queue();
@@ -567,14 +612,19 @@ impl AlignQueue {
     }
 
     fn persist(&self) {
-        let (priority, background) = match self.core.lock() {
-            Ok(core) => (core.persist_priority(), core.persist_background()),
+        let (priority, background, gaps) = match self.core.lock() {
+            Ok(core) => (
+                core.persist_priority(),
+                core.persist_background(),
+                core.persist_gaps(),
+            ),
             Err(_) => return,
         };
         if let Err(error) = align_queue::save_queue_split(
             &align_queue::queue_path(&self.app_data_dir),
             &priority,
             &background,
+            &gaps,
         ) {
             eprintln!("pocketlibrary align: queue persist failed: {error:?}");
         }
@@ -617,105 +667,6 @@ impl AlignQueue {
     }
 }
 
-fn run_worker(app: AppHandle) {
-    // Alignment is minutes of inference; keep the interface ahead of it.
-    let yielded = crate::priority::idle_this_thread();
-    loop {
-        let queue = app.state::<AlignQueue>();
-        let playback = app.state::<PlaybackBridge>().snapshot();
-        let allow_background = playback.status != PlaybackStatus::Playing;
-        if queue.cancel.load(Ordering::SeqCst) {
-            break;
-        }
-        if !queue.has_work(allow_background) {
-            if !allow_background {
-                queue.mark_waiting();
-            }
-            break;
-        }
-        let Some(item) = queue.begin_next(allow_background) else {
-            break;
-        };
-        queue.stage_started(&item, AlignStage::Preparing);
-        let service = app.state::<AlignService>();
-        if align_assets::model_paths(&queue.app_data_dir).is_none() {
-            queue.set_model(AlignModelStatus {
-                state: "downloading".to_owned(),
-                received_bytes: queue.progress.load(Ordering::SeqCst),
-                total_bytes: align_assets::AlignModelStatus::missing().total_bytes,
-                error: None,
-            });
-            if let Err(error) = service.ensure_models(&queue.cancel, &queue.progress) {
-                if error.contains("cancelled") {
-                    queue.set_model(align_assets::model_status(&queue.app_data_dir));
-                    queue.cancel_current();
-                    break;
-                }
-                queue.set_model(AlignModelStatus {
-                    state: "error".to_owned(),
-                    received_bytes: queue.progress.load(Ordering::SeqCst),
-                    total_bytes: align_assets::AlignModelStatus::missing().total_bytes,
-                    error: Some(error.clone()),
-                });
-                queue.fail_current(&format!("model download failed: {error}"));
-                break;
-            }
-            queue.set_model(AlignModelStatus::ready());
-        }
-        queue.stage_started(&item, AlignStage::Transcribing);
-        // A panic in decoding or inference must not take the app down or leave
-        // the queue believing a worker is still running: turn it into a normal
-        // failure the queue can report and retry later.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            service.align_chapter(
-                &app,
-                item.book_id,
-                item.chapter_index,
-                item.window,
-                &queue.cancel,
-                &mut |phase| {
-                    let stage = match phase {
-                        AlignPhase::Transcribing => AlignStage::Transcribing,
-                        AlignPhase::Matching => AlignStage::Matching,
-                    };
-                    queue.stage_started(&item, stage);
-                },
-            )
-        }))
-        .unwrap_or_else(|_| Err("the aligner stopped unexpectedly".to_owned()));
-        match result {
-            Ok(_) => queue.complete_current(),
-            Err(error) if error == "cancelled" => {
-                queue.cancel_current();
-                break;
-            }
-            Err(error) if error.starts_with(crate::align_service::MISMATCH_PREFIX) => {
-                queue.fail_current(&error);
-                // The pair is a verdict, not a retry: leave its artifact and
-                // drop the chapters that would only repeat the same probe.
-                queue.drop_pending(item.book_id);
-            }
-            Err(error) if error.starts_with(crate::align_service::WINDOWED_PREFIX) => {
-                // A queue file from before windowing still holds the whole
-                // book as one job. Drop it and queue the playhead window.
-                queue.cancel_current();
-                queue.drop_pending(item.book_id);
-                queue.enqueue_book(item.book_id);
-            }
-            Err(error) => queue.fail_current(&error),
-        }
-    }
-    // The window is done or there is nothing left to do: give the model's
-    // memory back and hand the thread back to the blocking pool at its normal
-    // class. A resident session would sit on a hundred megabytes between
-    // listens and make the phone behave as if it were short of memory.
-    app.state::<AlignService>().release_aligner();
-    if yielded {
-        crate::priority::restore_this_thread();
-    }
-    app.state::<AlignQueue>().worker_done();
-}
-
 /// Programmatic entry point used by pairing and by `align_book`.
 pub(crate) fn enqueue(app: &AppHandle, book_id: i64) {
     app.state::<AlignQueue>().enqueue_book(book_id);
@@ -738,7 +689,7 @@ pub fn align_stop(app: AppHandle) {
 
 #[tauri::command]
 pub fn align_book(app: AppHandle, book_id: i64) {
-    app.state::<AlignQueue>().enqueue_book(book_id);
+    app.state::<AlignQueue>().retry_book(book_id);
 }
 
 #[tauri::command]

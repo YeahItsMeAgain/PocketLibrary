@@ -8,19 +8,23 @@
 //! The queue persists chapter work, not sentences. Completed chapters are
 //! already in the artifact cache before the next chapter begins, so a kill only
 //! loses the chapter in flight; the restarted process queues that one again.
+//!
+//! A job that fails is not the same as a job that is finished. A decode error
+//! or a match that found nothing may pass on another attempt, so the job stays
+//! owed with a bounded retry record ([`retry`]); a job the policy gives up on
+//! becomes a reported hole rather than a silent one. Both survive a restart.
 
 use std::collections::VecDeque;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use crate::align::{ALIGN_WINDOW_WALL_RATE, AlignWindow};
 
-const QUEUE_FILE: &str = "queue.json";
-/// Bump when an incompatible change makes old pending work unsafe to resume.
-const ALIGN_QUEUE_VERSION: u32 = 1;
+mod retry;
+mod store;
+pub use retry::{ALIGN_RETRY_BACKOFF_MS, ALIGN_RETRY_LIMIT, AlignRetry, NextAttempt};
+pub use store::{RestoredQueue, load_queue, queue_path, save_queue, save_queue_split};
 
 /// The stages the chip can show. They name real work, not a spinner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +56,10 @@ pub struct AlignWorkItem {
     pub chapter_index: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<AlignWindow>,
+    /// Present while this job is owed after a failure. The record travels with
+    /// the job through `queue.json`, so a restart continues the same policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<AlignRetry>,
 }
 
 impl AlignWorkItem {
@@ -60,6 +68,7 @@ impl AlignWorkItem {
             book_id,
             chapter_index,
             window: None,
+            retry: None,
         }
     }
 
@@ -68,8 +77,37 @@ impl AlignWorkItem {
             book_id,
             chapter_index,
             window: Some(window),
+            retry: None,
         }
     }
+
+    /// Identity is the audio to align, never the retry bookkeeping.
+    ///
+    /// A playhead tick queues the same window again while it waits for a
+    /// retry; comparing the whole value would let the second copy in and pay
+    /// for the work twice.
+    pub fn is_same_work(&self, other: &Self) -> bool {
+        self.book_id == other.book_id
+            && self.chapter_index == other.chapter_index
+            && self.window == other.window
+    }
+}
+
+/// One hole the map has, shown by the Flip so a Book cannot read as complete.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlignOwed {
+    pub book_id: i64,
+    pub chapter_index: usize,
+    pub window: Option<AlignWindow>,
+    /// Attempts already paid for.
+    pub attempts: u32,
+    /// Milliseconds until the next attempt; 0 when it is due now or given up.
+    pub due_in_ms: i64,
+    /// The failure that put the job back.
+    pub code: String,
+    /// True once the policy stopped trying: this is a hole, not a pending job.
+    pub exhausted: bool,
 }
 
 /// What the room can say about the current window.
@@ -97,6 +135,8 @@ pub struct AlignQueueState {
     pub priority: usize,
     pub completed: u64,
     pub failed: u64,
+    /// Jobs the queue owes: retrying now, or given up on and still a hole.
+    pub owed: Vec<AlignOwed>,
     pub current_book_id: Option<i64>,
     pub current_chapter: Option<usize>,
     /// "preparing" | "transcribing" | "matching" | null
@@ -150,19 +190,6 @@ pub fn listening_order(chapter_count: usize, anchor: usize) -> Vec<usize> {
         .collect()
 }
 
-/// The queue payload written across process restarts.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PersistedQueue {
-    #[serde(default)]
-    version: u32,
-    /// Playhead windows first; older queue files simply have none.
-    #[serde(default)]
-    priority: Vec<AlignWorkItem>,
-    #[serde(default)]
-    pending: Vec<AlignWorkItem>,
-}
-
 /// Pure queue state. Exactly one item runs at a time.
 ///
 /// `priority` holds the window at the playhead; `pending` is background work
@@ -186,9 +213,25 @@ pub struct QueueCore {
     waiting: bool,
     error: Option<String>,
     item_started_at: Option<Instant>,
+    /// Jobs the policy gave up on. They are not work: a hole the Flip must be
+    /// able to report, per Book, until the listener asks for it again.
+    gaps: Vec<AlignWorkItem>,
+    /// Wall-clock milliseconds for the retry backoff. The shell sets it from
+    /// the device clock before it asks for work; a host test sets it by hand.
+    now_ms: i64,
 }
 
 impl QueueCore {
+    /// Point the retry policy at the wall clock.
+    pub fn set_now_ms(&mut self, now_ms: i64) {
+        self.now_ms = now_ms;
+    }
+
+    /// Whether a job is due. Work that never failed is always due.
+    fn is_due(item: &AlignWorkItem, now_ms: i64) -> bool {
+        item.retry.as_ref().is_none_or(|retry| retry.is_due(now_ms))
+    }
+
     /// Idempotently append this book's chapters, preserving the given order.
     ///
     /// The caller supplies `listening_order`, so the core never has to know
@@ -205,9 +248,15 @@ impl QueueCore {
 
     /// Add one item to the background queue unless it is already known.
     pub fn enqueue_item(&mut self, item: AlignWorkItem) -> bool {
-        if self.current.as_ref() == Some(&item)
-            || self.priority.contains(&item)
-            || self.pending.contains(&item)
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.is_same_work(&item))
+            || self
+                .priority
+                .iter()
+                .any(|queued| queued.is_same_work(&item))
+            || self.pending.iter().any(|queued| queued.is_same_work(&item))
         {
             return false;
         }
@@ -237,11 +286,19 @@ impl QueueCore {
     }
 
     fn enqueue_priority_side(&mut self, item: AlignWorkItem, front: bool) -> bool {
-        if self.current.as_ref() == Some(&item) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.is_same_work(&item))
+        {
             return false;
         }
-        self.pending.retain(|queued| queued != &item);
-        if self.priority.contains(&item) {
+        self.pending.retain(|queued| !queued.is_same_work(&item));
+        if self
+            .priority
+            .iter()
+            .any(|queued| queued.is_same_work(&item))
+        {
             return false;
         }
         if front {
@@ -258,13 +315,16 @@ impl QueueCore {
     /// Drop this Book's queued windows without touching the one in flight.
     ///
     /// A seek makes every window queued for the old position stale; a running
-    /// window is left to finish because its work is already paid for.
+    /// window is left to finish because its work is already paid for. A window
+    /// that already failed stays: the hole is owed wherever the listener went,
+    /// and dropping it here is how it vanished before.
     pub fn clear_windows(&mut self, book_id: i64) -> usize {
         let before = self.priority.len() + self.pending.len();
-        self.priority
-            .retain(|item| item.book_id != book_id || item.window.is_none());
-        self.pending
-            .retain(|item| item.book_id != book_id || item.window.is_none());
+        let stale = |item: &AlignWorkItem| {
+            item.book_id == book_id && item.window.is_some() && item.retry.is_none()
+        };
+        self.priority.retain(|item| !stale(item));
+        self.pending.retain(|item| !stale(item));
         before - (self.priority.len() + self.pending.len())
     }
 
@@ -274,11 +334,89 @@ impl QueueCore {
     }
 
     /// Drop this book's pending work. A running item finishes normally.
+    ///
+    /// The reported holes stay: they are a fact about the Book, not pending
+    /// work, and only [`Self::forget_book`] or [`Self::reopen_gaps`] should
+    /// change them.
     pub fn remove_book(&mut self, book_id: i64) -> bool {
         let before = self.priority.len() + self.pending.len();
         self.priority.retain(|item| item.book_id != book_id);
         self.pending.retain(|item| item.book_id != book_id);
         before != self.priority.len() + self.pending.len()
+    }
+
+    /// Drop a Book's holes as well as its pending work, for an unpair.
+    pub fn forget_book(&mut self, book_id: i64) {
+        self.remove_book(book_id);
+        self.gaps.retain(|item| item.book_id != book_id);
+    }
+
+    /// Drop whole-book jobs left by a queue file from before windowing.
+    ///
+    /// The windowed Book's owed work is left alone; only the impossible job is
+    /// stale.
+    pub fn clear_chapters(&mut self, book_id: i64) -> usize {
+        let before = self.priority.len() + self.pending.len();
+        let whole_book = |item: &AlignWorkItem| item.book_id == book_id && item.window.is_none();
+        self.priority.retain(|item| !whole_book(item));
+        self.pending.retain(|item| !whole_book(item));
+        before - (self.priority.len() + self.pending.len())
+    }
+
+    /// Re-arm the holes the policy gave up on, because the listener asked.
+    ///
+    /// This is the one path that resets the attempt count: an explicit "Try
+    /// again" is a decision, not the automatic loop the cap exists to stop.
+    /// The reopened job keeps a retry record with no failure code, so it reads
+    /// as owed (and survives a seek) while its first attempt starts a fresh
+    /// policy. A window goes back to the priority rank (a windowed Book is
+    /// listened to); a chapter goes back to the background queue.
+    pub fn reopen_gaps(&mut self, book_id: i64) -> usize {
+        let mut reopened = 0;
+        let mut kept = Vec::with_capacity(self.gaps.len());
+        for mut item in std::mem::take(&mut self.gaps) {
+            if item.book_id != book_id {
+                kept.push(item);
+                continue;
+            }
+            item.retry = Some(AlignRetry {
+                attempts: 0,
+                due_at_ms: self.now_ms,
+                code: String::new(),
+            });
+            let known = self
+                .current
+                .as_ref()
+                .is_some_and(|current| current.is_same_work(&item))
+                || self
+                    .priority
+                    .iter()
+                    .any(|queued| queued.is_same_work(&item))
+                || self.pending.iter().any(|queued| queued.is_same_work(&item));
+            if known {
+                continue;
+            }
+            if item.window.is_some() {
+                self.priority.push_back(item);
+            } else {
+                self.pending.push_back(item);
+            }
+            reopened += 1;
+        }
+        self.gaps = kept;
+        if reopened > 0 {
+            self.stopped = false;
+            self.waiting = false;
+            self.error = None;
+        }
+        reopened
+    }
+
+    /// Put a hole back from a queue file, without adding it as work.
+    pub fn restore_gap(&mut self, item: AlignWorkItem) {
+        if item.book_id > 0 {
+            self.gaps.push(item);
+        }
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -290,9 +428,17 @@ impl QueueCore {
 
     /// Stop the queue and keep completed chapters. The shell cancels the
     /// chapter in flight; the next enqueue starts again from the artifact.
+    ///
+    /// Owed jobs become reported holes rather than disappearing: stopping the
+    /// worker does not align a window, so the map still has the gap.
     pub fn stop(&mut self) {
-        self.priority.clear();
-        self.pending.clear();
+        let owed: Vec<AlignWorkItem> = self
+            .priority
+            .drain(..)
+            .chain(self.pending.drain(..))
+            .filter(|item| item.retry.is_some())
+            .collect();
+        self.gaps.extend(owed);
         self.stopped = true;
         self.waiting = false;
         self.stage = None;
@@ -328,12 +474,24 @@ impl QueueCore {
     }
 
     /// Whether work exists now. Background work waits while the player runs.
+    ///
+    /// A job waiting out its retry backoff is not work yet. Reporting it as
+    /// work would keep the worker (and the foreground service) awake on a
+    /// timer for a window that is not due.
     pub fn has_work(&self, allow_background: bool) -> bool {
         !self.paused
             && !self.stopped
             && !self.running
             && self.current.is_none()
-            && (!self.priority.is_empty() || (allow_background && !self.pending.is_empty()))
+            && (self
+                .priority
+                .iter()
+                .any(|item| Self::is_due(item, self.now_ms))
+                || (allow_background
+                    && self
+                        .pending
+                        .iter()
+                        .any(|item| Self::is_due(item, self.now_ms))))
     }
 
     pub fn can_start(&self) -> bool {
@@ -346,8 +504,13 @@ impl QueueCore {
 
     pub fn peek(&self) -> Option<AlignWorkItem> {
         self.priority
-            .front()
-            .or_else(|| self.pending.front())
+            .iter()
+            .find(|item| Self::is_due(item, self.now_ms))
+            .or_else(|| {
+                self.pending
+                    .iter()
+                    .find(|item| Self::is_due(item, self.now_ms))
+            })
             .cloned()
     }
 
@@ -356,13 +519,26 @@ impl QueueCore {
     }
 
     /// Take a priority item first, then background work when allowed.
+    ///
+    /// The first *due* item is taken, so a failed window waiting out its
+    /// backoff never blocks the next window behind it.
     pub fn take_next_work(&mut self, allow_background: bool) -> Option<AlignWorkItem> {
         if !self.has_work(allow_background) {
             return None;
         }
-        let (item, priority) = match self.priority.pop_front() {
-            Some(item) => (item, true),
-            None => (self.pending.pop_front()?, false),
+        let (item, priority) = match self
+            .priority
+            .iter()
+            .position(|item| Self::is_due(item, self.now_ms))
+        {
+            Some(index) => (self.priority.remove(index)?, true),
+            None => (
+                self.pending
+                    .iter()
+                    .position(|item| Self::is_due(item, self.now_ms))
+                    .and_then(|index| self.pending.remove(index))?,
+                false,
+            ),
         };
         self.current = Some(item.clone());
         self.current_priority = priority;
@@ -381,26 +557,82 @@ impl QueueCore {
     }
 
     /// Complete the item in flight.
+    ///
+    /// A completed window also closes any hole recorded for the same audio: a
+    /// later seek may have queued it again, and a map that now covers it must
+    /// not keep claiming it is missing.
     pub fn complete_current(&mut self) {
-        if self.current.take().is_some() {
+        if let Some(item) = self.current.take() {
             self.completed += 1;
+            self.gaps.retain(|gap| !gap.is_same_work(&item));
         }
         self.finish_in_flight();
     }
 
     /// Abandon the item in flight after a stop or a crash.
+    ///
+    /// An owed job is kept as a hole: its retry was interrupted, not answered,
+    /// and the Flip must not forget that it exists.
     pub fn cancel_current(&mut self) {
-        self.current = None;
+        if let Some(item) = self.current.take()
+            && item.retry.is_some()
+        {
+            self.gaps.push(item);
+        }
         self.finish_in_flight();
     }
 
-    /// Record a failure and move on. The artifact keeps other chapters.
+    /// Record a failure that may pass and keep the job owed.
+    ///
+    /// The job goes back to the front of its own rank with a bounded retry
+    /// record; the cap and the identical-failure rule live in [`retry`]. When
+    /// the policy gives up, the job becomes a reported hole instead.
     pub fn fail_current(&mut self, code: impl Into<String>) {
+        let code = code.into();
+        let Some(mut item) = self.current.take() else {
+            self.finish_in_flight();
+            return;
+        };
+        match retry::next_attempt(item.retry.as_ref(), &code, self.now_ms) {
+            NextAttempt::Retry(retry) => {
+                item.retry = Some(retry);
+                if self.current_priority {
+                    self.priority.push_front(item);
+                } else {
+                    self.pending.push_front(item);
+                }
+            }
+            NextAttempt::GiveUp => self.give_up(item, &code),
+        }
+        self.finish_in_flight();
+        self.error = Some(code);
+    }
+
+    /// Record a failure that will not pass, such as a pairing mismatch.
+    ///
+    /// Different from [`Self::fail_current`]: a verdict must stay terminal
+    /// instead of buying the same answer three times.
+    pub fn abandon_current(&mut self, code: impl Into<String>) {
         if self.current.take().is_some() {
             self.failed += 1;
         }
         self.finish_in_flight();
         self.error = Some(code.into());
+    }
+
+    /// Turn a job the policy gave up on into a reported hole.
+    fn give_up(&mut self, mut item: AlignWorkItem, code: &str) {
+        let attempts = item
+            .retry
+            .as_ref()
+            .map_or(1, |retry| retry.attempts.saturating_add(1));
+        item.retry = Some(AlignRetry {
+            attempts,
+            due_at_ms: 0,
+            code: code.to_owned(),
+        });
+        self.failed += 1;
+        self.gaps.push(item);
     }
 
     fn finish_in_flight(&mut self) {
@@ -420,6 +652,12 @@ impl QueueCore {
     }
 
     pub fn snapshot(&self) -> AlignQueueState {
+        self.snapshot_at(self.now_ms)
+    }
+
+    /// The queue state as of `now_ms`, which keeps the retry countdown live
+    /// even when nothing else about the queue has changed.
+    pub fn snapshot_at(&self, now_ms: i64) -> AlignQueueState {
         let window = self.current.as_ref().and_then(|item| {
             item.window.map(|window| {
                 let elapsed = self
@@ -429,6 +667,18 @@ impl QueueCore {
                 estimate_window_progress(window, elapsed)
             })
         });
+        let owed = self
+            .current
+            .iter()
+            .chain(self.priority.iter())
+            .chain(self.pending.iter())
+            .filter_map(|item| owed_entry(item, now_ms, false))
+            .chain(
+                self.gaps
+                    .iter()
+                    .filter_map(|item| owed_entry(item, now_ms, true)),
+            )
+            .collect();
         AlignQueueState {
             running: self.running,
             paused: self.paused,
@@ -437,6 +687,7 @@ impl QueueCore {
             priority: self.priority.len(),
             completed: self.completed,
             failed: self.failed,
+            owed,
             current_book_id: self.current.as_ref().map(|item| item.book_id),
             current_chapter: self.current.as_ref().map(|item| item.chapter_index),
             stage: self.stage.map(|stage| stage.as_str().to_owned()),
@@ -480,372 +731,30 @@ impl QueueCore {
     pub fn persist_background(&self) -> Vec<AlignWorkItem> {
         self.pending.iter().cloned().collect()
     }
-}
 
-pub fn queue_path(app_data_dir: &Path) -> PathBuf {
-    app_data_dir.join("align").join(QUEUE_FILE)
-}
-
-/// Load pending chapter work, priority first.
-pub fn load_queue(path: &Path) -> Vec<AlignWorkItem> {
-    let (priority, background) = load_queue_split(path);
-    priority.into_iter().chain(background).collect()
-}
-
-/// Load the playhead windows and the background work separately.
-pub fn load_queue_split(path: &Path) -> (Vec<AlignWorkItem>, Vec<AlignWorkItem>) {
-    let Ok(text) = fs::read_to_string(path) else {
-        return (Vec::new(), Vec::new());
-    };
-    let Some(queue) = serde_json::from_str::<PersistedQueue>(&text).ok() else {
-        return (Vec::new(), Vec::new());
-    };
-    if queue.version != ALIGN_QUEUE_VERSION {
-        return (Vec::new(), Vec::new());
+    /// The reported holes, for the persistence split.
+    pub fn persist_gaps(&self) -> Vec<AlignWorkItem> {
+        self.gaps.to_vec()
     }
-    let usable = |item: &AlignWorkItem| item.book_id > 0;
-    (
-        queue
-            .priority
-            .iter()
-            .filter(|item| usable(item))
-            .cloned()
-            .collect(),
-        queue
-            .pending
-            .iter()
-            .filter(|item| usable(item))
-            .cloned()
-            .collect(),
-    )
 }
 
-/// Persist pending work atomically so a kill cannot leave half a queue.
-pub fn save_queue(path: &Path, items: &[AlignWorkItem]) -> std::io::Result<()> {
-    save_queue_split(path, &[], items)
-}
-
-/// Persist the priority and background halves without losing their order.
-pub fn save_queue_split(
-    path: &Path,
-    priority: &[AlignWorkItem],
-    background: &[AlignWorkItem],
-) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let text = serde_json::to_string_pretty(&PersistedQueue {
-        version: ALIGN_QUEUE_VERSION,
-        priority: priority.to_vec(),
-        pending: background.to_vec(),
+/// One owed job as the Flip sees it.
+fn owed_entry(item: &AlignWorkItem, now_ms: i64, exhausted: bool) -> Option<AlignOwed> {
+    let retry = item.retry.as_ref()?;
+    Some(AlignOwed {
+        book_id: item.book_id,
+        chapter_index: item.chapter_index,
+        window: item.window,
+        attempts: retry.attempts,
+        due_in_ms: if exhausted {
+            0
+        } else {
+            retry.due_at_ms.saturating_sub(now_ms).max(0)
+        },
+        code: retry.code.clone(),
+        exhausted,
     })
-    .map_err(std::io::Error::other)?;
-    let staged = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    fs::write(&staged, text)?;
-    match fs::rename(&staged, path) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = fs::remove_file(&staged);
-            Err(error)
-        }
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn listening_order_starts_at_the_anchor_then_wraps() {
-        assert_eq!(listening_order(5, 2), vec![2, 3, 4, 0, 1]);
-        assert_eq!(listening_order(3, 0), vec![0, 1, 2]);
-        assert_eq!(listening_order(3, 99), vec![2, 0, 1]);
-        assert!(listening_order(0, 0).is_empty());
-    }
-
-    #[test]
-    fn enqueue_dedupes_and_keeps_the_given_order() {
-        let mut core = QueueCore::default();
-        assert_eq!(core.enqueue_in_order(7, 4, 2), 4);
-        assert_eq!(core.enqueue_in_order(7, 4, 2), 0, "already queued");
-        let order: Vec<_> = core.pending.iter().map(|item| item.chapter_index).collect();
-        assert_eq!(order, vec![2, 3, 0, 1]);
-
-        let first = core.take_next().expect("first");
-        assert_eq!(first.chapter_index, 2);
-        assert_eq!(core.take_next(), None, "one chapter at a time");
-        core.complete_current();
-        assert_eq!(core.take_next().expect("second").chapter_index, 3);
-    }
-
-    #[test]
-    fn pause_stops_new_chapters_until_resumed() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(1, 2, 0);
-        core.set_paused(true);
-        assert!(!core.can_start());
-        assert_eq!(core.take_next(), None);
-
-        core.set_paused(false);
-        assert_eq!(core.take_next().expect("chapter").chapter_index, 0);
-        core.complete_current();
-        assert_eq!(core.snapshot().completed, 1);
-        assert_eq!(core.take_next().expect("next").chapter_index, 1);
-    }
-
-    #[test]
-    fn waiting_keeps_every_pending_chapter() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(3, 3, 1);
-        core.mark_waiting();
-        let state = core.snapshot();
-        assert_eq!(state.pending, 3);
-        assert!(!state.running);
-        core.set_paused(false);
-        assert_eq!(core.take_next().expect("first").chapter_index, 1);
-    }
-
-    #[test]
-    fn stop_clears_pending_but_completed_work_is_already_on_disk() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(4, 3, 0);
-        let item = core.take_next().expect("first");
-        core.complete_current();
-        core.enqueue_in_order(4, 3, 0);
-        assert_eq!(core.snapshot().completed, 1);
-
-        core.stop();
-        let state = core.snapshot();
-        assert!(state.stopped);
-        assert_eq!(state.pending, 0);
-        assert!(!core.can_start());
-
-        // A later explicit enqueue starts again; the worker skips chapters the
-        // artifact already holds.
-        core.enqueue_in_order(4, 3, 2);
-        assert!(!core.is_stopped());
-        assert_eq!(core.take_next().expect("restart").chapter_index, 2);
-        let _ = item;
-    }
-
-    #[test]
-    fn the_current_chapter_persists_first() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("align").join(QUEUE_FILE);
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(9, 3, 1);
-        let current = core.take_next().expect("current");
-        assert_eq!(current.chapter_index, 1);
-
-        save_queue(&path, &core.persist_items()).expect("save");
-        let restored = load_queue(&path);
-        assert_eq!(
-            restored,
-            vec![
-                AlignWorkItem::chapter(9, 1),
-                AlignWorkItem::chapter(9, 2),
-                AlignWorkItem::chapter(9, 0),
-            ]
-        );
-
-        let mut reloaded = QueueCore::default();
-        for item in restored {
-            reloaded.enqueue(item.book_id, [item.chapter_index]);
-        }
-        assert_eq!(reloaded.take_next().expect("resume").chapter_index, 1);
-    }
-
-    #[test]
-    fn a_failed_chapter_moves_on_without_losing_the_rest() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(5, 2, 0);
-        let item = core.take_next().expect("first");
-        core.fail_current("decode failed");
-        let state = core.snapshot();
-        assert_eq!(state.failed, 1);
-        assert_eq!(state.error.as_deref(), Some("decode failed"));
-        assert_eq!(state.pending, 1);
-        assert_eq!(core.take_next().expect("second").chapter_index, 1);
-        let _ = item;
-    }
-
-    fn window(start_minutes: i64) -> AlignWindow {
-        AlignWindow {
-            start_ms: start_minutes * 60_000,
-            duration_ms: 10 * 60_000,
-        }
-    }
-
-    #[test]
-    fn the_playing_books_window_jumps_another_books_queued_window() {
-        let mut core = QueueCore::default();
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
-        let playing = AlignWorkItem::window(2, 0, window(400));
-        assert!(core.enqueue_playhead(playing.clone()));
-        assert_eq!(core.take_next().expect("playing Book"), playing);
-    }
-
-    #[test]
-    fn a_playhead_window_jumps_background_work() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(1, 5, 0);
-        let playhead = AlignWorkItem::window(1, 0, window(120));
-        assert!(core.enqueue_priority(playhead.clone()));
-
-        assert_eq!(core.snapshot().priority, 1);
-        assert_eq!(core.take_next().expect("first"), playhead);
-        // The background chapters are still there, in listening order.
-        core.complete_current();
-        assert_eq!(core.take_next().expect("background").chapter_index, 0);
-    }
-
-    #[test]
-    fn windows_are_taken_in_listening_order_and_a_seek_clears_stale_ones() {
-        let mut core = QueueCore::default();
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
-        assert_eq!(core.snapshot().priority, 2);
-        assert_eq!(
-            core.take_next().expect("current").window,
-            Some(window(10)),
-            "the window covering the listener is not overtaken by the next"
-        );
-        core.complete_current();
-
-        // A jump back to minute 90 drops the stale minute-20 window.
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
-        assert_eq!(core.clear_windows(1), 1);
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(90)));
-        assert_eq!(core.take_next().expect("seek").window, Some(window(90)));
-    }
-
-    #[test]
-    fn background_work_waits_while_playing_but_a_playhead_window_runs() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(1, 3, 0);
-        assert!(!core.has_work(false), "only background work");
-        assert_eq!(core.take_next_work(false), None);
-
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(30)));
-        assert!(core.has_work(false));
-        assert_eq!(
-            core.take_next_work(false).expect("priority").window,
-            Some(window(30))
-        );
-    }
-
-    #[test]
-    fn a_pause_requeues_the_window_in_flight_at_the_front() {
-        let mut core = QueueCore::default();
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(10)));
-        core.enqueue_priority(AlignWorkItem::window(1, 0, window(20)));
-        let current = core.take_next_work(false).expect("window");
-        assert_eq!(current.window, Some(window(10)));
-
-        assert!(core.pause_and_requeue());
-        let state = core.snapshot();
-        assert!(state.paused);
-        assert!(!state.running);
-        assert_eq!(state.pending, 2, "nothing was thrown away");
-        assert_eq!(core.snapshot().current_book_id, None);
-
-        // Resuming takes the same window first, then its extension.
-        core.set_paused(false);
-        assert_eq!(
-            core.take_next().expect("same window").window,
-            Some(window(10))
-        );
-    }
-
-    #[test]
-    fn a_pause_returns_a_background_chapter_to_the_background_queue() {
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(2, 3, 0);
-        let current = core.take_next_work(true).expect("chapter");
-        assert_eq!(current.chapter_index, 0);
-
-        core.pause_and_requeue();
-        let state = core.snapshot();
-        assert_eq!(state.priority, 0, "a background chapter stays background");
-        assert_eq!(state.pending, 3);
-        assert!(!core.has_work(false), "it still waits for the player");
-        core.set_paused(false);
-        assert_eq!(core.take_next_work(true).expect("resumed").chapter_index, 0);
-    }
-
-    #[test]
-    fn a_window_counts_down_and_reports_aligned_audio() {
-        let budget = (10.0 * 60.0 * ALIGN_WINDOW_WALL_RATE).round() as i64 * 1_000;
-        let progress = estimate_window_progress(window(0), 0);
-        assert_eq!(progress.aligned_ms, 0);
-        assert_eq!(progress.eta_ms, budget, "ten minutes at the wall rate");
-
-        let half_at = budget / 2;
-        let half = estimate_window_progress(window(0), half_at);
-        assert_eq!(
-            half.aligned_ms,
-            (half_at as f64 / ALIGN_WINDOW_WALL_RATE).round() as i64
-        );
-        assert_eq!(half.eta_ms, budget - half_at);
-
-        let done = estimate_window_progress(window(0), 99 * 60_000);
-        assert_eq!(done.aligned_ms, 10 * 60_000);
-        assert_eq!(done.eta_ms, 0);
-    }
-
-    #[test]
-    fn a_window_in_flight_appears_in_the_queue_state() {
-        let mut core = QueueCore::default();
-        core.enqueue_priority(AlignWorkItem::window(4, 0, window(60)));
-        let item = core.take_next().expect("window");
-        core.set_stage(&item, AlignStage::Transcribing);
-        let state = core.snapshot();
-        let progress = state.window.expect("window progress");
-        assert_eq!(progress.start_ms, 60 * 60_000);
-        assert_eq!(progress.duration_ms, 10 * 60_000);
-        assert!(progress.eta_ms > 0);
-        assert_eq!(state.stage.as_deref(), Some("transcribing"));
-    }
-
-    #[test]
-    fn priority_and_background_survive_a_restart_in_their_order() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("align").join(QUEUE_FILE);
-        let mut core = QueueCore::default();
-        core.enqueue_in_order(2, 3, 1);
-        let playhead = AlignWorkItem::window(2, 0, window(120));
-        core.enqueue_priority(playhead.clone());
-        save_queue_split(&path, &core.persist_priority(), &core.persist_background())
-            .expect("save split");
-
-        let (priority, background) = load_queue_split(&path);
-        assert_eq!(priority, vec![playhead]);
-        assert_eq!(background.len(), 3);
-
-        let mut restored = QueueCore::default();
-        for item in priority {
-            restored.enqueue_priority(item);
-        }
-        for item in background {
-            restored.enqueue(item.book_id, [item.chapter_index]);
-        }
-        assert_eq!(
-            restored.take_next().expect("playhead").window,
-            Some(window(120))
-        );
-    }
-
-    #[test]
-    fn an_old_queue_file_without_windows_still_loads() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("queue.json");
-        fs::write(
-            &path,
-            r#"{"version":1,"pending":[{"bookId":3,"chapterIndex":2}]}"#,
-        )
-        .expect("old queue");
-        let (priority, background) = load_queue_split(&path);
-        assert!(priority.is_empty());
-        assert_eq!(background, vec![AlignWorkItem::chapter(3, 2)]);
-    }
-}
+mod tests;

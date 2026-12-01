@@ -11,7 +11,7 @@ use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment,
 };
 use pocketlibrary_core::align_queue::{
-    AlignStage, AlignWorkItem, QueueCore, load_queue_split, save_queue_split,
+    AlignStage, AlignWorkItem, QueueCore, load_queue, save_queue_split,
 };
 
 fn window(start_ms: i64) -> AlignWindow {
@@ -38,10 +38,20 @@ fn a_playhead_window_jumps_the_background_and_persists_first() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("align").join("queue.json");
-    save_queue_split(&path, &core.persist_priority(), &core.persist_background()).expect("save");
-    let (priority, background) = load_queue_split(&path);
-    assert_eq!(priority, vec![playhead], "the running window resumes first");
-    assert_eq!(background.len(), 6, "the chapters are not lost");
+    save_queue_split(
+        &path,
+        &core.persist_priority(),
+        &core.persist_background(),
+        &core.persist_gaps(),
+    )
+    .expect("save");
+    let restored = load_queue(&path);
+    assert_eq!(
+        restored.priority,
+        vec![playhead],
+        "the running window resumes first"
+    );
+    assert_eq!(restored.background.len(), 6, "the chapters are not lost");
 }
 
 #[test]
