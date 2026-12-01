@@ -13,12 +13,14 @@ then fails in the matching stage:
 alignment window is too large (1078564643 cells)
 ```
 
-The queue reports it as an ordinary failure, takes the item off the queue, and
-`ensure_playhead` queues the same window again a few seconds later, because the
-window cursor has not moved. On a phone that is minutes of the encoder per
-attempt, repeating for as long as the listener stays in that window: it looks
-like alignment that never finishes, and the Flip keeps showing a fresh
-countdown.
+The queue reports it as an ordinary failure and takes the item off the queue.
+The window cursor has already moved past it, so `ensure_playhead` does not ask
+for it again during the session: the map simply has a ten-minute hole there,
+and the ten minutes of transcribing are paid and thrown away. It is retried
+only after a restart (the cursor maps are in memory) or after a seek back into
+the gap — each time at full cost, and each time failing the same way. That is
+what made it read as "alignment never gets anywhere": every attempt looked like
+progress and left nothing behind.
 
 ## Why
 
