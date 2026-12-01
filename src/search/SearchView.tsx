@@ -364,7 +364,11 @@ export function SearchView({
   // Source facets and counts describe the page; the sort keeps relevance as
   // the tie-break because pageData.results is already in relevance order.
   const pageResults = pageData?.results ?? [];
-  const facets = pageData ? sourceFacets(pageResults, pageData.sources) : [];
+  // Counts answer "what would this source show under the current format",
+  // because the format radio is the only other row-level filter.
+  const facets = pageData
+    ? sourceFacets(pageResults, pageData.sources, resultFilters.format)
+    : [];
   const effectiveResultSort = effectiveSort(resultFilters.sort, pageResults);
   const barFilters = { ...resultFilters, sort: effectiveResultSort };
   const visibleResults = pageData
@@ -380,10 +384,13 @@ export function SearchView({
     pageData?.sources.some(
       (source) => source.id === "motw" && source.state === "ok",
     ) ?? false;
+  // An audio answer has no book catalogue in it. Naming the three audio
+  // providers instead of only the first two keeps a real AudiobookBay reply
+  // from being labelled as a Libgen answer.
   const audioOnly =
     pageData !== null && pageData.sources.length > 0
-      ? pageData.sources.every(
-          (source) => source.id === "archive" || source.id === "ipaudio",
+      ? pageData.sources.every((source) =>
+          ["archive", "ipaudio", "audiobookbay"].includes(source.id),
         )
       : submitted?.media === "audio";
   const wantsAudio = form.media !== "books";
@@ -458,7 +465,7 @@ export function SearchView({
           <span>❧</span>
         </div>
         <p className="search-intro">
-          Libgen, the Internet Archive and the Goldenaudiobooks /
+          Libgen, the Internet Archive, AudiobookBay and the Goldenaudiobooks /
           HDAudiobooks network, in one search. A title or author is matched at
           Open Library first, so the desk asks for that book's editions instead
           of every file that repeats the word. Give a title, an author, or
@@ -760,11 +767,11 @@ export function SearchView({
 
         {!error && !pageData ? (
           <p className="search-idle" data-testid="search-idle">
-            This desk searches Libgen for reading files, and Internet Archive
-            and the Goldenaudiobooks / HDAudiobooks network for narrations. A
-            title or an author is enough; open More options to add a year,
-            language, format or media kind. Every search is one tap, never a
-            background crawl.
+            This desk searches Libgen for reading files, and Internet Archive,
+            AudiobookBay and the Goldenaudiobooks / HDAudiobooks network for
+            narrations. A title or an author is enough; open More options to add
+            a year, language, format or media kind. Every search is one tap,
+            never a background crawl.
           </p>
         ) : null}
       </section>

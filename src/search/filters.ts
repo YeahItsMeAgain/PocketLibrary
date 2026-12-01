@@ -8,7 +8,8 @@
  *
  * - one source facet per provider present on the page, labelled from the
  *   page's `SourceReport` when one exists and from the provider's own name
- *   otherwise;
+ *   otherwise, counted after the format filter so each option says how many
+ *   rows it would show;
  * - Books / Audiobooks from the row's media, with the audio extension as the
  *   fallback for a row that predates the media field;
  * - Relevance (the input order, which SearchView already sorted with
@@ -135,23 +136,30 @@ export function formatLabel(format: ResultFormat): string {
 }
 
 /**
- * One facet per source on the merged page, with the row count. Counts describe
- * the page, not the current format filter, so the strip does not move under
- * the reader while they switch between Books and Audiobooks.
+ * One facet per source on the merged page, with the row count the option
+ * would show given the other active filters. `format` is the only row-level
+ * filter beside the source itself, so Books/Audiobooks narrows the counts while
+ * a source with no rows of that kind stays listed at 0 — the reader can see
+ * why it came back empty instead of watching it disappear.
  */
 export function sourceFacets(
   results: LibgenResult[],
   reports: SourceReport[] = [],
+  format: ResultFormat = "all",
 ): SourceFacet[] {
-  const counts = new Map<string, number>();
+  const present = new Map<string, number>();
+  const shown = new Map<string, number>();
   for (const result of results) {
     const key = providerKey(result.source);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    present.set(key, (present.get(key) ?? 0) + 1);
+    if (matchesFormat(result, format)) {
+      shown.set(key, (shown.get(key) ?? 0) + 1);
+    }
   }
-  const facets = [...counts].map(([key, count]) => ({
+  const facets = [...present.keys()].map((key) => ({
     key,
     label: labelFor(key, reports),
-    count,
+    count: shown.get(key) ?? 0,
   }));
   facets.sort(
     (left, right) =>
@@ -189,6 +197,79 @@ export function applyResultFilters(
   );
 }
 
+/**
+ * The next selection after toggling one source. Checking the last missing
+ * source is the same as checking none ("All sources"); toggling from "All
+ * sources" narrows to the one clicked, which is what a facet strip means.
+ */
+export function toggleSourceSelection(
+  filters: ResultFilters,
+  facets: SourceFacet[],
+  key: string,
+): ResultFilters {
+  const selected = effectiveSourceKeys(filters.sources, facets);
+  const next = new Set(selected ?? []);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  const allSelected = facets.length > 0 && next.size >= facets.length;
+  return {
+    ...filters,
+    sources: next.size === 0 || allSelected ? [] : [...next],
+  };
+}
+
+export interface ActiveFilterChip {
+  /** `format`, or `source:<provider key>`; stable enough for a test id. */
+  id: string;
+  label: string;
+  kind: "format" | "source";
+  /** The provider key for a source chip, null for the format chip. */
+  source: string | null;
+}
+
+/** Every active result filter, in the strip's own order. */
+export function activeFilterChips(
+  filters: ResultFilters,
+  facets: SourceFacet[],
+): ActiveFilterChip[] {
+  const chips: ActiveFilterChip[] = [];
+  if (filters.format !== "all") {
+    chips.push({
+      id: "format",
+      label: formatLabel(filters.format),
+      kind: "format",
+      source: null,
+    });
+  }
+  const sources = effectiveSourceKeys(filters.sources, facets);
+  if (sources) {
+    for (const facet of facets) {
+      if (!sources.has(facet.key)) continue;
+      chips.push({
+        id: `source:${facet.key}`,
+        label: facet.label,
+        kind: "source",
+        source: facet.key,
+      });
+    }
+  }
+  return chips;
+}
+
+/** Drop one chip's filter and leave the rest, the sort and the page alone. */
+export function removeFilterChip(
+  filters: ResultFilters,
+  facets: SourceFacet[],
+  chip: ActiveFilterChip,
+): ResultFilters {
+  if (chip.kind === "format") return { ...filters, format: "all" };
+  if (!chip.source) return filters;
+  const sources = effectiveSourceKeys(filters.sources, facets);
+  const next = new Set(sources ?? []);
+  next.delete(chip.source);
+  return { ...filters, sources: next.size === 0 ? [] : [...next] };
+}
+
 export function isFiltered(
   filters: ResultFilters,
   facets: SourceFacet[],
@@ -204,15 +285,7 @@ export function activeFilterLabels(
   filters: ResultFilters,
   facets: SourceFacet[],
 ): string[] {
-  const labels: string[] = [];
-  if (filters.format !== "all") labels.push(formatLabel(filters.format));
-  const sources = effectiveSourceKeys(filters.sources, facets);
-  if (sources) {
-    for (const facet of facets) {
-      if (sources.has(facet.key)) labels.push(facet.label);
-    }
-  }
-  return labels;
+  return activeFilterChips(filters, facets).map((chip) => chip.label);
 }
 
 /** `seeders` is not on the wire today; read it without a platform change. */

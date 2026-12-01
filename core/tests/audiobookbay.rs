@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use pocketlibrary_core::acquisition::audiobookbay::{
     AudiobookBayProvider, FailureKind, MirrorSelector, Outcome, SearchParse, discovered_bases,
-    install_shared, magnet, parse_detail_page, parse_search_page, search_term,
+    install_shared, magnet, parse_detail_page, parse_detail_page_at, parse_search_page,
+    search_term,
 };
 use pocketlibrary_core::{
     Api, ArchiveProvider, CoverSize, IpaudioProvider, LibgenProvider, MediaFilter, MediaKind,
@@ -22,8 +23,15 @@ use pocketlibrary_core::{
 const SEARCH: &str = include_str!("fixtures/audiobookbay-search.html");
 const DETAIL: &str = include_str!("fixtures/audiobookbay-detail.html");
 const FRONT_PAGE: &str = include_str!("fixtures/audiobookbay-front-page.html");
+/// Captured from https://audiobookbay.lu on 2026-12-01: the markup the owner
+/// hit on the device, with the `h1.archiveTitle` and two real posts.
+const LIVE_SEARCH: &str = include_str!("fixtures/audiobookbay-search-live.html");
+/// The same day's detail page for the first result. `Bit Rate:` with a space
+/// is the current label; the hash, trackers and jacket are unchanged.
+const LIVE_DETAIL: &str = include_str!("fixtures/audiobookbay-detail-live.html");
 const WHISPER_HASH: &str = "fb282158d46a03cbca83e3fe655f1f3159928f2e";
 const SHADOWS_HASH: &str = "4e6990d1439d43e797c1a75d27f11150caf13b5a";
+const DUNE_HASH: &str = "061850EAD3EB6F1C5C6D8420211B4BBF2D4EE3E2";
 
 // ---------------------------------------------------------------------------
 // Local HTTP stub
@@ -225,6 +233,42 @@ fn a_real_title_with_no_posts_is_an_honest_empty_page() {
 }
 
 #[test]
+fn a_query_with_nothing_to_fold_is_an_empty_page_not_an_error() {
+    let stub = start(|_| Reply::status(500, "Internal Server Error"));
+    let query = SearchQuery {
+        title: "!!!".into(),
+        media: MediaFilter::Audio,
+        ..SearchQuery::default()
+    };
+    let page = block_on(provider(&stub.base).search(&query)).expect("an empty page");
+    assert!(page.results.is_empty());
+    assert!(
+        stub.paths.lock().expect("paths").is_empty(),
+        "an unfetchable term must not reach the network"
+    );
+    assert_eq!(
+        search_term(&SearchQuery {
+            author: "Frank Herbert".into(),
+            ..SearchQuery::default()
+        })
+        .as_deref(),
+        Some("frank herbert"),
+        "an author-only query is still a search"
+    );
+}
+
+#[test]
+fn a_detail_page_without_a_title_or_author_is_not_a_panic() {
+    let body = format!(
+        "<html><body><table><tr><td>Info Hash:</td><td>{DUNE_HASH}</td></tr></table></body></html>"
+    );
+    let detail = parse_detail_page(&body).expect("a hash is enough to be a detail");
+    assert_eq!(detail.title, "");
+    assert!(detail.authors.is_empty());
+    assert_eq!(detail.info_hash, DUNE_HASH);
+}
+
+#[test]
 fn the_detail_fixture_yields_the_hash_trackers_and_metadata() {
     let detail = parse_detail_page(DETAIL).expect("detail");
     assert_eq!(detail.info_hash, "FB282158D46A03CBCA83E3FE655F1F3159928F2E");
@@ -294,6 +338,139 @@ fn a_sixty_four_character_hash_is_accepted_and_uppercased() {
     );
     let detail = parse_detail_page(&body).expect("detail");
     assert_eq!(detail.info_hash, v2.to_ascii_uppercase());
+}
+
+// ---------------------------------------------------------------------------
+// The live markup (captured 2026-12-01)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_current_search_markup_still_parses() {
+    let parse = parse_search_page(LIVE_SEARCH, "https://audiobookbay.lu", "dune");
+    let SearchParse::Rows { rows, .. } = parse else {
+        panic!("expected rows, got {parse:?}");
+    };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].title, "Dune - Frank Herbert");
+    assert_eq!(
+        rows[0].url,
+        "https://audiobookbay.lu/abss/dune-frank-herbert-2/"
+    );
+    assert_eq!(rows[0].format.as_deref(), Some("m4b"));
+    assert_eq!(rows[0].size_text.as_deref(), Some("1.12 GBs"));
+    assert_eq!(rows[0].size_bytes, Some(1_202_590_843));
+    assert_eq!(rows[0].year, Some(2025));
+    assert_eq!(rows[0].language.as_deref(), Some("English"));
+    assert_eq!(
+        rows[0].cover_url.as_deref(),
+        Some("https://m.media-amazon.com/images/I/71-1WBgjGoL._SL1500_.jpg")
+    );
+    // A search post prints no author line. That is unknown, not a reason to
+    // drop the row or to panic.
+    assert!(rows[0].authors.is_empty());
+    assert_eq!(rows[1].title, "Herejes de Dune - Frank Herbert");
+    assert_eq!(rows[1].format.as_deref(), Some("mp3"));
+    assert_eq!(rows[1].size_bytes, Some(684_363_612));
+}
+
+#[test]
+fn the_current_detail_markup_keeps_the_hash_trackers_size_and_jacket() {
+    let detail = parse_detail_page_at(
+        LIVE_DETAIL,
+        "https://audiobookbay.lu/abss/dune-frank-herbert-2/",
+    )
+    .expect("detail");
+    assert_eq!(detail.title, "Dune - Frank Herbert");
+    assert_eq!(detail.info_hash, DUNE_HASH);
+    assert_eq!(detail.format.as_deref(), Some("m4b"));
+    // The live body says `Bit Rate:`; the value is real and should survive.
+    assert_eq!(detail.bitrate_kbps, Some(125));
+    assert_eq!(detail.size_text.as_deref(), Some("1.12 GBs"));
+    assert_eq!(detail.size_bytes, Some(1_202_590_843));
+    assert_eq!(detail.authors, vec!["Frank Herbert"]);
+    assert!(
+        detail
+            .narrator
+            .as_deref()
+            .is_some_and(|narrator| narrator.contains("Scott Brick")),
+        "{:?}",
+        detail.narrator
+    );
+    assert_eq!(detail.trackers.len(), 10, "{:?}", detail.trackers);
+    assert_eq!(detail.trackers[0], "http://bt.okmp3.ru:2710/announce");
+    assert_eq!(
+        detail.cover_url.as_deref(),
+        Some("https://m.media-amazon.com/images/I/71-1WBgjGoL._SL1500_.jpg")
+    );
+}
+
+#[test]
+fn a_live_shaped_answer_resolves_to_a_downloadable_row() {
+    let search = LIVE_SEARCH.to_owned();
+    let detail = LIVE_DETAIL.to_owned();
+    let stub = start(move |path| {
+        if path.starts_with("/?s=dune") {
+            Reply::html(&search)
+        } else if path.starts_with("/abss/dune-frank-herbert-2/") {
+            Reply::html(&detail)
+        } else {
+            Reply::status(404, "Not Found")
+        }
+    });
+    let page = block_on(provider(&stub.base).search(&query("Dune"))).expect("search");
+
+    let row = page.results.first().expect("the Dune row");
+    assert_eq!(row.title, "Dune - Frank Herbert");
+    assert_eq!(
+        row.md5,
+        format!("torrent:{}", DUNE_HASH.to_ascii_lowercase())
+    );
+    assert_eq!(row.infohash.as_deref(), Some(DUNE_HASH));
+    assert_eq!(row.media, MediaKind::Torrent);
+    assert_eq!(row.size_text, "1.12 GBs");
+    assert_eq!(row.size_bytes, Some(1_202_590_843));
+    assert_eq!(row.extension, "m4b");
+    assert_eq!(row.authors, vec!["Frank Herbert"]);
+    assert_eq!(
+        row.cover_url.as_deref(),
+        Some("https://m.media-amazon.com/images/I/71-1WBgjGoL._SL1500_.jpg")
+    );
+    // The queue's first route is the cache; the magnet is the fallback the
+    // page never printed.
+    assert_eq!(
+        row.mirrors[0].url,
+        format!(
+            "https://itorrents.net/torrent/{}.torrent",
+            DUNE_HASH.to_ascii_lowercase()
+        )
+    );
+    assert!(
+        row.mirrors[1]
+            .url
+            .starts_with(&format!("magnet:?xt=urn:btih:{DUNE_HASH}&dn=")),
+        "{}",
+        row.mirrors[1].url
+    );
+    assert!(
+        row.mirrors[1]
+            .url
+            .contains("&tr=http%3A%2F%2Fbt.okmp3.ru%3A2710%2Fannounce"),
+        "the page's own tracker is in the magnet"
+    );
+    assert!(!row.trackers.is_empty(), "the queue gets the trackers");
+    // The site publishes no seeders or leechers on either page. The wire must
+    // not grow an invented zero; the sort only offers Seeders when a row
+    // really carries a count.
+    let json = serde_json::to_value(row).expect("row json");
+    assert!(json.get("seeders").is_none());
+    assert!(json.get("leechers").is_none());
+
+    let paths = stub.paths.lock().expect("paths").clone();
+    assert_eq!(
+        paths.first().map(String::as_str),
+        Some("/?s=dune&tt=1"),
+        "page one must ask for /?s=: a target with no path is a 400 at nginx"
+    );
 }
 
 #[test]
@@ -373,6 +550,10 @@ fn a_search_resolves_each_row_to_a_hash_and_a_queueable_key() {
     assert_eq!(row.trackers.len(), 3);
 
     let paths = stub.paths.lock().expect("paths").clone();
+    assert!(
+        paths.first().is_some_and(|path| path.starts_with("/?s=")),
+        "the request target must have a path before the query: {paths:?}"
+    );
     assert!(
         paths.iter().any(|path| path.contains("s=the+whisper+man")),
         "the request must carry the folded term: {paths:?}"

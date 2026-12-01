@@ -386,7 +386,7 @@ mod tests {
         ];
         assert!(
             marked.needs_windows(),
-            "a half-hour mark is more than one bounded window"
+            "a thirty-minute mark is more than one bounded window"
         );
 
         let mut short = unit();
@@ -424,13 +424,13 @@ mod tests {
                 index,
                 title: format!("Chapter {}", index + 1),
                 path: "book.m4b".to_owned(),
-                start_ms: index as i64 * 8 * MINUTE,
-                duration_ms: 8 * MINUTE,
+                start_ms: index as i64 * 5 * MINUTE,
+                duration_ms: 5 * MINUTE,
             })
             .collect();
         assert!(
             !chaptered.needs_windows(),
-            "eight-minute chapters are each their own unit"
+            "five-minute marks are each their own unit"
         );
     }
 }

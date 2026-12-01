@@ -4,13 +4,21 @@
  * All state lives in SearchView; this component only renders controls and
  * reports the next value. The pure rules (facets, nulls last, stable ties, a
  * filtered-empty answer) live in ./filters.
+ *
+ * The source control is a strip of pressed/unpressed plates, not a checkbox
+ * list: every option is a real button with `aria-pressed`, so a screen reader
+ * hears "AudiobookBay, 3 rows, pressed" and the reader can undo it from the
+ * chips below without hunting for the option again.
  */
 import type { ResultFilters, ResultSort, SourceFacet } from "./filters";
 import {
   RESULT_FORMATS,
+  activeFilterChips,
   effectiveSourceKeys,
   formatLabel,
   isFiltered,
+  removeFilterChip,
+  toggleSourceSelection,
 } from "./filters";
 import "./search-filters.css";
 
@@ -40,18 +48,7 @@ export function SearchFilterBar({
 }: SearchFilterBarProps) {
   const selected = effectiveSourceKeys(filters.sources, facets);
   const filtered = isFiltered(filters, facets);
-
-  const toggleSource = (key: string) => {
-    const next = new Set(selected ?? []);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    // Checking every source is the same as checking none; keep the strip and
-    // the "Clear filters" affordance honest.
-    onChange({
-      ...filters,
-      sources: next.size === facets.length ? [] : [...next],
-    });
-  };
+  const chips = activeFilterChips(filters, facets);
 
   return (
     <section
@@ -104,24 +101,59 @@ export function SearchFilterBar({
 
       {facets.length > 1 ? (
         <fieldset className="search-filter-group search-filter-sources">
-          <legend>Sources</legend>
+          <legend>Source</legend>
+          <p
+            className="search-filter-summary"
+            data-testid="search-filter-source-summary"
+          >
+            {selected === null
+              ? "All sources"
+              : `${selected.size} of ${facets.length} sources`}
+          </p>
           <div className="search-filter-options">
             {facets.map((facet) => (
-              <label className="search-filter-choice" key={facet.key}>
-                <input
-                  type="checkbox"
-                  data-testid={`search-filter-source-${testIdKey(facet.key)}`}
-                  checked={selected?.has(facet.key) ?? false}
-                  onChange={() => toggleSource(facet.key)}
-                />
-                <span>
-                  {facet.label}
-                  <span className="search-filter-count"> {facet.count}</span>
+              <button
+                key={facet.key}
+                type="button"
+                className="search-filter-option"
+                data-testid={`search-filter-source-${testIdKey(facet.key)}`}
+                data-count={facet.count}
+                aria-pressed={selected?.has(facet.key) ?? false}
+                aria-label={`${facet.label}: ${facet.count} ${facet.count === 1 ? "row" : "rows"}`}
+                onClick={() =>
+                  onChange(toggleSourceSelection(filters, facets, facet.key))
+                }
+              >
+                <span>{facet.label}</span>
+                <span className="search-filter-count" aria-hidden="true">
+                  {facet.count}
                 </span>
-              </label>
+              </button>
             ))}
           </div>
         </fieldset>
+      ) : null}
+
+      {chips.length > 0 ? (
+        <div className="search-filter-active" data-testid="search-filter-chips">
+          <span className="search-filter-active-label">Active</span>
+          <ul className="search-filter-active-list">
+            {chips.map((chip) => (
+              <li key={chip.id}>
+                <button
+                  type="button"
+                  className="search-filter-chip"
+                  data-testid={`search-filter-chip-${testIdKey(chip.id)}`}
+                  aria-label={`Remove ${chip.label} filter`}
+                  onClick={() => onChange(removeFilterChip(filters, facets, chip))}
+                >
+                  <span>{chip.label}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       <div className="search-filter-status">

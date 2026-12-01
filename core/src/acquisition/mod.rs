@@ -17,6 +17,7 @@ mod mirror;
 pub(crate) mod motw;
 mod open_library;
 mod parse;
+mod rank;
 pub(crate) mod torrent;
 
 use std::collections::HashMap;
@@ -40,9 +41,9 @@ pub use mirror::MirrorHealth;
 use mirror::{BOOTSTRAP_MIRRORS, HealthRegistry, Mirror, order_mirrors};
 pub use motw::MotwProvider;
 use open_library::OpenLibraryIndex;
-pub(crate) use parse::rank_results;
 pub use parse::{AudioPart, LibgenResult, MediaFilter, MediaKind, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
+pub(crate) use rank::rank_results;
 pub use torrent::TorrentProvider;
 
 /// Libgen always serves 25 rows per page; `res` is ignored.

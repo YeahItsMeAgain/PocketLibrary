@@ -514,3 +514,35 @@ test("relevance puts an exact title above prefix and loose rows, books and audio
   // The exact audio row keeps its place beside the exact book row.
   await expect(page.getByTestId("search-result").nth(1)).toContainText("AUDIO");
 });
+
+test("an audio search answers from all three catalogues and the Source filter narrows to AudiobookBay", async ({
+  page,
+}) => {
+  // No supplied catalogue: the browser mock's own audio answer, which now
+  // carries one Internet Archive item, one ipaudio post and one AudiobookBay
+  // torrent, the way the core's fan-out does.
+  await boot(page);
+  await page.getByTestId("search-title").fill("Ready Player One");
+  await page.getByTestId("search-advanced-toggle").click();
+  await page.getByTestId("search-media").selectOption("audio");
+  await page.getByTestId("search-submit").click();
+
+  await expect(page.getByTestId("search-result")).toHaveCount(2);
+  await expect(page.getByTestId("source-status-audiobookbay")).toContainText(
+    "answered · 1 row",
+  );
+
+  const bay = page.getByTestId("search-filter-source-audiobookbay");
+  await expect(bay).toHaveAttribute("data-count", "1");
+  await bay.click();
+  await expect(page.getByTestId("search-result")).toHaveCount(1);
+  await expect(page.getByTestId("search-result")).toContainText("AUDIO");
+
+  // The surviving row is queueable: a torrent row opens its sheet with the
+  // download action available, not an unsupported-format notice.
+  await page.getByTestId("search-result").click();
+  const sheet = page.getByTestId("result-detail");
+  await expect(sheet).toContainText("Ready Player One");
+  await expect(page.getByTestId("result-unsupported")).toHaveCount(0);
+  await expect(page.getByTestId("result-download")).toBeEnabled();
+});

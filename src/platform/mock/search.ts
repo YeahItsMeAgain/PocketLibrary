@@ -6,7 +6,7 @@
  */
 import { ignoredFieldsFor } from "../acquisition";
 import type { LibgenResult, SearchPage, SearchQuery } from "../types";
-import { MOCK_AUDIO_RESULTS } from "./audioFixtures";
+import { MOCK_AUDIO_RESULTS, MOCK_BAY_RESULT } from "./audioFixtures";
 import {
   MOCK_MOTW_RESULTS,
   MOCK_SEARCH_RESULTS,
@@ -102,9 +102,9 @@ export function mockSearch(
   const catalogue = config.searchResults
     ? config.searchResults
     : wantsAudio && !wantsBooks
-      ? MOCK_AUDIO_RESULTS
+      ? [...MOCK_AUDIO_RESULTS, MOCK_BAY_RESULT]
       : wantsAudio && wantsBooks
-        ? [...MOCK_SEARCH_RESULTS, ...MOCK_AUDIO_RESULTS]
+        ? [...MOCK_SEARCH_RESULTS, ...MOCK_AUDIO_RESULTS, MOCK_BAY_RESULT]
         : MOCK_SEARCH_RESULTS;
   const total = mode === "empty" ? 0 : (config.searchTotal ?? catalogue.length);
   const filtersApplied =
@@ -141,6 +141,9 @@ export function mockSearch(
   // its rows by title here.
   const motwResults = motwApplicable ? MOCK_MOTW_RESULTS.filter(matchesFilters) : [];
   const audioOnly = wantsAudio && !wantsBooks;
+  const bayCount = results.filter((row) =>
+    row.source.toLowerCase().includes("audiobookbay"),
+  ).length;
   const sources = audioOnly
     ? [
         {
@@ -158,6 +161,14 @@ export function mockSearch(
           count: 0,
           error: null,
           ignored: ignoredFieldsFor("ipaudio", query),
+        },
+        {
+          id: "audiobookbay",
+          label: "AudiobookBay",
+          state: "ok" as const,
+          count: bayCount,
+          error: null,
+          ignored: ignoredFieldsFor("audiobookbay", query),
         },
       ]
     : includeMotw

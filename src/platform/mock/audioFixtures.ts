@@ -6,6 +6,45 @@
  */
 import type { AudioPreview, LibgenResult } from "../types";
 
+/**
+ * One AudiobookBay torrent row. The audio desk is three catalogues, and the
+ * browser mock has to answer from all three so the source strip has something
+ * to filter. The hash is the live Dune page's, so the row is queueable in the
+ * same shape the core builds.
+ */
+export const MOCK_BAY_RESULT: LibgenResult = {
+  md5: "torrent:061850ead3eb6f1c5c6d8420211b4bbf2d4ee3e2",
+  title: "Ready Player One",
+  authors: ["Ernest Cline"],
+  publisher: null,
+  year: 2011,
+  language: "English",
+  pages: null,
+  sizeText: "1.12 GBs",
+  sizeBytes: 1_202_590_843,
+  extension: "m4b",
+  fileId: null,
+  coverUrl: "https://m.media-amazon.com/images/I/71-1WBgjGoL._SL1500_.jpg",
+  source: "audiobookbay.lu",
+  mirrors: [
+    {
+      label: "itorrents.net",
+      url: "https://itorrents.net/torrent/061850ead3eb6f1c5c6d8420211b4bbf2d4ee3e2.torrent",
+    },
+    {
+      label: "Magnet (built from the page hash)",
+      url: "magnet:?xt=urn:btih:061850EAD3EB6F1C5C6D8420211B4BBF2D4EE3E2&dn=Ready+Player+One",
+    },
+  ],
+  media: "torrent",
+  durationSeconds: null,
+  bitrateKbps: 125,
+  parts: [],
+  infohash: "061850EAD3EB6F1C5C6D8420211B4BBF2D4EE3E2",
+  trackers: ["udp://tracker.opentrackr.org:1337/announce"],
+  narrator: "Wil Wheaton",
+};
+
 /** One Internet Archive item and one ipaudio post with ordered parts. */
 export const MOCK_AUDIO_RESULTS: LibgenResult[] = [
   {
