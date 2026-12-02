@@ -15,6 +15,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use pocketlibrary_core::diagnostics::{Diagnostics, Level};
 use pocketlibrary_core::{Api, ApiError, Timeline};
 
 #[cfg(target_os = "android")]
@@ -31,14 +32,37 @@ pub const PLAYBACK_STATE_EVENT: &str = "playback://state";
 /// What the native player is doing, in the wire's vocabulary.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[repr(u8)]
 pub enum PlaybackStatus {
     #[default]
-    Idle,
-    Buffering,
-    Playing,
-    Paused,
-    Ended,
-    Error,
+    Idle = 0,
+    Buffering = 1,
+    Playing = 2,
+    Paused = 3,
+    Ended = 4,
+    Error = 5,
+}
+
+impl PlaybackStatus {
+    /// The value kept in an atomic for the alignment queue.
+    ///
+    /// The native report arrives on the media service's main thread, so the
+    /// queue copies it into atomics and decides on a blocking thread instead
+    /// of locking or touching the catalogue there.
+    pub(crate) fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub(crate) fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Buffering,
+            2 => Self::Playing,
+            3 => Self::Paused,
+            4 => Self::Ended,
+            5 => Self::Error,
+            _ => Self::Idle,
+        }
+    }
 }
 
 /// Mirrors Kotlin's `PlaybackSnapshot` (camelCase on the wire).
@@ -216,6 +240,11 @@ pub(crate) fn install(app: AppHandle) {
 /// the body is contained even though every step is written defensively.
 #[cfg(target_os = "android")]
 fn on_native_state(payload: &str) {
+    // The media service's main thread runs this, so a slow report is a player
+    // stall. The body is now atomics and a hand-off; this records it if that
+    // ever stops being true, which is the evidence a phone diagnosis needs.
+    const SLOW_REPORT: std::time::Duration = std::time::Duration::from_millis(250);
+    let started = std::time::Instant::now();
     let result = std::panic::catch_unwind(|| {
         let Ok(report) = serde_json::from_str::<NativeReport>(payload) else {
             return;
@@ -226,15 +255,31 @@ fn on_native_state(payload: &str) {
         let bridge = app.state::<PlaybackBridge>();
         let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
         let next = bridge.apply(report.into_state(timeline.as_ref()));
-        let status = next.status;
         let _ = app.emit(PLAYBACK_STATE_EVENT, next.clone());
         if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
-            queue.on_playback(status);
+            // Hand over the report rather than doing the queue's work here:
+            // this is the media service's main thread.
+            queue.on_playback(&next);
         }
         // The listener's Position is written here, off the page: the WebView
         // may already be suspended, and the service will be gone on a kill.
         persist_position_soon(app, &next);
     });
+    let elapsed = started.elapsed();
+    if elapsed >= SLOW_REPORT
+        && let Some(app) = APP_HANDLE.get()
+        && let Some(diagnostics) =
+            app.try_state::<std::sync::Arc<pocketlibrary_core::diagnostics::Diagnostics>>()
+    {
+        diagnostics.append(
+            pocketlibrary_core::diagnostics::Level::Warn,
+            "playback.report_slow",
+            &format!(
+                "the native report took {} ms on the media service's thread",
+                elapsed.as_millis()
+            ),
+        );
+    }
     if result.is_err() {
         eprintln!("pocketlibrary: playback state report could not be handled");
     }
@@ -299,6 +344,17 @@ pub extern "system" fn Java_app_pocketlibrary_AudioBridge_skipTarget(
     array.into_raw()
 }
 
+/// Record one playback fact. Book ids, states and errors only, never a path.
+///
+/// The start path is the one the phone said was silent: a `playback.start`
+/// with no `playback.ready` or `playback.failed` is a command that blocked or
+/// panicked; no `playback.start` at all means the WebView never sent it.
+fn log_playback(app: &AppHandle, level: Level, event: &str, message: &str) {
+    if let Some(diagnostics) = app.try_state::<std::sync::Arc<Diagnostics>>() {
+        diagnostics.append(level, event, message);
+    }
+}
+
 /// Start a Book's narration, or resume it when it is already the current Book.
 #[tauri::command]
 pub async fn playback_play(
@@ -306,6 +362,12 @@ pub async fn playback_play(
     book_id: i64,
     position_ms: Option<i64>,
 ) -> Result<PlaybackState, ApiError> {
+    log_playback(
+        &app,
+        Level::Info,
+        "playback.start",
+        &format!("book {book_id} position={position_ms:?}"),
+    );
     if position_ms.is_some_and(|position| position < 0) {
         return Err(crate::api_error(
             "invalid_position",
@@ -315,7 +377,32 @@ pub async fn playback_play(
 
     #[cfg(target_os = "android")]
     {
-        let state = android_play(app.clone(), book_id, position_ms).await?;
+        let state = match android_play(app.clone(), book_id, position_ms).await {
+            Ok(state) => {
+                log_playback(
+                    &app,
+                    Level::Info,
+                    "playback.ready",
+                    &format!(
+                        "book {book_id} status={:?} position={} duration={}",
+                        state.status, state.position_ms, state.duration_ms
+                    ),
+                );
+                state
+            }
+            Err(error) => {
+                log_playback(
+                    &app,
+                    Level::Warn,
+                    "playback.failed",
+                    &format!(
+                        "book {book_id} code={} message={}",
+                        error.code, error.message
+                    ),
+                );
+                return Err(error);
+            }
+        };
         // The start Position is durable before the command answers, so a kill
         // immediately after pressing Listen still resumes here.
         persist_position(&app, &state);
@@ -680,7 +767,7 @@ async fn call_plugin(
     let state = app.state::<PlaybackBridge>().apply(state);
     let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
     if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
-        queue.on_playback(state.status);
+        queue.on_playback(&state);
     }
     Ok(state)
 }
@@ -711,6 +798,21 @@ pub use android::plugin as android_plugin;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_round_trips_through_its_atomic_code() {
+        for status in [
+            PlaybackStatus::Idle,
+            PlaybackStatus::Buffering,
+            PlaybackStatus::Playing,
+            PlaybackStatus::Paused,
+            PlaybackStatus::Ended,
+            PlaybackStatus::Error,
+        ] {
+            assert_eq!(PlaybackStatus::from_code(status.code()), status);
+        }
+        assert_eq!(PlaybackStatus::from_code(255), PlaybackStatus::Idle);
+    }
 
     #[test]
     fn a_state_report_round_trips_through_the_wire_shape() {

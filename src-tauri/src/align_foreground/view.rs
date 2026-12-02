@@ -169,6 +169,7 @@ mod tests {
             priority: pending,
             completed: 3,
             failed: 0,
+            owed: Vec::new(),
             current_book_id: running.then_some(7),
             current_chapter: running.then_some(0),
             stage: running.then(|| AlignStage::Transcribing.as_str().to_owned()),

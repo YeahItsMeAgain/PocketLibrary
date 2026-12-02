@@ -190,6 +190,39 @@ pub fn listening_order(chapter_count: usize, anchor: usize) -> Vec<usize> {
         .collect()
 }
 
+/// A completed window that already covers most of `candidate`, if any.
+///
+/// A playhead window is derived from the player's position, so the same place
+/// can ask for different bounds: the artifact holds `2672..602672`, a relaunch
+/// at the very start derives `0..600000`, and only an exact-bounds lookup would
+/// see them as the same ten minutes and encode them twice. Overlap of at least
+/// half of the shorter window is treated as the same audio, and the completed
+/// window is returned so the caller can reuse its bounds (or skip the work).
+///
+/// A small overlap is deliberately not enough: a seek near the end of completed
+/// audio is better served by extending the map from its end than by pulling the
+/// queued region back to audio that is already done. The furthest end wins when
+/// a candidate spans more than one completed window, so the caller's cursor
+/// moves past all of them.
+pub fn covered_window(candidate: AlignWindow, completed: &[AlignWindow]) -> Option<AlignWindow> {
+    let candidate_len = candidate.duration_ms.max(0);
+    let mut best: Option<AlignWindow> = None;
+    for window in completed {
+        let overlap = candidate
+            .end_ms()
+            .min(window.end_ms())
+            .saturating_sub(candidate.start_ms.max(window.start_ms));
+        let shorter = window.duration_ms.max(0).min(candidate_len);
+        if shorter <= 0 || overlap <= 0 || overlap.saturating_mul(2) < shorter {
+            continue;
+        }
+        if best.is_none_or(|best| window.end_ms() > best.end_ms()) {
+            best = Some(*window);
+        }
+    }
+    best
+}
+
 /// Pure queue state. Exactly one item runs at a time.
 ///
 /// `priority` holds the window at the playhead; `pending` is background work
