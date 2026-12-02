@@ -28,8 +28,15 @@ pub const ALIGN_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 /// The document written last; its presence means a readable entry.
 pub const ALIGN_ARTIFACT_FILE: &str = "alignment.json";
 
-/// Bump when the artifact shape changes in a way old readers cannot use.
-pub const ALIGN_SCHEMA: u32 = 1;
+/// Bump when the artifact shape or its meaning changes for old readers.
+///
+/// Schema 2: a window entry keeps every confident sentence instead of only the
+/// longest contiguous run. A schema-1 entry is a valid map, but a sparse one:
+/// Follow stops at the end of its one run, which on the real Book left six to
+/// eight minutes of every window with no text. Keeping those entries would
+/// also mix the two rules in one artifact, so they are re-aligned from the
+/// playhead instead (completed work is not migrated, it is replaced).
+pub const ALIGN_SCHEMA: u32 = 2;
 
 /// The artifact key: content hash, narration identity, model bundle.
 pub fn alignment_key(text_hash: &str, narration_id: &str, bundle_id: &str) -> String {
@@ -542,6 +549,29 @@ mod tests {
         assert!(cache.read(&changed_text).is_none());
         assert!(cache.read(&changed_narration).is_none());
         assert!(cache.read(&changed_model).is_none());
+    }
+
+    #[test]
+    fn an_artifact_from_an_older_rule_is_not_reused() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cache = AlignCache::new(temp.path());
+        let key = alignment_key("text", "narration", "align-v1");
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.upsert_chapter(chapter(0, 0.9));
+        // A schema-1 window kept only its longest confident run; keeping it
+        // would leave Follow stopped for minutes and mix two rules in one map.
+        artifact.schema = 1;
+        cache.write(&key, &artifact).expect("write old artifact");
+        assert!(
+            cache.read(&key).is_none(),
+            "an older rule's map is re-aligned, not trusted"
+        );
+
+        artifact.schema = ALIGN_SCHEMA;
+        cache
+            .write(&key, &artifact)
+            .expect("write current artifact");
+        assert!(cache.read(&key).is_some());
     }
 
     #[test]
