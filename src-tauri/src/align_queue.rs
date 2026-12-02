@@ -5,12 +5,15 @@
 //! and `align://queue` / `align://progress`. Completed chapters are written to
 //! the artifact before the next one starts, so `stop` or a kill keeps them.
 
+mod emitter;
+#[cfg(test)]
+mod tests;
 mod worker;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -29,10 +32,20 @@ use crate::align_assets::{self, AlignModelStatus};
 use crate::align_service::AlignService;
 use crate::audio::{PlaybackBridge, PlaybackStatus};
 
+use emitter::queue_facts;
 use worker::{now_ms, run_worker};
 
 pub const QUEUE_EVENT: &str = "align://queue";
 pub const PROGRESS_EVENT: &str = "align://progress";
+
+/// How long a window's countdown may be unseen before the chip is refreshed.
+///
+/// The queue snapshot carries clock-derived fields (`alignedMs`, `etaMs` and a
+/// retry's `dueInMs`) that change every second. Emitting for those is what
+/// re-rendered the reader on every player tick; the countdown is a minutes
+/// scale estimate, so two seconds is plenty and the fields are compared apart
+/// from the facts.
+const QUEUE_HEARTBEAT: Duration = Duration::from_secs(2);
 
 /// The chip and Settings see both halves together.
 #[derive(Clone, Debug, Serialize)]
@@ -59,6 +72,22 @@ pub struct AlignQueue {
     window_floor: Mutex<HashMap<i64, i64>>,
     /// Keep the once-a-second player tick from hitting SQLite and the EPUB.
     last_playhead_check: Mutex<Option<Instant>>,
+    /// The latest native report, copied on the JNI thread.
+    ///
+    /// The service calls `on_playback` on its main thread every second.
+    /// Anything slow there stalls the player and the WebView's commands, so
+    /// the report is mirrored into these atomics and the decision runs on the
+    /// blocking pool where SQLite and the EPUB already belong.
+    playback_status: AtomicU8,
+    playhead_book: AtomicI64,
+    playhead_ms: AtomicI64,
+    /// One playback decision task at a time; a report that arrives while it
+    /// runs only sets `decision_again` and the task picks up the newer state.
+    decision_running: AtomicBool,
+    decision_again: AtomicBool,
+    /// What was last put on the wire, so a tick that changes nothing is not an
+    /// event and the reader is not re-rendered for it.
+    last_emitted: Mutex<Option<(Instant, AlignStatus)>>,
 }
 
 impl AlignQueue {
@@ -87,6 +116,12 @@ impl AlignQueue {
             window_cursor: Mutex::new(HashMap::new()),
             window_floor: Mutex::new(HashMap::new()),
             last_playhead_check: Mutex::new(None),
+            playback_status: AtomicU8::new(PlaybackStatus::Idle.code()),
+            playhead_book: AtomicI64::new(0),
+            playhead_ms: AtomicI64::new(0),
+            decision_running: AtomicBool::new(false),
+            decision_again: AtomicBool::new(false),
+            last_emitted: Mutex::new(None),
         }
     }
 
@@ -235,10 +270,23 @@ impl AlignQueue {
     /// before deriving a playhead window is what keeps a listener from paying
     /// for the same ten minutes twice.
     fn completed_window(&self, book_id: i64, position: i64) -> Option<AlignWindow> {
-        self.artifact(book_id)
+        // The service caches the parsed text and the artifact read per Book,
+        // so this is a lookup rather than another EPUB parse (see
+        // `AlignService::completed_window`).
+        self.app
+            .state::<AlignService>()
+            .completed_window(&self.app, book_id, position)
             .ok()
-            .flatten()?
-            .completed_window_at(position)
+            .flatten()
+    }
+
+    /// The completed window that mostly covers `candidate`, if any.
+    fn covering_window(&self, book_id: i64, candidate: AlignWindow) -> Option<AlignWindow> {
+        self.app
+            .state::<AlignService>()
+            .covering_window(&self.app, book_id, candidate)
+            .ok()
+            .flatten()
     }
 
     /// The audio region the queue already covers for this Book: earliest
@@ -255,6 +303,23 @@ impl AlignQueue {
             .ok()
             .and_then(|floor| floor.get(&book_id).copied());
         (cursor, floor)
+    }
+
+    /// Mark `window` as covered, and the playhead's own start as inside the
+    /// region.
+    ///
+    /// The region normally starts at the completed window; a candidate that
+    /// begins a little before it (32 s of front matter) would otherwise read
+    /// as a jump out of the region on every tick and derive the same covered
+    /// window again.
+    fn seed_region(&self, book_id: i64, window: AlignWindow, from_ms: i64) {
+        self.seed_cursor(book_id, window);
+        if let Ok(mut floor) = self.window_floor.lock() {
+            floor
+                .entry(book_id)
+                .and_modify(|start| *start = (*start).min(from_ms))
+                .or_insert(from_ms);
+        }
     }
 
     /// Treat a completed window as part of the region already queued, so the
@@ -287,51 +352,79 @@ impl AlignQueue {
         start_ms: Option<i64>,
         replace: bool,
     ) {
-        let window = match start_ms {
+        let (candidate, from_ms) = match start_ms {
             Some(start) => {
                 let start = start.max(unit.start_ms);
                 let end = unit
                     .start_ms
                     .saturating_add(unit.duration_ms)
                     .min(start.saturating_add(ALIGN_WINDOW_MS));
-                let window = AlignWindow {
-                    start_ms: start,
-                    duration_ms: end.saturating_sub(start),
-                };
-                // A seek (or a jump back into the Book) can land inside audio
-                // the map already has. The queue is asked about the derived
-                // window's exact start, so it would miss; ask the map instead
-                // and queue its bounds, which the worker returns from the
-                // cache instead of encoding the same minutes again.
-                self.completed_window(book_id, window.start_ms)
-                    .unwrap_or(window)
+                (
+                    AlignWindow {
+                        start_ms: start,
+                        duration_ms: end.saturating_sub(start),
+                    },
+                    start,
+                )
             }
             None => {
                 let position =
                     self.playhead_position(book_id, source.duration_ms.unwrap_or(unit.duration_ms));
-                // The map may already cover this playhead: a relaunch, a pause
-                // or a Book aligned earlier must not pay for those minutes
-                // again. Seed the queued region from the completed window and
-                // let the next tick extend from its edge.
-                if let Some(done) = self.completed_window(book_id, position) {
-                    self.seed_cursor(book_id, done);
-                    // The Book asked for work; this playhead simply needs
-                    // none. An explicit stop does not outlive that request,
-                    // which is what the Flip promises.
-                    if let Ok(mut core) = self.core.lock() {
-                        core.resume();
-                    }
-                    self.persist();
-                    self.emit_queue();
-                    return;
-                }
-                window_at(unit.start_ms, unit.duration_ms, position, ALIGN_WINDOW_MS)
+                (
+                    window_at(unit.start_ms, unit.duration_ms, position, ALIGN_WINDOW_MS),
+                    position,
+                )
             }
         };
-        if window.duration_ms <= 0 {
+        if candidate.duration_ms <= 0 {
             return;
         }
-        self.queue_window(book_id, unit.index, window, replace);
+        // The map may already hold this audio under different bounds: a relaunch
+        // at the start derives 0..600000 where the artifact recorded
+        // 2672..602672, so an exact-bounds lookup misses and the same ten
+        // minutes are encoded twice. Position first (a relaunch in the middle of
+        // done audio), then overlap (a candidate that starts just before it).
+        if let Some(done) = self
+            .completed_window(book_id, from_ms)
+            .or_else(|| self.covering_window(book_id, candidate))
+        {
+            self.absorb_covered(book_id, done, candidate.start_ms, replace);
+            return;
+        }
+        self.queue_window(book_id, unit.index, candidate, replace);
+    }
+
+    /// Treat `done` as already covering this playhead and queue nothing.
+    ///
+    /// The map has the audio, so there is no work to do. A seek replaces the
+    /// stale playhead windows it left behind, and the in-memory region then
+    /// starts where the listener is so the next tick extends from the map's
+    /// edge instead of deriving the same covered window again.
+    fn absorb_covered(&self, book_id: i64, done: AlignWindow, from_ms: i64, replace: bool) {
+        if replace && let Ok(mut core) = self.core.lock() {
+            core.clear_windows(book_id);
+        }
+        self.seed_region(book_id, done, from_ms);
+        // The Book asked for work; this playhead simply needs none. An explicit
+        // stop or pause does not outlive that request, which is what the Flip
+        // promises, and the cancel goes with it so a kicked worker can take the
+        // work that follows.
+        self.cancel.store(false, Ordering::SeqCst);
+        if let Ok(mut core) = self.core.lock() {
+            core.resume();
+        }
+        crate::log_diag(
+            &self.app,
+            pocketlibrary_core::diagnostics::Level::Info,
+            "align.covered",
+            &format!(
+                "book {book_id} playhead {from_ms} window {}..{} already aligned; queued nothing",
+                done.start_ms,
+                done.end_ms()
+            ),
+        );
+        self.persist();
+        self.emit_queue();
     }
 
     fn queue_window(&self, book_id: i64, unit_index: usize, window: AlignWindow, replace: bool) {
@@ -381,11 +474,9 @@ impl AlignQueue {
     /// Keep the map at the playhead: add the window that covers it, or extend
     /// when it nears the end of what is queued. Background chapters stay behind.
     fn ensure_playhead(&self) {
-        let playback = self.app.state::<PlaybackBridge>().snapshot();
-        let Some(book_id) = playback.book_id else {
+        let Some((book_id, position)) = self.playhead() else {
             return;
         };
-        let position = playback.position_ms.max(0);
         let Ok(Some(source)) = self
             .app
             .state::<pocketlibrary_core::Api>()
@@ -529,6 +620,11 @@ impl AlignQueue {
                 core.pause_and_requeue();
             }
         } else {
+            // A resume is the person asking for the work again, so the pause's
+            // cancel belongs to the pause. Leaving it set made every `kick`
+            // below start a worker that broke before taking anything, and
+            // `worker_done` kicked again: a spin that never did the work and
+            // never stopped, which on a phone is playback stutter and heat.
             self.cancel.store(false, Ordering::SeqCst);
             if let Ok(mut core) = self.core.lock() {
                 core.set_paused(false);
@@ -558,9 +654,60 @@ impl AlignQueue {
         self.emit_queue();
     }
 
+    /// The book and position of the latest native report, without a lock.
+    fn playhead(&self) -> Option<(i64, i64)> {
+        let book_id = self.playhead_book.load(Ordering::SeqCst);
+        (book_id > 0).then(|| (book_id, self.playhead_ms.load(Ordering::SeqCst).max(0)))
+    }
+
     /// The player moved. A playing listener still gets the playhead window
     /// aligned; only background chapters wait for a pause.
-    pub fn on_playback(&self, status: PlaybackStatus) {
+    ///
+    /// Called on the media service's main thread, so it only copies the report
+    /// and schedules the decision; see [`Self::decide_playback`].
+    pub fn on_playback(&self, state: &crate::audio::PlaybackState) {
+        self.playback_status
+            .store(state.status.code(), Ordering::SeqCst);
+        self.playhead_book
+            .store(state.book_id.unwrap_or(0), Ordering::SeqCst);
+        self.playhead_ms
+            .store(state.position_ms.max(0), Ordering::SeqCst);
+        self.schedule_playback_decision();
+    }
+
+    /// Run one decision on the blocking pool, deduplicated.
+    ///
+    /// A tick that arrives while a decision runs does not start a second one;
+    /// it only asks the running task to look again, so two windows can never
+    /// be queued from two threads for the same report.
+    fn schedule_playback_decision(&self) {
+        if self.decision_running.swap(true, Ordering::SeqCst) {
+            self.decision_again.store(true, Ordering::SeqCst);
+            return;
+        }
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let queue = app.state::<AlignQueue>();
+            loop {
+                queue.decision_again.store(false, Ordering::SeqCst);
+                let status =
+                    PlaybackStatus::from_code(queue.playback_status.load(Ordering::SeqCst));
+                queue.decide_playback(status);
+                if !queue.decision_again.swap(false, Ordering::SeqCst) {
+                    break;
+                }
+            }
+            // Clear the flag first: a report that lands after this check then
+            // sees a free task and starts its own.
+            queue.decision_running.store(false, Ordering::SeqCst);
+            if queue.decision_again.swap(false, Ordering::SeqCst) {
+                queue.schedule_playback_decision();
+            }
+        });
+    }
+
+    /// What the queue should do about one report, off the player's thread.
+    fn decide_playback(&self, status: PlaybackStatus) {
         let paused = self.user_paused.load(Ordering::SeqCst);
         if paused && status == PlaybackStatus::Playing {
             // Pressing play is the person asking for the map here and now, and
@@ -584,9 +731,10 @@ impl AlignQueue {
             if stopped {
                 // A Stop dropped the pending work, so clearing the flag is not
                 // enough: playing the Book queues it again from this playhead,
-                // as the Flip's stopped line says it will.
-                let book_id = self.app.state::<PlaybackBridge>().snapshot().book_id;
-                if let Some(book_id) = book_id {
+                // as the Flip's stopped line says it will. This parses the
+                // EPUB and reads the catalogue, which is why it is here and not
+                // on the player's thread.
+                if let Some((book_id, _)) = self.playhead() {
                     self.enqueue_book(book_id);
                 }
             }
@@ -731,8 +879,35 @@ impl AlignQueue {
         }
     }
 
+    /// Put the queue on the wire, but only when that says something new.
+    ///
+    /// The native player reports once a second and the snapshot's countdown
+    /// changes with it, so an unconditional emit re-rendered the whole reader
+    /// once a second for no new information. Compare the facts apart from the
+    /// clock-derived fields, repeat those no faster than [`QUEUE_HEARTBEAT`],
+    /// and stay silent while nothing is counting down.
     fn emit_queue(&self) {
-        if let Err(error) = self.app.emit(QUEUE_EVENT, self.status()) {
+        let status = self.status();
+        let now = Instant::now();
+        let mut last = self
+            .last_emitted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, previous)) = last.as_ref() {
+            let counting_down = status.queue.window.is_some()
+                || status
+                    .queue
+                    .owed
+                    .iter()
+                    .any(|owed| !owed.exhausted && owed.due_in_ms > 0);
+            let changed = queue_facts(previous) != queue_facts(&status);
+            if !changed && !(counting_down && now.duration_since(*at) >= QUEUE_HEARTBEAT) {
+                return;
+            }
+        }
+        *last = Some((now, status.clone()));
+        drop(last);
+        if let Err(error) = self.app.emit(QUEUE_EVENT, status) {
             eprintln!("pocketlibrary align: emit {QUEUE_EVENT} failed: {error:?}");
         }
     }
@@ -753,6 +928,12 @@ impl AlignQueue {
 
     fn worker_done(&self) {
         self.worker_running.store(false, Ordering::SeqCst);
+        // A cancelled worker stopped by choice. Re-kicking it here would only
+        // start another one that breaks on the same flag, which is a spin, not
+        // work; the path that resumes or re-queues clears the flag first.
+        if self.cancel.load(Ordering::SeqCst) {
+            return;
+        }
         let playing =
             self.app.state::<PlaybackBridge>().snapshot().status == PlaybackStatus::Playing;
         if self.has_work(!playing) {

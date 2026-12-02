@@ -5,8 +5,9 @@
 //! decodes only that chapter, runs the CTC aligner and appends the completed
 //! chapter to the atomic artifact. A completed chapter is never recomputed.
 
-use std::sync::Mutex;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager};
 
@@ -42,10 +43,124 @@ pub const PAIRING_PROBE_MS: i64 = pocketlibrary_spine::pairing::PROBE_MS;
 /// worker drops that job and queues the playhead window instead.
 pub const WINDOWED_PREFIX: &str = "windowed:";
 
+/// A parsed EPUB, kept until the catalogue says its bytes changed.
+struct CachedText {
+    /// The catalogue's identity for the file this was parsed from.
+    content_hash: String,
+    text: Arc<BookText>,
+}
+
+/// The artifact read for one Book under one key.
+struct CachedArtifact {
+    /// The alignment key the answer was read under; a re-pair, a replaced
+    /// EPUB or a new model bundle makes the next question miss.
+    key: String,
+    /// `None` means "read and there is no artifact", which is also worth
+    /// remembering: it is the common answer for a Book that just started.
+    artifact: Option<Arc<AlignmentArtifact>>,
+}
+
+/// Repeated questions about the same Book, answered without the EPUB or SQLite.
+///
+/// `artifact()` is asked on every playhead decision (once every five seconds
+/// while a Book plays), and each answer used to re-read the catalogue row and
+/// parse the whole EPUB. The text only changes when the file does, and the
+/// catalogue's content hash is how that is noticed, so the parse is kept here
+/// and the artifact is kept under the key it was read with.
+#[derive(Default)]
+struct BookCaches {
+    texts: Mutex<HashMap<i64, CachedText>>,
+    artifacts: Mutex<HashMap<i64, CachedArtifact>>,
+}
+
+/// How many Books keep their parsed text resident.
+///
+/// Alignment is one Book at a time and the Flip asks about the one being read,
+/// so a second entry covers switching between the two. A whole book's
+/// sentences are several megabytes, and a phone already holds the aligner, so
+/// keeping every Book a long session touched would be the wrong trade.
+const BOOK_CACHE_ENTRIES: usize = 2;
+
+/// Keep a bounded number of Books; pick any other entry to make room.
+fn make_room<K: std::hash::Hash + Eq + Copy, V>(entries: &mut HashMap<K, V>, keep: K) {
+    if entries.len() >= BOOK_CACHE_ENTRIES && !entries.contains_key(&keep) {
+        if let Some(oldest) = entries.keys().next().copied() {
+            entries.remove(&oldest);
+        }
+    }
+}
+
+impl BookCaches {
+    fn text(&self, book_id: i64, content_hash: &str) -> Option<Arc<BookText>> {
+        let texts = self
+            .texts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        texts
+            .get(&book_id)
+            .filter(|cached| cached.content_hash == content_hash)
+            .map(|cached| Arc::clone(&cached.text))
+    }
+
+    fn remember_text(&self, book_id: i64, content_hash: &str, text: &Arc<BookText>) {
+        let mut texts = self
+            .texts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        make_room(&mut texts, book_id);
+        texts.insert(
+            book_id,
+            CachedText {
+                content_hash: content_hash.to_owned(),
+                text: Arc::clone(text),
+            },
+        );
+    }
+
+    /// `None` is a miss; `Some(None)` is a remembered "no artifact on disk".
+    fn artifact(&self, book_id: i64, key: &str) -> Option<Option<Arc<AlignmentArtifact>>> {
+        let artifacts = self
+            .artifacts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        artifacts
+            .get(&book_id)
+            .filter(|cached| cached.key == key)
+            .map(|cached| cached.artifact.clone())
+    }
+
+    fn remember_artifact(&self, book_id: i64, key: &str, artifact: Option<Arc<AlignmentArtifact>>) {
+        let mut artifacts = self
+            .artifacts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        make_room(&mut artifacts, book_id);
+        artifacts.insert(
+            book_id,
+            CachedArtifact {
+                key: key.to_owned(),
+                artifact,
+            },
+        );
+    }
+
+    fn forget(&self, book_id: i64) {
+        self.texts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&book_id);
+        self.artifacts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&book_id);
+    }
+}
+
 /// The managed model + text cache.
 pub struct AlignService {
     app_data_dir: std::path::PathBuf,
     aligner: Mutex<Option<CtcAligner>>,
+    caches: BookCaches,
 }
 
 impl AlignService {
@@ -53,6 +168,7 @@ impl AlignService {
         Self {
             app_data_dir,
             aligner: Mutex::new(None),
+            caches: BookCaches::default(),
         }
     }
 
@@ -73,9 +189,59 @@ impl AlignService {
         }
     }
 
-    fn text(&self, app: &AppHandle, book_id: i64) -> Result<BookText, String> {
+    /// The book's sentences, parsed once per content hash.
+    ///
+    /// The hash comes from the catalogue, so a replaced EPUB (which a rescan
+    /// records) invalidates the parse; the bytes and the parse itself are the
+    /// expensive part and are not repeated for the same file.
+    fn text(&self, app: &AppHandle, book_id: i64) -> Result<Arc<BookText>, String> {
+        let content_hash = app
+            .state::<pocketlibrary_core::Api>()
+            .book(book_id)
+            .map_err(|error| error.message)?
+            .content_hash;
+        if let Some(text) = self.caches.text(book_id, &content_hash) {
+            return Ok(text);
+        }
+        // The parse is the expensive part, so record what it cost the phone
+        // once per Book. Counts and milliseconds, never the words.
+        let started = std::time::Instant::now();
         let bytes = read_book_bytes(app, book_id)?;
-        extract_epub(&bytes).map_err(|error| error.to_string())
+        let text = Arc::new(extract_epub(&bytes).map_err(|error| error.to_string())?);
+        log_align(
+            app,
+            Level::Info,
+            "align.text",
+            &format!(
+                "book {book_id} bytes={} sentences={} parse_ms={}",
+                bytes.len(),
+                text.len(),
+                started.elapsed().as_millis()
+            ),
+        );
+        self.caches.remember_text(book_id, &content_hash, &text);
+        Ok(text)
+    }
+
+    /// The artifact for this Book under its current key, from the cache when
+    /// the key has not moved.
+    fn cached_artifact(
+        &self,
+        app: &AppHandle,
+        book_id: i64,
+    ) -> Result<Option<Arc<AlignmentArtifact>>, String> {
+        let Some(source) = alignment_source(app, book_id)? else {
+            return Ok(None);
+        };
+        let text = self.text(app, book_id)?;
+        let key = alignment_key(&text.hash, &source.identity, BUNDLE_ID);
+        if let Some(cached) = self.caches.artifact(book_id, &key) {
+            return Ok(cached);
+        }
+        let artifact = AlignCache::new(&self.app_data_dir).read(&key).map(Arc::new);
+        self.caches
+            .remember_artifact(book_id, &key, artifact.clone());
+        Ok(artifact)
     }
 
     /// A cached artifact for this book, when one exists.
@@ -84,12 +250,49 @@ impl AlignService {
         app: &AppHandle,
         book_id: i64,
     ) -> Result<Option<AlignmentArtifact>, String> {
-        let Some(source) = alignment_source(app, book_id)? else {
+        Ok(self
+            .cached_artifact(app, book_id)?
+            .map(|artifact| (*artifact).clone()))
+    }
+
+    /// The completed window around `position`, without cloning the artifact.
+    pub fn completed_window(
+        &self,
+        app: &AppHandle,
+        book_id: i64,
+        position: i64,
+    ) -> Result<Option<AlignWindow>, String> {
+        Ok(self
+            .cached_artifact(app, book_id)?
+            .and_then(|artifact| artifact.completed_window_at(position)))
+    }
+
+    /// The completed window that mostly covers `candidate`, if any.
+    ///
+    /// A playhead window is derived from the position, so the same ten minutes
+    /// can be asked for with different bounds. Asking the artifact by position
+    /// misses a candidate that starts before the completed window; overlap is
+    /// the question that decides whether the audio is already mapped.
+    pub fn covering_window(
+        &self,
+        app: &AppHandle,
+        book_id: i64,
+        candidate: AlignWindow,
+    ) -> Result<Option<AlignWindow>, String> {
+        let Some(artifact) = self.cached_artifact(app, book_id)? else {
             return Ok(None);
         };
-        let text = self.text(app, book_id)?;
-        let key = alignment_key(&text.hash, &source.identity, BUNDLE_ID);
-        Ok(AlignCache::new(&self.app_data_dir).read(&key))
+        let completed: Vec<AlignWindow> = artifact
+            .chapters
+            .iter()
+            .map(|chapter| AlignWindow {
+                start_ms: chapter.start_ms,
+                duration_ms: chapter.duration_ms,
+            })
+            .collect();
+        Ok(pocketlibrary_core::align_queue::covered_window(
+            candidate, &completed,
+        ))
     }
 
     /// Align one chapter, or one bounded window of an unmarked narration, and
@@ -120,6 +323,8 @@ impl AlignService {
         let window = window
             .map(|window| clamp_window(window, &chapter))
             .transpose()?;
+        // The queue asks for this Book every few seconds, so the parse is the
+        // same one `artifact()` already made; `text` is an `Arc` for that.
         let text = self.text(app, book_id)?;
         if text.is_empty() {
             return Err("The book has no readable text to align.".to_owned());
@@ -252,6 +457,11 @@ impl AlignService {
             cache
                 .write(&key, &artifact)
                 .map_err(|error| error.to_string())?;
+            // The verdict is already durable, including a mismatch that is
+            // about to end this call; the Flip must see it without another
+            // EPUB parse.
+            self.caches
+                .remember_artifact(book_id, &key, Some(Arc::new(artifact.clone())));
             log_align(
                 app,
                 if probe.confidence >= ALIGN_CONFIDENCE_THRESHOLD {
@@ -440,6 +650,10 @@ impl AlignService {
         cache
             .write(&key, &artifact)
             .map_err(|error| error.to_string())?;
+        // The completed window is what the next playhead decision asks about,
+        // so the answer replaces the cached one rather than being re-read.
+        self.caches
+            .remember_artifact(book_id, &key, Some(Arc::new(artifact.clone())));
         cache.trim(Some(&cache.entry_dir(&key)));
         if artifact.complete {
             let verdict = artifact.verdict();
@@ -468,6 +682,7 @@ impl AlignService {
     }
 
     pub fn remove_book(&self, book_id: i64) {
+        self.caches.forget(book_id);
         AlignCache::new(&self.app_data_dir).remove_book(book_id);
     }
 }
@@ -630,4 +845,49 @@ fn read_book_bytes(app: &AppHandle, book_id: i64) -> Result<Vec<u8>, String> {
         .map(std::path::PathBuf::from)
         .ok_or_else(|| "Set ALIGN_LIBRARY_DIR to align books on a host.".to_owned())?;
     std::fs::read(root.join(path)).map_err(|error| format!("read {path}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_parsed_book_is_reused_until_its_bytes_change() {
+        let caches = BookCaches::default();
+        let text = Arc::new(BookText::from_sentences(vec!["First.".to_owned()]));
+        caches.remember_text(7, "hash-a", &text);
+
+        let hit = caches.text(7, "hash-a").expect("same bytes are a hit");
+        assert!(Arc::ptr_eq(&hit, &text), "the parse itself was kept");
+        assert!(
+            caches.text(7, "hash-b").is_none(),
+            "a replaced EPUB must be parsed again"
+        );
+        assert!(
+            caches.text(8, "hash-a").is_none(),
+            "a Book's text belongs to that Book"
+        );
+    }
+
+    #[test]
+    fn an_artifact_answer_is_reused_only_under_its_own_key() {
+        let caches = BookCaches::default();
+        // "Read it and there is none" is a real answer for a fresh Book.
+        caches.remember_artifact(7, "key-a", None);
+        assert_eq!(
+            caches.artifact(7, "key-a").map(|cached| cached.is_none()),
+            Some(true)
+        );
+        assert!(
+            caches.artifact(7, "key-b").is_none(),
+            "a re-pair, a new bundle or a replaced EPUB must ask again"
+        );
+
+        caches.forget(7);
+        assert!(
+            caches.artifact(7, "key-a").is_none(),
+            "removing the Book clears its answer"
+        );
+        assert!(caches.text(7, "hash-a").is_none());
+    }
 }

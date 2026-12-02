@@ -330,3 +330,53 @@ fn an_old_queue_file_without_windows_retry_or_gaps_still_loads() {
     assert_eq!(restored.background, vec![AlignWorkItem::chapter(3, 2)]);
     assert!(restored.background[0].retry.is_none());
 }
+
+fn span(start_ms: i64, end_ms: i64) -> AlignWindow {
+    AlignWindow {
+        start_ms,
+        duration_ms: end_ms - start_ms,
+    }
+}
+
+#[test]
+fn a_playhead_window_that_mostly_overlaps_completed_audio_is_covered() {
+    let done = span(2_672, 602_672);
+    // The reported case: the artifact holds 2672..602672 and a relaunch at the
+    // start derives 0..600000, which is the same ten minutes.
+    assert_eq!(covered_window(span(0, 600_000), &[done]), Some(done));
+}
+
+#[test]
+fn half_of_the_shorter_window_is_enough_to_count_as_covered() {
+    let done = span(300_000, 900_000);
+    assert_eq!(covered_window(span(0, 600_000), &[done]), Some(done));
+}
+
+#[test]
+fn a_seek_near_the_end_of_completed_audio_extends_instead_of_jumping_back() {
+    let done = span(2_672, 602_672);
+    // 52 s of overlap in a fresh ten-minute window: extending from 602672
+    // serves the listener better than re-queuing audio that is already done.
+    assert_eq!(covered_window(span(550_000, 1_150_000), &[done]), None);
+    assert_eq!(
+        covered_window(span(602_672, 1_202_672), &[done]),
+        None,
+        "touching bounds are not an overlap"
+    );
+}
+
+#[test]
+fn the_furthest_completed_end_wins_when_a_candidate_spans_two_windows() {
+    let first = span(0, 600_000);
+    let second = span(600_000, 1_200_000);
+    assert_eq!(
+        covered_window(span(500_000, 1_100_000), &[first, second]),
+        Some(second),
+        "the cursor must move past every overlapped window"
+    );
+}
+
+#[test]
+fn a_book_with_no_completed_windows_covers_nothing() {
+    assert_eq!(covered_window(span(0, 600_000), &[]), None);
+}
