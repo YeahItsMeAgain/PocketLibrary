@@ -21,7 +21,9 @@ use pocketlibrary_core::align_cache::{
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub, sentence_fraction};
 use pocketlibrary_core::diagnostics::{Diagnostics, Level};
-use pocketlibrary_spine::align::{AlignPhase, AlignedSentence, Aligner, CtcAligner};
+use pocketlibrary_spine::align::{
+    AlignPhase, AlignedSentence, Aligner, CtcAligner, kept_window_sentences, window_has_enough_kept,
+};
 
 use crate::align_assets::{self, BUNDLE_ID};
 
@@ -562,28 +564,37 @@ impl AlignService {
             return Err("cancelled".to_owned());
         }
 
-        // A window's text slice is deliberately wider than its audio. Keep only
-        // the longest contiguous run of sentences the aligner actually placed
-        // with confidence, so the margin costs time but never invents text.
-        let kept_range = match window {
+        // A window's text slice is deliberately wider than its audio. Keep
+        // every sentence the aligner placed confidently inside the window, in
+        // the aligner's order, rather than only the longest contiguous run: a
+        // single low-confidence sentence is a break in the map, not the end of
+        // the window, and discarding everything after it left minutes of audio
+        // with no Follow entry. The margin still costs time but cannot invent
+        // text: only sentences above the floor are kept.
+        let kept: Vec<(usize, &AlignedSentence)> = match window {
             Some(_) => {
-                let run = matched_run(&alignment.sentences, window_seconds);
-                if run.1 < 2.min(text_slice.len()) {
+                let kept = kept_window_sentences(
+                    &alignment.sentences,
+                    window_seconds,
+                    ALIGN_CONFIDENCE_THRESHOLD,
+                );
+                if !window_has_enough_kept(kept.len(), text_slice.len()) {
                     return Err(
                         "The text estimate for this alignment window did not match the audio."
                             .to_owned(),
                     );
                 }
-                run
+                kept.into_iter()
+                    .map(|index| (index, &alignment.sentences[index]))
+                    .collect()
             }
-            None => (0, alignment.sentences.len()),
+            None => alignment.sentences.iter().enumerate().collect(),
         };
-        let kept = &alignment.sentences[kept_range.0..kept_range.0 + kept_range.1];
 
         let chapter_start = window.map_or(chapter.start_ms, |window| window.start_ms);
         let sentences = kept
             .iter()
-            .map(|sentence| SentenceAlignment {
+            .map(|(_, sentence)| SentenceAlignment {
                 text: sentence.text.clone(),
                 start_ms: chapter_start + (sentence.start_s * 1000.0).round() as i64,
                 end_ms: chapter_start + (sentence.end_s * 1000.0).round() as i64,
@@ -624,8 +635,7 @@ impl AlignService {
                 window,
                 (slice_from, slice_to),
                 text_slice,
-                kept,
-                kept_range.0,
+                &kept,
             ) {
                 log_align(
                     app,
@@ -717,8 +727,7 @@ fn refine_anchor(
     window: AlignWindow,
     span: (f64, f64),
     slice: &[String],
-    kept: &[AlignedSentence],
-    kept_start: usize,
+    kept: &[(usize, &AlignedSentence)],
 ) -> Option<AlignAnchor> {
     let current = artifact.anchor?;
     let identity = AnchorWindow {
@@ -731,9 +740,8 @@ fn refine_anchor(
     let (from, to) = span;
     let residuals: Vec<f64> = kept
         .iter()
-        .enumerate()
-        .map(|(index, sentence)| {
-            let text = sentence_fraction(slice, kept_start + index, from, to);
+        .map(|(position, sentence)| {
+            let text = sentence_fraction(slice, *position, from, to);
             let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
             anchor_residual(text, heard_ms, unit.start_ms, unit.duration_ms, applied)
         })
@@ -754,36 +762,6 @@ fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<Al
         start_ms: start,
         duration_ms: duration,
     })
-}
-
-/// The longest contiguous run of confident, in-window sentences.
-///
-/// Isolated matches in the margin are discarded along with anything the
-/// aligner could not place; the longest run is the stretch the window's audio
-/// actually covers.
-fn matched_run(sentences: &[AlignedSentence], window_seconds: f32) -> (usize, usize) {
-    let mut best_start = 0usize;
-    let mut best_len = 0usize;
-    let mut run_start = 0usize;
-    let mut run_len = 0usize;
-    for (index, sentence) in sentences.iter().enumerate() {
-        let matched = sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
-            && sentence.end_s > sentence.start_s
-            && sentence.start_s < window_seconds;
-        if matched {
-            if run_len == 0 {
-                run_start = index;
-            }
-            run_len += 1;
-            if run_len > best_len {
-                best_start = run_start;
-                best_len = run_len;
-            }
-        } else {
-            run_len = 0;
-        }
-    }
-    (best_start, best_len)
 }
 
 /// The chapter's share of the audio selects the same share of the text.

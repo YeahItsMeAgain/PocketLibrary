@@ -22,8 +22,10 @@
 //! refines the anchor through the same core rule the shell uses.
 //! `ALIGN_PROBE_FIRST_WINDOW`, `ALIGN_PROBE_ANCHOR` and `ALIGN_PROBE_REFINE=0`
 //! isolate or pin one window, so the anchor's effect can be told from the
-//! matcher's; `ALIGN_PROBE_RESIDUALS` prints the residual quartiles the rule
-//! sees.
+//! matcher's; `ALIGN_PROBE_PLAYHEAD_MS` reproduces a lead-shifted window from a
+//! phone log; `ALIGN_PROBE_RESIDUALS` prints the residual quartiles the rule
+//! sees, and `ALIGN_PROBE_RUNS` prints every contiguous confident run and the
+//! longest one the artifact keeps.
 
 use std::collections::HashMap;
 
@@ -197,6 +199,12 @@ fn a_real_book_reaches_a_verdict() {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
         let refine = std::env::var("ALIGN_PROBE_REFINE").map_or(true, |value| value != "0");
+        // A phone log can show a window at a lead-shifted start instead of the
+        // unit's exact start. Pinning the playhead reproduces that window so
+        // two overlapping entries can be compared sentence by sentence.
+        let playhead_override: Option<i64> = std::env::var("ALIGN_PROBE_PLAYHEAD_MS")
+            .ok()
+            .and_then(|value| value.trim().parse().ok());
         let identity = AnchorWindow {
             unit_index: unit.index,
             unit_start_ms: unit.start_ms,
@@ -218,10 +226,15 @@ fn a_real_book_reaches_a_verdict() {
         {
             current.text_fraction = fraction;
         }
+        let mut previous: Option<Boundary> = None;
         let total = std::time::Instant::now();
         for index in first_window..first_window + windows {
-            let start = unit.start_ms + index as i64 * ALIGN_WINDOW_MS;
-            let window = window_at(unit.start_ms, unit.duration_ms, start, ALIGN_WINDOW_MS);
+            let playhead = if index == first_window {
+                playhead_override.unwrap_or(unit.start_ms + index as i64 * ALIGN_WINDOW_MS)
+            } else {
+                unit.start_ms + index as i64 * ALIGN_WINDOW_MS
+            };
+            let window = window_at(unit.start_ms, unit.duration_ms, playhead, ALIGN_WINDOW_MS);
             if window.start_ms >= unit.start_ms + unit.duration_ms {
                 break;
             }
@@ -238,13 +251,15 @@ fn a_real_book_reaches_a_verdict() {
                 ALIGN_WINDOW_TEXT_MARGIN,
                 anchor.as_ref(),
             );
-            let slice = book.chapter_slice(from, to).to_vec();
+            let slice = book.chapter_slice(from, to);
             println!(
                 "\n=== window {} ({} min) ===\n\
-                 audio {:.1} s, text {from:.5}..{to:.5} of the book, {} sentences, \
-                 anchor {}",
+                 audio {}..{} ms ({:.1} s), text {from:.5}..{to:.5} of the book, \
+                 {} sentences, anchor {}",
                 index + 1,
                 window.duration_ms / 60_000,
+                window.start_ms,
+                window.end_ms(),
                 window_audio.duration_s(),
                 slice.len(),
                 anchor.map_or_else(
@@ -259,8 +274,7 @@ fn a_real_book_reaches_a_verdict() {
                     .map(|sentence| sentence.chars().take(70).collect::<String>())
             );
             let started = std::time::Instant::now();
-            let alignment = match aligner.align_with_progress(&window_audio, &slice, &mut |_| true)
-            {
+            let alignment = match aligner.align_with_progress(&window_audio, slice, &mut |_| true) {
                 Ok(alignment) => alignment,
                 Err(error) => {
                     println!(
@@ -276,6 +290,7 @@ fn a_real_book_reaches_a_verdict() {
                 .enumerate()
                 .filter(|(_, sentence)| {
                     sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+                        && sentence.end_s > 0.0
                         && sentence.end_s > sentence.start_s
                         && sentence.start_s < window_audio.duration_s()
                 })
@@ -302,11 +317,116 @@ fn a_real_book_reaches_a_verdict() {
                     last
                 );
             }
+            // The kept set is every confident sentence; the runs below show
+            // where the irregular ones sit. The entry line is the span Follow
+            // receives, measured from the first and last kept sentence.
+            let slice_start = slice_offset(&book, slice);
+            if let (Some((first_index, first)), Some((last_index, last))) =
+                (kept.first(), kept.last())
+            {
+                let first_ms = window.start_ms + (first.start_s * 1000.0).round() as i64;
+                let last_ms = window.start_ms + (last.end_s * 1000.0).round() as i64;
+                println!(
+                    "  confident (all): {} sentence(s) slice #{first_index}..#{last_index} \
+                     (book #{}..#{}), first [{first_ms}..] at {:.2} s (text {:.5}), \
+                     last [..{last_ms}] at {:.2}..{:.2} s (text {:.5})",
+                    kept.len(),
+                    slice_start + first_index,
+                    slice_start + last_index,
+                    first.start_s,
+                    sentence_fraction(slice, *first_index, from, to),
+                    last.start_s,
+                    last.end_s,
+                    sentence_fraction(slice, *last_index, from, to),
+                );
+            }
+            if std::env::var_os("ALIGN_PROBE_RUNS").is_some() {
+                let runs = confident_runs(&alignment.sentences, window_audio.duration_s());
+                let parts: Vec<String> = runs
+                    .iter()
+                    .map(|(start, len)| {
+                        let first = &alignment.sentences[*start];
+                        let last = &alignment.sentences[start + len - 1];
+                        format!(
+                            "#{start}..#{}({len}) {:.0}..{:.0}s",
+                            start + len - 1,
+                            first.start_s,
+                            last.end_s
+                        )
+                    })
+                    .collect();
+                println!("  confident runs: {}", parts.join(", "));
+            }
+            // What the artifact will actually hold: every confident, in-window
+            // sentence (`spine::align::kept_window_sentences`), not only the longest
+            // contiguous run. Follow reads the kept set's first and last
+            // sentence bounds, so the uncovered audio and the boundary between
+            // two windows are measured from here.
+            if let (Some((first_index, first)), Some((last_index, last))) =
+                (kept.first(), kept.last())
+            {
+                let book_first = slice_start + first_index;
+                let book_last = slice_start + last_index;
+                let first_ms = window.start_ms + (first.start_s * 1000.0).round() as i64;
+                let last_ms = window.start_ms + (last.end_s * 1000.0).round() as i64;
+                let text_first = sentence_fraction(slice, *first_index, from, to);
+                let text_last = sentence_fraction(slice, *last_index, from, to);
+                let text_last_end = if last_index + 1 < slice.len() {
+                    sentence_fraction(slice, last_index + 1, from, to)
+                } else {
+                    to
+                };
+                let entry_confidence = kept
+                    .iter()
+                    .map(|(_, sentence)| sentence.confidence)
+                    .sum::<f32>()
+                    / kept.len() as f32;
+                println!(
+                    "  entry: {} sentence(s) slice #{first_index}..#{last_index} (book #{book_first}..#{book_last}), \
+                     first [{first_ms}..{} ms] at {:.2} s (text {text_first:.5}), \
+                     last [{}..{last_ms} ms] at {:.2}..{:.2} s (text {text_last:.5}..{text_last_end:.5}), \
+                     mean confidence {entry_confidence:.3}",
+                    kept.len(),
+                    first_ms + ((first.end_s - first.start_s) * 1000.0).round() as i64,
+                    first.start_s,
+                    window.start_ms + (last.start_s * 1000.0).round() as i64,
+                    last.start_s,
+                    last.end_s,
+                );
+                let lead_s = first.start_s.max(0.0);
+                let tail_s = (window_audio.duration_s() - last.end_s).max(0.0);
+                println!(
+                    "  uncovered audio: lead {lead_s:.1} s of {} s before the first entry sentence, \
+                     tail {tail_s:.1} s after the last",
+                    window_audio.duration_s()
+                );
+                if let Some(previous) = previous {
+                    let gap_ms = first_ms - previous.last_end_ms;
+                    let between = book_first as i64 - previous.last_book as i64 - 1;
+                    // `aligned_at` is true from `first - 1 s` to `last`; the
+                    // dead zone is the stretch neither window can light.
+                    let dead_ms = gap_ms - 1_000;
+                    println!(
+                        "  boundary: previous last ends {} ms (book #{}) -> this first starts \
+                         {first_ms} ms (book #{book_first}); gap {:.1} s / {} sentence(s), \
+                         Follow dead zone {:.1} s (positive means no window may follow)",
+                        previous.last_end_ms,
+                        previous.last_book,
+                        gap_ms as f64 / 1000.0,
+                        between,
+                        dead_ms as f64 / 1000.0,
+                    );
+                }
+                previous = Some(Boundary {
+                    last_end_ms: last_ms,
+                    last_book: book_last,
+                });
+            }
             let applied = anchor.map_or(0.0, |anchor| anchor.shift(identity));
             let residuals: Vec<f64> = kept
                 .iter()
                 .map(|(position, sentence)| {
-                    let text = sentence_fraction(&slice, *position, from, to);
+                    let text = sentence_fraction(slice, *position, from, to);
                     let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
                     // The same rule as `align_service::refine_anchor`: the
                     // residual against the mapping the slice was given.
@@ -358,6 +478,12 @@ fn a_real_book_reaches_a_verdict() {
     }
 }
 
+/// The tail of a completed window's entry, for the next window's boundary.
+struct Boundary {
+    last_end_ms: i64,
+    last_book: usize,
+}
+
 fn source(path: &str, duration_ms: i64) -> AlignmentSource {
     AlignmentSource {
         book_id: 1,
@@ -373,6 +499,49 @@ fn source(path: &str, duration_ms: i64) -> AlignmentSource {
             duration_ms,
         }],
     }
+}
+
+/// Where the slice starts in the book's sentence list.
+///
+/// `chapter_slice` returns a subslice of `book.sentences`, so the first
+/// element's address identifies its global index without re-deriving the
+/// character arithmetic.
+fn slice_offset(book: &BookText, slice: &[String]) -> usize {
+    let Some(first) = slice.first() else {
+        return 0;
+    };
+    book.sentences
+        .iter()
+        .position(|sentence| std::ptr::eq(sentence, first))
+        .unwrap_or(0)
+}
+
+/// Every contiguous run of confident, in-window sentences, in order.
+fn confident_runs(
+    sentences: &[pocketlibrary_spine::align::AlignedSentence],
+    window_seconds: f32,
+) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut run_start = 0usize;
+    let mut run_len = 0usize;
+    for (index, sentence) in sentences.iter().enumerate() {
+        let matched = sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+            && sentence.end_s > sentence.start_s
+            && sentence.start_s < window_seconds;
+        if matched {
+            if run_len == 0 {
+                run_start = index;
+            }
+            run_len += 1;
+        } else if run_len > 0 {
+            runs.push((run_start, run_len));
+            run_len = 0;
+        }
+    }
+    if run_len > 0 {
+        runs.push((run_start, run_len));
+    }
+    runs
 }
 
 fn rms(samples: &[f32]) -> f32 {

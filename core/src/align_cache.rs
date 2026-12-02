@@ -156,11 +156,43 @@ impl AlignmentArtifact {
     }
 
     /// The completed entry that covers a position, whatever its index is.
+    ///
+    /// Windows normally partition the audio, but a re-covered tail or a
+    /// relaunch can leave two entries whose `[start, start + duration)` both
+    /// contain a position. The first entry in order is then not necessarily
+    /// the one with a sentence there: a finished window's dead tail would
+    /// shadow the next window's map. When more than one entry covers the
+    /// position, prefer the first whose own sentence span
+    /// `[first.start_ms - 1 s, last.end_ms)` contains it; otherwise keep the
+    /// existing first-match rule, which is what a gap between sentences needs.
     pub fn chapter_at(&self, position_ms: i64) -> Option<&ChapterAlignment> {
-        self.chapters.iter().find(|chapter| {
+        let covers = |chapter: &ChapterAlignment| {
             position_ms >= chapter.start_ms
                 && position_ms < chapter.start_ms.saturating_add(chapter.duration_ms.max(1))
-        })
+        };
+        let first = self.chapters.iter().find(|chapter| covers(chapter))?;
+        let multiple = self
+            .chapters
+            .iter()
+            .filter(|chapter| covers(chapter))
+            .count()
+            > 1;
+        if !multiple {
+            return Some(first);
+        }
+        self.chapters
+            .iter()
+            .filter(|chapter| covers(chapter))
+            .find(|chapter| {
+                let (Some(first_sentence), Some(last_sentence)) =
+                    (chapter.sentences.first(), chapter.sentences.last())
+                else {
+                    return false;
+                };
+                position_ms >= first_sentence.start_ms.saturating_sub(1_000)
+                    && position_ms < last_sentence.end_ms
+            })
+            .or(Some(first))
     }
 
     /// The window the completed entry at this position was aligned as.
@@ -670,6 +702,65 @@ mod tests {
         );
         // A completed book still uses the whole-book rule.
         assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
+    }
+
+    #[test]
+    fn an_overlapping_entry_with_a_sentence_at_the_position_wins_the_first_match() {
+        let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
+        artifact.record_pairing(0.96, None);
+        // The earlier window covers 0..600000 and its map ends at 200000.
+        artifact.upsert_chapter(ChapterAlignment {
+            index: 0,
+            title: "Book".to_owned(),
+            start_ms: 0,
+            duration_ms: 600_000,
+            confidence: 0.8,
+            sentences: vec![SentenceAlignment {
+                text: "The earlier window's sentence.".to_owned(),
+                start_ms: 100_000,
+                end_ms: 200_000,
+                confidence: 0.8,
+            }],
+        });
+        // A re-covered tail starts at 500000 and has a sentence in the overlap.
+        artifact.upsert_chapter(ChapterAlignment {
+            index: 500_000,
+            title: "Book".to_owned(),
+            start_ms: 500_000,
+            duration_ms: 600_000,
+            confidence: 0.8,
+            sentences: vec![SentenceAlignment {
+                text: "The re-covered tail's sentence.".to_owned(),
+                start_ms: 550_000,
+                end_ms: 560_000,
+                confidence: 0.8,
+            }],
+        });
+
+        // Both entries cover 550000; the earlier one has no sentence there and
+        // its dead tail must not shadow the later entry's map.
+        assert_eq!(
+            artifact.chapter_at(550_000).map(|chapter| chapter.index),
+            Some(500_000)
+        );
+        assert!(artifact.aligned_at(550_000));
+
+        // Both cover 520000 but neither has a sentence there: the existing
+        // first-match rule still wins, so the gap stays the earlier entry's.
+        assert_eq!(
+            artifact.chapter_at(520_000).map(|chapter| chapter.index),
+            Some(0)
+        );
+
+        // Outside the overlap the only covering entry is returned.
+        assert_eq!(
+            artifact.chapter_at(150_000).map(|chapter| chapter.index),
+            Some(0)
+        );
+        assert_eq!(
+            artifact.chapter_at(900_000).map(|chapter| chapter.index),
+            Some(500_000)
+        );
     }
 
     #[test]

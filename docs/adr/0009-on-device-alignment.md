@@ -244,3 +244,31 @@ of a percent.
 count had already crept is re-probed without discarding completed chapters;
 the remaining windows use the reset anchor. The cost is one three-minute probe
 per incomplete Book after the upgrade.
+
+**Window edges, 2026-12-02.** Follow's `aligned_at` is true only inside
+`[first - 1 s, last)` of the covering window, and the artifact kept only the
+longest contiguous run of confident sentences. On *Ready Player One* that run
+was a short prefix: 5 of 86 sentences in window 1, 29 of 91 in window 2 and 10
+of 105 in window 3, although 11, 57 and 21 sentences respectively clear the 0.45
+floor. The entry therefore left 372.6 s, 335.9 s and 331.5 s of its audio
+uncovered at the end, and the gap from one entry's last sentence to the next
+entry's first was 361.7 s and 512.2 s, with 64 and 55 sentences unplaced between
+them. The aligner was not dropping the audio: it placed text across the window,
+and a single low-confidence sentence ended the run.
+
+The artifact now keeps every confident in-window sentence, trimmed to the first
+and last (`spine::align::kept_window_sentences`), and the entry's confidence is
+their mean. On the same windows the entry spans 18.9–584.0 s, 20.1–600.0 s and
+1.8–585.8 s, the tail is 16.1/0.0/14.2 s, and the boundary dead zone is 5.2 s
+and 0.8 s in the probe's overlap layout. The queue extends from the entry's last
+sentence rather than the window's audio end (`core::align::extension_cursor`),
+so its own layout leaves a 40.0 s gap, a 39.0 s dead zone, where the old map
+left 361.7 s. `AlignmentArtifact::chapter_at` prefers the covering entry whose
+sentence span contains the position, so the finished window cannot shadow a
+re-covered tail; the TypeScript `chapterAt` and `sentenceAt` still need the same
+preference. Overlapping windows are absorbed by
+`core::align_queue::covered_window` before a second alignment. The kept counts,
+anchor trajectory and clean fixture are unchanged. The measurements, raw lines
+and the exact rules are in
+[`../../.scratch/align/2026-12-02-window-continuity.md`](../../.scratch/align/2026-12-02-window-continuity.md).
+
