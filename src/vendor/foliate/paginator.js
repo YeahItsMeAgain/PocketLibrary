@@ -208,7 +208,14 @@ const setStylesImportant = (el, styles) => {
 }
 
 class View {
-    #observer = new ResizeObserver(() => this.expand())
+    // A ResizeObserver callback runs after layout. Resizing the iframe from
+    // inside it makes the body resize again in the same delivery, which the
+    // engine reports as "ResizeObserver loop completed with undelivered
+    // notifications". Defer to the next frame and skip a callback whose body
+    // already has the size the last expand left it with.
+    #observer = new ResizeObserver(() => this.#scheduleExpand())
+    #expandFrame = 0
+    #bodySize = ''
     #element = document.createElement('div')
     #iframe = document.createElement('iframe')
     #contentRange = document.createRange()
@@ -406,7 +413,24 @@ class View {
                 this.#overlayer.redraw()
             }
         }
+        this.#bodySize = this.#bodySizeNow()
         this.onExpand()
+    }
+    #bodySizeNow() {
+        const body = this.document?.body
+        if (!body) return ''
+        const { width, height } = body.getBoundingClientRect()
+        return `${Math.round(width)}x${Math.round(height)}`
+    }
+    #scheduleExpand() {
+        if (this.#expandFrame) return
+        this.#expandFrame = requestAnimationFrame(() => {
+            this.#expandFrame = 0
+            // The observer already told us the body changed; if this is the
+            // size the last expand produced, acting again would only bounce.
+            if (this.#bodySizeNow() === this.#bodySize) return
+            this.expand()
+        })
     }
     set overlayer(overlayer) {
         this.#overlayer = overlayer
@@ -416,6 +440,7 @@ class View {
         return this.#overlayer
     }
     destroy() {
+        cancelAnimationFrame(this.#expandFrame)
         if (this.document) this.#observer.unobserve(this.document.body)
     }
 }
@@ -427,7 +452,12 @@ export class Paginator extends HTMLElement {
         'max-inline-size', 'max-block-size', 'max-column-count',
     ]
     #root = this.attachShadow({ mode: 'closed' })
-    #observer = new ResizeObserver(() => this.render())
+    // Resizing from inside a ResizeObserver callback re-schedules the same
+    // observer in one delivery; defer the render to a frame and ignore the
+    // callback when the container is the size the last render left it with.
+    #observer = new ResizeObserver(() => this.#scheduleRender())
+    #renderFrame = 0
+    #renderedSize = ''
     #top
     #background
     #container
@@ -751,8 +781,21 @@ export class Paginator extends HTMLElement {
 
         return { height, width, margin, gap, columnWidth }
     }
+    #containerSize() {
+        const { width, height } = this.#container.getBoundingClientRect()
+        return `${Math.round(width)}x${Math.round(height)}`
+    }
+    #scheduleRender() {
+        if (this.#renderFrame) return
+        this.#renderFrame = requestAnimationFrame(() => {
+            this.#renderFrame = 0
+            if (this.#containerSize() === this.#renderedSize) return
+            this.render()
+        })
+    }
     render() {
         if (!this.#view) return
+        this.#renderedSize = this.#containerSize()
         this.#view.render(this.#beforeRender({
             vertical: this.#vertical,
             rtl: this.#rtl,
@@ -1119,7 +1162,8 @@ export class Paginator extends HTMLElement {
         this.#view.document.defaultView.focus()
     }
     destroy() {
-        this.#observer.unobserve(this)
+        cancelAnimationFrame(this.#renderFrame)
+        this.#observer.unobserve(this.#container)
         this.#view.destroy()
         this.#view = null
         this.sections[this.#index]?.unload?.()

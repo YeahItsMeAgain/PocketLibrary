@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { mockAlignmentArtifact } from "../../src/platform/mock/align";
+import { MOCK_DIAGNOSTICS_KEY } from "../../src/platform/mock/fixtures";
 import type {
   AlignQueueState,
   AlignmentArtifact,
@@ -76,6 +77,187 @@ const ALIGNMENT: AlignmentArtifact = mockAlignmentArtifact(1, {
         {
           text: "By morning the rain had gone and the lamps were out.",
           startMs: 20_000,
+          endMs: 28_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+  ],
+});
+
+/**
+ * One completed window whose last confident sentence ends at 12s while its
+ * audio runs to 20s, exactly the shape a real ten-minute window has when its
+ * tail did not match.
+ */
+const FIRST_WINDOW: AlignmentArtifact = mockAlignmentArtifact(1, {
+  complete: false,
+  bookConfidence: 0.9,
+  pairing: "matched",
+  pairingConfidence: 0.94,
+  chapters: [
+    {
+      index: 0,
+      title: "Chapter One",
+      startMs: 0,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "The lamp was lit before the rain began.",
+          startMs: 0,
+          endMs: 4_000,
+          confidence: 0.92,
+        },
+        {
+          text: "It stood at the corner of the desk,",
+          startMs: 4_000,
+          endMs: 8_000,
+          confidence: 0.9,
+        },
+        {
+          text: "A book lay open where the reader had left it,",
+          startMs: 8_000,
+          endMs: 12_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+  ],
+});
+
+/** The map after the next window completes. */
+const SECOND_WINDOW: AlignmentArtifact = {
+  ...FIRST_WINDOW,
+  chapters: [
+    ...FIRST_WINDOW.chapters,
+    {
+      index: 20_000,
+      title: "Chapter Two",
+      startMs: 20_000,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "By morning the rain had gone and the lamps were out.",
+          startMs: 20_000,
+          endMs: 24_000,
+          confidence: 0.9,
+        },
+        {
+          text: "The street kept the pale colour of a page left too long in the sun,",
+          startMs: 24_000,
+          endMs: 28_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * Two completed entries whose declared audio ranges overlap. The first
+ * entry's text stops at 12s, and the next window begins at 12s with a
+ * sentence at 13s, as a real next window can start before the previous
+ * entry's declared end.
+ */
+const OVERLAP: AlignmentArtifact = mockAlignmentArtifact(1, {
+  complete: false,
+  bookConfidence: 0.9,
+  pairing: "matched",
+  pairingConfidence: 0.94,
+  chapters: [
+    {
+      index: 0,
+      title: "Chapter One",
+      startMs: 0,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "The lamp was lit before the rain began.",
+          startMs: 0,
+          endMs: 4_000,
+          confidence: 0.92,
+        },
+        {
+          text: "It stood at the corner of the desk,",
+          startMs: 4_000,
+          endMs: 8_000,
+          confidence: 0.9,
+        },
+        {
+          text: "A book lay open where the reader had left it,",
+          startMs: 8_000,
+          endMs: 12_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+    {
+      index: 12_000,
+      title: "Chapter One",
+      startMs: 12_000,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "Outside, the street shone and emptied.",
+          startMs: 13_000,
+          endMs: 16_000,
+          confidence: 0.9,
+        },
+        {
+          text: "This file exists only to test PocketLibrary's storage access.",
+          startMs: 16_000,
+          endMs: 20_000,
+          confidence: 0.9,
+        },
+      ],
+    },
+  ],
+});
+
+/**
+ * A repeated phrase: "and the house" is in chapter one and again at the end of
+ * chapter two, as short sentences are in a real book.
+ */const REPEATED: AlignmentArtifact = mockAlignmentArtifact(1, {
+  complete: true,
+  bookConfidence: 0.9,
+  pairing: "matched",
+  pairingConfidence: 0.94,
+  chapters: [
+    {
+      index: 0,
+      title: "Chapter One",
+      startMs: 0,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "The lamp was lit before the rain began.",
+          startMs: 0,
+          endMs: 4_000,
+          confidence: 0.92,
+        },
+      ],
+    },
+    {
+      index: 1,
+      title: "Chapter Two",
+      startMs: 20_000,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "By morning the rain had gone and the lamps were out.",
+          startMs: 20_000,
+          endMs: 24_000,
+          confidence: 0.9,
+        },
+        {
+          text: "and the house",
+          startMs: 24_000,
           endMs: 28_000,
           confidence: 0.9,
         },
@@ -199,6 +381,62 @@ async function playbackPosition(page: Page): Promise<number> {
     ).__POCKETLIBRARY_PLAYBACK__?.state();
     return state?.positionMs ?? 0;
   });
+}
+
+async function seek(page: Page, ms: number) {
+  await page.evaluate((position) => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_PLAYBACK__?: { seek: (ms: number) => unknown };
+      }
+    ).__POCKETLIBRARY_PLAYBACK__?.seek(position);
+  }, ms);
+}
+
+/** Grow the map as the worker reports the next window, like a phone would. */
+async function grow(page: Page, artifact: AlignmentArtifact) {
+  await page.evaluate((next) => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_ALIGN__?: {
+          grow: (bookId: number, artifact: AlignmentArtifact) => void;
+        };
+      }
+    ).__POCKETLIBRARY_ALIGN__?.grow(1, next);
+  }, artifact);
+}
+
+/** The spine section the page is showing: 0 for chapter one, 1 for two. */
+async function currentSection(page: Page): Promise<number | null> {
+  return page.evaluate(() => {
+    const view = document.querySelector("foliate-view") as
+      | (HTMLElement & {
+          lastLocation?: { section?: { current?: number } };
+          renderer?: { getContents(): Array<{ index: number }> };
+        })
+      | null;
+    return (
+      view?.renderer?.getContents()[0]?.index ??
+      view?.lastLocation?.section?.current ??
+      null
+    );
+  });
+}
+
+/** Follow's own decisions, as the diagnostics log records them. */
+async function followLog(page: Page): Promise<string[]> {
+  return page.evaluate((key) => {
+    try {
+      const entries = JSON.parse(
+        window.localStorage.getItem(key) ?? "[]",
+      ) as Array<{ event: string; message: string }>;
+      return entries
+        .filter((entry) => entry.event === "align.follow")
+        .map((entry) => entry.message);
+    } catch {
+      return [];
+    }
+  }, MOCK_DIAGNOSTICS_KEY);
 }
 
 /** Click the exact sentence text inside foliate's iframe. */
@@ -580,4 +818,157 @@ test("a window the map is missing is visible, not rounded away", async ({
   await expect(line).toContainText("10:00–20:00");
   await expect(line).toContainText("could not be aligned");
   await expect(page.getByTestId("detail-align-retry")).toBeVisible();
+});
+
+test("Follow resumes when the next window's map arrives", async ({ page }) => {
+  await boot(page, { alignment: FIRST_WINDOW });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+  await expect(reader).toHaveAttribute("data-follow", "on");
+
+  // Sentence by sentence through the window. The last confident sentence is
+  // still followed to its own end, then the page stops at the text edge.
+  await advance(page, 9_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("A book lay open");
+  await expect(reader).toHaveAttribute("data-align", "ready");
+  await advance(page, 3_000);
+  await expect(reader).toHaveAttribute("data-align", "ahead");
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "end of the aligned text",
+  );
+
+  // The next window completes while the voice is in the gap. Follow may wait
+  // for the map, but it must come back on its own and land on the new text,
+  // not turn the page back to the old window.
+  await grow(page, SECOND_WINDOW);
+  await advance(page, 8_500);
+  await expect(reader).toHaveAttribute("data-align", "ready");
+  await expect(reader).toHaveAttribute("data-follow", "on");
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("By morning the rain");
+  await expect.poll(() => currentSection(page)).toBe(1);
+});
+
+test("a deliberate scroll stays off when the next window arrives", async ({
+  page,
+}) => {
+  await boot(page, { alignment: SECOND_WINDOW, mode: "scrolled" });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+  await expect(reader).toHaveAttribute("data-follow", "on");
+
+  // A real user scroll after the opening layout settles takes the page back.
+  await page.waitForTimeout(700);
+  let direction = 1;
+  await expect
+    .poll(async () => {
+      await page.evaluate((step) => {
+        const view = document.querySelector("foliate-view") as
+          | (HTMLElement & {
+              renderer?: { scrollBy(dx: number, dy: number): void };
+            })
+          | null;
+        view?.renderer?.scrollBy(step, step);
+      }, 700 * direction);
+      direction = -direction;
+      return reader.getAttribute("data-follow");
+    })
+    .toBe("off");
+  expect(
+    await page.evaluate(() =>
+      window.localStorage.getItem("pocketlibrary.follow.1"),
+    ),
+  ).toBe("off");
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "Tap a sentence",
+  );
+  await expect
+    .poll(() => followLog(page))
+    .toEqual(expect.arrayContaining([expect.stringContaining("off: scrolled")]));
+
+  // The voice reaches the gap, the next window becomes ready, and the state
+  // change must not switch Follow back on behind the listener's back.
+  await advance(page, 13_000);
+  await expect(reader).toHaveAttribute("data-align", "pending");
+  await advance(page, 8_000);
+  await expect(reader).toHaveAttribute("data-align", "ready");
+  await page.waitForTimeout(800);
+  expect(await reader.getAttribute("data-follow")).toBe("off");
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "Tap a sentence",
+  );
+});
+
+test("a seek back into aligned text brings the page with it", async ({
+  page,
+}) => {
+  await boot(page, { alignment: ALIGNMENT });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+
+  await advance(page, 22_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("By morning the rain");
+  await expect.poll(() => currentSection(page)).toBe(1);
+
+  // A seek from the bar or the room, not a sentence tap: Follow is still on
+  // and must chase the voice back into the first chapter.
+  await seek(page, 1_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("The lamp was lit");
+  await expect.poll(() => currentSection(page)).toBe(0);
+  await expect(reader).toHaveAttribute("data-follow", "on");
+  expect(await playbackPosition(page)).toBe(1_000);
+});
+
+test("a repeated sentence follows the occurrence near the page", async ({
+  page,
+}) => {
+  await boot(page, { alignment: REPEATED });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+
+  // Reach chapter two and follow a sentence there first. The repeated words
+  // then have two homes in the book; the page's own chapter must win.
+  await advance(page, 21_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("By morning the rain");
+  await expect.poll(() => currentSection(page)).toBe(1);
+
+  await advance(page, 4_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("and the house");
+  await expect.poll(() => currentSection(page)).toBe(1);
+  await expect(reader).toHaveAttribute("data-follow", "on");
+});
+
+test("an overlapping next window lights the sentence the old tail lacks", async ({
+  page,
+}) => {
+  await boot(page, { alignment: OVERLAP });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+
+  // The first entry's text ends at 12s, but its audio range runs to 20s and
+  // the next entry starts at 12s. At 14s both ranges cover the Position; only
+  // the next entry has a sentence there, so it must win and Follow must move.
+  await advance(page, 14_000);
+  await expect(reader).toHaveAttribute("data-align", "ready");
+  await expect(reader).toHaveAttribute("data-follow", "on");
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("Outside, the street shone");
+  await expect.poll(() => currentSection(page)).toBe(0);
 });

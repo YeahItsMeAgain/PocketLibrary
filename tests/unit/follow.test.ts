@@ -15,6 +15,7 @@ import {
   alignedAt,
   alignedEnd,
   alignmentVerdict,
+  chapterAt,
   followAfterScroll,
   followAfterTap,
   followAvailability,
@@ -99,6 +100,51 @@ function windowed(
             text: "It ends before the next window.",
             startMs: 608_000,
             endMs: 612_000,
+            confidence: 0.9,
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+}
+
+/**
+ * Two windows that overlap in audio: the first entry's text stops at 5:00 but
+ * its declared audio runs to 10:00, and the next window starts at 8:20.
+ */
+function overlapping(overrides: Partial<AlignmentArtifact> = {}): AlignmentArtifact {
+  return artifact({
+    complete: false,
+    pairing: "matched",
+    pairingConfidence: 0.9,
+    chapters: [
+      {
+        index: 0,
+        title: "Part 1",
+        startMs: 0,
+        durationMs: 600_000,
+        confidence: 0.9,
+        sentences: [
+          {
+            text: "The first window's last confident words.",
+            startMs: 296_000,
+            endMs: 300_000,
+            confidence: 0.9,
+          },
+        ],
+      },
+      {
+        index: 500_000,
+        title: "Part 2",
+        startMs: 500_000,
+        durationMs: 600_000,
+        confidence: 0.9,
+        sentences: [
+          {
+            text: "The next window begins inside the overlap.",
+            startMs: 520_000,
+            endMs: 540_000,
             confidence: 0.9,
           },
         ],
@@ -254,6 +300,33 @@ describe("progressive windows", () => {
       /still aligning ahead/,
     );
     assert.equal(sentenceAt(windowed(), 1_300_000), null);
+  });
+
+  test("an overlapping next window wins where it has a sentence", () => {
+    const artifact = overlapping();
+
+    // 8:40 is inside both declared audio ranges. The first entry has no text
+    // past 5:00, so the new entry's sentence is the one the voice is on.
+    assert.equal(chapterAt(artifact, 530_000)?.title, "Part 2");
+    assert.equal(alignedAt(artifact, 530_000), true);
+    assert.equal(
+      sentenceAt(artifact, 530_000)?.text,
+      "The next window begins inside the overlap.",
+    );
+    assert.equal(
+      followAvailability(artifact, status(), 7, 530_000).state,
+      "ready",
+    );
+
+    // 9:50 is past both text spans. The first covering entry stays the answer,
+    // so Follow reports the honest edge rather than a blanket "pending".
+    assert.equal(chapterAt(artifact, 590_000)?.title, "Part 1");
+    assert.equal(alignedAt(artifact, 590_000), false);
+    assert.equal(sentenceAt(artifact, 590_000), null);
+    assert.equal(
+      followAvailability(artifact, status(), 7, 590_000).state,
+      "ahead",
+    );
   });
 
   test("a window job shows the live stage and its conservative time left", () => {

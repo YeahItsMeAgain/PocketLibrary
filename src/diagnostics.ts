@@ -16,8 +16,72 @@ export const DIAGNOSTICS_HINT_EVENT = "pocketlibrary:diagnostics-hint";
 const HINT_KEY = "pocketlibrary.diagnosticsHintShown";
 const HINT_AFTER_FAILURES = 3;
 
+/** One window per identical message; the count is flushed with the next line. */
+const REPEAT_WINDOW_MS = 10_000;
+
 let sessionFailures = 0;
 let captureInstalled = false;
+
+interface RepeatedError {
+  level: "error" | "warn";
+  event: string;
+  detail: string;
+  count: number;
+  startedAt: number;
+  timer: number;
+}
+
+const repeatedErrors = new Map<string, RepeatedError>();
+
+function writeError(level: "error" | "warn", event: string, detail: string) {
+  void platform.logDiagnostic(level, event, detail).catch(() => {});
+}
+
+/**
+ * One line per distinct JS failure per window, then one count.
+ *
+ * A render loop can deliver thousands of identical error events in a few
+ * seconds; logging each one buries the events that explain the failure. The
+ * first occurrence is kept whole, the rest are counted, and a short summary
+ * follows once the burst has had its window.
+ */
+function noteJsError(level: "error" | "warn", event: string, detail: string) {
+  // Chromium reports a ResizeObserver that resizes its own target as an error.
+  // It is a layout warning, not a crash, and the reader's observers coalesce
+  // now, so keep any that still arrive at warning level.
+  const effective = /^ResizeObserver loop/.test(detail) ? "warn" : level;
+  const key = `${event}\u0000${detail}`;
+  const now = Date.now();
+  const current = repeatedErrors.get(key);
+  if (current && now - current.startedAt < REPEAT_WINDOW_MS) {
+    current.count += 1;
+    return;
+  }
+  if (current) {
+    window.clearTimeout(current.timer);
+    repeatedErrors.delete(key);
+  }
+  writeError(effective, event, detail);
+  const entry: RepeatedError = {
+    level: effective,
+    event,
+    detail,
+    count: 0,
+    startedAt: now,
+    timer: 0,
+  };
+  entry.timer = window.setTimeout(() => {
+    repeatedErrors.delete(key);
+    if (entry.count === 0) return;
+    const times = entry.count === 1 ? "once more" : `${entry.count} more times`;
+    writeError(
+      entry.level,
+      entry.event,
+      `${entry.detail} (repeated ${times} in ${REPEAT_WINDOW_MS / 1000}s)`,
+    );
+  }, REPEAT_WINDOW_MS);
+  repeatedErrors.set(key, entry);
+}
 
 /**
  * Count a user-visible failure. On the third one this session, fire a
@@ -137,9 +201,7 @@ export function installDiagnosticsCapture(): void {
   captureInstalled = true;
   window.addEventListener("error", (event) => {
     const detail = `${event.message} (${event.filename || "unknown"}:${event.lineno}:${event.colno})`;
-    void platform
-      .logDiagnostic("error", "js_error", detail)
-      .catch(() => {});
+    noteJsError("error", "js_error", detail);
   });
   window.addEventListener("unhandledrejection", (event) => {
     const reason = event.reason;
@@ -155,8 +217,6 @@ export function installDiagnosticsCapture(): void {
                 return String(reason);
               }
             })();
-    void platform
-      .logDiagnostic("error", "js_unhandled_rejection", detail)
-      .catch(() => {});
+    noteJsError("error", "js_unhandled_rejection", detail);
   });
 }

@@ -45,14 +45,17 @@ import {
   followAfterTap,
   followAvailability,
   followExplanation,
-  followStorageKey,
-  initialFollowEnabled,
-  loadFollowPreference,
-  saveFollowPreference,
   sentenceAt,
 } from "./follow";
 import { ListenBar } from "./ListenBar";
-import { findSentenceCfi, sentenceFromPoint } from "./followDom";
+import { sentenceFromPoint } from "./followDom";
+import {
+  followDirection,
+  followStep,
+  logFollowDecision,
+  type FollowLogLevel,
+} from "./followChase";
+import { useFollowPreference } from "./useFollowPreference";
 import {
   READER_FONTS,
   READER_MARGINS,
@@ -204,11 +207,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   );
   const spoken = sentenceAt(artifact, positionMs);
   const followReady = availability.state === "ready";
-  const [followEnabled, setFollowEnabled] = useState(false);
   const [followNotice, setFollowNotice] = useState<string | null>(null);
   const [narration, setNarration] = useState<Narration | null>(null);
-  const followPreference = useRef<boolean | null>(null);
-  const followEnabledRef = useRef(false);
   const availabilityRef = useRef(availability);
   const artifactRef = useRef(artifact);
   const playbackRef = useRef(playback);
@@ -218,11 +218,36 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   // settled still stops Follow.
   const followScrollArmedAt = useRef(Number.POSITIVE_INFINITY);
   const followCfiRef = useRef<string | null>(null);
+  const followStartRef = useRef<number | null>(null);
+  const pageCfiRef = useRef<string | null>(null);
   const sentenceCfiRef = useRef(new Map<string, string>());
   availabilityRef.current = availability;
   artifactRef.current = artifact;
   playbackRef.current = playback;
-  followEnabledRef.current = followEnabled;
+
+  /**
+   * Why Follow moved, waited or stopped. A silent stop on a phone is hard to
+   * reproduce, so every decision leaves one line beside the alignment log.
+   */
+  const noteFollow = useCallback(
+    (level: FollowLogLevel, decision: string) => {
+      const state = playbackRef.current.state;
+      logFollowDecision(
+        platform,
+        book.id,
+        state?.bookId === book.id ? state.positionMs : null,
+        level,
+        decision,
+      );
+    },
+    [book.id],
+  );
+
+  const {
+    enabled: followEnabled,
+    enabledRef: followEnabledRef,
+    remember: rememberFollow,
+  } = useFollowPreference(book.id, availabilityRef, noteFollow);
   const currentChapterRef = useRef<string | undefined>(undefined);
   const [settings, setSettings] = useState<ReaderSettings>(() =>
     loadReaderSettings(),
@@ -252,6 +277,9 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const [currentLocator, setCurrentLocator] = useState<EpubLocator | null>(
     null,
   );
+  // The last page the reader actually settled on. A sentence search uses it
+  // only to tell two occurrences of the same text apart.
+  pageCfiRef.current = currentLocator?.cfi ?? null;
   const [currentHref, setCurrentHref] = useState<string | null>(null);
   // The heading the page is in. The listen bar shows the voice's chapter
   // instead while this Book's audio is loaded, but a text-only read still
@@ -393,42 +421,6 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   }, [book.id]);
 
   useEffect(() => {
-    followPreference.current = loadFollowPreference(book.id);
-  }, [book.id]);
-
-  useEffect(() => {
-    // The room and the bar write the same per-Book preference. `storage`
-    // carries changes from another window; the custom event carries a change
-    // from the room in this one, and focus catches a WebView that paused
-    // events while backgrounded.
-    const sync = () => {
-      const enabled = initialFollowEnabled(
-        availabilityRef.current,
-        loadFollowPreference(book.id),
-      );
-      followEnabledRef.current = enabled;
-      setFollowEnabled(enabled);
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === followStorageKey(book.id)) {
-        sync();
-      }
-    };
-    const onPreference = (event: Event) => {
-      const detail = (event as CustomEvent<{ bookId?: number }>).detail;
-      if (!detail || detail.bookId === book.id) sync();
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("pocketlibrary:follow", onPreference);
-    window.addEventListener("focus", sync);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pocketlibrary:follow", onPreference);
-      window.removeEventListener("focus", sync);
-    };
-  }, [book.id]);
-
-  useEffect(() => {
     void reloadAlignment(book.id);
   }, [book.id, reloadAlignment]);
 
@@ -437,56 +429,48 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   }, [ready]);
 
   useEffect(() => {
-    // Follow is on by default only once there is a usable map. The stored
-    // choice is per Book and survives closing the reader.
-    const enabled = initialFollowEnabled(availability, followPreference.current);
-    setFollowEnabled(enabled);
-    followEnabledRef.current = enabled;
-  }, [availability.state]);
-
-  useEffect(() => {
     if (!ready || !spoken || availability.state !== "ready") return;
     const view = viewRef.current;
     if (!view) return;
     let cancelled = false;
     const chase = followEnabled;
     (async () => {
-      const key = String(spoken.startMs);
-      let cfi = sentenceCfiRef.current.get(key);
-      if (!cfi) {
-        cfi = (await findSentenceCfi(view, spoken.text)) ?? undefined;
-        if (cfi) sentenceCfiRef.current.set(key, cfi);
-      }
-      if (!cfi || cancelled) return;
-      if (chase) {
-        followingRef.current = true;
-        try {
-          await view.goTo(cfi);
-        } catch {
-          // A structural CFI can miss after a reflow; the next tick retries.
-        } finally {
-          // foliate's container scroll event can arrive a frame after the
-          // programmatic jump. Keep the guard briefly so that scroll is ours,
-          // not the reader's; a later user scroll still stops Follow.
+      await followStep({
+        view,
+        sentence: spoken,
+        chase,
+        // Follow's own anchor is the sentence just painted. When Follow is off
+        // the page is the only honest hint; the voice may have moved on while
+        // the listener read.
+        near: chase
+          ? (followCfiRef.current ?? pageCfiRef.current)
+          : (pageCfiRef.current ?? followCfiRef.current),
+        direction: followDirection(followStartRef.current, spoken.startMs),
+        cache: sentenceCfiRef.current,
+        painted: followCfiRef.current,
+        cancelled: () => cancelled,
+        beginChase: () => {
+          followingRef.current = true;
+        },
+        endChase: (ms) => {
           window.clearTimeout(followReleaseTimer.current);
           followReleaseTimer.current = window.setTimeout(() => {
             followingRef.current = false;
-          }, 600);
-        }
-        if (cancelled) return;
-      }
-      if (followCfiRef.current && followCfiRef.current !== cfi) {
-        await view
-          .addAnnotation({ value: followCfiRef.current }, true)
-          .catch(() => {});
-      }
-      followCfiRef.current = cfi;
-      await view.addAnnotation({ value: cfi, kind: "follow" }).catch(() => {});
+          }, ms);
+        },
+        paint: (cfi) => {
+          followCfiRef.current = cfi;
+        },
+        reached: (startMs) => {
+          followStartRef.current = startMs;
+        },
+        log: noteFollow,
+      });
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [availability.state, followEnabled, ready, spoken?.startMs]);
+  }, [availability.state, followEnabled, noteFollow, ready, spoken?.startMs]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -592,9 +576,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         return;
       }
       const enabled = followAfterScroll();
-      followEnabledRef.current = enabled;
-      setFollowEnabled(enabled);
-      saveFollowPreference(book.id, enabled);
+      rememberFollow(enabled);
+      noteFollow("info", "off: scrolled");
     };
 
     const readFraction = (detail: FoliateRelocate): number => {
@@ -746,9 +729,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           );
           if (sentence && availabilityRef.current.state === "ready") {
             const enabled = followAfterTap(availabilityRef.current);
-            followEnabledRef.current = enabled;
-            setFollowEnabled(enabled);
-            saveFollowPreference(book.id, enabled);
+            rememberFollow(enabled);
+            noteFollow("info", "on: tap");
             const player = playbackRef.current;
             if (player.state?.bookId === book.id) {
               void player.seek(sentence.startMs).catch(() => {});
@@ -1144,11 +1126,10 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const toggleFollow = useCallback(() => {
     if (availabilityRef.current.state !== "ready") return;
     const next = !followEnabledRef.current;
-    followEnabledRef.current = next;
-    setFollowEnabled(next);
+    rememberFollow(next);
     setFollowNotice(null);
-    saveFollowPreference(book.id, next);
-  }, [book.id]);
+    noteFollow("info", next ? "on: toggled" : "off: toggled");
+  }, [noteFollow, rememberFollow]);
 
   const openDesk = useCallback(
     (tab: Exclude<Sheet, null>) => {

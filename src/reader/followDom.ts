@@ -13,11 +13,71 @@ function blankDraw(): Element {
   return document.createElementNS(SVG, "g");
 }
 
+/**
+ * A CFI as its numeric steps, so two points sort in document order.
+ *
+ * A search CFI is a range: `epubcfi(/6/2!/4/8,/1:71,/1:84)`. The section and
+ * element steps come before the character offsets, so comparing the numbers
+ * left to right orders points the way a reader turns pages. It is only used to
+ * choose between matches of the same text; it never reaches foliate.
+ */
+function cfiOrder(cfi: string): number[] {
+  return (cfi.match(/\d+/g) ?? []).map(Number);
+}
+
+function compareOrder(left: number[], right: number[]): number {
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left[index] ?? 0;
+    const b = right[index] ?? 0;
+    if (a !== b) return a - b;
+  }
+  return 0;
+}
+
+function sectionOf(
+  view: FoliateView,
+  cfi: string | null | undefined,
+): number | null {
+  if (!cfi) return null;
+  try {
+    return view.resolveCFI(cfi).index;
+  } catch {
+    return null;
+  }
+}
+
+export type SentenceSearchDirection = "forward" | "back" | "nearest";
+
+export interface SentenceSearchOptions {
+  /** The CFI the page was last anchored to, used to tell two matches apart. */
+  near?: string | null;
+  /** Where the voice is going relative to the last sentence. */
+  direction?: SentenceSearchDirection;
+}
+
+/**
+ * The CFI for a sentence, preferring the occurrence nearest the page.
+ *
+ * A book repeats short sentences ("He nodded.", "Yes."). Taking the first
+ * match in the whole book jumps the page back to an earlier chapter. When the
+ * caller knows where the page was, follow the voice's direction from there:
+ * the next occurrence ahead for forward playback, the last one behind for a
+ * seek back, and the same section for a fresh open.
+ */
 export async function findSentenceCfi(
   view: FoliateView,
   text: string,
+  options: SentenceSearchOptions = {},
 ): Promise<string | null> {
   if (!text.trim()) return null;
+  const near = options.near ?? null;
+  const nearOrder = near ? cfiOrder(near) : null;
+  const nearSection = sectionOf(view, near);
+  const direction = options.direction ?? "nearest";
+  let first: { cfi: string; order: number[] } | null = null;
+  let last: { cfi: string; order: number[] } | null = null;
+  let behind: { cfi: string; order: number[] } | null = null;
   try {
     for await (const result of view.search({
       query: text.slice(0, 80),
@@ -27,16 +87,41 @@ export async function findSentenceCfi(
       // A whole-book search yields one result per section: a bare CFI when a
       // section index was given, or nested `subitems` otherwise.
       const cfi = result.cfi ?? result.subitems?.[0]?.cfi;
-      if (cfi) {
+      if (!cfi) continue;
+      const candidate = { cfi, order: cfiOrder(cfi) };
+      first ??= candidate;
+      last = candidate;
+      if (!nearOrder) break;
+      const side = compareOrder(candidate.order, nearOrder);
+      if (direction === "forward" && side >= 0) {
         view.clearSearch();
         return cfi;
+      }
+      if (direction === "back") {
+        if (side <= 0) {
+          behind = candidate;
+          continue;
+        }
+        // Results arrive in document order; nothing later can be closer
+        // behind the page.
+        break;
+      }
+      if (direction === "nearest") {
+        if (nearSection !== null && sectionOf(view, cfi) === nearSection) {
+          view.clearSearch();
+          return cfi;
+        }
       }
     }
   } catch {
     // Search is best effort; the next playback tick retries.
   }
   view.clearSearch();
-  return null;
+  if (direction === "back") return (behind ?? first)?.cfi ?? null;
+  // A forward search with no match ahead keeps the last match behind rather
+  // than refusing to paint anything.
+  if (direction === "forward") return (last ?? first)?.cfi ?? null;
+  return first?.cfi ?? null;
 }
 
 function caretAt(

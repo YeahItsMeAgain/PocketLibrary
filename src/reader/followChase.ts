@@ -1,0 +1,116 @@
+/**
+ * The DOM half of Follow's chase: resolve the spoken sentence to a CFI, move
+ * the page when Follow is on, and paint the sentence either way.
+ *
+ * The reader owns the refs and the lifecycle; this module owns the sequence so
+ * the reader effect says only "this sentence, that direction".
+ */
+import type { Platform, SentenceAlignment } from "../platform";
+import { formatClock } from "./follow";
+import {
+  findSentenceCfi,
+  type SentenceSearchDirection,
+} from "./followDom";
+import type { FoliateView } from "./foliate";
+
+export type FollowLogLevel = "info" | "warn";
+export type FollowLogger = (level: FollowLogLevel, decision: string) => void;
+
+export interface FollowStep {
+  view: FoliateView;
+  sentence: SentenceAlignment;
+  /** Move the page, or only light the sentence. */
+  chase: boolean;
+  /** The CFI the page is anchored to, used to tell two matches apart. */
+  near: string | null;
+  /** Which way the voice moved since the last sentence. */
+  direction: SentenceSearchDirection;
+  /** Resolved sentence CFIs, keyed by start and text. */
+  cache: Map<string, string>;
+  /** The CFI currently painted, or null. */
+  painted: string | null;
+  /** True once a newer sentence owns the page. */
+  cancelled: () => boolean;
+  /** Mark our own jump before it starts, so its scroll is not the reader's. */
+  beginChase: () => void;
+  /** Keep the scroll guard up for `ms` after the jump settles. */
+  endChase: (ms: number) => void;
+  /** Remember the newly painted CFI for the next step. */
+  paint: (cfi: string) => void;
+  /** Note the sentence the voice reached, even when Follow is off. */
+  reached: (startMs: number) => void;
+  log: FollowLogger;
+}
+
+export async function followStep(step: FollowStep): Promise<void> {
+  const { view, sentence, cache } = step;
+  const key = `${sentence.startMs}\u0000${sentence.text}`;
+  let cfi = cache.get(key);
+  if (!cfi) {
+    cfi =
+      (await findSentenceCfi(view, sentence.text, {
+        near: step.near,
+        direction: step.direction,
+      })) ?? undefined;
+    if (cfi) cache.set(key, cfi);
+  }
+  if (step.cancelled()) return;
+  if (!cfi) {
+    step.log(
+      "warn",
+      `jump: no CFI for sentence at ${formatClock(sentence.startMs)}`,
+    );
+    return;
+  }
+  step.reached(sentence.startMs);
+  if (step.chase) {
+    step.beginChase();
+    try {
+      await view.goTo(cfi);
+    } catch {
+      // A structural CFI can miss after a reflow; the next tick retries.
+      step.log(
+        "warn",
+        `jump: goTo failed for sentence at ${formatClock(sentence.startMs)}`,
+      );
+    } finally {
+      // foliate's container scroll event can arrive a frame after the
+      // programmatic jump. Keep the guard briefly so that scroll is ours, not
+      // the reader's; a later user scroll still stops Follow.
+      step.endChase(600);
+    }
+    if (step.cancelled()) return;
+  }
+  if (step.painted && step.painted !== cfi) {
+    await view.addAnnotation({ value: step.painted }, true).catch(() => {});
+  }
+  step.paint(cfi);
+  await view.addAnnotation({ value: cfi, kind: "follow" }).catch(() => {});
+}
+
+/** The sentence search's direction from the previous spoken sentence. */
+export function followDirection(
+  lastStartMs: number | null,
+  startMs: number,
+): SentenceSearchDirection {
+  if (lastStartMs === null || startMs === lastStartMs) return "nearest";
+  return startMs > lastStartMs ? "forward" : "back";
+}
+
+/** Why Follow moved, waited or stopped, in the alignment log's own style. */
+export function logFollowDecision(
+  platform: Pick<Platform, "logDiagnostic">,
+  bookId: number,
+  positionMs: number | null,
+  level: FollowLogLevel,
+  decision: string,
+): void {
+  const position = positionMs === null ? "unknown" : formatClock(positionMs);
+  void platform
+    .logDiagnostic(
+      level,
+      "align.follow",
+      `book ${bookId} ${decision} at ${position}`,
+    )
+    .catch(() => {});
+}
