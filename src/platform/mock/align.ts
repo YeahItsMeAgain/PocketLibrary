@@ -22,10 +22,14 @@ export function installAlignHook(mock: MockAlign) {
   if (typeof window === "undefined") return;
   (
     window as unknown as {
-      __POCKETLIBRARY_ALIGN__?: { fail: (message: string) => void };
+      __POCKETLIBRARY_ALIGN__?: {
+        fail: (message: string) => void;
+        grow: (bookId: number, artifact: AlignmentArtifact) => void;
+      };
     }
   ).__POCKETLIBRARY_ALIGN__ = {
     fail: (message) => mock.fail(message),
+    grow: (bookId, artifact) => mock.complete(bookId, artifact),
   };
 }
 
@@ -48,6 +52,8 @@ export interface MockAlign {
   stop(): void;
   /** Report the failure the shell would record after its item broke. */
   fail(message: string): void;
+  /** Replace one Book's map and report the completion the shell would. */
+  complete(bookId: number, artifact: AlignmentArtifact): void;
   invalidate(bookId: number): void;
   subscribeQueue(handler: AlignQueueListener): () => void;
   subscribeProgress(handler: AlignProgressListener): () => void;
@@ -133,6 +139,26 @@ export function createMockAlign(config: MockAlignConfig): MockAlign {
         failed: queue.failed + 1,
         error: message,
       });
+      emit();
+    },
+    complete: (bookId, artifact) => {
+      artifacts.set(bookId, { ...artifact });
+      // The shell reports the Book as current on one tick and its completed
+      // count on the next; the provider reloads on that second transition.
+      queue = {
+        ...queue,
+        running: true,
+        currentBookId: bookId,
+        stage: "matching",
+      };
+      emit();
+      queue = {
+        ...queue,
+        running: false,
+        currentBookId: null,
+        stage: null,
+        completed: queue.completed + 1,
+      };
       emit();
     },
     invalidate: (bookId) => {

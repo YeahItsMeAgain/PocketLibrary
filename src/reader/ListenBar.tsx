@@ -12,7 +12,7 @@ import { useMemo } from "react";
 
 import type { AlignmentArtifact, Narration } from "../platform";
 import { chapterLabel } from "../player/format";
-import type { FollowAvailability } from "./follow";
+import { chapterAt, type FollowAvailability } from "./follow";
 
 interface ListenBarProps {
   bookTitle: string;
@@ -49,11 +49,7 @@ export function ListenBar({
 }: ListenBarProps) {
   const chapter = useMemo(() => {
     if (positionMs >= 0) {
-      const lined = artifact?.chapters.find(
-        (entry) =>
-          positionMs >= entry.startMs &&
-          positionMs < entry.startMs + Math.max(1, entry.durationMs),
-      );
+      const lined = artifact ? chapterAt(artifact, positionMs) : null;
       const title = lined?.title?.trim();
       if (title) return title;
       const label = chapterLabel(narration.chapters, positionMs).trim();

@@ -42,18 +42,35 @@ export function alignmentVerdict(
   return "matched";
 }
 
-/** The completed entry covering this Position, window or chapter alike. */
-function chapterAt(
+/**
+ * The completed entry covering this Position, window or chapter alike.
+ *
+ * Windows can overlap: when an entry's text stops early, the next window may
+ * start before the earlier entry's declared audio end. Prefer the entry whose
+ * own sentence span covers the Position, so the old, text-less tail cannot
+ * shadow the new map. When neither has a sentence there, the first covering
+ * entry stays the answer and Follow reports its edge honestly.
+ */
+export function chapterAt(
   artifact: AlignmentArtifact,
   positionMs: number,
 ): AlignmentArtifact["chapters"][number] | null {
-  return (
-    artifact.chapters.find(
-      (chapter) =>
-        positionMs >= chapter.startMs &&
-        positionMs < chapter.startMs + Math.max(1, chapter.durationMs),
-    ) ?? null
+  const covering = artifact.chapters.filter(
+    (chapter) =>
+      positionMs >= chapter.startMs &&
+      positionMs < chapter.startMs + Math.max(1, chapter.durationMs),
   );
+  if (covering.length === 0) return null;
+  if (covering.length > 1) {
+    const withText = covering.find((chapter) => {
+      if (chapter.sentences.length === 0) return false;
+      const first = chapter.sentences[0].startMs;
+      const last = chapter.sentences[chapter.sentences.length - 1].endMs;
+      return positionMs >= first - 1_000 && positionMs < last;
+    });
+    if (withText) return withText;
+  }
+  return covering[0];
 }
 
 /**
@@ -269,27 +286,25 @@ export function sentenceAt(
   positionMs: number,
 ): SentenceAlignment | null {
   if (!artifact) return null;
-  for (const chapter of artifact.chapters) {
-    const end = chapter.startMs + Math.max(1, chapter.durationMs);
-    if (positionMs < chapter.startMs || positionMs >= end) continue;
-    let fallback: SentenceAlignment | null = null;
-    let last: SentenceAlignment | null = null;
-    for (const sentence of chapter.sentences) {
-      if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
-        return sentence;
-      }
-      if (sentence.startMs <= positionMs) fallback = sentence;
-      last = sentence;
+  const chapter = chapterAt(artifact, positionMs);
+  if (!chapter) return null;
+  let fallback: SentenceAlignment | null = null;
+  let last: SentenceAlignment | null = null;
+  for (const sentence of chapter.sentences) {
+    if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
+      return sentence;
     }
-    // Hold a sentence through a pause between sentences, but stop at the last
-    // one of a partial map: past it the aligned region has ended. A complete
-    // map keeps the old behaviour through a chapter's trailing silence.
-    if (
-      fallback &&
-      (fallback !== last || positionMs < fallback.endMs || artifact.complete)
-    ) {
-      return fallback;
-    }
+    if (sentence.startMs <= positionMs) fallback = sentence;
+    last = sentence;
+  }
+  // Hold a sentence through a pause between sentences, but stop at the last
+  // one of a partial map: past it the aligned region has ended. A complete
+  // map keeps the old behaviour through a chapter's trailing silence.
+  if (
+    fallback &&
+    (fallback !== last || positionMs < fallback.endMs || artifact.complete)
+  ) {
+    return fallback;
   }
   return null;
 }

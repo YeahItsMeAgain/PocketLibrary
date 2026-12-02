@@ -349,12 +349,14 @@ function installTestClock(mock: MockPlayback) {
       __POCKETLIBRARY_PLAYBACK__?: {
         advance: (ms: number, silent?: boolean) => unknown;
         finish: () => unknown;
+        seek: (ms: number) => unknown;
         state: () => unknown;
       };
     }
   ).__POCKETLIBRARY_PLAYBACK__ = {
     advance: (ms, silent) => mock.advance(ms, silent),
     finish: () => mock.finish(),
+    seek: (ms) => mock.seek(ms),
     state: () => mock.state(),
   };
 }
