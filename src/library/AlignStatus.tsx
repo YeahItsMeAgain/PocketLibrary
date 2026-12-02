@@ -44,21 +44,37 @@ function Line({
 }
 
 export function AlignStatus({ bookId }: { bookId: number }) {
-  const { status, artifacts, errors } = useAlignActivity();
+  const { status, artifacts, errors, resume } = useAlignActivity();
   if (!status) return null;
   const queue = status.queue;
   const artifact = artifacts[bookId] ?? null;
 
+  // A pause has no current window (it went back to the front of the queue), so
+  // this has to come before the per-Book branches: otherwise the Flip falls
+  // through to "waiting to align" while nothing is allowed to run.
+  if (queue.paused) {
+    return (
+      <p
+        className="detail-align is-paused"
+        data-testid="detail-align-status"
+        data-state="paused"
+        role="status"
+      >
+        <span>Alignment is paused. Play this book to carry on.</span>
+        <button
+          type="button"
+          className="detail-align-action"
+          data-testid="detail-align-resume"
+          onClick={() => resume()}
+        >
+          Resume
+        </button>
+      </p>
+    );
+  }
+
   // The worker is on this Book right now.
   if (queue.currentBookId === bookId) {
-    if (queue.paused) {
-      return (
-        <Line
-          state="paused"
-          text="Alignment is paused. It carries on when this book plays."
-        />
-      );
-    }
     if (queue.window) {
       const { alignedMs, durationMs, etaMs } = queue.window;
       return (

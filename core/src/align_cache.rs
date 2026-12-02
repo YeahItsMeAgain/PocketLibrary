@@ -163,6 +163,19 @@ impl AlignmentArtifact {
         })
     }
 
+    /// The window the completed entry at this position was aligned as.
+    ///
+    /// The queue's "what is already queued" cursor is process memory, so a
+    /// relaunch forgets it; this is the durable answer to "is this audio
+    /// already in the map", which is what stops a playhead from paying for a
+    /// window twice.
+    pub fn completed_window_at(&self, position_ms: i64) -> Option<AlignWindow> {
+        self.chapter_at(position_ms).map(|chapter| AlignWindow {
+            start_ms: chapter.start_ms,
+            duration_ms: chapter.duration_ms,
+        })
+    }
+
     /// True when the map has a confident entry at this position.
     ///
     /// A partial artifact is usable where it covers; elsewhere Follow waits at
@@ -636,6 +649,25 @@ mod tests {
             "past the last matched sentence"
         );
         assert!(!artifact.aligned_at(100_000), "outside the aligned edge");
+        // The map is the durable record of what is already aligned: the queue
+        // asks it before re-deriving a playhead window after a relaunch.
+        assert_eq!(
+            artifact.completed_window_at(615_000),
+            Some(AlignWindow {
+                start_ms: 600_000,
+                duration_ms: 120_000
+            })
+        );
+        assert_eq!(
+            artifact.completed_window_at(720_000),
+            None,
+            "past the window"
+        );
+        assert_eq!(
+            artifact.completed_window_at(599_999),
+            None,
+            "before the window"
+        );
         // A completed book still uses the whole-book rule.
         assert_eq!(artifact.verdict(), AlignmentVerdict::Pending);
     }

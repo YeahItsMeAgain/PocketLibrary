@@ -81,6 +81,21 @@ fn stop_clears_pending_but_completed_work_is_already_on_disk() {
 }
 
 #[test]
+fn a_stop_ends_when_the_person_plays_again() {
+    let mut core = QueueCore::default();
+    core.enqueue_in_order(5, 2, 0);
+    core.stop();
+    assert!(core.is_stopped());
+    assert!(!core.can_start(), "a stop drops the pending work");
+
+    core.resume();
+    assert!(!core.is_stopped());
+    // Clearing the stop is not itself a queue: a playhead the map already
+    // covers asks for no job, and the next edge queues one when it is due.
+    assert!(!core.can_start());
+}
+
+#[test]
 fn the_current_chapter_persists_first() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("align").join(QUEUE_FILE);

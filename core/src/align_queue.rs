@@ -473,6 +473,17 @@ impl QueueCore {
         self.stopped
     }
 
+    /// Clear an explicit stop because the person asked for the work again.
+    ///
+    /// Playing a Book is that request: the Flip says a stopped queue starts
+    /// with playback. The work itself is queued separately, so a book whose
+    /// playhead is already covered clears the stop without adding a job.
+    pub fn resume(&mut self) {
+        self.stopped = false;
+        self.waiting = false;
+        self.error = None;
+    }
+
     /// Whether work exists now. Background work waits while the player runs.
     ///
     /// A job waiting out its retry backoff is not work yet. Reporting it as

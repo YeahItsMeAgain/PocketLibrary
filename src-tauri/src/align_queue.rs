@@ -228,6 +228,53 @@ impl AlignQueue {
             .unwrap_or(0)
     }
 
+    /// The window the map already completed around `position`, if any.
+    ///
+    /// The queue's cursor is process memory, so a relaunch (or a Stop) forgets
+    /// which audio is done; the artifact is the durable record. Asking it
+    /// before deriving a playhead window is what keeps a listener from paying
+    /// for the same ten minutes twice.
+    fn completed_window(&self, book_id: i64, position: i64) -> Option<AlignWindow> {
+        self.artifact(book_id)
+            .ok()
+            .flatten()?
+            .completed_window_at(position)
+    }
+
+    /// The audio region the queue already covers for this Book: earliest
+    /// queued start and latest queued end.
+    fn queued_region(&self, book_id: i64) -> (Option<i64>, Option<i64>) {
+        let cursor = self
+            .window_cursor
+            .lock()
+            .ok()
+            .and_then(|cursor| cursor.get(&book_id).copied());
+        let floor = self
+            .window_floor
+            .lock()
+            .ok()
+            .and_then(|floor| floor.get(&book_id).copied());
+        (cursor, floor)
+    }
+
+    /// Treat a completed window as part of the region already queued, so the
+    /// next window starts at the map's edge instead of sliding back with the
+    /// playhead.
+    fn seed_cursor(&self, book_id: i64, window: AlignWindow) {
+        if let Ok(mut cursor) = self.window_cursor.lock() {
+            cursor
+                .entry(book_id)
+                .and_modify(|end| *end = (*end).max(window.end_ms()))
+                .or_insert(window.end_ms());
+        }
+        if let Ok(mut floor) = self.window_floor.lock() {
+            floor
+                .entry(book_id)
+                .and_modify(|start| *start = (*start).min(window.start_ms))
+                .or_insert(window.start_ms);
+        }
+    }
+
     /// Queue one bounded window at `start`, or at the playhead when `None`.
     ///
     /// `replace` drops windows queued for an older position; an extension
@@ -247,14 +294,37 @@ impl AlignQueue {
                     .start_ms
                     .saturating_add(unit.duration_ms)
                     .min(start.saturating_add(ALIGN_WINDOW_MS));
-                AlignWindow {
+                let window = AlignWindow {
                     start_ms: start,
                     duration_ms: end.saturating_sub(start),
-                }
+                };
+                // A seek (or a jump back into the Book) can land inside audio
+                // the map already has. The queue is asked about the derived
+                // window's exact start, so it would miss; ask the map instead
+                // and queue its bounds, which the worker returns from the
+                // cache instead of encoding the same minutes again.
+                self.completed_window(book_id, window.start_ms)
+                    .unwrap_or(window)
             }
             None => {
                 let position =
                     self.playhead_position(book_id, source.duration_ms.unwrap_or(unit.duration_ms));
+                // The map may already cover this playhead: a relaunch, a pause
+                // or a Book aligned earlier must not pay for those minutes
+                // again. Seed the queued region from the completed window and
+                // let the next tick extend from its edge.
+                if let Some(done) = self.completed_window(book_id, position) {
+                    self.seed_cursor(book_id, done);
+                    // The Book asked for work; this playhead simply needs
+                    // none. An explicit stop does not outlive that request,
+                    // which is what the Flip promises.
+                    if let Ok(mut core) = self.core.lock() {
+                        core.resume();
+                    }
+                    self.persist();
+                    self.emit_queue();
+                    return;
+                }
                 window_at(unit.start_ms, unit.duration_ms, position, ALIGN_WINDOW_MS)
             }
         };
@@ -265,6 +335,10 @@ impl AlignQueue {
     }
 
     fn queue_window(&self, book_id: i64, unit_index: usize, window: AlignWindow, replace: bool) {
+        // A Stop set the flag, and the worker checks it before it takes
+        // anything: queuing a playhead window is the person asking for work
+        // again, so the flag belongs to the stop it came from, not to this.
+        self.cancel.store(false, Ordering::SeqCst);
         let item = AlignWorkItem::window(book_id, unit_index, window);
         let queued = match self.core.lock() {
             Ok(mut core) => {
@@ -326,16 +400,21 @@ impl AlignQueue {
         let Some(unit) = source.unit_at(position) else {
             return;
         };
-        let cursor = self
-            .window_cursor
-            .lock()
-            .ok()
-            .and_then(|cursor| cursor.get(&book_id).copied());
-        let floor = self
-            .window_floor
-            .lock()
-            .ok()
-            .and_then(|floor| floor.get(&book_id).copied());
+        // The artifact is the durable record of what is done; the cursor is
+        // process memory, so a relaunch or a Stop forgets it. Reading the map
+        // costs an EPUB parse, so ask it only when the in-memory region cannot
+        // answer: a fresh process, or a playhead that left the region.
+        let (mut cursor, mut floor) = self.queued_region(book_id);
+        let outside = match (cursor, floor) {
+            (Some(cursor), Some(floor)) => position < floor || position >= cursor,
+            _ => true,
+        };
+        if outside {
+            if let Some(done) = self.completed_window(book_id, position) {
+                self.seed_cursor(book_id, done);
+                (cursor, floor) = self.queued_region(book_id);
+            }
+        }
         let (start, replace) = match (cursor, floor) {
             (Some(cursor), Some(floor)) if position < floor || position >= cursor => {
                 // The listener jumped out of the queued region.
@@ -481,14 +560,36 @@ impl AlignQueue {
 
     /// The player moved. A playing listener still gets the playhead window
     /// aligned; only background chapters wait for a pause.
-    pub fn on_playback(&self, _status: PlaybackStatus) {
+    pub fn on_playback(&self, status: PlaybackStatus) {
         let paused = self.user_paused.load(Ordering::SeqCst);
+        if paused && status == PlaybackStatus::Playing {
+            // Pressing play is the person asking for the map here and now, and
+            // the paused line promises the queue continues then. A Stop from
+            // the shade (or a battery pause) would otherwise leave it asleep
+            // for the rest of the process. The foreground service re-reads the
+            // charge before it starts, so a phone still below the threshold
+            // pauses again rather than running on.
+            self.set_paused(false);
+            return;
+        }
         if let Ok(mut core) = self.core.lock() {
             core.set_paused(paused);
         }
         self.emit_queue();
         if paused {
             return;
+        }
+        if status == PlaybackStatus::Playing {
+            let stopped = self.core.lock().is_ok_and(|core| core.is_stopped());
+            if stopped {
+                // A Stop dropped the pending work, so clearing the flag is not
+                // enough: playing the Book queues it again from this playhead,
+                // as the Flip's stopped line says it will.
+                let book_id = self.app.state::<PlaybackBridge>().snapshot().book_id;
+                if let Some(book_id) = book_id {
+                    self.enqueue_book(book_id);
+                }
+            }
         }
         self.ensure_playhead_soon();
         self.kick();

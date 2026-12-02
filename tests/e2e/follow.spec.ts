@@ -472,6 +472,20 @@ test("the Flip says how far the alignment reaches", async ({ page }) => {
   );
 });
 
+test("a paused queue says so instead of claiming it is waiting", async ({
+  page,
+}) => {
+  await boot(page, {
+    alignQueue: { paused: true, pending: 2 },
+  });
+  await openDetail(page);
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "paused");
+  await expect(line).toContainText("Alignment is paused");
+  await expect(page.getByTestId("detail-align-resume")).toBeVisible();
+});
+
 test("the Flip shows the window in flight with its honest countdown", async ({
   page,
 }) => {
