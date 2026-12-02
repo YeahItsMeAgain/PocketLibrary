@@ -1,12 +1,15 @@
 # Follow has a dead zone at every window edge, and it is the run policy
 
-Date: 2026-12-02. Branch `fix/window-continuity`, tip `646e51f` plus the probe
-instrumentation below. Host: 6 vCPU QEMU, ONNX Runtime 1.32.0, three encoder
-threads, the vendored int8 bundle. Real Book: *Ready Player One* (EPUB + one
-15.7 h 44.1 kHz MP3), probe version 4, the same three consecutive ten-minute
-windows as `2026-12-02-anchor.md`.
+Date: 2026-12-02. Branch `fix/window-continuity`, after merging
+`feat/audiobooks`. The first half of this note is the measurement on the old
+longest-run policy; the fix and its after numbers are below.
 
 ## What was measured
+
+Host: 6 vCPU QEMU, ONNX Runtime 1.32.0, three encoder threads, the vendored
+int8 bundle. Real Book: *Ready Player One* (EPUB + one 15.7 h 44.1 kHz MP3),
+probe version 4, the same three consecutive ten-minute windows as
+`2026-12-02-anchor.md`.
 
 The probe now prints, for each window, the entry the artifact will actually
 store (`align_service::matched_run`: the longest contiguous run of confident,
@@ -123,75 +126,114 @@ The probe's w2 starts 30 s before w1 ends, which flatters the w1 -> w2 row by
 would leave about 36 s there, still two orders of magnitude below 362 s, and
 the queue rule below removes it.
 
-## The smallest correct rules
+## The fix, implemented
 
-1. **Keep the confident span, not the longest run.** In
-   `align_service::matched_run`, keep every sentence satisfying the existing
-   predicate (`confidence >= 0.45 && end_s > start_s && start_s <
-   window_seconds`), trimmed to the first and last such sentence, instead of
-   keeping only the longest contiguous run. Keep the "at least 2" failure
-   check. This is the whole of the measured fix: it takes the entry tail from
-   372.6/335.9/331.5 s to 16.1/0.0/14.2 s and the boundary dead zone from
-   361.7/512.2 s to 5.2/0.8 s on these windows. It does not change the
-   aligner, the confidences or the verdict, so the clean gate and wrong pair
-   are unchanged by construction.
+1. **Keep every confident sentence.** `spine::align::kept_window_sentences`
+   replaces `align_service::matched_run`: every sentence with `confidence >=
+   ALIGN_CONFIDENCE_THRESHOLD`, `end_s > 0`, `end_s > start_s` and `start_s <
+   window_seconds`, in aligner order, trimmed to the first and last. The
+   existing at-least-two check is `spine::align::window_has_enough_kept`. The
+   entry's confidence is the mean of the kept sentences, so `aligned_at`'s
+   0.45 gate still applies.
+2. **Extend from the last kept sentence, not the audio end.**
+   `core::align::extension_cursor` clamps the entry's last kept `end_ms` to
+   `[window.start_ms + 1, window.end_ms()]` and falls back to the audio end
+   when there are none. The worker passes the completed `ChapterAlignment` to
+   `AlignQueue::complete_current`, which moves the Book's cursor for window
+   items only; chapter jobs are untouched. The cursor is still set to the
+   window end at queue time and adjusted only when the entry is written.
+3. **An overlap must not be shadowed by the finished window.** Core
+   `AlignmentArtifact::chapter_at` now prefers, among entries that cover the
+   position, the first whose own sentence span `[first - 1 s, last)` contains
+   it; where neither has a sentence, the old first-match rule stands. This is
+   the core half. `src/reader/follow.ts`'s `chapterAt` needs the same
+   preference, and its `sentenceAt` has its own first-covering loop that needs
+   it too; that file belongs to the Follow agent and is not edited here.
+4. **Do not align the same audio twice.** The merged tip's
+   `core::align_queue::covered_window` absorbs a candidate already covered by a
+   completed entry before it is queued, so the phone's 2672 ms / 0 ms pair is
+   not aligned twice.
 
-2. **Extend from the last confident sentence, not the audio end.** After a
-   window completes, set the Book's window cursor to the completed entry's
-   `sentences.last().end_ms`, falling back to `window.end_ms()` when the entry
-   has no sentences, clamped to `[window.start_ms + 1, window.end_ms()]`. The
-   next extension starts there and re-covers any residual tail. Do this only
-   with rule 1 in place: with the current longest-run policy it would advance
-   a ten-minute window by about four minutes and multiply the alignment work.
+### After, on the same real Book
 
-3. **An overlap must not be shadowed by the finished window.** Rule 2 makes
-   the next window start before the previous entry's declared `duration_ms`
-   ends. `chapter_at`/`chapterAt` must then choose the covering entry whose
-   aligned span `[first - 1 s, last)` contains the position (falling back to
-   the latest start), or the previous entry must have its `duration_ms`
-   trimmed to the new window's start when the new entry is written. With the
-   current first-match rule the previous entry wins the overlap and its dead
-   tail survives the re-alignment.
+| | kept | entry audio (book ms) | entry text | lead | tail | mean confidence | boundary dead zone |
+|---|---:|---|---|---:|---:|---:|---:|
+| w1 | 11 | 18937..583956 | 0.00443..0.00929 | 18.9 s | 16.1 s | 0.484 | 5.2 s (probe layout) |
+| w2 | 57 | 590140..1170007 | 0.01468..0.02325 | 20.1 s | 0.0 s | 0.911 | 0.8 s |
+| w3 | 21 | 1171804..1755798 | 0.02498..0.03078 | 1.8 s | 14.2 s | 0.694 | — |
 
-4. **Do not align the same audio twice.** The phone log shows
-   `window 2672..602672` followed by `window 0..600000` for the same Book and
-   almost the same text (`0.00442..0.01616` against `0.00442..0.01611`). Both
-   were written. `chapters` sorts by `index`, so the 0 ms entry wins
-   `[0, 600000)` and the 2672 ms entry wins only `[600000, 602672)`. The two
-   sentence sets do not agree: the 0 ms window has 11 confident sentences and a
-   5-sentence longest run, the 2672 ms window has 8 and a 2-sentence run.
-   The duplicate cannot help: the better entry shadows the other for the whole
-   overlap, the later entry's last confident ends at 144.5 s, and its only
-   unique 2.672 s of audio has no aligned sentence. It is one full window
-   (253.7 s of model work here) thrown away. Before queuing, treat a window
-   whose start is inside a completed entry as already covered, and trim a
-   partly covered window to its uncovered edge rather than aligning it whole.
+```text
+=== window 1 (10 min) ===
+audio 0..600000 ms (600.0 s), text 0.00442..0.01611 of the book, 86 sentences, anchor 0.00442 (support 351)
+  confidence 0.149, 11/86 sentences confident, 108.5 s of model work
+  entry: 11 sentence(s) slice #2..#29 (book #42..#69), first [18937..133323 ms] at 18.94 s (text 0.00443), last [541051..583956 ms] at 541.05..583.96 s (text 0.00895..0.00929), mean confidence 0.484
+  uncovered audio: lead 18.9 s of 600.0076 s before the first entry sentence, tail 16.1 s after the last
+  anchor 0.00442 -> 0.00564 from 11 confident sentences (support 13%)
 
-## What was not changed
+=== window 2 (10 min) ===
+audio 570000..1170000 ms (600.0 s), text 0.01468..0.02743 of the book, 91 sentences, anchor 0.00564 (support 11)
+  confidence 0.580, 57/91 sentences confident, 108.7 s of model work
+  entry: 57 sentence(s) slice #0..#59 (book #113..#172), first [590140..603747 ms] at 20.14 s (text 0.01468), last [1153233..1170007 ms] at 583.23..600.01 s (text 0.02290..0.02325), mean confidence 0.911
+  uncovered audio: lead 20.1 s of 600.00653 s before the first entry sentence, tail 0.0 s after the last
+  boundary: previous last ends 583956 ms (book #69) -> this first starts 590140 ms (book #113); gap 6.2 s / 43 sentence(s), Follow dead zone 5.2 s
 
-No core or spine production code is changed. The aligner's confidence is the
-right signal; the loss is in which confident sentences the artifact keeps. The
-fix belongs in `src-tauri/src/align_service.rs` (rules 1 and 2), the queue's
-cursor (rule 2) and `src/reader/follow.ts`'s `chapterAt` if rule 3 is taken
-instead of trimming. These are another agent's files; the exact rules are
-above.
+=== window 3 (10 min) ===
+audio 1170000..1770000 ms (600.0 s), text 0.02498..0.03774 of the book, 105 sentences, anchor 0.00532 (support 57)
+  confidence 0.240, 21/105 sentences confident, 109.9 s of model work
+  entry: 21 sentence(s) slice #0..#45 (book #183..#228), first [1171804..1188778 ms] at 1.80 s (text 0.02498), last [1738384..1755798 ms] at 568.38..585.80 s (text 0.03060..0.03078), mean confidence 0.694
+  uncovered audio: lead 1.8 s of 600.00653 s before the first entry sentence, tail 14.2 s after the last
+  boundary: previous last ends 1170007 ms (book #172) -> this first starts 1171804 ms (book #183); gap 1.8 s / 10 sentence(s), Follow dead zone 0.8 s
+```
+
+The probe's w2 starts 30 s before w1 ends, so the three-window row is the
+overlap layout. The queue's own layout after w1 is the Rule 2 case: the cursor
+is w1's last kept end, 583956 ms, so w2 starts there. A targeted run of that
+window gives:
+
+```text
+audio 583956..1183956 ms (600.0 s), text 0.01492..0.02767 of the book, 91 sentences, anchor 0.00564
+  entry: 57 sentence(s) slice #1..#59 (book #116..#174), first [623915..633233 ms] at 39.96 s
+  uncovered audio: lead 40.0 s of 600.00653 s before the first entry sentence, tail 0.0 s after the last
+```
+
+So the queue's w1 -> w2 gap is 623915 - 583956 = 40.0 s, a dead zone of
+39.0 s: tens of seconds rather than the old 361.7 s. The next window's leading
+text margin is now the whole residual; the queue rule cannot remove it without
+anchoring the next slice on the previous entry's last sentence.
+
+## Quality
+
+The kept counts are exactly the before numbers (11 / 57 / 21) and the anchor
+trajectory is unchanged (`0.00442 -> 0.00564 -> 0.00532 -> held`), so keeping
+the span did not cost a sentence on this Book. The w1 entry's mean confidence
+is 0.484, just over the 0.45 gate: its map is sparse, but Follow is on across
+the window instead of only for the 71 s of the old longest run. No unexpected
+quality change.
+
+The one visible change is that a sparse window holds a sentence through a long
+unaligned gap rather than stopping; that is the intended `sentenceAt` behaviour
+and it is why the kept set must be all confident, not the longest run.
+
 
 ## Gates
 
-- Clean fixture (`bench/fixtures/audio/clean.wav`, `align_quality`): 57 kept,
-  median 0.57 s, p95 1.16 s, confidence 0.864, text support 0.898. Unchanged,
-  as expected: no aligner change.
+- Clean fixture (`bench/fixtures/audio/clean.wav`, `align_quality`, re-run after
+  the fix): **57 kept, median 0.57 s, p95 1.16 s, confidence 0.864, text
+  support 0.898** — exact.
 - Wrong pair (*Ready Player One* narration against the full *Pride and
-  Prejudice* text): 0.155 (66/427), refused by the 0.45 floor. Project
-  Gutenberg's download endpoint was down, so the EPUB was rebuilt from the
-  Gutenberg text (`pp.txt` → one XHTML spine item); it reproduces the recorded
-  full-book score exactly. The aligner is unchanged, so the pairing path is
-  unchanged.
-- `./scripts/check.sh fast` with the continuity target directory: **passed**
-  every stage (TypeScript, Unit, Docs, Contract, Structure, Guards, Web build,
-  Playwright 575 s, Rust test core 482 s, Android patch check). The shared
-  debug target had filled the volume mid-run; `./scripts/clean.sh --shared`
-  removed 33.8 GB of build output first. Only build output was removed.
+  Prejudice* text, re-run after the fix): **0.155 (66/427), refused** by the
+  0.45 floor. Project Gutenberg's download endpoint was down, so the EPUB was
+  rebuilt from the Gutenberg text (`pp.txt` → one XHTML spine item); it
+  reproduces the recorded full-book score exactly.
+- `./scripts/check.sh fast` with the continuity target directory, ports
+  1714/1715 and `PLAYWRIGHT_WORKERS=1`: **passed** every stage (TypeScript,
+  Unit, Docs, Contract, Structure, Guards, Web build, Playwright 417 s, Rust
+  test core 334 s, Android patch check). The pure selection and cursor tests
+  run in the spine/core stages. `src-tauri` host unit tests cannot run on this
+  host because the `glib-2.0` development files are absent; the aarch64 check
+  compiles the shell.
+- aarch64 check: `source scripts/android-env.sh && cd src-tauri && cargo check
+  --release --target aarch64-linux-android -p pocketlibrary` passed.
 
 ## What still needs a phone
 

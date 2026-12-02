@@ -290,6 +290,7 @@ fn a_real_book_reaches_a_verdict() {
                 .enumerate()
                 .filter(|(_, sentence)| {
                     sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
+                        && sentence.end_s > 0.0
                         && sentence.end_s > sentence.start_s
                         && sentence.start_s < window_audio.duration_s()
                 })
@@ -316,10 +317,9 @@ fn a_real_book_reaches_a_verdict() {
                     last
                 );
             }
-            // The probe's own confident set (every isolated match) is printed
-            // next to the artifact's contiguous run below. The run is what
-            // Follow can actually use; the wider set shows how much of the
-            // window the matcher heard but did not keep.
+            // The kept set is every confident sentence; the runs below show
+            // where the irregular ones sit. The entry line is the span Follow
+            // receives, measured from the first and last kept sentence.
             let slice_start = slice_offset(&book, slice);
             if let (Some((first_index, first)), Some((last_index, last))) =
                 (kept.first(), kept.last())
@@ -357,32 +357,36 @@ fn a_real_book_reaches_a_verdict() {
                     .collect();
                 println!("  confident runs: {}", parts.join(", "));
             }
-            // What the artifact will actually hold: the longest contiguous run
-            // of confident, in-window sentences (`align_service::matched_run`),
-            // not every isolated match. Follow reads this run's first and last
-            // sentence bounds, so the window's uncovered audio and the boundary
-            // between two windows are measured from here.
-            let (run_start, run_len) = matched_run(&alignment.sentences, window_audio.duration_s());
-            if run_len > 0 {
-                let first = &alignment.sentences[run_start];
-                let last_index = run_start + run_len - 1;
-                let last = &alignment.sentences[last_index];
-                let book_first = slice_start + run_start;
+            // What the artifact will actually hold: every confident, in-window
+            // sentence (`spine::align::kept_window_sentences`), not only the longest
+            // contiguous run. Follow reads the kept set's first and last
+            // sentence bounds, so the uncovered audio and the boundary between
+            // two windows are measured from here.
+            if let (Some((first_index, first)), Some((last_index, last))) =
+                (kept.first(), kept.last())
+            {
+                let book_first = slice_start + first_index;
                 let book_last = slice_start + last_index;
                 let first_ms = window.start_ms + (first.start_s * 1000.0).round() as i64;
                 let last_ms = window.start_ms + (last.end_s * 1000.0).round() as i64;
-                let text_first = sentence_fraction(slice, run_start, from, to);
-                let text_last = sentence_fraction(slice, last_index, from, to);
+                let text_first = sentence_fraction(slice, *first_index, from, to);
+                let text_last = sentence_fraction(slice, *last_index, from, to);
                 let text_last_end = if last_index + 1 < slice.len() {
                     sentence_fraction(slice, last_index + 1, from, to)
                 } else {
                     to
                 };
+                let entry_confidence = kept
+                    .iter()
+                    .map(|(_, sentence)| sentence.confidence)
+                    .sum::<f32>()
+                    / kept.len() as f32;
                 println!(
-                    "  entry: {} sentence(s) slice #{run_start}..#{last_index} (book #{book_first}..#{book_last}), \
+                    "  entry: {} sentence(s) slice #{first_index}..#{last_index} (book #{book_first}..#{book_last}), \
                      first [{first_ms}..{} ms] at {:.2} s (text {text_first:.5}), \
-                     last [{}..{last_ms} ms] at {:.2}..{:.2} s (text {text_last:.5}..{text_last_end:.5})",
-                    run_len,
+                     last [{}..{last_ms} ms] at {:.2}..{:.2} s (text {text_last:.5}..{text_last_end:.5}), \
+                     mean confidence {entry_confidence:.3}",
+                    kept.len(),
                     first_ms + ((first.end_s - first.start_s) * 1000.0).round() as i64,
                     first.start_s,
                     window.start_ms + (last.start_s * 1000.0).round() as i64,
@@ -510,38 +514,6 @@ fn slice_offset(book: &BookText, slice: &[String]) -> usize {
         .iter()
         .position(|sentence| std::ptr::eq(sentence, first))
         .unwrap_or(0)
-}
-
-/// The longest contiguous run of confident, in-window sentences.
-///
-/// A copy of `align_service::matched_run` so the probe measures the entry the
-/// artifact actually stores, not the wider set of isolated matches.
-fn matched_run(
-    sentences: &[pocketlibrary_spine::align::AlignedSentence],
-    window_seconds: f32,
-) -> (usize, usize) {
-    let mut best_start = 0usize;
-    let mut best_len = 0usize;
-    let mut run_start = 0usize;
-    let mut run_len = 0usize;
-    for (index, sentence) in sentences.iter().enumerate() {
-        let matched = sentence.confidence >= ALIGN_CONFIDENCE_THRESHOLD
-            && sentence.end_s > sentence.start_s
-            && sentence.start_s < window_seconds;
-        if matched {
-            if run_len == 0 {
-                run_start = index;
-            }
-            run_len += 1;
-            if run_len > best_len {
-                best_start = run_start;
-                best_len = run_len;
-            }
-        } else {
-            run_len = 0;
-        }
-    }
-    (best_start, best_len)
 }
 
 /// Every contiguous run of confident, in-window sentences, in order.

@@ -20,9 +20,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use pocketlibrary_core::align::{
-    ALIGN_WINDOW_AHEAD_MS, ALIGN_WINDOW_MS, AlignWindow, AlignmentSource, window_at,
+    ALIGN_WINDOW_AHEAD_MS, ALIGN_WINDOW_MS, AlignWindow, AlignmentSource, extension_cursor,
+    window_at,
 };
-use pocketlibrary_core::align_cache::AlignmentArtifact;
+use pocketlibrary_core::align_cache::{AlignmentArtifact, ChapterAlignment};
 use pocketlibrary_core::align_queue::AlignWorkItem;
 use pocketlibrary_core::align_queue::{
     self, AlignProgress, AlignQueueState, AlignStage, QueueCore,
@@ -817,7 +818,19 @@ impl AlignQueue {
         self.emit_queue();
     }
 
-    fn complete_current(&self) {
+    /// Complete the item and move the window cursor to the last kept
+    /// sentence's end, so the next window re-covers the tail after it.
+    /// Chapter jobs have no window and are untouched.
+    fn complete_current(&self, item: &AlignWorkItem, entry: &ChapterAlignment) {
+        if let Some(window) = item.window {
+            let cursor = extension_cursor(
+                window,
+                entry.sentences.last().map(|sentence| sentence.end_ms),
+            );
+            if let Ok(mut cursors) = self.window_cursor.lock() {
+                cursors.insert(item.book_id, cursor);
+            }
+        }
         if let Ok(mut core) = self.core.lock() {
             core.complete_current();
         }

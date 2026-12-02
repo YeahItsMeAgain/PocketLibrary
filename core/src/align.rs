@@ -141,6 +141,21 @@ pub fn window_at(
     }
 }
 
+/// Where the next window extension starts after a completed window.
+///
+/// The cursor is set to the window's audio end at queue time. Once the entry is
+/// written, its last kept sentence is the real edge of the map: the aligner
+/// cannot place text it did not hear, so the tail between that sentence and the
+/// audio end has no Follow entry and must be re-covered rather than stepped
+/// past. Clamp to the window itself so a stale or malformed entry cannot walk
+/// the cursor backwards out of the audio, and fall back to the audio end when
+/// the entry has no sentences.
+pub fn extension_cursor(window: AlignWindow, last_kept_end_ms: Option<i64>) -> i64 {
+    let end = window.end_ms();
+    let floor = window.start_ms.saturating_add(1).min(end);
+    last_kept_end_ms.unwrap_or(end).clamp(floor, end)
+}
+
 /// The text fraction range for one window, with a margin on both sides.
 ///
 /// The map is audio to text, so the true text offset is not known before the
@@ -468,6 +483,33 @@ mod tests {
         let window = window_at(0, 21 * MINUTE, 99 * MINUTE, ALIGN_WINDOW_MS);
         assert_eq!(window.end_ms(), 21 * MINUTE);
         assert_eq!(window.duration_ms, ALIGN_WINDOW_MS);
+    }
+
+    #[test]
+    fn a_window_extends_from_its_last_kept_sentence_within_its_own_bounds() {
+        let window = AlignWindow {
+            start_ms: 600_000,
+            duration_ms: 600_000,
+        };
+        // The normal case: the last kept sentence ends before the audio does,
+        // so the next window starts at the map's edge.
+        assert_eq!(extension_cursor(window, Some(1_150_000)), 1_150_000);
+        // An entry with no sentences keeps the old behaviour.
+        assert_eq!(extension_cursor(window, None), 1_200_000);
+        // A stale end cannot walk behind the window or past its audio.
+        assert_eq!(extension_cursor(window, Some(0)), 600_001);
+        assert_eq!(extension_cursor(window, Some(9_999_999)), 1_200_000);
+        // A zero-length window cannot produce a cursor outside itself.
+        assert_eq!(
+            extension_cursor(
+                AlignWindow {
+                    start_ms: 600_000,
+                    duration_ms: 0,
+                },
+                Some(1),
+            ),
+            600_000
+        );
     }
 
     #[test]

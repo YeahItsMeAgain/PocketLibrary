@@ -96,7 +96,7 @@ pub(super) fn run_worker(app: AppHandle) {
         }))
         .unwrap_or_else(|_| Err("the aligner stopped unexpectedly".to_owned()));
         match result {
-            Ok(_) => queue.complete_current(),
+            Ok(entry) => queue.complete_current(&item, &entry),
             Err(error) if error == "cancelled" => {
                 queue.cancel_current();
                 break;

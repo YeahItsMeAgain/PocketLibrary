@@ -172,6 +172,43 @@ pub struct AlignedSentence {
     pub confidence: f32,
 }
 
+/// The confident, in-window sentences that belong in a window's artifact entry.
+///
+/// A window's text slice is wider than its audio, so the whole slice cannot be
+/// kept; the leading and trailing margin would invent text. Every sentence the
+/// aligner placed with confidence inside the window is evidence, however: a
+/// low-confidence sentence in the middle is a gap to hold through, not the end
+/// of the map. Keeping only the longest contiguous run discarded the rest of
+/// the window after the first break and left a six-minute dead zone for Follow.
+///
+/// A sentence whose end is at or before zero lies wholly in the leading margin
+/// (the aligner clamps the start to zero) and is dropped. The caller requires
+/// at least two, so one stray margin match still fails the window.
+pub fn kept_window_sentences(
+    sentences: &[AlignedSentence],
+    window_seconds: f32,
+    confidence_floor: f32,
+) -> Vec<usize> {
+    sentences
+        .iter()
+        .enumerate()
+        .filter(|(_, sentence)| {
+            sentence.confidence >= confidence_floor
+                && sentence.end_s > 0.0
+                && sentence.end_s > sentence.start_s
+                && sentence.start_s < window_seconds
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Whether a window kept enough evidence to be a map rather than a fluke.
+///
+/// Two sentences, or the whole slice when it holds fewer, exactly as before.
+pub fn window_has_enough_kept(kept: usize, slice: usize) -> bool {
+    kept >= 2.min(slice)
+}
+
 /// The aligner's answer for one chapter.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Alignment {
@@ -893,6 +930,59 @@ use window::windowed_alignment;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn aligned(text: &str, start_s: f32, end_s: f32, confidence: f32) -> AlignedSentence {
+        AlignedSentence {
+            text: text.to_owned(),
+            start_s,
+            end_s,
+            confidence,
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_every_confident_run_not_just_the_longest() {
+        // Three confident runs separated by one low-confidence sentence each.
+        // The old longest-run rule kept only the first, ending the map at 20 s;
+        // the span now runs from the first kept start to the last kept end.
+        let sentences = vec![
+            aligned("first", 10.0, 20.0, 0.9),
+            aligned("break", 20.0, 30.0, 0.2),
+            aligned("second", 30.0, 40.0, 0.8),
+            aligned("break", 40.0, 50.0, 0.1),
+            aligned("third", 50.0, 60.0, 0.7),
+        ];
+        let kept = kept_window_sentences(&sentences, 600.0, 0.45);
+        assert_eq!(kept, vec![0, 2, 4]);
+        assert_eq!(sentences[kept[0]].start_s, 10.0);
+        assert_eq!(sentences[*kept.last().expect("kept")].end_s, 60.0);
+        assert!(window_has_enough_kept(kept.len(), sentences.len()));
+    }
+
+    #[test]
+    fn one_confident_sentence_is_not_enough_for_a_window() {
+        let sentences = vec![
+            aligned("only", 10.0, 20.0, 0.9),
+            aligned("unheard", 20.0, 30.0, 0.2),
+        ];
+        let kept = kept_window_sentences(&sentences, 600.0, 0.45);
+        assert_eq!(kept, vec![0]);
+        assert!(!window_has_enough_kept(kept.len(), sentences.len()));
+    }
+
+    #[test]
+    fn a_sentence_wholly_in_the_negative_margin_is_dropped() {
+        // The aligner clamps a start to zero, so an unplaced leading-margin
+        // sentence can have both ends before the window. It is not evidence.
+        let sentences = vec![
+            aligned("margin", -2.0, -1.0, 0.9),
+            aligned("first", 10.0, 20.0, 0.9),
+            aligned("second", 20.0, 30.0, 0.9),
+            aligned("past the window", 600.0, 610.0, 0.9),
+            aligned("empty", 40.0, 40.0, 0.9),
+        ];
+        assert_eq!(kept_window_sentences(&sentences, 600.0, 0.45), vec![1, 2]);
+    }
 
     fn synthetic_log_probs(
         emit_frames: &[(usize, usize)],
