@@ -131,3 +131,53 @@ probe's own measurement, so front matter cannot become the anchor: the window
 the probe keeps is the one that covers the most *heard* words, and a page nobody
 read covers none of them.
 
+
+**Measured again for speed, 2026-12-02.** The encoder has been chunked since it
+shipped, so the quadratic-attention hypothesis was already answered: a ten-minute
+window is ~60 chunks of ~540 transformer frames, not 30,000 frames of global
+attention. A sweep on the 5:28 fixture put the shipped 10 s chunk with 0.4 s of
+context at 74.9 s on ORT 1.20.1 (0.228× realtime, three threads); 20 s was 1.5 %
+slower, and 5 s with 0.2 s of context was 8 % faster and raised clean confidence
+from 0.864 to 0.906. The faster settings were refused by the real Book: on three
+consecutive *Ready Player One* windows, 5 s / 0.2 s fell from 54 of 92 confident
+sentences in window 2 to 37 of 89 (10 s / 0.2 s: 39 of 90), and window 3 from 28
+of 119 to 12. A 0.2 s overlap moves the first window's anchor refinement by
+0.0009 of the book, and the next window locks onto the wrong text slice; the
+overlap is load-bearing while the anchor feedback stands. The control run
+reproduced the baseline exactly (54 of 92 at 0.545), so the regression is the
+change, not the fixture.
+
+Static quantisation was the other candidate, because XNNPACK cannot take the
+dynamically quantised graph. A QDQ and a QOperator model were built from the
+float weights with calibration; both are slower than the shipped graph on the
+CPU (2.60 s and 3.12 s per 10 s against 1.92 s), and XNNPACK is 1.9–3× slower
+again on the host. They are not shipped. The QDQ graph remains the artefact
+NNAPI needs, and NNAPI is in the 1.20.0 AAR; it must be measured on a device.
+QNN is not in that AAR.
+
+Transformer truncation was measured and refused: 11 layers is 6 % faster with a
+2 % confidence loss and a new bundle id that would invalidate every artifact;
+10 layers is 1.4× on the encoder in isolation but collapses on the real Book
+(2 of 94 sentences in window 2); 8 and 6 layers produce no usable posteriors at
+all.
+
+The one large, quality-neutral win is the runtime: ORT 1.32.0 runs the same graph
+24 % faster than 1.20.1 on this host (1.46 s against 1.92 s per 10 s), and the
+real-Book and wrong-pair results are unchanged (54 of 92 at 0.545; 0.153 against
+the 0.45 floor). Its arm64 library is 13.7 MB compressed against 6.3 MB, and the
+app ships it twice, so the APK grows about 15 MB. That is a product decision, not
+a free upgrade, and it needs a device run; versions 1.21–1.28 were measured and
+are no faster than 1.20, so it is 1.32 or nothing. Four encoder threads is 15 %
+faster than three on 1.32 with identical sentence starts, but only 5 % on the
+shipped 1.20.1 for 21 % more CPU; the cap stays three on the runtime that ships.
+
+`ALIGN_WINDOW_WALL_RATE` stays 1.0. The shipped-runtime, three-thread host rate
+is 0.21–0.22×, so the estimate is still about 4.5× the host rate — the same
+allowance for a phone core in the idle class. An fp32 export of the same model
+takes 1.93 s per 10 s on 1.20.1 against 1.92 s for the int8 graph: the host has
+no VNNI, so the integer kernels are no faster than fp32 here, and the conv/FFN
+split is what the kernels give rather than a hardware ceiling. Host kernel and
+EP wins therefore need re-checking on ARM (int8 dotprod changes the balance);
+FLOP reductions are the measurements that transfer. Without a smaller model or a
+device execution provider there is no further on-host win to take. The quality
+gate still includes the real Book and the wrong pair, and both are unchanged.

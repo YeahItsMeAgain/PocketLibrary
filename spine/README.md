@@ -115,11 +115,16 @@ offset, `ALIGN_BENCH_THREADS` the sweep (default `1,2,4,8`) and
 `ALIGN_BENCH_ROUNDS` how many interleaved rounds to take the best of.
 `--features bench-xnnpack` with `ALIGN_BENCH_EP=xnnpack` measures the XNNPACK
 execution provider instead of the CPU one; the feature is a host experiment and
-is not compiled into the app. Two companions answer other questions:
+is not compiled into the app. Three companions answer other questions:
 `align_quality` reports median and p95 sentence-start error against a
-`.scratch/audiobooks` ground truth, and `align_dp_budget` measures the matcher at
+`.scratch/audiobooks` ground truth, `align_dp_budget` measures the matcher at
 one and at twice the window's text, which is the width the shell's margin hands
-it.
+it, and `align_encode_sweep` times a list of `chunk:overlap` pairs
+(`ALIGN_SWEEP`, default `10:0.4,10:0.2,20:0.4,20:1.0,5:0.2,30:1.0`) on one
+decoded window. The sweep is how the shipped 10 s / 0.4 s chunk was checked
+against the alternatives; see `.scratch/align/2026-12-02-encoder.md` for why the
+faster settings are refused by a real Book even though they win on the clean
+fixture.
 
 ## Build and test
 

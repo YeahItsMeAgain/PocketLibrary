@@ -381,6 +381,76 @@ fn align_bench() -> Result<()> {
     Ok(())
 }
 
+/// How the encoder's chunking knob trades wall time for context.
+///
+/// The transformer attends over a whole chunk, so attention grows with the
+/// square of the chunk length while the conv stack grows linearly; the overlap
+/// is the context each side of a boundary that is thrown away. This sweeps both
+/// on one decoded window so the shipped choice has a number behind it.
+#[test]
+#[ignore = "host sweep; needs ALIGN_MODELS_DIR and real audio"]
+fn align_encode_sweep() -> Result<()> {
+    let (model, vocab) = model_paths()?;
+    let audio_path = std::env::var("ALIGN_BENCH_AUDIO")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| anyhow::anyhow!("set ALIGN_BENCH_AUDIO"))?;
+    let seconds = env_i64("ALIGN_BENCH_SECONDS", 328);
+    let threads = env_i64("ALIGN_BENCH_THREADS_DEFAULT", 3) as usize;
+    let decoded = decode(
+        &audio_path,
+        env_i64("ALIGN_BENCH_START_MS", 0),
+        seconds * 1000,
+    )?;
+    let clip_s = decoded.clip.duration_s() as f64;
+    let audio = decoded.clip.at_16k();
+    let mut aligner = CtcAligner::new(&model, &vocab, threads)?;
+    let sweep = std::env::var("ALIGN_SWEEP")
+        .unwrap_or_else(|_| "10:0.4,10:0.2,20:0.4,20:1.0,5:0.2,30:1.0".to_owned());
+    println!("\n== encoder chunk sweep ==\naudio {clip_s:.1} s, {threads} threads");
+    let mut reference: Option<Vec<f32>> = None;
+    for option in sweep.split(',') {
+        let (chunk, overlap) = option
+            .split_once(':')
+            .ok_or_else(|| anyhow::anyhow!("chunk:overlap, got {option:?}"))?;
+        let chunk_s: f32 = chunk.trim().parse()?;
+        let overlap_s: f32 = overlap.trim().parse()?;
+        let started = Instant::now();
+        let cpu_before = cpu_seconds();
+        let (log_probs, frames, classes) =
+            aligner.encode_chunked(&audio.samples, chunk_s, overlap_s, &mut || false)?;
+        let elapsed = started.elapsed().as_secs_f64();
+        let cpu = cpu_before
+            .zip(cpu_seconds())
+            .map(|(before, after)| after - before);
+        println!(
+            "chunk {chunk_s:>4.0} s overlap {overlap_s:>3.1} s   {elapsed:>8.2} s ({} cpu)  {:.3} x realtime  {frames} frames",
+            match cpu {
+                Some(cpu) => format!("{cpu:.2} s"),
+                None => "cpu ?".to_owned(),
+            },
+            ratio(elapsed, clip_s)
+        );
+        // Same frame grid means the matcher downstream sees the same timeline;
+        // print the largest difference so a boundary artefact is visible.
+        match &reference {
+            None => reference = Some(log_probs),
+            Some(reference) => {
+                let worst = reference
+                    .iter()
+                    .zip(log_probs.iter())
+                    .map(|(left, right)| (left - right).abs())
+                    .fold(0.0f32, f32::max);
+                println!(
+                    "  frames {} vs {}, worst log-prob difference {worst:.3}",
+                    reference.len() / classes,
+                    frames
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What the matcher costs when the text slice is as wide as the shell makes it.
 ///
 /// `text_window` hands the aligner twice the window's own text, because the

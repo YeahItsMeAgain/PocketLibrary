@@ -20,7 +20,17 @@ use ort::value::Tensor;
 
 /// wav2vec2-base emits one frame per 20 ms.
 const HOP_S: f32 = 0.02;
+/// The transformer attends over a whole chunk, so attention grows with the
+/// square of this length while the conv stack grows linearly. Measured with
+/// `align_encode_sweep`: 20 s is 1.5 % slower, and 5 s with 0.2 s of context is
+/// 7–8 % faster on the clean fixture — but 5 s moves the anchor the next window
+/// refines from and costs 15 confident sentences on *Ready Player One*, so the
+/// ten-minute window keeps 10 s.
 const ENC_CHUNK_S: f32 = 10.0;
+/// Context thrown away on each side of a chunk so its boundary frames are
+/// computed with a real neighbourhood. This is a quality constant, not a speed
+/// knob: halving it to 0.2 s was 4.5 % faster and lost the same 15 sentences on
+/// the real Book. See `.scratch/align/2026-12-02-encoder.md`.
 const ENC_OVERLAP_S: f32 = 0.4;
 const COARSE_STRIDE: usize = 8;
 const WINDOW_S: f32 = 20.0;
@@ -266,10 +276,24 @@ impl CtcAligner {
         &self.labels
     }
 
-    /// Run the encoder in overlapping 10 s chunks so RSS stays flat.
+    /// Run the encoder in overlapping chunks so RSS stays flat.
     pub(crate) fn encode(
         &mut self,
         samples: &[f32],
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(Vec<f32>, usize, usize)> {
+        self.encode_chunked(samples, ENC_CHUNK_S, ENC_OVERLAP_S, cancel)
+    }
+
+    /// [`Self::encode`] with the chunk length made explicit, so the host bench
+    /// can measure whether a different chunk pays. The transformer attends over
+    /// a whole chunk, so its cost is quadratic in this number while the conv
+    /// feature extractor is linear; the shipped 10 s is the measured balance.
+    pub(crate) fn encode_chunked(
+        &mut self,
+        samples: &[f32],
+        chunk_s: f32,
+        overlap_s: f32,
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<(Vec<f32>, usize, usize)> {
         let classes = self.labels.len();
@@ -283,8 +307,8 @@ impl CtcAligner {
             .sum::<f32>()
             / samples.len().max(1) as f32;
         let deviation = variance.sqrt().max(1e-7);
-        let step = (ENC_CHUNK_S * 16_000.0) as usize;
-        let overlap = (ENC_OVERLAP_S * 16_000.0) as usize;
+        let step = (chunk_s * 16_000.0) as usize;
+        let overlap = (overlap_s * 16_000.0) as usize;
         let mut frames: Vec<Vec<f32>> = Vec::new();
         let mut start = 0usize;
         while start < samples.len() {
