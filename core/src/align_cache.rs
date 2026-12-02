@@ -104,7 +104,8 @@ pub struct AlignmentArtifact {
     /// Where the probed opening's words sit in the text, when the probe found
     /// them. Missing on an artifact from probe logic 1 or 2, which is why
     /// [`Self::needs_probe`] asks again rather than trusting a verdict with no
-    /// anchor.
+    /// anchor. An anchor from logic 3 may already have crept under the old
+    /// refinement, so [`Self::needs_probe`] asks again to reset it.
     #[serde(default)]
     pub anchor: Option<AlignAnchor>,
     /// Completed chapters only, in listening order. Partial is the point.
@@ -246,9 +247,10 @@ impl AlignmentArtifact {
 
     /// Whether the probe must run before this Book can be aligned.
     ///
-    /// No verdict yet, or a verdict from logic that could not record an anchor:
-    /// the second case keeps its completed chapters, and re-probing gives the
-    /// remaining windows a measured start instead of a proportional one.
+    /// No verdict yet, or a verdict from logic that could not record an anchor
+    /// or left one the old refinement had already moved. Either way the
+    /// completed chapters stay; re-probing gives the remaining windows a
+    /// measured start instead of a proportional or crept one.
     pub fn needs_probe(&self) -> bool {
         self.pairing.is_none() || self.pairing_probe != Some(ALIGN_PROBE_VERSION)
     }
@@ -649,6 +651,7 @@ mod tests {
             unit_start_ms: 0,
             text_fraction: 0.0054,
             support: 343,
+            confirmed: false,
         };
         artifact.record_pairing(0.81, Some(anchor));
         assert_eq!(artifact.anchor, Some(anchor));
@@ -659,6 +662,17 @@ mod tests {
             !read.needs_probe(),
             "a current verdict with an anchor asks nothing again"
         );
+
+        // An anchor written before the `confirmed` field existed reads as
+        // unconfirmed: probe logic 4 re-probes it anyway, and treating it as
+        // confirmed would let a crept value pass for a measured one.
+        let mut legacy: serde_json::Value = serde_json::to_value(&artifact).expect("json anchor");
+        legacy["anchor"]
+            .as_object_mut()
+            .expect("anchor object")
+            .remove("confirmed");
+        let legacy: AlignmentArtifact = serde_json::from_value(legacy).expect("legacy anchor");
+        assert_eq!(legacy.anchor.map(|anchor| anchor.confirmed), Some(false));
 
         // A verdict from older probe logic keeps its chapters but has no
         // anchor, so the pair is asked again to gain one.

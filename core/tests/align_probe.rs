@@ -17,13 +17,20 @@
 //! the probe's own numbers and verdict, and finally where the transcript's
 //! words actually sit in the EPUB — so a wrong estimate can be told apart
 //! from a wrong transcript, a wrong decode or a genuinely wrong pair.
+//!
+//! With `ALIGN_PROBE_ALIGN`, `ALIGN_PROBE_WINDOWS` runs consecutive windows and
+//! refines the anchor through the same core rule the shell uses.
+//! `ALIGN_PROBE_FIRST_WINDOW`, `ALIGN_PROBE_ANCHOR` and `ALIGN_PROBE_REFINE=0`
+//! isolate or pin one window, so the anchor's effect can be told from the
+//! matcher's; `ALIGN_PROBE_RESIDUALS` prints the residual quartiles the rule
+//! sees.
 
 use std::collections::HashMap;
 
 use pocketlibrary_core::align::{
     ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_MS, ALIGN_WINDOW_TEXT_MARGIN,
-    AlignAnchor, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span,
-    window_at, window_text_span,
+    AlignAnchor, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, AnchorWindow,
+    anchor_residual, probe_text_span, window_at, window_text_span,
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub, sentence_fraction};
 use pocketlibrary_spine::align::{Aligner, CtcAligner};
@@ -185,14 +192,34 @@ fn a_real_book_reaches_a_verdict() {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(1);
+        let first_window: usize = std::env::var("ALIGN_PROBE_FIRST_WINDOW")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        let refine = std::env::var("ALIGN_PROBE_REFINE").map_or(true, |value| value != "0");
+        let identity = AnchorWindow {
+            unit_index: unit.index,
+            unit_start_ms: unit.start_ms,
+            unit_duration_ms: unit.duration_ms,
+            total_ms,
+        };
         let mut anchor = probe.text_offset.map(|offset| AlignAnchor {
             unit_index: unit.index,
             unit_start_ms: unit.start_ms,
             text_fraction: sentence_fraction(&probe_text, offset, fraction_start, fraction_end),
             support: probe.matched_tokens,
+            confirmed: false,
         });
+        // Measurement knob: run the windows from a given anchor (or pin it with
+        // ALIGN_PROBE_REFINE=0) so the anchor's effect can be told apart from
+        // the matcher's.
+        if let Ok(value) = std::env::var("ALIGN_PROBE_ANCHOR")
+            && let (Ok(fraction), Some(current)) = (value.trim().parse::<f64>(), anchor.as_mut())
+        {
+            current.text_fraction = fraction;
+        }
         let total = std::time::Instant::now();
-        for index in 0..windows {
+        for index in first_window..first_window + windows {
             let start = unit.start_ms + index as i64 * ALIGN_WINDOW_MS;
             let window = window_at(unit.start_ms, unit.duration_ms, start, ALIGN_WINDOW_MS);
             if window.start_ms >= unit.start_ms + unit.duration_ms {
@@ -275,24 +302,51 @@ fn a_real_book_reaches_a_verdict() {
                     last
                 );
             }
-            if let Some(current) = anchor {
-                let shifts: Vec<f64> = kept
-                    .iter()
-                    .map(|(position, sentence)| {
-                        let text = sentence_fraction(&slice, *position, from, to);
-                        let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
-                        // The same rule as `align_service::refine_anchor`.
-                        let proportional = (heard_ms - unit.start_ms).max(0) as f64
-                            / unit.duration_ms.max(1) as f64;
-                        text - proportional
-                    })
-                    .collect();
-                if let Some(refined) = current.refined(&shifts, slice.len()) {
+            let applied = anchor.map_or(0.0, |anchor| anchor.shift(identity));
+            let residuals: Vec<f64> = kept
+                .iter()
+                .map(|(position, sentence)| {
+                    let text = sentence_fraction(&slice, *position, from, to);
+                    let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
+                    // The same rule as `align_service::refine_anchor`: the
+                    // residual against the mapping the slice was given.
+                    anchor_residual(text, heard_ms, unit.start_ms, unit.duration_ms, applied)
+                })
+                .collect();
+            if std::env::var_os("ALIGN_PROBE_RESIDUALS").is_some() && !residuals.is_empty() {
+                let mut sorted = residuals.clone();
+                sorted.sort_by(|left, right| {
+                    left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                let at = |share: f64| sorted[((sorted.len() - 1) as f64 * share).round() as usize];
+                println!(
+                    "  residual min {:+.5} p25 {:+.5} p50 {:+.5} p75 {:+.5} max {:+.5} \
+                     (applied {applied:+.5})",
+                    sorted[0],
+                    at(0.25),
+                    at(0.5),
+                    at(0.75),
+                    *sorted.last().expect("non-empty"),
+                );
+            }
+            if let Some(current) = anchor.filter(|_| refine) {
+                if let Some(refined) = current.refined(identity, &residuals, slice.len(), to - from)
+                {
                     println!(
-                        "  anchor {:.5} -> {:.5} from {} confident sentences",
-                        current.text_fraction, refined.text_fraction, refined.support
+                        "  anchor {:.5} -> {:.5} from {} confident sentences (support {:.0}%)",
+                        current.text_fraction,
+                        refined.text_fraction,
+                        refined.support,
+                        100.0 * refined.support as f64 / slice.len().max(1) as f64
                     );
                     anchor = Some(refined);
+                } else {
+                    println!(
+                        "  anchor {:.5} held: {} of {} sentences is not enough support",
+                        current.text_fraction,
+                        kept.len(),
+                        slice.len()
+                    );
                 }
             }
             let _ = &kept;

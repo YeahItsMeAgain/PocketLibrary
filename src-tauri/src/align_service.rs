@@ -12,8 +12,8 @@ use tauri::{AppHandle, Manager};
 
 use pocketlibrary_core::align::{
     ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_TEXT_MARGIN, AlignAnchor,
-    AlignWindow, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, probe_text_span,
-    window_text_span,
+    AlignWindow, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, AnchorWindow,
+    anchor_residual, probe_text_span, window_text_span,
 };
 use pocketlibrary_core::align_cache::{
     AlignCache, AlignmentArtifact, ChapterAlignment, SentenceAlignment, alignment_key,
@@ -246,6 +246,7 @@ impl AlignService {
                 unit_start_ms: chapter.start_ms,
                 text_fraction: sentence_fraction(&probe_text, offset, probe_start, probe_end),
                 support: probe.matched_tokens,
+                confirmed: false,
             });
             artifact.record_pairing(probe.confidence, anchor);
             cache
@@ -285,13 +286,14 @@ impl AlignService {
         }
 
         let mut window_span: Option<(f64, f64)> = None;
+        let total_ms = book_total_ms(&source, &units, &chapter);
         let text_slice: &[String] = match window {
             Some(window) => {
                 let (start, end) = window_text_span(
                     chapter.index,
                     chapter.start_ms,
                     chapter.duration_ms,
-                    book_total_ms(&source, &units, &chapter),
+                    total_ms,
                     window,
                     ALIGN_WINDOW_TEXT_MARGIN,
                     artifact.anchor.as_ref(),
@@ -401,12 +403,14 @@ impl AlignService {
         // A constant anchor describes the narration's opening. Fifteen hours
         // later the book may have an index, a note or an abridged passage the
         // text does not, and the offset moves. A completed window is a fresh
-        // measurement of the same correspondence: take the median shift over
-        // its confident sentences, so one stray match cannot move the map.
+        // measurement of the same correspondence: take the median residual over
+        // its confident sentences, damped and capped, so one stray match or one
+        // announcement cannot throw the next window.
         if let (Some(window), Some((slice_from, slice_to))) = (window, window_span) {
             if let Some(refined) = refine_anchor(
                 &artifact,
                 &chapter,
+                total_ms,
                 window,
                 (slice_from, slice_to),
                 text_slice,
@@ -485,11 +489,16 @@ fn alignment_source(app: &AppHandle, book_id: i64) -> Result<Option<AlignmentSou
 /// What a completed window says about where the narration is in the text.
 ///
 /// Each sentence it placed confidently pairs a text fraction with the audio
-/// time the aligner gave it, and the difference between those two is the shift
-/// this window implies. `AlignAnchor::refined` takes the median.
+/// time the aligner gave it. The residual is that pairing against the mapping
+/// the window was actually given — proportional estimate plus the anchor's
+/// shift — not against the estimate alone. `AlignAnchor::refined` takes the
+/// median, damps the step and caps it; a confirmed window whose support does
+/// not account for a quarter of its slice moves nothing, while the first
+/// window that sets the anchor needs a tenth.
 fn refine_anchor(
     artifact: &AlignmentArtifact,
     unit: &AlignmentChapterSource,
+    total_ms: i64,
     window: AlignWindow,
     span: (f64, f64),
     slice: &[String],
@@ -497,22 +506,24 @@ fn refine_anchor(
     kept_start: usize,
 ) -> Option<AlignAnchor> {
     let current = artifact.anchor?;
+    let identity = AnchorWindow {
+        unit_index: unit.index,
+        unit_start_ms: unit.start_ms,
+        unit_duration_ms: unit.duration_ms,
+        total_ms,
+    };
+    let applied = current.shift(identity);
     let (from, to) = span;
-    let unit_duration = unit.duration_ms.max(1) as f64;
-    let shifts: Vec<f64> = kept
+    let residuals: Vec<f64> = kept
         .iter()
         .enumerate()
         .map(|(index, sentence)| {
             let text = sentence_fraction(slice, kept_start + index, from, to);
             let heard_ms = window.start_ms + (sentence.start_s * 1000.0).round() as i64;
-            // Where the proportional estimate puts this sentence's audio time.
-            // The difference from where its text actually sits is the offset
-            // this window measures; the anchor takes its median.
-            let proportional = (heard_ms - unit.start_ms).max(0) as f64 / unit_duration;
-            text - proportional
+            anchor_residual(text, heard_ms, unit.start_ms, unit.duration_ms, applied)
         })
         .collect();
-    current.refined(&shifts, slice.len())
+    current.refined(identity, &residuals, slice.len(), to - from)
 }
 
 /// Keep a queued window inside its unit; a stale queue must not seek past it.

@@ -125,3 +125,18 @@ require stronger support (a quarter of the window's sentences rather than a
 tenth) before a window may move the anchor — accepting that a first window with
 an announcement refines nothing. That needs its own three-window measurement on
 this Book before it ships.
+
+## Resolution (2026-12-02)
+
+Residual refinement alone was not enough: the first window has no better
+mapping than the probe's anchor to measure against, and its thin median points
+the wrong way. The shipped rule (see `2026-12-02-anchor.md`) sets the anchor
+once from the first completed window — the probe's opening plus that window's
+local offset, at half the step — and then refines by the residual against the
+mapping in force, damped, support-weighted and capped at a paragraph.
+
+Three windows on *Ready Player One*: window 2 went from 41/90 @0.429 to 57/91
+@0.580 (pinned comparison 53/92 @0.549), window 3 from 11/123 @0.157 to 21/105
+@0.240 (pinned 28/119 @0.241), and the anchor trajectory was
+0.00442 → 0.00564 → 0.00532 → held. The quarter-support gate is what held
+window 3: 21 of 105 is 20 %, so it did not move the map.

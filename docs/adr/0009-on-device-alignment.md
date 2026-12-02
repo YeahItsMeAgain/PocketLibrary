@@ -216,3 +216,31 @@ confirm the ARM speed (this host has no VNNI), thermals and startup; 1.21–1.28
 were not faster, so it is 1.32 or nothing. `ALIGN_WINDOW_WALL_RATE` stays 1.0:
 the host rate is now ~0.16×, so the estimate is ~6× the host rate, deliberately
 pessimistic until a device shows the ARM gain.
+
+**Settled the anchor, 2026-12-02.** The anchor is set once by the first
+completed window and refined by a damped residual after that. The probe's
+opening is not a mapping: on *Ready Player One* it lands in the advance praise
+at 0.00442 while chapter one is at 0.00596, because the narrator opens with a
+publisher's announcement. The first window measures its local offset against
+that anchor (0.00245); composing the two gives 0.00687, and **half** of that
+step gives 0.00564 — 57 of 91 at 0.580 in window 2, against 41 of 90 at 0.429 on
+the merged tip and 53 of 92 at 0.549 with the anchor pinned. Halving the first
+step also halves its sensitivity to encoder noise: the 0.2 s chunk change that
+moved the old first step by 0.0009 now moves it by 0.00045.
+
+Every later window refines by the residual against the anchor it was given
+(`text - proportional - anchor`), not against a fresh proportional estimate.
+The median is damped by half, weighted by support (32 confident sentences is
+full weight), and capped at a fortieth of the window's own text, about a
+sentence or two. A confirmed anchor needs a quarter of the window's text placed
+confidently before it may move; a window under a tenth never moves it, and a
+residual beyond the probe's search is refused. Window 2 moved 0.00564 → 0.00532
+and window 3 placed 21 of 105 at 0.240, the same confidence as the pinned 28 of
+119 at 0.241, instead of 11 of 123 at 0.157. The anchor no longer creeps: it
+settles towards the measured local offset in steps of at most a few hundredths
+of a percent.
+
+`ALIGN_PROBE_VERSION` is 4 so an artifact carrying an anchor the old double
+count had already crept is re-probed without discarding completed chapters;
+the remaining windows use the reset anchor. The cost is one three-minute probe
+per incomplete Book after the upgrade.

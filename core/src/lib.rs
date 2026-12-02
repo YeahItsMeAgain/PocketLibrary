@@ -5,6 +5,7 @@
 
 pub mod acquisition;
 pub mod align;
+pub mod align_anchor;
 pub mod align_cache;
 pub mod align_queue;
 pub mod align_text;
