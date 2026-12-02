@@ -54,7 +54,11 @@ impl AudioClip {
         }
     }
 
-    /// Resample linearly to the model's 16 kHz input.
+    /// Resample to the model's 16 kHz input with a band-limited filter.
+    ///
+    /// The model was trained on 16 kHz speech; linear interpolation here used
+    /// to fold everything above 8 kHz back onto the formants, which is what a
+    /// 44.1 kHz narration sounded like to it. See [`resample`].
     pub fn at_16k(&self) -> Self {
         if self.sample_rate == 16_000 {
             return self.clone();
@@ -65,19 +69,9 @@ impl AudioClip {
                 samples: Vec::new(),
             };
         }
-        let ratio = 16_000.0 / self.sample_rate as f32;
-        let length = (self.samples.len() as f32 * ratio).round() as usize;
-        let mut samples = Vec::with_capacity(length);
-        for index in 0..length {
-            let position = index as f32 / ratio;
-            let low = position.floor() as usize;
-            let high = (low + 1).min(self.samples.len() - 1);
-            let fraction = position - low as f32;
-            samples.push(self.samples[low] * (1.0 - fraction) + self.samples[high] * fraction);
-        }
         Self {
             sample_rate: 16_000,
-            samples,
+            samples: resample::to_16k(&self.samples, self.sample_rate),
         }
     }
 
@@ -891,6 +885,7 @@ fn path_positions(
 
 #[cfg(test)]
 mod bench;
+mod resample;
 mod window;
 
 use window::windowed_alignment;

@@ -98,6 +98,12 @@ that reports eight cores, fewer on a small machine. The alignment worker already
 runs in the kernel's idle class, so those threads only take cores the interface
 does not want; three is where the graph stopped getting faster on the host.
 
+Decoded audio reaches the model through `align/resample.rs`, a Kaiser-windowed
+sinc rather than linear interpolation. The linear path folded a 44.1 kHz
+narration's 8–22 kHz content back onto the formants; the sinc removes it with a
+65-tap polyphase FIR, costs about 0.23 s for a ten-minute window, and returns
+16 kHz input bit-identically.
+
 The aligner has a host benchmark that reports each stage on real narration —
 decode, encoder at several thread counts, the Viterbi pass, the pairing probe
 and the whole seam — as wall time and as a realtime ratio:

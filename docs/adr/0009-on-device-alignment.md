@@ -181,3 +181,24 @@ EP wins therefore need re-checking on ARM (int8 dotprod changes the balance);
 FLOP reductions are the measurements that transfer. Without a smaller model or a
 device execution provider there is no further on-host win to take. The quality
 gate still includes the real Book and the wrong pair, and both are unchanged.
+
+**Heard properly, 2026-12-02.** `AudioClip::at_16k` was linear interpolation
+for every ratio. A two-tap linear filter has no stopband, so a 44.1 kHz
+narration folded its 8–22 kHz content back onto the formants before the model
+heard it — the audio bug behind "I think it doesn't hear good". It is now a
+Kaiser-windowed sinc in `spine/src/align/resample.rs` (65 taps, 0.95 of the
+lower Nyquist, one phase row per reduced output step, 160 rows for 44.1→16).
+Ten minutes of 44.1 kHz costs 0.233 s; 16 kHz input is returned untouched, and
+the clean fixture's gate is bit-identical (57 kept, median 0.57 s, p95 1.16 s,
+confidence 0.864, support 0.898).
+
+On *Ready Player One* the probe improved from 0.807 (343/425) to 0.822
+(351/427). Window 2 with the old anchor held fixed went from 54/92 at 0.545 to
+53/92 at 0.549, so the audio and the aligner are equal-to-better. The normal
+trajectory is worse — 41/90 in window 2 and 11/123 in window 3 — because the
+new audio's first window moved the anchor refinement from 0.00596 to 0.00687,
+and the next text slice moved with it. That is the undamped median refinement
+reported here before, not the resampler: a 0.0009 move in the anchor costs 13
+confident sentences. Damping or clamping the refinement is a separate design
+change and was not folded into a correctness fix. The wrong pair is still
+refused: 0.155 against the 0.45 floor (old 0.153).
