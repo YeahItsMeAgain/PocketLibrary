@@ -104,6 +104,11 @@ narration's 8–22 kHz content back onto the formants; the sinc removes it with 
 65-tap polyphase FIR, costs about 0.23 s for a ten-minute window, and returns
 16 kHz input bit-identically.
 
+The shipped ONNX Runtime is **1.32.0** (arm64 member of the official AAR,
+SHA-256 pinned in `scripts/stage-spine-android-assets.sh` and
+`src-tauri/src/spine_assets.rs`); host checks must point `ORT_DYLIB_PATH` at
+1.31 or newer because the `ort` bindings enable `api-31`.
+
 The aligner has a host benchmark that reports each stage on real narration —
 decode, encoder at several thread counts, the Viterbi pass, the pairing probe
 and the whole seam — as wall time and as a realtime ratio:

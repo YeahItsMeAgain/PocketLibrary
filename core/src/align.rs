@@ -61,13 +61,15 @@ pub const ALIGN_WINDOW_TEXT_MARGIN: f64 = 0.5;
 /// allowance over that host number is what made this three. Measured again on
 /// 2026-12-01 with the encoder on three threads instead of one, the same work
 /// runs at 0.20x on the host (0.76x at one thread, sentence starts identical),
-/// so three described a pipeline the app no longer runs. This is five times the
-/// measured host rate: it covers a phone core a few times slower than a host
-/// core and a window that only gets the idle class while the listener is using
-/// the app. It is still a host number times an allowance; the honest way to
-/// replace it is to time one completed window on a device and show that rate
-/// for the windows after it. Being pessimistic is the point: a shorter real run
-/// is honest, a longer one is not.
+/// so three described a pipeline the app no longer runs. ONNX Runtime 1.32
+/// (2026-12-02) brings that to about 0.16x on the same host, so this is now
+/// roughly six times the measured host rate. The allowance is deliberately not
+/// shortened: the 24% is a host measurement on a machine with no VNNI, and the
+/// ARM gain is unproven. It still covers a phone core a few times slower than a
+/// host core and a window that only gets the idle class while the listener is
+/// using the app. The honest way to replace it is to time one completed window
+/// on a device and show that rate for the windows after it. Being pessimistic
+/// is the point: a shorter real run is honest, a longer one is not.
 pub const ALIGN_WINDOW_WALL_RATE: f64 = 1.0;
 
 /// A bounded slice of a narration, in milliseconds from the narration's start.

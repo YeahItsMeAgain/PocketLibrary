@@ -32,7 +32,7 @@ use crate::asset_copy::{self, panic_text};
 pub const MODEL_DIR_NAME: &str = "spine-v1";
 /// Subdirectory under `<app_data_dir>/spine/runtime/` for the legacy asset
 /// fallback when `applicationInfo.nativeLibraryDir/libonnxruntime.so` is absent.
-pub const ORT_DIR_NAME: &str = "spine-ort-v1";
+pub const ORT_DIR_NAME: &str = "spine-ort-v2";
 /// Environment variable consumed by `ort`'s `load-dynamic` mode.
 pub const ORT_DYLIB_ENV: &str = "ORT_DYLIB_PATH";
 
@@ -75,8 +75,8 @@ const SPINE_MODELS: [(&str, u64, &str); 4] = [
 /// fallback. The normal Android path comes from `nativeLibraryDir`.
 const ORT_DYLIB: (&str, u64, &str) = (
     "libonnxruntime.so",
-    17_571_160,
-    "52329b7c8e5fcd5c1aa88b01093215faaef362e3f3d0e374cb8b10d1e4704677",
+    36_307_784,
+    "cdb41e8b7d0e3cb5e000c705e9904979c3b11de6e4614d2e4398e04ae8dcb1bb",
 );
 
 /// Serialise model resolution so concurrent status/generate calls cannot
@@ -128,7 +128,7 @@ pub fn install_panic_hook(app_data_dir: PathBuf) {
 /// `<app_data_dir>/spine/models/spine-v1/` and cached. `ORT_DYLIB_PATH` is set
 /// to `<applicationInfo.nativeLibraryDir>/libonnxruntime.so`; if that file is
 /// absent, the `assets/spine/libonnxruntime.so` fallback is extracted into
-/// `<app_data_dir>/spine/runtime/spine-ort-v1/`. Everywhere else the files are
+/// `<app_data_dir>/spine/runtime/spine-ort-v2/`. Everywhere else the files are
 /// read from `SPINE_MODELS_DIR` / `SPINE_MIGAN` and returned as-is.
 ///
 /// The whole resolution is single-flight and panic-guarded: a panic (for

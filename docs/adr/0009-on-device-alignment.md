@@ -202,3 +202,17 @@ reported here before, not the resampler: a 0.0009 move in the anchor costs 13
 confident sentences. Damping or clamping the refinement is a separate design
 change and was not folded into a correctness fix. The wrong pair is still
 refused: 0.155 against the 0.45 floor (old 0.153).
+
+**Runtime 1.32, 2026-12-02.** The `ort` crate is already the latest
+(`2.0.0-rc.15`); its bindings now enable `api-31` to match the runtime instead
+of the oldest C API. The Android AAR moves to `onnxruntime-android-1.32.0`,
+arm64 member 36,307,784 bytes, SHA-256 `cdb41e8b…`, pinned in
+`scripts/stage-spine-android-assets.sh` and `src-tauri/src/spine_assets.rs`
+(the fallback cache is `spine-ort-v2`). The same graph runs 1.46 s per 10 s
+against 1.92 s on 1.20.1 (24 %), and the old-audio real-Book results were
+identical between the two runtimes (54/92 at 0.545 and 28/119 in window 3). The library deflates to 13.7 MB
+against 6.3 MB; the app ships it twice, so the APK grows 14.9 MB. A phone must
+confirm the ARM speed (this host has no VNNI), thermals and startup; 1.21–1.28
+were not faster, so it is 1.32 or nothing. `ALIGN_WINDOW_WALL_RATE` stays 1.0:
+the host rate is now ~0.16×, so the estimate is ~6× the host rate, deliberately
+pessimistic until a device shows the ARM gain.

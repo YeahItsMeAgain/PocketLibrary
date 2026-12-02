@@ -34,21 +34,21 @@ ORT_STAGING="$JNI_LIBS_DIR/.libonnxruntime.so.staging.$$"
 V8_PROTOTYPE="$REPO_ROOT/.scratch/spine-cover-art-prototype"
 MODELS_DIR="${SPINE_MODELS_DIR:-$V8_PROTOTYPE/v8-app/models}"
 MIGAN_SRC="${SPINE_MIGAN:-$V8_PROTOTYPE/v8-models/dist/inpaint-migan/migan_pipeline_v2.onnx}"
-ORT_AAR="${ORT_AAR:-$V8_PROTOTYPE/v8-android/artifacts/onnxruntime-android-1.20.0.aar}"
+ORT_AAR="${ORT_AAR:-$V8_PROTOTYPE/v8-android/artifacts/onnxruntime-android-1.32.0.aar}"
 ORT_MEMBER="jni/arm64-v8a/libonnxruntime.so"
 
 # These are the manifest values for the exact files the app ships. det.onnx is
 # the v8-app FP32 detector (results.json); rec/keys/migan values come from
 # v8-models/MANIFEST.json; the runtime hash is the arm64-v8a member of
-# onnxruntime-android 1.20.0.
+# onnxruntime-android 1.32.0.
 MANIFEST_NAMES=(det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx libonnxruntime.so)
-MANIFEST_BYTES=(2432880 10690752 26250 28079181 17571160)
+MANIFEST_BYTES=(2432880 10690752 26250 28079181 36307784)
 MANIFEST_SHA256=(
   3439588c030faea393a54515f51e983d8e155b19a2e8aba7891934c1cf0de526
   897a3ededb38fee0dae2c1ccee38241f37df202c9509e3abca02e9217c5ee615
   a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492
   6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b
-  52329b7c8e5fcd5c1aa88b01093215faaef362e3f3d0e374cb8b10d1e4704677
+  cdb41e8b7d0e3cb5e000c705e9904979c3b11de6e4614d2e4398e04ae8dcb1bb
 )
 MODEL_COUNT=4
 
