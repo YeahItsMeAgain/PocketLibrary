@@ -10,7 +10,9 @@
  * log line.
  */
 import { platform, type AlignStage } from "../platform";
+import { usePlayback } from "../player/PlaybackProvider";
 import {
+  alignedAt,
   alignedEnd,
   formatClock as clock,
   formatEta,
@@ -45,6 +47,7 @@ function Line({
 
 export function AlignStatus({ bookId }: { bookId: number }) {
   const { status, artifacts, errors, resume } = useAlignActivity();
+  const { state: playback } = usePlayback();
   if (!status) return null;
   const queue = status.queue;
   const artifact = artifacts[bookId] ?? null;
@@ -122,13 +125,25 @@ export function AlignStatus({ bookId }: { bookId: number }) {
     );
   }
   if (end !== null && end > 0 && artifact?.pairing !== "mismatch") {
+    // "Aligned up to" is the map's far edge, which is not the same question as
+    // "is this place aligned". When the Book is playing and the voice sits
+    // before the map or in a hole between windows, the reader's Follow is off
+    // there; saying "More follows your place" here would contradict it.
+    const position = playback?.bookId === bookId ? playback.positionMs : null;
+    const here =
+      position === null ||
+      artifact?.complete ||
+      alignedAt(artifact, position) ||
+      position >= end - 1_000;
     return (
       <Line
-        state="ready"
+        state={here ? "ready" : "queued"}
         text={
           artifact?.complete
             ? `Aligned through the whole recording, to ${clock(end)}.`
-            : `Aligned up to ${clock(end)}. More follows your place.`
+            : here
+              ? `Aligned up to ${clock(end)}. More follows your place.`
+              : `Aligned up to ${clock(end)}. This place is still to align.`
         }
       />
     );

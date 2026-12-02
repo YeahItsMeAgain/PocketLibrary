@@ -710,6 +710,56 @@ test("the Flip says how far the alignment reaches", async ({ page }) => {
   );
 });
 
+test("the Flip does not claim a place is aligned when only the map ahead is", async ({
+  page,
+}) => {
+  // The window's audio starts at 0, but its first confident sentence is at 10 s.
+  // At 0 s the reader's Follow is off; the Flip's far edge (0:14) must not be
+  // read as "this place is aligned".
+  const lead = mockAlignmentArtifact(1, {
+    complete: false,
+    bookConfidence: 0.9,
+    pairing: "matched",
+    pairingConfidence: 0.94,
+    chapters: [
+      {
+        index: 0,
+        title: "Chapter One",
+        startMs: 0,
+        durationMs: 20_000,
+        confidence: 0.9,
+        sentences: [
+          {
+            text: "The lamp was lit before the rain began.",
+            startMs: 10_000,
+            endMs: 14_000,
+            confidence: 0.92,
+          },
+        ],
+      },
+    ],
+  });
+  await boot(page, { alignment: lead });
+  await startListening(page);
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toHaveAttribute("data-state", "queued");
+  await expect(line).toContainText(
+    "Aligned up to 0:14. This place is still to align.",
+  );
+
+  // Move into the kept sentence: the same line becomes ready again.
+  await page.evaluate(() => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_PLAYBACK__?: { seek: (ms: number) => unknown };
+      }
+    ).__POCKETLIBRARY_PLAYBACK__?.seek(11_000);
+  });
+  await expect(line).toHaveAttribute("data-state", "ready");
+  await expect(line).toContainText("Aligned up to 0:14. More follows your place.");
+});
+
 test("a paused queue says so instead of claiming it is waiting", async ({
   page,
 }) => {
