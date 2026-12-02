@@ -244,3 +244,24 @@ of a percent.
 count had already crept is re-probed without discarding completed chapters;
 the remaining windows use the reset anchor. The cost is one three-minute probe
 per incomplete Book after the upgrade.
+
+**Window edges, 2026-12-02.** Follow's `aligned_at` is true only inside
+`[first - 1 s, last)` of the covering window, and the artifact kept only the
+longest contiguous run of confident sentences. On *Ready Player One* that run
+is a short prefix: 5 of 86 sentences in window 1, 29 of 91 in window 2 and 10 of
+105 in window 3, although 11, 57 and 21 sentences respectively clear the 0.45
+floor. The entry therefore leaves 372.6 s, 335.9 s and 331.5 s of its audio
+uncovered at the end, and the gap from one entry's last sentence to the next
+entry's first is 361.7 s and 512.2 s, with 64 and 55 sentences unplaced between
+them. The aligner is not dropping the audio: it places text across the window,
+and a single low-confidence sentence is what ends the run. Keeping every
+confident sentence, trimmed to the first and last, makes each entry span its
+confident extent (w2 ends at 600.01 s, w1 at 583.96 s, w3 at 585.80 s) and
+reduces the boundary dead zone to 5.2 s and 0.8 s on the same windows. The
+queue should then extend from the entry's last sentence rather than the window's
+audio end, and must not let the finished entry shadow the re-covered tail;
+overlapping windows (the phone produced a 2672 ms and a 0 ms window for the same
+audio) must be deduplicated rather than aligned twice. The measurements, raw
+lines and the exact rules are in
+[`../../.scratch/align/2026-12-02-window-continuity.md`](../../.scratch/align/2026-12-02-window-continuity.md).
+
