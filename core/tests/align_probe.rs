@@ -12,11 +12,13 @@
 //! ```
 //!
 //! `ALIGN_PROBE_SECONDS` sets the probed span (default 180, the shell's
-//! `PAIRING_PROBE_MS`). The report is, in order: container properties, the
-//! decoded duration, the greedy transcript, the proportional text estimate,
-//! the probe's own numbers and verdict, and finally where the transcript's
-//! words actually sit in the EPUB — so a wrong estimate can be told apart
-//! from a wrong transcript, a wrong decode or a genuinely wrong pair.
+//! `PAIRING_PROBE_MS`). `ALIGN_PROBE_STEP_MS` sets how far consecutive windows
+//! advance (default `ALIGN_WINDOW_MS`; half of it reproduces a 50 % overlap).
+//! The report is, in order: container properties, the decoded duration, the
+//! greedy transcript, the proportional text estimate, the probe's own numbers
+//! and verdict, and finally where the transcript's words actually sit in the
+//! EPUB — so a wrong estimate can be told apart from a wrong transcript, a
+//! wrong decode or a genuinely wrong pair.
 //!
 //! With `ALIGN_PROBE_ALIGN`, `ALIGN_PROBE_WINDOWS` runs consecutive windows and
 //! refines the anchor through the same core rule the shell uses.
@@ -31,8 +33,8 @@ use std::collections::HashMap;
 
 use pocketlibrary_core::align::{
     ALIGN_CONFIDENCE_THRESHOLD, ALIGN_PROBE_TEXT_SEARCH, ALIGN_WINDOW_MS, ALIGN_WINDOW_TEXT_MARGIN,
-    AlignAnchor, AlignmentChapterSource, AlignmentSource, AlignmentVerdict, AnchorWindow,
-    anchor_residual, probe_text_span, window_at, window_text_span,
+    AlignAnchor, AlignWindow, AlignmentChapterSource, AlignmentSource, AlignmentVerdict,
+    AnchorWindow, anchor_residual, probe_text_span, window_at, window_text_span,
 };
 use pocketlibrary_core::align_text::{BookText, extract_epub, sentence_fraction};
 use pocketlibrary_spine::align::{Aligner, CtcAligner};
@@ -198,6 +200,13 @@ fn a_real_book_reaches_a_verdict() {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
+        // How far each window advances. The shell advances by a whole window;
+        // a smaller step runs windows that overlap, which is the only way to
+        // ask whether re-covering a tail repairs Follow's boundary gap.
+        let step_override: Option<i64> = std::env::var("ALIGN_PROBE_STEP_MS")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .filter(|step| *step > 0);
         let refine = std::env::var("ALIGN_PROBE_REFINE").map_or(true, |value| value != "0");
         // A phone log can show a window at a lead-shifted start instead of the
         // unit's exact start. Pinning the playhead reproduces that window so
@@ -234,7 +243,21 @@ fn a_real_book_reaches_a_verdict() {
             } else {
                 unit.start_ms + index as i64 * ALIGN_WINDOW_MS
             };
-            let window = window_at(unit.start_ms, unit.duration_ms, playhead, ALIGN_WINDOW_MS);
+            // An explicit step starts the window at that offset, without the
+            // playhead's lead, so a 50 % overlap is really 50 %.
+            let window = match step_override {
+                Some(step) => {
+                    let start = unit.start_ms + index as i64 * step;
+                    let end = start
+                        .saturating_add(ALIGN_WINDOW_MS)
+                        .min(unit.start_ms.saturating_add(unit.duration_ms));
+                    AlignWindow {
+                        start_ms: start,
+                        duration_ms: end.saturating_sub(start),
+                    }
+                }
+                None => window_at(unit.start_ms, unit.duration_ms, playhead, ALIGN_WINDOW_MS),
+            };
             if window.start_ms >= unit.start_ms + unit.duration_ms {
                 break;
             }
