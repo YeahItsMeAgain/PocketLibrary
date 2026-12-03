@@ -56,6 +56,7 @@ import {
   type FollowLogLevel,
 } from "./followChase";
 import { useFollowPreference } from "./useFollowPreference";
+import { useAlignMapRefresh } from "./useAlignMap";
 import {
   READER_FONTS,
   READER_MARGINS,
@@ -421,12 +422,17 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   }, [book.id]);
 
   useEffect(() => {
-    void reloadAlignment(book.id);
-  }, [book.id, reloadAlignment]);
-
-  useEffect(() => {
     if (ready) followScrollArmedAt.current = performance.now() + 500;
   }, [ready]);
+
+  useAlignMapRefresh({
+    bookId: book.id,
+    narration,
+    availability,
+    status: alignStatus,
+    playback: playback.state,
+    reload: reloadAlignment,
+  });
 
   useEffect(() => {
     if (!ready || !spoken || availability.state !== "ready") return;

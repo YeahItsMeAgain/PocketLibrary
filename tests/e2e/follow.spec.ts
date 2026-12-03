@@ -760,6 +760,44 @@ test("the Flip does not claim a place is aligned when only the map ahead is", as
   await expect(line).toContainText("Aligned up to 0:14. More follows your place.");
 });
 
+test("a window that finished while the page was away reaches the Flip", async ({
+  page,
+}) => {
+  // The WebView can miss the "current Book" tick while suspended; only the
+  // completed counter moves. The map must still reach a page that is open.
+  await boot(page, { alignment: null });
+  await openDetail(page);
+
+  const line = page.getByTestId("detail-align-status");
+  await expect(line).toContainText("Not aligned yet");
+
+  await page.evaluate((artifact) => {
+    (
+      window as unknown as {
+        __POCKETLIBRARY_ALIGN__?: {
+          growQuiet: (bookId: number, artifact: unknown) => void;
+        };
+      }
+    ).__POCKETLIBRARY_ALIGN__?.growQuiet(1, artifact);
+  }, ALIGNMENT);
+
+  await expect(line).toContainText("Aligned through the whole recording");
+});
+
+test("a playing Book with no map asks for one instead of waiting forever", async ({
+  page,
+}) => {
+  await boot(page, { alignment: null });
+  await startListening(page);
+  await openReader(page);
+
+  // Nothing is queued and there is no map. The reader queues the playhead
+  // itself; the bar then says it is aligning instead of "until ... aligns".
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "while this narration aligns",
+  );
+});
+
 test("a paused queue says so instead of claiming it is waiting", async ({
   page,
 }) => {

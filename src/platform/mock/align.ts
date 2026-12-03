@@ -25,11 +25,13 @@ export function installAlignHook(mock: MockAlign) {
       __POCKETLIBRARY_ALIGN__?: {
         fail: (message: string) => void;
         grow: (bookId: number, artifact: AlignmentArtifact) => void;
+        growQuiet: (bookId: number, artifact: AlignmentArtifact) => void;
       };
     }
   ).__POCKETLIBRARY_ALIGN__ = {
     fail: (message) => mock.fail(message),
     grow: (bookId, artifact) => mock.complete(bookId, artifact),
+    growQuiet: (bookId, artifact) => mock.completeQuiet(bookId, artifact),
   };
 }
 
@@ -54,6 +56,11 @@ export interface MockAlign {
   fail(message: string): void;
   /** Replace one Book's map and report the completion the shell would. */
   complete(bookId: number, artifact: AlignmentArtifact): void;
+  /**
+   * The same completion when the WebView missed the "current Book" tick: the
+   * artifact and the counter move, but no snapshot names the Book.
+   */
+  completeQuiet(bookId: number, artifact: AlignmentArtifact): void;
   invalidate(bookId: number): void;
   subscribeQueue(handler: AlignQueueListener): () => void;
   subscribeProgress(handler: AlignProgressListener): () => void;
@@ -152,6 +159,19 @@ export function createMockAlign(config: MockAlignConfig): MockAlign {
         stage: "matching",
       };
       emit();
+      queue = {
+        ...queue,
+        running: false,
+        currentBookId: null,
+        stage: null,
+        completed: queue.completed + 1,
+      };
+      emit();
+    },
+    completeQuiet: (bookId, artifact) => {
+      artifacts.set(bookId, { ...artifact });
+      // Only the completion tick, with no snapshot naming the Book: the
+      // suspended-WebView case the provider must survive.
       queue = {
         ...queue,
         running: false,

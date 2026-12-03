@@ -83,21 +83,33 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
       const before = previous.current;
       previous.current = next;
       setStatus(next);
-      if (before?.queue.currentBookId != null) {
-        const bookId = before.queue.currentBookId;
-        if (next.queue.completed > before.queue.completed) {
-          void reload(bookId);
+      // A completion is the one event that makes a map newer. Reload every map
+      // this session has ever shown, not only the Book the previous snapshot
+      // called current: a WebView that was suspended for the "current" tick
+      // still has to see the window that finished while it was away.
+      const completed = next.queue.completed > (before?.queue.completed ?? 0);
+      if (completed) {
+        const books = new Set<number>(
+          Object.keys(artifactsRef.current).map((key) => Number(key)),
+        );
+        const current = before?.queue.currentBookId ?? next.queue.currentBookId;
+        if (current !== null && current !== undefined) books.add(current);
+        for (const bookId of books) void reload(bookId);
+        if (current !== null && current !== undefined) {
           // A completed pass is a fresh truth: this Book is not failed.
-          setErrors((current) => {
-            if (!(bookId in current)) return current;
-            const cleared = { ...current };
-            delete cleared[bookId];
+          setErrors((existing) => {
+            if (!(current in existing)) return existing;
+            const cleared = { ...existing };
+            delete cleared[current];
             return cleared;
           });
         }
+      }
+      if (before?.queue.currentBookId != null) {
+        const bookId = before.queue.currentBookId;
         const failure = next.queue.error;
         if (failure && failure !== before.queue.error) {
-          setErrors((current) => ({ ...current, [bookId]: failure }));
+          setErrors((existing) => ({ ...existing, [bookId]: failure }));
         }
       }
     },
@@ -126,6 +138,31 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
       off?.();
     };
   }, [handleStatus]);
+
+  // A phone WebView is suspended with the screen off, while alignment keeps
+  // running in the foreground service. No queue event may have survived that:
+  // ask once for the truth on the way back and refresh every map this page
+  // shows, so a finished window is not invisible until the app is restarted.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void platform
+        .alignStatus()
+        .then((next) => {
+          handleStatus(next);
+          for (const key of Object.keys(artifactsRef.current)) {
+            void reload(Number(key));
+          }
+        })
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [handleStatus, reload]);
 
   const stop = useCallback(() => {
     void platform
