@@ -570,8 +570,11 @@ fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
             original.id,
             ReadingStatus::Reading,
             0.35,
-            Some("audio:123456"),
+            Some("epubcfi(/6/2[chap1]!/4/2/2)"),
         )
+        .expect("reader position");
+    api_a
+        .record_listening(original.id, 350_000, 1_000_000)
         .expect("listening position");
 
     let bytes = api_a.export_backup().expect("export");
@@ -636,7 +639,11 @@ fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
     let position = restored.reading_state(pair.id).expect("position");
     assert_eq!(position.status, ReadingStatus::Reading);
     assert_eq!(position.progress, 0.35);
-    assert_eq!(position.locator.as_deref(), Some("audio:123456"));
+    assert_eq!(
+        position.locator.as_deref(),
+        Some("epubcfi(/6/2[chap1]!/4/2/2)")
+    );
+    assert_eq!(position.audio_position_ms, Some(350_000));
 
     // The same rule re-pairs after a restore: the scan recognises both
     // identities and leaves the one Book alone.

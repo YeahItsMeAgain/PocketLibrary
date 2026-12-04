@@ -81,6 +81,10 @@ export interface SentenceAlignment {
   startMs: number;
   endMs: number;
   confidence: number;
+  /** The EPUB spine section the sentence came from, when the map knows it. */
+  section?: number | null;
+  /** The sentence's index in the book's flat sentence list. */
+  textIndex?: number | null;
 }
 
 /** Mirrors `pocketlibrary_core::align_cache::ChapterAlignment`. */

@@ -664,6 +664,12 @@ pub struct Annotation {
 }
 
 /// A book's reading position and status.
+///
+/// The text and the voice keep their own exact place. `progress` is the one
+/// scalar the shelf shows, while `locator` is the reader's document and
+/// `audio_position_ms` is the narration's millisecond. They are deliberately
+/// separate: one field overwritten by the other side is how "Read" lost the
+/// page and "Listen" lost the voice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingState {
@@ -671,6 +677,7 @@ pub struct ReadingState {
     pub status_source: String,
     pub progress: f64,
     pub locator: Option<String>,
+    pub audio_position_ms: Option<i64>,
 }
 
 /// What one rescan changed, in user-visible terms.

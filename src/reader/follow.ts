@@ -69,6 +69,29 @@ export function chapterAt(
       return positionMs >= first - 1_000 && positionMs < last;
     });
     if (withText) return withText;
+    // Neither entry has a sentence exactly here. Follow holds the nearest one,
+    // so pick the entry whose map is closest to the voice: the older window's
+    // dead tail must not win over a newer window that still has text nearby.
+    const distance = (chapter: AlignmentArtifact["chapters"][number]) => {
+      const first = chapter.sentences[0]?.startMs ?? chapter.startMs;
+      const last =
+        chapter.sentences[chapter.sentences.length - 1]?.endMs ?? first;
+      if (positionMs < first) return first - positionMs;
+      if (positionMs > last) return positionMs - last;
+      return 0;
+    };
+    const known = covering.filter(
+      (chapter) =>
+        chapter.confidence >= ALIGN_CONFIDENCE_THRESHOLD &&
+        chapter.sentences.length > 0,
+    );
+    if (known.length > 1) {
+      known.sort((left, right) => {
+        const byDistance = distance(left) - distance(right);
+        return byDistance !== 0 ? byDistance : right.startMs - left.startMs;
+      });
+      return known[0];
+    }
   }
   return covering[0];
 }
@@ -97,11 +120,17 @@ export function alignedAt(
   ) {
     return false;
   }
+  // A completed window is aligned from its first confident sentence to its
+  // audio end. The kept sentences may not reach the very end (a low-confidence
+  // tail), and refusing to follow there is what made a finished window say
+  // "Follow is off until narration aligns" for its last minute; hold the last
+  // sentence instead. The lead is not held: before the first matched sentence
+  // the map genuinely does not know the words.
   const first = chapter.sentences[0].startMs;
-  const last = chapter.sentences[chapter.sentences.length - 1].endMs;
-  // The window's clock may lead the first sentence and trail the last one.
-  // Follow is ready only inside the sentences that actually matched.
-  return positionMs >= first - 1_000 && positionMs < last;
+  return (
+    positionMs >= first - 1_000 &&
+    positionMs < chapter.startMs + Math.max(1, chapter.durationMs)
+  );
 }
 
 /** The far edge of the aligned *text*, or null before anything is aligned. */
@@ -112,6 +141,22 @@ export function alignedEnd(
   const ends = artifact.chapters
     .filter((chapter) => chapter.sentences.length > 0)
     .map((chapter) => chapter.sentences[chapter.sentences.length - 1].endMs);
+  return ends.length > 0 ? Math.max(...ends) : null;
+}
+
+/**
+ * The far edge of the aligned *audio*: the end of the last completed window.
+ *
+ * Follow may run anywhere inside a window, so this — not the last matched
+ * sentence — is where the reader is truly past the map.
+ */
+export function coveredEnd(
+  artifact: AlignmentArtifact | null | undefined,
+): number | null {
+  if (!artifact) return null;
+  const ends = artifact.chapters
+    .filter((chapter) => chapter.sentences.length > 0)
+    .map((chapter) => chapter.startMs + Math.max(1, chapter.durationMs));
   return ends.length > 0 ? Math.max(...ends) : null;
 }
 
@@ -244,7 +289,7 @@ export function followAvailability(
   }
   const job = alignJobLabel(status, bookId, failure);
   if (artifact && artifact.chapters.length > 0) {
-    const end = alignedEnd(artifact);
+    const end = coveredEnd(artifact);
     // Past the edge the page should stop with an honest "ahead" note rather
     // than the blanket "still aligning" refusal.
     if (end !== null && positionMs >= end - 1_000) {
@@ -287,26 +332,26 @@ export function sentenceAt(
 ): SentenceAlignment | null {
   if (!artifact) return null;
   const chapter = chapterAt(artifact, positionMs);
-  if (!chapter) return null;
+  if (!chapter || chapter.sentences.length === 0) return null;
+  const first = chapter.sentences[0];
+  const last = chapter.sentences[chapter.sentences.length - 1];
+  // Inside a window, hold the nearest sentence across the lead, the pauses
+  // between sentences and the tail. The window is the confident unit; a gap of
+  // a few seconds is not evidence that the page should stop moving.
+  if (positionMs < first.startMs) return first;
   let fallback: SentenceAlignment | null = null;
-  let last: SentenceAlignment | null = null;
   for (const sentence of chapter.sentences) {
     if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
       return sentence;
     }
     if (sentence.startMs <= positionMs) fallback = sentence;
-    last = sentence;
   }
-  // Hold a sentence through a pause between sentences, but stop at the last
-  // one of a partial map: past it the aligned region has ended. A complete
-  // map keeps the old behaviour through a chapter's trailing silence.
-  if (
-    fallback &&
-    (fallback !== last || positionMs < fallback.endMs || artifact.complete)
-  ) {
-    return fallback;
-  }
-  return null;
+  if (fallback) return fallback;
+  // Past the last sentence but inside the window: hold it. A complete map keeps
+  // the old behaviour through a chapter's trailing silence.
+  return positionMs < chapter.startMs + Math.max(1, chapter.durationMs)
+    ? last
+    : null;
 }
 
 /** Normalise prose for matching a click against the map's sentence text. */

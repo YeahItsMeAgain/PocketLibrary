@@ -16,6 +16,7 @@ import {
   alignedEnd,
   alignmentVerdict,
   chapterAt,
+  coveredEnd,
   followAfterScroll,
   followAfterTap,
   followAvailability,
@@ -273,14 +274,19 @@ describe("Follow's state transitions", () => {
 });
 
 describe("progressive windows", () => {
-  test("a partial map is ready only once a window covers the Position", () => {
+  test("a completed window is Followable across its whole audio span", () => {
     const artifact = windowed();
     assert.equal(alignedAt(artifact, 599_999), false);
+    assert.equal(alignedAt(artifact, 600_000), false);
+    assert.equal(alignedAt(artifact, 602_999), false);
     assert.equal(alignedAt(artifact, 604_000), true);
     assert.equal(alignedAt(artifact, 611_999), true);
-    assert.equal(alignedAt(artifact, 612_000), false);
-    assert.equal(alignedAt(artifact, 1_199_999), false);
+    assert.equal(alignedAt(artifact, 612_000), true);
+    assert.equal(alignedAt(artifact, 1_199_999), true);
+    assert.equal(alignedAt(artifact, 1_200_000), false);
+    // The text ends at 612000; the window's audio edge is where Follow stops.
     assert.equal(alignedEnd(artifact), 612_000);
+    assert.equal(coveredEnd(artifact), 1_200_000);
 
     assert.equal(followAvailability(artifact, status(), 7, 604_000).state, "ready");
     assert.equal(
@@ -302,7 +308,7 @@ describe("progressive windows", () => {
     assert.equal(sentenceAt(windowed(), 1_300_000), null);
   });
 
-  test("an overlapping next window wins where it has a sentence", () => {
+  test("an overlapping window with the nearest text wins the edge", () => {
     const artifact = overlapping();
 
     // 8:40 is inside both declared audio ranges. The first entry has no text
@@ -318,13 +324,22 @@ describe("progressive windows", () => {
       "ready",
     );
 
-    // 9:50 is past both text spans. The first covering entry stays the answer,
-    // so Follow reports the honest edge rather than a blanket "pending".
-    assert.equal(chapterAt(artifact, 590_000)?.title, "Part 1");
-    assert.equal(alignedAt(artifact, 590_000), false);
-    assert.equal(sentenceAt(artifact, 590_000), null);
+    // 9:50 is past both matched spans. The nearer entry (9:00, not 4:56) is
+    // held; the older window's dead tail no longer stops Follow.
+    assert.equal(chapterAt(artifact, 590_000)?.title, "Part 2");
+    assert.equal(alignedAt(artifact, 590_000), true);
+    assert.equal(
+      sentenceAt(artifact, 590_000)?.text,
+      "The next window begins inside the overlap.",
+    );
     assert.equal(
       followAvailability(artifact, status(), 7, 590_000).state,
+      "ready",
+    );
+
+    // Past the last window's audio there is still an honest edge.
+    assert.equal(
+      followAvailability(artifact, status(), 7, 1_300_000).state,
       "ahead",
     );
   });
@@ -350,11 +365,12 @@ describe("progressive windows", () => {
     assert.equal(formatEta(150_000), "2m 30s");
   });
 
-  test("Follow stops after the last matched sentence, not at the window clock", () => {
+  test("Follow holds the last sentence until the window's audio ends", () => {
     const artifact = windowed();
     assert.equal(sentenceAt(artifact, 611_999)?.text, "It ends before the next window.");
-    assert.equal(sentenceAt(artifact, 612_000), null);
-    assert.equal(sentenceAt(artifact, 1_199_999), null);
+    assert.equal(sentenceAt(artifact, 612_000)?.text, "It ends before the next window.");
+    assert.equal(sentenceAt(artifact, 1_199_999)?.text, "It ends before the next window.");
+    assert.equal(sentenceAt(artifact, 1_200_000), null);
   });
 });
 

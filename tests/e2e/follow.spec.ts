@@ -86,6 +86,44 @@ const ALIGNMENT: AlignmentArtifact = mockAlignmentArtifact(1, {
 });
 
 /**
+ * A map whose spoken line appears in two chapters. Only the section the map
+ * carries can tell the right page from the wrong one.
+ */
+const SECTIONED_ALIGNMENT: AlignmentArtifact = mockAlignmentArtifact(1, {
+  complete: false,
+  bookConfidence: 0.9,
+  pairing: "matched",
+  pairingConfidence: 0.94,
+  chapters: [
+    {
+      index: 0,
+      title: "The Second Chapter",
+      startMs: 0,
+      durationMs: 20_000,
+      confidence: 0.9,
+      sentences: [
+        {
+          text: "Shared line.",
+          startMs: 10_000,
+          endMs: 12_000,
+          confidence: 0.9,
+          section: 1,
+          textIndex: 2,
+        },
+        {
+          text: "The voice is in the second chapter, so this is the page Follow must find.",
+          startMs: 14_000,
+          endMs: 20_000,
+          confidence: 0.9,
+          section: 1,
+          textIndex: 3,
+        },
+      ],
+    },
+  ],
+});
+
+/**
  * One completed window whose last confident sentence ends at 12s while its
  * audio runs to 20s, exactly the shape a real ten-minute window has when its
  * tail did not match.
@@ -292,17 +330,18 @@ async function boot(
     alignQueue?: Partial<AlignQueueState>;
     mode?: "paginated" | "scrolled";
     narration?: boolean;
+    bookFile?: string;
   } = {},
 ) {
   await page.addInitScript(
-    ({ book, alignment, alignQueue, mode, narration }) => {
+    ({ book, alignment, alignQueue, mode, narration, bookFile }) => {
       (
         window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
       ).__POCKETLIBRARY_MOCK__ = {
         state: "ready",
         folderName: "PocketLibrary",
         books: [book],
-        bookFiles: { [book.id]: "/test-assets/sample.epub" },
+        bookFiles: { [book.id]: bookFile },
         narrations: narration ? [narration] : [],
         align: {
           artifacts: alignment ? { [book.id]: alignment } : {},
@@ -327,6 +366,7 @@ async function boot(
       alignQueue: options.alignQueue ?? {},
       mode: options.mode ?? "paginated",
       narration: options.narration === false ? null : NARRATION,
+      bookFile: options.bookFile ?? "/test-assets/sample.epub",
     },
   );
   await page.goto("/");
@@ -416,8 +456,8 @@ async function currentSection(page: Page): Promise<number | null> {
         })
       | null;
     return (
-      view?.renderer?.getContents()[0]?.index ??
       view?.lastLocation?.section?.current ??
+      view?.renderer?.getContents()[0]?.index ??
       null
     );
   });
@@ -798,6 +838,76 @@ test("a playing Book with no map asks for one instead of waiting forever", async
   );
 });
 
+async function percent(page: Page): Promise<number> {
+  const value = await page
+    .getByTestId("reader-persistent-progress")
+    .getAttribute("aria-valuenow");
+  return Number(value ?? 0);
+}
+
+test("a listen-only Book opens the reader at the voice's own section", async ({
+  page,
+}) => {
+  // "Shared line." occurs in chapters one and two. A whole-book search picks
+  // the first one; the map's section is what finds the page being spoken.
+  await boot(page, {
+    alignment: SECTIONED_ALIGNMENT,
+    bookFile: "/test-assets/follow-sections.epub",
+  });
+  await openDetail(page);
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await advance(page, 11_000);
+  await page.getByTestId("listen-back").click();
+  await expect(page.getByTestId("listen-view")).toHaveCount(0);
+
+  await openReader(page);
+  await expect.poll(() => percent(page)).toBeGreaterThan(30);
+});
+
+test("listening keeps the page the reader left", async ({ page }) => {
+  await boot(page, { alignment: null });
+  await openDetail(page);
+  await openReader(page);
+
+  await page.mouse.click(350, 500);
+  await page.waitForTimeout(900);
+  const before = await page.evaluate(() => {
+    const stored = JSON.parse(
+      window.localStorage.getItem("pocketlibrary.mock.reading") ?? "{}",
+    ) as Record<string, { locator: string | null; progress: number }>;
+    return stored["1"];
+  });
+  expect(before?.locator).toContain("epubcfi");
+  const savedPercent = Math.round((before?.progress ?? 0) * 100);
+
+  // Leave the reader and listen for a tick. The voice's millisecond must not
+  // overwrite the reader's document.
+  await page.getByTestId("reader-pull").click();
+  await page.getByTestId("reader-shelf").click();
+  await expect(page.getByTestId("reader")).toHaveCount(0);
+  await openDetail(page);
+  await page.getByTestId("detail-listen").click();
+  await expect(page.getByTestId("listen-view")).toBeVisible();
+  await advance(page, 11_000);
+  await page.getByTestId("listen-back").click();
+
+  const after = await page.evaluate(() => {
+    const stored = JSON.parse(
+      window.localStorage.getItem("pocketlibrary.mock.reading") ?? "{}",
+    ) as Record<
+      string,
+      { locator: string | null; audioPositionMs?: number | null }
+    >;
+    return stored["1"];
+  });
+  expect(after?.locator).toBe(before?.locator);
+  expect(after?.audioPositionMs).toBeGreaterThanOrEqual(11_000);
+
+  await openReader(page);
+  await expect.poll(() => percent(page)).toBe(savedPercent);
+});
+
 test("a paused queue says so instead of claiming it is waiting", async ({
   page,
 }) => {
@@ -916,23 +1026,23 @@ test("Follow resumes when the next window's map arrives", async ({ page }) => {
   await expect(reader).toHaveAttribute("data-follow", "on");
 
   // Sentence by sentence through the window. The last confident sentence is
-  // still followed to its own end, then the page stops at the text edge.
+  // held through the window's tail, then the page stops at the audio edge.
   await advance(page, 9_000);
   await expect
     .poll(() => reader.getAttribute("data-spoken"))
     .toContain("A book lay open");
   await expect(reader).toHaveAttribute("data-align", "ready");
-  await advance(page, 3_000);
+  await advance(page, 11_000);
   await expect(reader).toHaveAttribute("data-align", "ahead");
   await expect(page.getByTestId("reader-follow-note")).toContainText(
     "end of the aligned text",
   );
 
-  // The next window completes while the voice is in the gap. Follow may wait
+  // The next window completes while the voice is at the edge. Follow may wait
   // for the map, but it must come back on its own and land on the new text,
   // not turn the page back to the old window.
   await grow(page, SECOND_WINDOW);
-  await advance(page, 8_500);
+  await advance(page, 500);
   await expect(reader).toHaveAttribute("data-align", "ready");
   await expect(reader).toHaveAttribute("data-follow", "on");
   await expect
@@ -944,7 +1054,7 @@ test("Follow resumes when the next window's map arrives", async ({ page }) => {
 test("a deliberate scroll stays off when the next window arrives", async ({
   page,
 }) => {
-  await boot(page, { alignment: SECOND_WINDOW, mode: "scrolled" });
+  await boot(page, { alignment: FIRST_WINDOW, mode: "scrolled" });
   await startListening(page);
   await openReader(page);
   const reader = page.getByTestId("reader");
@@ -979,11 +1089,11 @@ test("a deliberate scroll stays off when the next window arrives", async ({
     .poll(() => followLog(page))
     .toEqual(expect.arrayContaining([expect.stringContaining("off: scrolled")]));
 
-  // The voice reaches the gap, the next window becomes ready, and the state
+  // The voice reaches the edge, the next window completes, and that readiness
   // change must not switch Follow back on behind the listener's back.
-  await advance(page, 13_000);
-  await expect(reader).toHaveAttribute("data-align", "pending");
-  await advance(page, 8_000);
+  await advance(page, 20_000);
+  await expect(reader).toHaveAttribute("data-align", "ahead");
+  await grow(page, SECOND_WINDOW);
   await expect(reader).toHaveAttribute("data-align", "ready");
   await page.waitForTimeout(800);
   expect(await reader.getAttribute("data-follow")).toBe("off");

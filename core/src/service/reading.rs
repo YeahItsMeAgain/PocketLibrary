@@ -1,8 +1,9 @@
 //! Reading progress, annotations, bookmarks and per-book status.
 //!
 //! Reading and listening share one `reading_state` row per Book: `progress` is
-//! the Position both sides understand, while the side-specific place lives in
-//! `locator` (a reader document, or `audio:<ms>` for the exact narration time).
+//! the scalar the shelf shows, `locator` is the reader's document and
+//! `audio_position_ms` is the voice's exact millisecond. One side moving never
+//! erases the other's place.
 
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -24,7 +25,7 @@ impl Service {
         ensure_book(&conn, book_id)?;
         let state = conn
             .query_row(
-                "SELECT status, status_source, progress, locator
+                "SELECT status, status_source, progress, locator, audio_position_ms
                  FROM reading_state WHERE book_id = ?1",
                 [book_id],
                 |row| {
@@ -33,6 +34,7 @@ impl Service {
                         status_source: row.get(1)?,
                         progress: row.get(2)?,
                         locator: row.get(3)?,
+                        audio_position_ms: row.get(4)?,
                     })
                 },
             )
@@ -42,6 +44,7 @@ impl Service {
             status_source: "auto".to_owned(),
             progress: 0.0,
             locator: None,
+            audio_position_ms: None,
         }))
     }
 
@@ -117,39 +120,37 @@ impl Service {
 
     /// The narration position most recently left by the listener.
     ///
-    /// Narration positions live in the same single Position as the reader's,
-    /// tagged with an `audio:` locator. This is how a restart finds the Book
-    /// and the millisecond to reopen at; a reader locator is never mistaken
-    /// for one.
+    /// Narration positions live in their own column, so a later read cannot
+    /// erase one. This is how a restart finds the Book and the millisecond to
+    /// reopen at; only the newest row is considered, and only when that row
+    /// carries a listening position — a read that followed a listen means the
+    /// reader was the last thing used.
     pub fn last_audio_position(&self) -> Result<Option<(i64, i64)>> {
         let conn = self.connection()?;
         let row = conn
             .query_row(
-                "SELECT book_id, locator FROM reading_state
-                 WHERE locator LIKE 'audio:%'
+                "SELECT book_id, audio_position_ms FROM reading_state
                  ORDER BY last_opened_at DESC, book_id DESC
                  LIMIT 1",
                 [],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)),
             )
             .optional()?;
-        Ok(row.and_then(|(book_id, locator)| {
-            parse_audio_locator(locator.as_deref()).map(|position| (book_id, position))
-        }))
+        Ok(row.and_then(|(book_id, position)| position.map(|at| (book_id, at))))
     }
 
     /// A Book's stored narration position, when the listener left one.
+    ///
+    /// The legacy `audio:<ms>` locator is still read for a database that has
+    /// not run the migration yet; new writes never use it.
     pub fn audio_position(&self, book_id: i64) -> Result<Option<i64>> {
         let state = self.reading_state(book_id)?;
-        Ok(parse_audio_locator(state.locator.as_deref()))
+        Ok(state
+            .audio_position_ms
+            .or_else(|| parse_audio_locator(state.locator.as_deref())))
     }
 
-    /// Record the listener's position as the Book's one Position.
-    ///
-    /// `progress` is the shared scalar (position over duration); the exact
-    /// millisecond stays in the `audio:<ms>` locator because a set of files
-    /// cannot be reconstructed from a fraction. A finished Book stays finished;
-    /// otherwise the first tick moves it to reading exactly as the reader does.
+    /// Record the listener's exact place without touching the reader's page.
     pub fn record_listening(
         &self,
         book_id: i64,
@@ -163,13 +164,70 @@ impl Service {
         } else {
             0.0
         };
-        self.record_progress(book_id, progress, Some(&format!("audio:{position}")))
+        self.record_listening_progress(book_id, progress, position)
+    }
+
+    fn record_listening_progress(
+        &self,
+        book_id: i64,
+        progress: f64,
+        position_ms: i64,
+    ) -> Result<ReadingStatus> {
+        let progress = progress.clamp(0.0, 1.0);
+        let current = self.reading_state(book_id)?;
+        let next = next_status(&current, progress);
+        let conn = self.connection()?;
+        let now = unix_timestamp();
+        conn.execute(
+            "INSERT INTO reading_state
+                 (book_id, status, status_source, progress, audio_position_ms,
+                  last_opened_at, finished_at)
+             VALUES (?1, ?2, 'auto', ?3, ?4, ?5,
+                 CASE WHEN ?2 = 'finished' THEN ?5 ELSE NULL END)
+             ON CONFLICT(book_id) DO UPDATE SET
+                 status = excluded.status,
+                 progress = excluded.progress,
+                 audio_position_ms = excluded.audio_position_ms,
+                 last_opened_at = excluded.last_opened_at,
+                 finished_at = CASE
+                     WHEN excluded.status = 'finished'
+                     THEN COALESCE(reading_state.finished_at, excluded.finished_at)
+                     ELSE reading_state.finished_at
+                 END",
+            params![book_id, next, progress, position_ms.max(0), now],
+        )?;
+        Ok(next)
+    }
+
+    /// The service reached the real end: that earns Finished, once.
+    ///
+    /// Written as a manual status so a later position tick cannot knock the
+    /// ribbon back to Reading. The reader's page is left where it was.
+    pub fn finish_listening(&self, book_id: i64, position_ms: i64) -> Result<()> {
+        let conn = self.connection()?;
+        let now = unix_timestamp();
+        conn.execute(
+            "INSERT INTO reading_state
+                 (book_id, status, status_source, progress, audio_position_ms,
+                  last_opened_at, finished_at)
+             VALUES (?1, 'finished', 'manual', 1.0, ?2, ?3, ?3)
+             ON CONFLICT(book_id) DO UPDATE SET
+                 status = 'finished',
+                 status_source = 'manual',
+                 progress = 1.0,
+                 audio_position_ms = excluded.audio_position_ms,
+                 last_opened_at = excluded.last_opened_at,
+                 finished_at = COALESCE(reading_state.finished_at, excluded.finished_at)",
+            params![book_id, position_ms.max(0), now],
+        )?;
+        Ok(())
     }
 
     /// Record reader progress; the last page or >=98% marks the book finished.
     ///
     /// Manual overrides still win. Reaching the end again does not clear
-    /// finished, and a vanished file is handled by [`Service::scan`].
+    /// finished, and a vanished file is handled by [`Service::scan`]. Only the
+    /// reader's document is written; the narration's millisecond is untouched.
     pub fn record_progress(
         &self,
         book_id: i64,
@@ -178,13 +236,7 @@ impl Service {
     ) -> Result<ReadingStatus> {
         let progress = progress.clamp(0.0, 1.0);
         let current = self.reading_state(book_id)?;
-        let next = if current.status_source == "manual" {
-            current.status
-        } else if progress >= 0.98 || current.status == ReadingStatus::Finished {
-            ReadingStatus::Finished
-        } else {
-            ReadingStatus::Reading
-        };
+        let next = next_status(&current, progress);
         let conn = self.connection()?;
         let now = unix_timestamp();
         conn.execute(
@@ -503,6 +555,16 @@ fn annotation_from_row(row: &Row<'_>) -> rusqlite::Result<Annotation> {
 }
 
 /// The millisecond inside an `audio:<ms>` locator; reader locators are not one.
+fn next_status(current: &ReadingState, progress: f64) -> ReadingStatus {
+    if current.status_source == "manual" {
+        current.status
+    } else if progress >= 0.98 || current.status == ReadingStatus::Finished {
+        ReadingStatus::Finished
+    } else {
+        ReadingStatus::Reading
+    }
+}
+
 fn parse_audio_locator(locator: Option<&str>) -> Option<i64> {
     locator?
         .strip_prefix("audio:")

@@ -43,7 +43,15 @@ export const epubLocator: LocatorAdapter<EpubLocator> = {
   },
 
   samePlace(a, b) {
-    return a.cfi === b.cfi;
+    // foliate reports a *range* (two offsets) for the visible page. Two visits
+    // to the same place can end on different characters, so compare the range's
+    // start: `epubcfi(parent,start,end)` shares the parent and start.
+    const start = (cfi?: string) => {
+      if (!cfi) return cfi;
+      const comma = cfi.indexOf(",");
+      return comma < 0 ? cfi : cfi.slice(0, comma);
+    };
+    return start(a.cfi) === start(b.cfi);
   },
 
   canMark(position) {

@@ -77,7 +77,7 @@ The everyday name for a Book whose only file is a narration. It is a Book, not a
 _Avoid_: audio title, audio library
 
 **Position**:
-Where you are in a Book, one place shared by reading and listening and expressed both as a place in the text and as a time in the narration. Reading ahead and listening behind are not two positions; they are the same Position viewed from two sides.
+Where you are in a Book, one place shared by reading and listening and expressed both as a place in the text and as a time in the narration. Reading ahead and listening behind are not two positions; they are the same Position viewed from two sides. Each side keeps its own exact place — the reader a document locator, the voice a millisecond — and the alignment map translates between them; a shared fraction is only what the shelf displays.
 _Avoid_: bookmark, progress, offset, cursor
 
 **Follow**:

@@ -7,7 +7,6 @@
  */
 import type {
   BookDetail,
-  Narration,
   PlaybackState,
   ReadingStatus,
 } from "../platform";
@@ -44,20 +43,4 @@ export function listenLabel(
   if (playback.status === "paused") return "Resume listening";
   if (playback.status === "ended") return "Listen again";
   return "Listen";
-}
-
-/**
- * The shared Position in milliseconds, for moving the voice to the page.
- *
- * `progress` is the one scalar reading and listening share; the stored
- * `audio:<ms>` locator is the exact resume point, not a second Position.
- */
-export function sharedPositionMs(
-  progress: number,
-  narration: Narration | null,
-): number | null {
-  if (!narration?.durationMs || narration.durationMs <= 0) return null;
-  return Math.round(
-    Math.max(0, Math.min(1, progress)) * narration.durationMs,
-  );
 }

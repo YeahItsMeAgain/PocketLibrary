@@ -1,5 +1,4 @@
-//! The narration Position is one row per Book, tagged so a reader locator is
-//! never mistaken for a listening one.
+//! The text and the voice keep their own exact place in one row per Book.
 
 mod common;
 
@@ -27,31 +26,37 @@ fn the_last_audio_position_names_the_book_and_the_millisecond() {
     let hound = book_id(&api, "Hound");
     let tale = book_id(&api, "Tale");
 
-    api.record_progress(hound, 0.25, Some("audio:12345"))
+    api.record_listening(hound, 12_345, 60_000)
         .expect("write the first position");
-    assert_eq!(api.audio_position(hound).expect("read it"), Some(12345));
+    assert_eq!(api.audio_position(hound).expect("read it"), Some(12_345));
     assert_eq!(
         api.last_audio_position().expect("last position"),
-        Some((hound, 12345))
+        Some((hound, 12_345))
     );
 
     // A second Book becomes the last mover; each Book keeps its own Position.
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    api.record_progress(tale, 0.4, Some("audio:9000"))
+    api.record_listening(tale, 9_000, 60_000)
         .expect("write the second position");
-    assert_eq!(api.audio_position(hound).expect("hound"), Some(12345));
+    assert_eq!(api.audio_position(hound).expect("hound"), Some(12_345));
     assert_eq!(
         api.last_audio_position().expect("last position"),
-        Some((tale, 9000))
+        Some((tale, 9_000))
     );
 
-    // A reader's locator is not a narration position.
+    // A reader's locator is a different place, not a narration position, and
+    // it leaves the voice where it was.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     api.record_progress(hound, 0.5, Some("epubcfi(/6/2[chap1]!/4/2/2)"))
         .expect("write a reader position");
-    assert_eq!(api.audio_position(hound).expect("hound now reads"), None);
     assert_eq!(
-        api.last_audio_position().expect("last audio stays"),
-        Some((tale, 9000))
+        api.audio_position(hound).expect("hound still has a voice"),
+        Some(12_345)
+    );
+    assert_eq!(
+        api.last_audio_position()
+            .expect("the voice is still resumable"),
+        Some((hound, 12_345))
     );
 }
 
@@ -68,7 +73,8 @@ fn listening_writes_the_books_reading_state_and_a_reopen_finds_it() {
     let state = api.reading_state(hound).expect("state");
     assert_eq!(state.status, ReadingStatus::Reading);
     assert!((state.progress - 0.25).abs() < 0.001);
-    assert_eq!(state.locator.as_deref(), Some("audio:45000"));
+    assert_eq!(state.locator, None);
+    assert_eq!(state.audio_position_ms, Some(45_000));
     assert_eq!(api.audio_position(hound).expect("position"), Some(45_000));
     // The shelf reads the same row, so the Book is not untouched.
     let shelf = api
@@ -87,6 +93,35 @@ fn listening_writes_the_books_reading_state_and_a_reopen_finds_it() {
     assert!((state.progress - 0.25).abs() < 0.001);
     assert_eq!(
         reopened.audio_position(hound).expect("reopened position"),
+        Some(45_000)
+    );
+}
+
+#[test]
+fn listening_keeps_the_page_and_reading_keeps_the_voice() {
+    let (_dir, api) = database();
+    let source = FakeDir::new().dir("Shelf").file("Shelf/Hound.m4b");
+    api.scan(&source).expect("scan the recording");
+    let hound = book_id(&api, "Hound");
+    let page = "epubcfi(/6/2[chap1]!/4/2/2)";
+
+    api.record_progress(hound, 0.3, Some(page))
+        .expect("the reader opens");
+    api.record_listening(hound, 45_000, 180_000)
+        .expect("the voice plays for a tick");
+
+    let state = api.reading_state(hound).expect("state");
+    assert_eq!(state.locator.as_deref(), Some(page), "the page survives");
+    assert_eq!(state.audio_position_ms, Some(45_000));
+    assert!(
+        (state.progress - 0.25).abs() < 0.001,
+        "the shelf follows the voice"
+    );
+
+    api.record_progress(hound, 0.6, Some("epubcfi(/6/4[chap2]!/4/6/2)"))
+        .expect("the reader turns a page");
+    assert_eq!(
+        api.audio_position(hound).expect("the voice survives"),
         Some(45_000)
     );
 }
@@ -124,16 +159,16 @@ fn reaching_the_end_is_the_same_finished_status_a_text_book_wears() {
     api.scan(&source).expect("scan the recording");
     let hound = book_id(&api, "Hound");
 
-    api.record_progress(hound, 0.5, Some("audio:1000"))
+    api.record_listening(hound, 60_000, 120_000)
         .expect("halfway");
     assert_eq!(
         api.reading_state(hound).expect("state").status,
         ReadingStatus::Reading
     );
 
-    api.set_reading_state(hound, ReadingStatus::Finished, 1.0, Some("audio:9000"))
-        .expect("the end");
+    api.finish_listening(hound, 120_000).expect("the end");
     let state = api.reading_state(hound).expect("state");
     assert_eq!(state.status, ReadingStatus::Finished);
-    assert_eq!(api.audio_position(hound).expect("position"), Some(9000));
+    assert_eq!(state.progress, 1.0);
+    assert_eq!(api.audio_position(hound).expect("position"), Some(120_000));
 }

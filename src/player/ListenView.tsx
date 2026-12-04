@@ -221,8 +221,8 @@ export function ListenView({ bookId, autoplay, onClose }: ListenViewProps) {
 
   const artifact = artifacts[bookId] ?? null;
   const availability = useMemo(
-    () => followAvailability(artifact, alignStatus, bookId),
-    [alignStatus, artifact, bookId],
+    () => followAvailability(artifact, alignStatus, bookId, position),
+    [alignStatus, artifact, bookId, position],
   );
   const followReady = availability.state === "ready";
   const followEnabled = initialFollowEnabled(availability, followChoice);

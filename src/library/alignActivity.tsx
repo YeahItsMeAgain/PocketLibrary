@@ -63,11 +63,21 @@ export function AlignActivityProvider({ children }: { children: ReactNode }) {
   const previous = useRef<AlignStatus | null>(null);
   const artifactsRef = useRef(artifacts);
   artifactsRef.current = artifacts;
+  // The newest read for each Book. Reloads can overlap (a completion, a
+  // visibility refresh and the reader's slow poll), and an older read that
+  // resolves last must not put the map back before the window that just
+  // finished — that is what made Follow jump forward and then back.
+  const readSeq = useRef(new Map<number, number>());
 
   const reload = useCallback(
     async (bookId: number): Promise<AlignmentArtifact | null> => {
+      const seq = (readSeq.current.get(bookId) ?? 0) + 1;
+      readSeq.current.set(bookId, seq);
       try {
         const artifact = await platform.alignArtifact(bookId);
+        if (readSeq.current.get(bookId) !== seq) {
+          return artifactsRef.current[bookId] ?? null;
+        }
         setArtifacts((current) => ({ ...current, [bookId]: artifact }));
         return artifact;
       } catch {

@@ -54,6 +54,12 @@ export interface SentenceSearchOptions {
   near?: string | null;
   /** Where the voice is going relative to the last sentence. */
   direction?: SentenceSearchDirection;
+  /**
+   * The EPUB spine section the map says the sentence is in. Searching only
+   * that section is what makes a repeated line ("He nodded.") resolvable and
+   * keeps a phone from walking the whole book for every new sentence.
+   */
+  section?: number | null;
 }
 
 /**
@@ -64,6 +70,10 @@ export interface SentenceSearchOptions {
  * caller knows where the page was, follow the voice's direction from there:
  * the next occurrence ahead for forward playback, the last one behind for a
  * seek back, and the same section for a fresh open.
+ *
+ * When the map carries the sentence's spine section, the search is confined to
+ * it. The whole book is only walked when that section has no match at all, so
+ * an extraction that differs slightly from the rendered DOM still has a path.
  */
 export async function findSentenceCfi(
   view: FoliateView,
@@ -71,6 +81,23 @@ export async function findSentenceCfi(
   options: SentenceSearchOptions = {},
 ): Promise<string | null> {
   if (!text.trim()) return null;
+  const section =
+    typeof options.section === "number" && options.section >= 0
+      ? options.section
+      : null;
+  if (section !== null) {
+    const found = await searchForSentence(view, text, options, section);
+    if (found) return found;
+  }
+  return searchForSentence(view, text, options, null);
+}
+
+async function searchForSentence(
+  view: FoliateView,
+  text: string,
+  options: SentenceSearchOptions,
+  index: number | null,
+): Promise<string | null> {
   const near = options.near ?? null;
   const nearOrder = near ? cfiOrder(near) : null;
   const nearSection = sectionOf(view, near);
@@ -81,6 +108,7 @@ export async function findSentenceCfi(
   try {
     for await (const result of view.search({
       query: text.slice(0, 80),
+      ...(index === null ? {} : { index }),
       draw: blankDraw,
     })) {
       if (typeof result === "string") continue;

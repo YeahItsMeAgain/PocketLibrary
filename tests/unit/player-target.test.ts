@@ -87,17 +87,17 @@ describe("which Book the bar is about", () => {
 
 describe("where listening resumes", () => {
   test("the exact listened millisecond wins over book progress", () => {
-    assert.equal(listeningPosition("audio:540000", 5_400_000), 540_000);
+    assert.equal(listeningPosition(540_000, 5_400_000), 540_000);
   });
 
   test("a Book only ever read starts listening at zero", () => {
-    assert.equal(listeningPosition("epubcfi(/6/4!/4/2)", 5_400_000), 0);
     assert.equal(listeningPosition(null, 5_400_000), 0);
+    assert.equal(listeningPosition(undefined, 5_400_000), 0);
   });
 
   test("a stored position past the end is clamped, junk is zero", () => {
-    assert.equal(listeningPosition("audio:9000000", 5_400_000), 5_400_000);
-    assert.equal(listeningPosition("audio:soon", 5_400_000), 0);
-    assert.equal(listeningPosition("audio:-5", 5_400_000), 0);
+    assert.equal(listeningPosition(9_000_000, 5_400_000), 5_400_000);
+    assert.equal(listeningPosition(Number.NaN, 5_400_000), 0);
+    assert.equal(listeningPosition(-5, 5_400_000), 0);
   });
 });

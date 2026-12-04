@@ -33,7 +33,6 @@ import { STATUS_LABELS } from "./spine";
 import {
   continueAction,
   listenLabel,
-  sharedPositionMs,
 } from "./continueAction";
 
 // Editing and enrichment review are not on the read path. Loading them only
@@ -557,28 +556,11 @@ export function DetailPanel({
 
   const handleRead = useCallback(() => {
     if (!detail) return;
+    // The reader restores its own page. Moving the voice to a fraction of the
+    // Book on the way in was a guess that overwrote where the listener was:
+    // the alignment, not a percentage, is the only honest audio-to-text map.
     onRead(detail);
-    // One way in: the reader. If the text moved last and the voice is paused,
-    // put the voice on the shared Position so the two sides agree again.
-    if (
-      !narration ||
-      !activePlayback ||
-      activePlayback.status !== "paused"
-    ) {
-      return;
-    }
-    void platform
-      .readingState(bookId)
-      .then((state) => {
-        const textMovedLast =
-          state.locator !== null && !state.locator.startsWith("audio:");
-        const target = textMovedLast
-          ? sharedPositionMs(state.progress, narration)
-          : null;
-        if (target !== null) void platform.playbackSeek(target).catch(() => {});
-      })
-      .catch(() => {});
-  }, [activePlayback, bookId, detail, narration, onRead]);
+  }, [detail, onRead]);
 
   return (
     <>

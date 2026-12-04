@@ -21,6 +21,11 @@ pub struct BookText {
     pub sentences: Vec<String>,
     /// SHA-256-style content identity of the sentence list.
     pub hash: String,
+    /// The EPUB spine section each sentence came from, parallel to
+    /// [`Self::sentences`]. A sentence's position is a property of the text, so
+    /// the map can carry it: Follow then searches one section instead of the
+    /// whole book, which is what makes a repeated line resolvable.
+    pub sections: Vec<usize>,
     /// Cumulative character count before each sentence.
     starts: Vec<usize>,
     total_chars: usize,
@@ -60,12 +65,26 @@ impl BookText {
         }
         let joined = sentences.join("\n");
         let hash = blake3::hash(joined.as_bytes()).to_hex().to_string();
+        let sections = vec![0; sentences.len()];
         Self {
             sentences,
             hash,
+            sections,
             starts,
             total_chars: cursor,
         }
+    }
+
+    /// The same sentences, each tagged with the spine section it came from.
+    ///
+    /// The tags are only kept when they line up one-to-one; a caller that
+    /// filtered the list must not shift every later tag by one.
+    pub fn from_sectioned(sentences: Vec<String>, sections: Vec<usize>) -> Self {
+        let mut book = Self::from_sentences(sentences);
+        if sections.len() == book.sentences.len() {
+            book.sections = sections;
+        }
+        book
     }
 
     pub fn is_empty(&self) -> bool {
@@ -80,8 +99,17 @@ impl BookText {
     /// fraction range. The slice is never empty when the book is not empty, so
     /// a short chapter still gets a sentence to align.
     pub fn chapter_slice(&self, start_fraction: f64, end_fraction: f64) -> &[String] {
+        let range = self.sentence_range(start_fraction, end_fraction);
+        &self.sentences[range]
+    }
+
+    /// The index range [`Self::chapter_slice`] returns.
+    ///
+    /// The aligner needs the global sentence index of every kept sentence, so a
+    /// window entry can record where in the book its text lives.
+    pub fn sentence_range(&self, start_fraction: f64, end_fraction: f64) -> std::ops::Range<usize> {
         if self.sentences.is_empty() {
-            return &[];
+            return 0..0;
         }
         let total = self.total_chars.max(1) as f64;
         let start = (start_fraction.clamp(0.0, 1.0) * total) as usize;
@@ -99,7 +127,12 @@ impl BookText {
         if last <= first {
             last = (first + 1).min(self.sentences.len());
         }
-        &self.sentences[first..last]
+        first..last
+    }
+
+    /// The spine section a global sentence came from.
+    pub fn section_of(&self, sentence: usize) -> Option<usize> {
+        self.sections.get(sentence).copied()
     }
 
     fn midpoint_width(&self, start: usize) -> usize {
@@ -141,23 +174,38 @@ pub fn extract_epub(bytes: &[u8]) -> Result<BookText, AlignTextError> {
         .map_err(|error| AlignTextError::Epub(error.to_string()))?;
 
     let mut text = String::new();
-    for entry in epub.spine().iter() {
+    // (byte start, byte end, spine section) for every document that was read.
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    for (section, entry) in epub.spine().iter().enumerate() {
         let Some(manifest_entry) = entry.manifest_entry() else {
             continue;
         };
         let Ok(xhtml) = manifest_entry.read_str() else {
             continue;
         };
+        let start = text.len();
         text.push('\n');
         text.push_str(&html_text(&xhtml));
         text.push('\n');
+        spans.push((start, text.len(), section));
     }
 
-    let sentences = split_sentences(&text);
-    if sentences.is_empty() {
+    let spanned = split_sentences_at(&text);
+    if spanned.is_empty() {
         return Err(AlignTextError::Empty);
     }
-    Ok(BookText::from_sentences(sentences))
+    let sections = spanned
+        .iter()
+        .map(|(_, offset)| {
+            spans
+                .iter()
+                .rev()
+                .find(|(start, _, _)| *offset >= *start)
+                .map_or(0, |(_, _, section)| *section)
+        })
+        .collect();
+    let sentences = spanned.into_iter().map(|(sentence, _)| sentence).collect();
+    Ok(BookText::from_sectioned(sentences, sections))
 }
 
 /// Strip tags and scripts from one XHTML document, keeping block breaks.
@@ -201,6 +249,17 @@ fn html_text(xhtml: &str) -> String {
 /// otherwise. The common titles and references are named so "Mr. Bennet" does
 /// not become two sentences.
 pub fn split_sentences(text: &str) -> Vec<String> {
+    split_sentences_at(text)
+        .into_iter()
+        .map(|(sentence, _)| sentence)
+        .collect()
+}
+
+/// The same split, keeping each sentence's byte offset in `text`.
+///
+/// [`extract_epub`] uses the offset to tag the sentence with its spine section;
+/// the offset is the first non-whitespace byte of the sentence.
+fn split_sentences_at(text: &str) -> Vec<(String, usize)> {
     const ABBREVIATIONS: &[&str] = &[
         "mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "etc", "fig", "no", "vol", "ch",
         "pp", "mt", "ft", "gen", "col", "capt", "rev", "hon",
@@ -208,6 +267,16 @@ pub fn split_sentences(text: &str) -> Vec<String> {
     let mut sentences = Vec::new();
     let mut start = 0usize;
     let chars: Vec<(usize, char)> = text.char_indices().collect();
+
+    let mut push = |raw: &str, at: usize| {
+        let trimmed = raw.trim();
+        if !trimmed.chars().any(char::is_alphanumeric) {
+            return;
+        }
+        let offset = at + raw.len().saturating_sub(raw.trim_start().len());
+        sentences.push((collapse_whitespace(trimmed), offset));
+    };
+
     for (position, (_byte, character)) in chars.iter().enumerate() {
         if !matches!(character, '.' | '!' | '?') {
             continue;
@@ -227,21 +296,11 @@ pub fn split_sentences(text: &str) -> Vec<String> {
             continue;
         }
         let end = if at_end { text.len() } else { chars[next].0 };
-        let sentence = text[start..end].trim();
-        if sentence.chars().any(char::is_alphanumeric) {
-            sentences.push(sentence.to_owned());
-        }
+        push(&text[start..end], start);
         start = if at_end { text.len() } else { chars[next].0 };
     }
-    let tail = text[start..].trim();
-    if tail.chars().any(char::is_alphanumeric) {
-        sentences.push(tail.to_owned());
-    }
+    push(&text[start..], start);
     sentences
-        .into_iter()
-        .map(|sentence| collapse_whitespace(&sentence))
-        .filter(|sentence| !sentence.is_empty())
-        .collect()
 }
 
 fn collapse_whitespace(text: &str) -> String {

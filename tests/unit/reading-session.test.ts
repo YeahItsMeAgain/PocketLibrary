@@ -228,6 +228,23 @@ describe("locator formats", () => {
     );
   });
 
+  test("two ranges at the same page start are the same EPUB place", () => {
+    const first: EpubLocator = {
+      v: 1,
+      cfi: "epubcfi(/6/2!/4/2/1:0,/6/2/1:120)",
+    };
+    const second: EpubLocator = {
+      v: 1,
+      cfi: "epubcfi(/6/2!/4/2/1:0,/8/1:15)",
+    };
+    const earlier: EpubLocator = {
+      v: 1,
+      cfi: "epubcfi(/6/2!/4/6/1:0,/4/6/1:80)",
+    };
+    assert.equal(epubLocator.samePlace(first, second), true);
+    assert.equal(epubLocator.samePlace(first, earlier), false);
+  });
+
   test("a PDF place keeps the saved key order", () => {
     assert.equal(
       pdfLocator.serialise({ v: 1, page: 7, progress: 0.7, quote: "Page 7" }),

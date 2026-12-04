@@ -13,27 +13,22 @@ use super::{PlaybackState, PlaybackStatus};
 
 /// Keep the narration Position durable while the listener plays.
 ///
-/// The locator's `audio:<ms>` tag is what lets a restart tell a listening
-/// position from a reader's, and it keeps one Position per Book: whichever
-/// side wrote last owns the row.
+/// The millisecond lives in its own column, next to the reader's document
+/// rather than on top of it. A listening tick therefore cannot erase where the
+/// page was, and opening the reader cannot erase where the voice was.
 pub(super) fn persist_position(app: &AppHandle, state: &PlaybackState) {
-    use pocketlibrary_core::ReadingStatus;
-
     let Some(book_id) = state.book_id else {
         return;
     };
     let position = state.position_ms.max(0);
-    let locator = format!("audio:{position}");
     let api = app.state::<Api>();
     match state.status {
         PlaybackStatus::Ended => {
-            // The end is the mark the shelf's gold ribbon reads. Setting it
-            // manually keeps a later tick from knocking it back to reading.
-            let _ = api.set_reading_state(book_id, ReadingStatus::Finished, 1.0, Some(&locator));
+            // The end is the mark the shelf's gold ribbon reads. A manual
+            // status keeps a later tick from knocking it back to reading.
+            let _ = api.finish_listening(book_id, position);
         }
         PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused => {
-            // The shared scalar and the exact audio locator are written by
-            // core, so the reader and the shelf read the same Position.
             let _ = api.record_listening(book_id, position, state.duration_ms);
         }
         PlaybackStatus::Idle | PlaybackStatus::Error => {}

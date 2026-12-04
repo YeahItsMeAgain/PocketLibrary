@@ -1646,6 +1646,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         statusSource: stored?.statusSource ?? "auto",
         progress: stored?.progress ?? progressFor(book),
         locator: stored?.locator ?? null,
+        audioPositionMs: stored?.audioPositionMs ?? null,
       };
     },
     setReadingStatus: async (bookId, nextStatus) => {
@@ -1660,6 +1661,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         progress:
           nextStatus === "finished" ? 1 : (previous?.progress ?? progressFor(book)),
         locator: previous?.locator ?? null,
+        audioPositionMs: previous?.audioPositionMs ?? null,
       });
     },
     readBook: async (bookId) => {
@@ -1690,6 +1692,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         statusSource: "auto",
         progress: current?.progress ?? 0,
         locator: current?.locator ?? null,
+        audioPositionMs: current?.audioPositionMs ?? null,
       });
     },
     recordProgress: async (bookId, nextProgress, locator) => {
@@ -1710,6 +1713,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         statusSource: "auto",
         progress: clamped,
         locator: locator ?? current?.locator ?? null,
+        audioPositionMs: current?.audioPositionMs ?? null,
       });
       return nextStatus;
     },

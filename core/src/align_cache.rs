@@ -31,11 +31,15 @@ pub const ALIGN_ARTIFACT_FILE: &str = "alignment.json";
 /// Bump when the artifact shape or its meaning changes for old readers.
 ///
 /// Schema 2: a window entry keeps every confident sentence instead of only the
-/// longest contiguous run. A schema-1 entry is a valid map, but a sparse one:
-/// Follow stops at the end of its one run, which on the real Book left six to
-/// eight minutes of every window with no text. Keeping those entries would
-/// also mix the two rules in one artifact, so they are re-aligned from the
-/// playhead instead (completed work is not migrated, it is replaced).
+/// longest contiguous run.
+///
+/// A schema-2 sentence may also carry the EPUB spine section it came from and
+/// its index in the book's flat sentence list. Those fields are additive and
+/// optional, so a map written before them still loads: Follow searches the
+/// whole book for that sentence instead of one section and otherwise behaves
+/// the same. There is no reason to throw away otherwise valid timings — and a
+/// re-alignment costs the listener minutes on the phone — so the schema stays
+/// 2 and new entries gain the location.
 pub const ALIGN_SCHEMA: u32 = 2;
 
 /// The artifact key: content hash, narration identity, model bundle.
@@ -70,6 +74,15 @@ pub struct SentenceAlignment {
     pub start_ms: i64,
     pub end_ms: i64,
     pub confidence: f32,
+    /// The EPUB spine section the sentence came from, when the map knows it.
+    /// Older entries (and maps written before the field) leave it absent and
+    /// Follow falls back to a whole-book search.
+    #[serde(default)]
+    pub section: Option<usize>,
+    /// The sentence's index in the book's flat sentence list, for diagnostics
+    /// and for ordering two matches in the same section.
+    #[serde(default)]
+    pub text_index: Option<usize>,
 }
 
 /// One completed chapter. A chapter that has no entry is still to do.
@@ -512,12 +525,16 @@ mod tests {
                     start_ms: index as i64 * 60_000,
                     end_ms: index as i64 * 60_000 + 2_000,
                     confidence,
+                    section: None,
+                    text_index: None,
                 },
                 SentenceAlignment {
                     text: format!("Second sentence of {index}."),
                     start_ms: index as i64 * 60_000 + 2_000,
                     end_ms: index as i64 * 60_000 + 4_000,
                     confidence,
+                    section: None,
+                    text_index: None,
                 },
             ],
         }
@@ -558,8 +575,8 @@ mod tests {
         let key = alignment_key("text", "narration", "align-v1");
         let mut artifact = AlignmentArtifact::new(7, "text", "narration", "align-v1");
         artifact.upsert_chapter(chapter(0, 0.9));
-        // A schema-1 window kept only its longest confident run; keeping it
-        // would leave Follow stopped for minutes and mix two rules in one map.
+        // A schema-1 window kept only its longest confident run; the current
+        // rule keeps the whole kept span, so it is not reused.
         artifact.schema = 1;
         cache.write(&key, &artifact).expect("write old artifact");
         assert!(
@@ -694,6 +711,8 @@ mod tests {
                 start_ms: 610_000,
                 end_ms: 620_000,
                 confidence: 0.8,
+                section: None,
+                text_index: None,
             }],
         });
         assert!(!artifact.complete);
@@ -750,6 +769,8 @@ mod tests {
                 start_ms: 100_000,
                 end_ms: 200_000,
                 confidence: 0.8,
+                section: None,
+                text_index: None,
             }],
         });
         // A re-covered tail starts at 500000 and has a sentence in the overlap.
@@ -764,6 +785,8 @@ mod tests {
                 start_ms: 550_000,
                 end_ms: 560_000,
                 confidence: 0.8,
+                section: None,
+                text_index: None,
             }],
         });
 

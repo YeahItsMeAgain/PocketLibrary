@@ -96,7 +96,7 @@ export function MiniBar({ enabled }: MiniBarProps) {
   const listeningMs =
     target?.mode === "service"
       ? (state?.positionMs ?? 0)
-      : listeningPosition(reading?.locator, narration?.durationMs ?? 0);
+      : listeningPosition(reading?.audioPositionMs, narration?.durationMs ?? 0);
   const durationMs =
     target?.mode === "service"
       ? (state?.durationMs || narration?.durationMs || 0)

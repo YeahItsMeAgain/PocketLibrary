@@ -57,6 +57,7 @@ import {
 } from "./followChase";
 import { useFollowPreference } from "./useFollowPreference";
 import { useAlignMapRefresh } from "./useAlignMap";
+import { resolveVoiceStart } from "./voiceStart";
 import {
   READER_FONTS,
   READER_MARGINS,
@@ -117,29 +118,16 @@ const DESK_TABS = [
 ] as const;
 
 /**
- * Collapse a relocated range to its start point.
+ * The CFI saved for a reader position.
  *
- * foliate reports the visible range (a CFI with two offsets). The paginator
- * destroys and rebuilds its document when the stage is resized, and a range
- * from the old document cannot be scrolled back to; a point CFI can. It also
- * restores exactly on the next open, where a range CFI can land at the start
- * of the section.
+ * foliate reports the visible range. It must be saved as a range: collapsing
+ * it to a point (`Range.collapse(true)` followed by `getCFI`) produces
+ * `epubcfi(/6/2!/4/6/1:131)`, which this vendored EPUB CFI parser cannot turn
+ * back into a range — `resolveCFI` throws, so every reopen fell through to the
+ * quote search. The range CFI resolves and `renderer.goTo` uses its start.
  */
-function pointCfiFromRelocate(
-  view: FoliateView,
-  detail: FoliateRelocate,
-): string | undefined {
-  if (!detail.cfi) return undefined;
-  if (!detail.range) return detail.cfi;
-  try {
-    const index = view.resolveCFI(detail.cfi).index;
-    if (typeof index !== "number" || index < 0) return detail.cfi;
-    const collapsed = detail.range.cloneRange();
-    collapsed.collapse(true);
-    return view.getCFI(index, collapsed);
-  } catch {
-    return detail.cfi;
-  }
+function positionCfiFromRelocate(detail: FoliateRelocate): string | undefined {
+  return detail.cfi;
 }
 
 function quoteFromRange(range: Range | undefined): string | undefined {
@@ -172,7 +160,11 @@ async function resolveStart(
       for await (const result of view.search({
         query: locator.quote.slice(0, 64),
       })) {
-        if (typeof result !== "string" && result.cfi) return result.cfi;
+        if (typeof result === "string") continue;
+        // A whole-book search reports one bare result per section (progress,
+        // then a labelled match list); the CFI lives in `subitems`.
+        const cfi = result.cfi ?? result.subitems?.[0]?.cfi;
+        if (cfi) return cfi;
       }
     } catch {
       // Search is best effort; opening at the start is still safe.
@@ -221,7 +213,16 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const followCfiRef = useRef<string | null>(null);
   const followStartRef = useRef<number | null>(null);
   const pageCfiRef = useRef<string | null>(null);
+  // The sentence the newest Follow render is for. A re-render that only
+  // toggles Follow or the map's readiness must not cancel a search for the
+  // same sentence; the result is still the right place to paint and jump to.
+  const spokenRef = useRef(spoken);
+  spokenRef.current = spoken;
   const sentenceCfiRef = useRef(new Map<string, string>());
+  // The sentence whose search is in flight. A render that only toggles Follow
+  // must not start a second search for the same sentence; the running step
+  // reads the newer choice when it resolves.
+  const followInFlight = useRef<number | null>(null);
   availabilityRef.current = availability;
   artifactRef.current = artifact;
   playbackRef.current = playback;
@@ -438,25 +439,31 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     if (!ready || !spoken || availability.state !== "ready") return;
     const view = viewRef.current;
     if (!view) return;
-    let cancelled = false;
-    const chase = followEnabled;
+    if (followInFlight.current === spoken.startMs) return;
+    followInFlight.current = spoken.startMs;
+    const chaseNow = followEnabled;
     (async () => {
       await followStep({
         view,
         sentence: spoken,
-        chase,
+        chase: () => followEnabledRef.current,
         // Follow's own anchor is the sentence just painted. When Follow is off
         // the page is the only honest hint; the voice may have moved on while
         // the listener read.
-        near: chase
+        near: chaseNow
           ? (followCfiRef.current ?? pageCfiRef.current)
           : (pageCfiRef.current ?? followCfiRef.current),
         direction: followDirection(followStartRef.current, spoken.startMs),
         cache: sentenceCfiRef.current,
         painted: followCfiRef.current,
-        cancelled: () => cancelled,
+        cancelled: () => spokenRef.current?.startMs !== spoken.startMs,
         beginChase: () => {
           followingRef.current = true;
+          // A settings/reflow restore still waiting to run would drag the page
+          // back to the place it was before the voice moved; Follow owns the
+          // page now.
+          window.cancelAnimationFrame(restoreFrame.current);
+          window.clearTimeout(restoreTimer.current);
         },
         endChase: (ms) => {
           window.clearTimeout(followReleaseTimer.current);
@@ -472,10 +479,13 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         },
         log: noteFollow,
       });
-    })().catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (followInFlight.current === spoken.startMs) {
+          followInFlight.current = null;
+        }
+      });
   }, [availability.state, followEnabled, noteFollow, ready, spoken?.startMs]);
 
   useEffect(() => {
@@ -634,7 +644,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         stopFollowByScroll();
       }
       const fraction = readFraction(detail);
-      const cfi = pointCfiFromRelocate(view, detail);
+      const cfi = positionCfiFromRelocate(detail);
       const quote = quoteFromRange(detail.range);
       const locator: EpubLocator = { v: 1, cfi, quote, progress: fraction };
       setProgress(fraction);
@@ -812,7 +822,19 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         appliedSettings.current = settingsRef.current;
         const locator = await session.open();
         if (cancelled) return;
-        const start = await resolveStart(view, locator);
+        let start = await resolveStart(view, locator);
+        if (!start) {
+          const player = playbackRef.current.state;
+          if (player?.bookId === book.id && player.positionMs >= 0) {
+            start = await resolveVoiceStart(
+              view,
+              book.id,
+              player.positionMs,
+              artifactRef.current,
+            );
+          }
+        }
+        if (cancelled) return;
         await view.init({ lastLocation: start, showTextStart: !start });
         if (start) {
           openedLocator.current = { ...(locator ?? { v: 1 }), cfi: start };

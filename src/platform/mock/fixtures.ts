@@ -41,7 +41,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.1.31",
-  schemaVersion: 14,
+  schemaVersion: 15,
 };
 
 export const MOCK_COVER =
@@ -628,6 +628,8 @@ export interface StoredReading {
   statusSource: "auto" | "manual";
   progress: number;
   locator: string | null;
+  /** The voice's place, kept apart from the reader's locator. */
+  audioPositionMs?: number | null;
   lastOpenedAt?: number;
 }
 

@@ -19,8 +19,14 @@ export type FollowLogger = (level: FollowLogLevel, decision: string) => void;
 export interface FollowStep {
   view: FoliateView;
   sentence: SentenceAlignment;
-  /** Move the page, or only light the sentence. */
-  chase: boolean;
+  /**
+   * Move the page, or only light the sentence.
+   *
+   * Read after the CFI resolves, not when the step starts: Follow may be
+   * switched on (or off) while a sentence search is in flight, and the newer
+   * choice must win without starting a second, racing search.
+   */
+  chase: () => boolean;
   /** The CFI the page is anchored to, used to tell two matches apart. */
   near: string | null;
   /** Which way the voice moved since the last sentence. */
@@ -51,6 +57,7 @@ export async function followStep(step: FollowStep): Promise<void> {
       (await findSentenceCfi(view, sentence.text, {
         near: step.near,
         direction: step.direction,
+        section: sentence.section,
       })) ?? undefined;
     if (cfi) cache.set(key, cfi);
   }
@@ -62,8 +69,9 @@ export async function followStep(step: FollowStep): Promise<void> {
     );
     return;
   }
+  const chase = step.chase();
   step.reached(sentence.startMs);
-  if (step.chase) {
+  if (chase) {
     step.beginChase();
     try {
       await view.goTo(cfi);

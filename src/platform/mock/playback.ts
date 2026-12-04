@@ -307,16 +307,17 @@ export function createMockPlayback({
   return mock;
 }
 
-/** What one listening tick writes to the Book's single reading row. */
+/** What one listening tick writes to the Book's reading row. */
 export interface ListeningReadingState {
   status: ReadingStatus;
   statusSource: "auto" | "manual";
   progress: number;
-  locator: string;
+  locator: string | null;
+  audioPositionMs: number;
 }
 
 export function listeningReadingState(
-  current: { status: ReadingStatus; statusSource: "auto" | "manual" } | undefined,
+  current: { status: ReadingStatus; statusSource: "auto" | "manual"; locator?: string | null } | undefined,
   positionMs: number,
   durationMs: number,
   finished: boolean,
@@ -338,7 +339,10 @@ export function listeningReadingState(
     status,
     statusSource: current?.statusSource ?? "auto",
     progress,
-    locator: `audio:${position}`,
+    // The page stays exactly where the reader left it; only the voice's own
+    // place moves.
+    locator: current?.locator ?? null,
+    audioPositionMs: finished ? Math.max(position, durationMs) : position,
   };
 }
 

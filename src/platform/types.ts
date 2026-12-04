@@ -457,6 +457,8 @@ export interface ReadingState {
   statusSource: "auto" | "manual";
   progress: number;
   locator: string | null;
+  /** The narration's exact millisecond; `locator` is the reader's document. */
+  audioPositionMs: number | null;
 }
 
 /** Mirrors `pocketlibrary_core::Bookmark` (a `kind='bookmark'` annotation). */

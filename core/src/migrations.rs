@@ -552,6 +552,23 @@ CREATE INDEX idx_books_quick_key ON books (quick_key) WHERE quick_key IS NOT NUL
 CREATE INDEX idx_books_title ON books (title COLLATE NOCASE);
 "#;
 
+/// Give the narration its own place, separate from the reader's document.
+///
+/// Older rows stored the narration's millisecond in the same `locator` field as
+/// the reader's CFI, so whichever side moved last erased the other. The exact
+/// audio place moves to its own column; a reader locator is left alone and a
+/// legacy `audio:<ms>` locator is converted, not kept as a fake text place.
+const MIGRATE_V14_TO_V15: &str = r#"
+ALTER TABLE reading_state ADD COLUMN audio_position_ms INTEGER;
+
+UPDATE reading_state
+   SET audio_position_ms = CAST(substr(locator, 7) AS INTEGER)
+ WHERE locator LIKE 'audio:%'
+   AND substr(locator, 7) GLOB '[0-9]*';
+
+UPDATE reading_state SET locator = NULL WHERE locator LIKE 'audio:%';
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -639,6 +656,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 14 {
         tx.execute_batch(MIGRATE_V13_TO_V14)?;
     }
+    if version < 15 {
+        tx.execute_batch(MIGRATE_V14_TO_V15)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -648,337 +668,5 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Build the exact schema M6 left behind: version 2 plus every later batch.
-    fn version_six(conn: &Connection) {
-        conn.execute_batch(SCHEMA_V2).expect("version-two schema");
-        conn.execute_batch(MIGRATE_V2_TO_V3)
-            .expect("downloads rebuild");
-        conn.execute_batch(MIGRATE_V3_TO_V4).expect("mirror column");
-        conn.execute_batch(MIGRATE_V4_TO_V5)
-            .expect("enrichment rebuild");
-        conn.execute_batch(MIGRATE_V5_TO_V6)
-            .expect("spine style column");
-        conn.pragma_update(None, "user_version", 6)
-            .expect("mark as version six");
-    }
-
-    /// The exact schema M8 left behind: every batch through the download phase.
-    fn version_eight(conn: &Connection) {
-        version_six(conn);
-        conn.execute_batch(MIGRATE_V6_TO_V7).expect("spine rebuild");
-        conn.execute_batch(MIGRATE_V7_TO_V8)
-            .expect("download phase");
-        conn.pragma_update(None, "user_version", 8)
-            .expect("mark as version eight");
-    }
-
-    #[test]
-    fn version_nine_adds_audio_books_and_narrations() {
-        let mut conn = Connection::open_in_memory().expect("in-memory database");
-        version_eight(&conn);
-        conn.execute(
-            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
-             VALUES ('hash', 'book.epub', 'epub', 'A Book', '[]', 1)",
-            [],
-        )
-        .expect("insert a text book before the migration");
-
-        migrate(&mut conn).expect("migrate eight to nine");
-
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .expect("read version");
-        assert_eq!(version, SCHEMA_VERSION);
-
-        let format: String = conn
-            .query_row(
-                "SELECT format FROM books WHERE content_hash = 'hash'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("the existing book survives");
-        assert_eq!(format, "epub");
-
-        conn.execute(
-            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
-             VALUES ('audio', 'book.m4b', 'audio', 'A Recording', '[]', 2)",
-            [],
-        )
-        .expect("audio is a valid format");
-
-        let book_id: i64 = conn
-            .query_row(
-                "SELECT id FROM books WHERE content_hash = 'audio'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("audio book id");
-        conn.execute(
-            "INSERT INTO narrations (book_id, path, content_hash, shape, duration_ms, added_at)
-             VALUES (?1, 'book.m4b', 'audio', 'm4b', 5400000, 2)",
-            [book_id],
-        )
-        .expect("insert a narration");
-
-        let chapters: String = conn
-            .query_row(
-                "SELECT chapters FROM narrations WHERE book_id = ?1",
-                [book_id],
-                |row| row.get(0),
-            )
-            .expect("read chapters");
-        assert_eq!(chapters, "[]", "a container starts without chapter marks");
-
-        conn.execute(
-            "INSERT INTO narrations (book_id, path, content_hash, shape, added_at)
-             VALUES (?1, 'other.m4b', 'other', 'm4b', 3)",
-            [book_id],
-        )
-        .expect_err("a book has at most one narration");
-
-        conn.execute("DELETE FROM books WHERE id = ?1", [book_id])
-            .expect("delete the audio book");
-        let remaining: i64 = conn
-            .query_row("SELECT COUNT(*) FROM narrations", [], |row| row.get(0))
-            .expect("count narrations");
-        assert_eq!(remaining, 0, "deleting a book removes its narration");
-    }
-
-    #[test]
-    fn version_seven_gains_the_download_phase_column() {
-        let mut conn = Connection::open_in_memory().expect("in-memory database");
-        version_six(&conn);
-        conn.execute_batch(MIGRATE_V6_TO_V7).expect("spine rebuild");
-        conn.pragma_update(None, "user_version", 7)
-            .expect("mark as version seven");
-
-        migrate(&mut conn).expect("migrate seven to the current version");
-
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .expect("read version");
-        assert_eq!(version, SCHEMA_VERSION);
-
-        conn.execute(
-            "INSERT INTO downloads (md5, title, format, created_at, updated_at)
-             VALUES ('abc', 'A Book', 'epub', 1, 1)",
-            [],
-        )
-        .expect("insert download");
-        let phase: Option<String> = conn
-            .query_row("SELECT phase FROM downloads", [], |row| row.get(0))
-            .expect("read phase");
-        assert_eq!(phase, None, "legacy rows have no phase");
-
-        conn.execute("UPDATE downloads SET phase = 'connecting'", [])
-            .expect("connecting is a valid phase");
-        conn.execute("UPDATE downloads SET phase = 'guessing'", [])
-            .expect_err("unknown phases are rejected");
-    }
-
-    #[test]
-    fn version_five_gains_the_three_spine_styles() {
-        let mut conn = Connection::open_in_memory().expect("in-memory database");
-        conn.execute_batch(SCHEMA_V2).expect("version-two schema");
-        conn.execute_batch(MIGRATE_V2_TO_V3)
-            .expect("downloads rebuild");
-        conn.execute_batch(MIGRATE_V3_TO_V4).expect("mirror column");
-        conn.execute_batch(MIGRATE_V4_TO_V5)
-            .expect("enrichment rebuild");
-        conn.pragma_update(None, "user_version", 5)
-            .expect("mark as version five");
-
-        migrate(&mut conn).expect("migrate to the current version");
-
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .expect("read version");
-        assert_eq!(version, SCHEMA_VERSION);
-
-        conn.execute(
-            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
-             VALUES ('hash', 'book.epub', 'epub', 'A Book', '[]', 1)",
-            [],
-        )
-        .expect("insert book");
-        let style: Option<String> = conn
-            .query_row("SELECT spine_style FROM books", [], |row| row.get(0))
-            .expect("read style");
-        assert_eq!(style, None, "NULL means the Art default");
-
-        conn.execute(
-            "UPDATE books SET spine_style = 'art' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect("art is a valid style");
-        conn.execute(
-            "UPDATE books SET spine_style = 'cloth' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect("cloth is a valid style");
-        conn.execute(
-            "UPDATE books SET spine_style = 'typography' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect("typography is a valid style");
-        conn.execute(
-            "UPDATE books SET spine_style = 'wrap' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect_err("wrap is no longer a valid style");
-        conn.execute(
-            "UPDATE books SET spine_style = 'full-bleed' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect_err("full-bleed is no longer a valid style");
-        conn.execute(
-            "UPDATE books SET spine_style = 'hybrid' WHERE content_hash = 'hash'",
-            [],
-        )
-        .expect_err("unknown styles are rejected");
-    }
-
-    #[test]
-    fn version_six_migrates_art_and_keeps_styles_and_children() {
-        let mut conn = Connection::open_in_memory().expect("in-memory database");
-        version_six(&conn);
-
-        for (id, style) in [
-            (1, Some("wrap")),
-            (2, Some("cloth")),
-            (3, None),
-            (4, Some("full-bleed")),
-        ] {
-            conn.execute(
-                "INSERT INTO books (
-                    id, content_hash, path, format, title, authors, added_at,
-                    shelf_id, slot_index, spine_style
-                 ) VALUES (?1, ?2, ?3, 'epub', ?4, '[]', 1, 1, ?5, ?6)",
-                rusqlite::params![
-                    id,
-                    format!("hash-{id}"),
-                    format!("book-{id}.epub"),
-                    format!("Book {id}"),
-                    id - 1,
-                    style
-                ],
-            )
-            .expect("insert pre-migration book");
-        }
-        conn.execute(
-            "INSERT INTO reading_state (book_id, status) VALUES (1, 'reading')",
-            [],
-        )
-        .expect("child reading state");
-        conn.execute(
-            "INSERT INTO labels (id, name, colour, created_at)
-             VALUES (1, 'Read', '#6e2630', 1)",
-            [],
-        )
-        .expect("child label");
-        conn.execute(
-            "INSERT INTO book_labels (book_id, label_id) VALUES (2, 1)",
-            [],
-        )
-        .expect("book label");
-
-        migrate(&mut conn).expect("migrate six to the current version");
-
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .expect("read version");
-        assert_eq!(version, SCHEMA_VERSION);
-
-        let styles: Vec<Option<String>> = conn
-            .prepare("SELECT spine_style FROM books ORDER BY id")
-            .expect("prepare styles")
-            .query_map([], |row| row.get(0))
-            .expect("query styles")
-            .collect::<rusqlite::Result<_>>()
-            .expect("read styles");
-        assert_eq!(
-            styles,
-            vec![
-                Some("art".into()),
-                Some("cloth".into()),
-                None,
-                Some("art".into())
-            ],
-            "wrap and full-bleed become art; cloth and NULL survive"
-        );
-
-        conn.execute(
-            "UPDATE books SET spine_style = 'typography' WHERE id = 3",
-            [],
-        )
-        .expect("typography is accepted");
-        conn.execute("UPDATE books SET spine_style = 'wrap' WHERE id = 3", [])
-            .expect_err("wrap is rejected");
-        conn.execute(
-            "UPDATE books SET spine_style = 'full-bleed' WHERE id = 3",
-            [],
-        )
-        .expect_err("full-bleed is rejected");
-        conn.execute("UPDATE books SET spine_style = 'hybrid' WHERE id = 3", [])
-            .expect_err("unknown styles are still rejected");
-
-        let reading: String = conn
-            .query_row(
-                "SELECT status FROM reading_state WHERE book_id = 1",
-                [],
-                |row| row.get(0),
-            )
-            .expect("child reading state survives");
-        assert_eq!(reading, "reading");
-        let labels: i64 = conn
-            .query_row("SELECT COUNT(*) FROM book_labels", [], |row| row.get(0))
-            .expect("book label survives");
-        assert_eq!(labels, 1);
-
-        // The indices are recreated on the rebuilt table.
-        let indices: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master
-                 WHERE type = 'index' AND tbl_name = 'books'
-                   AND name IN (
-                     'idx_books_shelf_slot', 'idx_books_shelf_slot_unique',
-                     'idx_books_quick_key', 'idx_books_title'
-                   )",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read indices");
-        assert_eq!(indices, 4);
-    }
-
-    #[test]
-    fn version_fourteen_carries_an_acquisition_jacket() {
-        let mut conn = Connection::open_in_memory().expect("in-memory database");
-        migrate(&mut conn).expect("create the current schema");
-
-        conn.execute(
-            "INSERT INTO books (content_hash, path, format, title, added_at, cover_source)
-             VALUES ('audio-hash', 'book.m4b', 'audio', 'A Recording', 1, 'audiobookbay')",
-            [],
-        )
-        .expect("the acquisition provenance is accepted");
-
-        let cover_url_column: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('downloads') WHERE name = 'cover_url'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read downloads columns");
-        assert_eq!(cover_url_column, 1);
-
-        conn.execute(
-            "UPDATE books SET cover_source = 'unknown_source' WHERE content_hash = 'audio-hash'",
-            [],
-        )
-        .expect_err("the CHECK still rejects an unknown provenance");
-    }
-}
+#[path = "migrations_tests.rs"]
+mod tests;

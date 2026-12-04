@@ -499,7 +499,7 @@ impl AlignService {
 
         let mut window_span: Option<(f64, f64)> = None;
         let total_ms = book_total_ms(&source, &units, &chapter);
-        let text_slice: &[String] = match window {
+        let (text_slice, slice_range): (&[String], std::ops::Range<usize>) = match window {
             Some(window) => {
                 let (start, end) = window_text_span(
                     chapter.index,
@@ -510,7 +510,7 @@ impl AlignService {
                     ALIGN_WINDOW_TEXT_MARGIN,
                     artifact.anchor.as_ref(),
                 );
-                let slice = text.chapter_slice(start, end);
+                let range = text.sentence_range(start, end);
                 log_align(
                     app,
                     Level::Info,
@@ -524,13 +524,16 @@ impl AlignService {
                             || "none".to_owned(),
                             |anchor| format!("{:.5}", anchor.text_fraction)
                         ),
-                        slice.len()
+                        range.len()
                     ),
                 );
                 window_span = Some((start, end));
-                slice
+                (&text.sentences[range.clone()], range)
             }
-            None => chapter_text(&text, &source, &units, &chapter),
+            None => {
+                let range = chapter_text_range(&text, &source, &units, &chapter);
+                (&text.sentences[range.clone()], range)
+            }
         };
         if text_slice.is_empty() {
             return Err("No sentences fall inside this chapter window.".to_owned());
@@ -594,11 +597,16 @@ impl AlignService {
         let chapter_start = window.map_or(chapter.start_ms, |window| window.start_ms);
         let sentences = kept
             .iter()
-            .map(|(_, sentence)| SentenceAlignment {
-                text: sentence.text.clone(),
-                start_ms: chapter_start + (sentence.start_s * 1000.0).round() as i64,
-                end_ms: chapter_start + (sentence.end_s * 1000.0).round() as i64,
-                confidence: sentence.confidence,
+            .map(|(index, sentence)| {
+                let text_index = slice_range.start + index;
+                SentenceAlignment {
+                    text: sentence.text.clone(),
+                    start_ms: chapter_start + (sentence.start_s * 1000.0).round() as i64,
+                    end_ms: chapter_start + (sentence.end_s * 1000.0).round() as i64,
+                    confidence: sentence.confidence,
+                    section: text.section_of(text_index),
+                    text_index: Some(text_index),
+                }
             })
             .collect::<Vec<_>>();
         let confidence = if sentences.is_empty() {
@@ -765,16 +773,16 @@ fn clamp_window(window: AlignWindow, unit: &AlignmentChapterSource) -> Result<Al
 }
 
 /// The chapter's share of the audio selects the same share of the text.
-fn chapter_text<'a>(
-    text: &'a BookText,
+fn chapter_text_range(
+    text: &BookText,
     source: &AlignmentSource,
     units: &[AlignmentChapterSource],
     chapter: &AlignmentChapterSource,
-) -> &'a [String] {
+) -> std::ops::Range<usize> {
     let total = book_total_ms(source, units, chapter);
     let start = (chapter.start_ms as f64 / total as f64).clamp(0.0, 1.0);
     let end = ((chapter.start_ms + chapter.duration_ms) as f64 / total as f64).clamp(0.0, 1.0);
-    text.chapter_slice(start, end.max(start))
+    text.sentence_range(start, end.max(start))
 }
 
 /// The book's duration on the timeline the text fractions are measured in.

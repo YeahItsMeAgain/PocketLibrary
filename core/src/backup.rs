@@ -182,6 +182,9 @@ struct ManifestReadingState {
     status_source: String,
     progress: f64,
     locator: Option<String>,
+    /// Added with schema 15; a backup from before it simply has no audio place.
+    #[serde(default)]
+    audio_position_ms: Option<i64>,
     last_opened_at: Option<i64>,
     finished_at: Option<i64>,
 }
@@ -474,7 +477,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
     {
         let mut statement = conn.prepare(
             "SELECT b.content_hash, r.status, r.status_source, r.progress, r.locator,
-                    r.last_opened_at, r.finished_at
+                    r.audio_position_ms, r.last_opened_at, r.finished_at
              FROM reading_state r JOIN books b ON b.id = r.book_id
              ORDER BY b.id",
         )?;
@@ -485,8 +488,9 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
                 status_source: row.get(2)?,
                 progress: row.get(3)?,
                 locator: row.get(4)?,
-                last_opened_at: row.get(5)?,
-                finished_at: row.get(6)?,
+                audio_position_ms: row.get(5)?,
+                last_opened_at: row.get(6)?,
+                finished_at: row.get(7)?,
             })
         })?;
         for row in rows {
@@ -1450,14 +1454,16 @@ fn insert_reading_state(
 ) -> Result<()> {
     conn.execute(
         "INSERT INTO reading_state
-             (book_id, status, status_source, progress, locator, last_opened_at, finished_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (book_id, status, status_source, progress, locator, audio_position_ms,
+              last_opened_at, finished_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             book_id,
             state.status,
             state.status_source,
             state.progress,
             state.locator,
+            state.audio_position_ms,
             state.last_opened_at,
             state.finished_at
         ],
@@ -1472,13 +1478,15 @@ fn update_reading_state(
 ) -> Result<()> {
     conn.execute(
         "UPDATE reading_state SET status = ?1, status_source = ?2, progress = ?3,
-                                  locator = ?4, last_opened_at = ?5, finished_at = ?6
-         WHERE book_id = ?7",
+                                  locator = ?4, audio_position_ms = ?5,
+                                  last_opened_at = ?6, finished_at = ?7
+         WHERE book_id = ?8",
         params![
             state.status,
             state.status_source,
             state.progress,
             state.locator,
+            state.audio_position_ms,
             state.last_opened_at,
             state.finished_at,
             book_id

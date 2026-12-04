@@ -53,18 +53,22 @@ export function playerTarget(
 /**
  * Where listening will start for a Book that is not loaded.
  *
- * The shared Position carries the exact millisecond of the last listen in an
- * `audio:<ms>` locator; a Book only ever read has none, and playback starts at
- * zero for it. Showing a fraction converted from reading progress would name a
- * position the player would not use.
+ * The narration keeps its own exact millisecond; a Book only ever read has
+ * none, and playback starts at zero for it. Showing a fraction converted from
+ * reading progress would name a position the player would not use.
  */
 export function listeningPosition(
-  locator: string | null | undefined,
+  audioPositionMs: number | null | undefined,
   durationMs: number,
 ): number {
-  const match = /^audio:(\d+)$/.exec((locator ?? "").trim());
-  if (!match) return 0;
-  const position = Number(match[1]);
-  if (!Number.isFinite(position) || position < 0) return 0;
+  if (
+    audioPositionMs === null ||
+    audioPositionMs === undefined ||
+    !Number.isFinite(audioPositionMs) ||
+    audioPositionMs < 0
+  ) {
+    return 0;
+  }
+  const position = Math.round(audioPositionMs);
   return durationMs > 0 ? Math.min(position, durationMs) : position;
 }

@@ -74,12 +74,16 @@ fn a_completed_window_is_a_partial_but_usable_artifact() {
                 start_ms: 10 * 60_000 + 1_000,
                 end_ms: 10 * 60_000 + 5_000,
                 confidence: 0.82,
+                section: Some(0),
+                text_index: Some(0),
             },
             SentenceAlignment {
                 text: "The second sentence in the window.".to_owned(),
                 start_ms: 10 * 60_000 + 5_000,
                 end_ms: 10 * 60_000 + 9_000,
                 confidence: 0.82,
+                section: Some(0),
+                text_index: Some(1),
             },
         ],
     };
@@ -116,6 +120,8 @@ fn a_completed_window_is_a_partial_but_usable_artifact() {
                     start_ms: later.start_ms + 1_000,
                     end_ms: later.start_ms + 4_000,
                     confidence: 0.8,
+                    section: Some(0),
+                    text_index: Some(2),
                 }],
             },
         )

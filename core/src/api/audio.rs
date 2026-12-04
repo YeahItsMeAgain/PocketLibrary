@@ -41,7 +41,7 @@ impl Api {
             .map_err(ApiError::from)
     }
 
-    /// Record a listening tick as the Book's one Position.
+    /// Record a listening tick, keeping the reader's page untouched.
     pub fn record_listening(
         &self,
         book_id: i64,
@@ -50,6 +50,13 @@ impl Api {
     ) -> ApiResult<ReadingStatus> {
         self.service
             .record_listening(book_id, position_ms, duration_ms)
+            .map_err(ApiError::from)
+    }
+
+    /// The narration reached its real end: mark the Book finished.
+    pub fn finish_listening(&self, book_id: i64, position_ms: i64) -> ApiResult<()> {
+        self.service
+            .finish_listening(book_id, position_ms)
             .map_err(ApiError::from)
     }
 }
