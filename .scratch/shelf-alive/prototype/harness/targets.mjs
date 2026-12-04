@@ -115,6 +115,11 @@ const B = {
         push(el, "back", "back" + i, el.title || "back object"));
       document.querySelectorAll("#shelf .grip").forEach((el) =>
         push(el, "grip", el.className, el.title || "grip"));
+      // The sequence rail (B's always-visible move affordance): one tab per
+      // group, reachable on touch with no hover. `id` is the group id and
+      // `label` its type, so a scenario can pick "the stack's tab".
+      document.querySelectorAll("#shelf .rail-cell, .sequence-rail .rail-cell").forEach((el) =>
+        push(el, "rail", el.dataset.gid || el.dataset.id || "", el.dataset.type || "group"));
       return out;
     });
     return raw.map((it) => ({

@@ -115,7 +115,7 @@ select{
 select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 
 /* --------------------------------------------------------------- scene */
-.scene{display:flex;justify-content:center;margin:25px 0 0;position:relative}
+.scene{display:flex;flex-direction:column;align-items:center;margin:25px 0 0;position:relative}
 .case-fit{position:relative;flex:0 0 auto;width:576px;height:328px;transform-origin:50% 0}
 .case{position:relative;width:576px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.55))}
 .crown{
@@ -140,7 +140,7 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='18' viewBox='0 0 64 18' fill='none'%3E%3Cpath d='M2 15h18M44 15h18' stroke='%23c9a86a' opacity='.5'/%3E%3Cpath d='M32 2c-3 4-6.5 6-11 6 4 1.8 6.8 4.6 8.2 8 1.1-2.4 2-2.8 2.8-4.2.8 1.4 1.7 1.8 2.8 4.2C36.2 12.6 39 9.8 43 8c-4.5 0-8-2-11-6z' fill='%23c9a86a' opacity='.9'/%3E%3Ccircle cx='32' cy='16' r='1.1' fill='%23c9a86a'/%3E%3C/svg%3E") center/62px 17px no-repeat;
 }
 .cavity{
-  position:relative;height:264px;margin:0 1px;overflow:visible;
+  position:relative;height:264px;margin:0 1px;overflow:hidden;
   background:
     radial-gradient(120% 70% at 50% -10%,rgba(120,76,120,.3),transparent 62%),
     repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),rgba(201,168,106,.075) calc(25% - 1px) 25%),
@@ -165,7 +165,7 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   background:radial-gradient(ellipse at 50% 18%,rgba(216,186,130,.22),rgba(140,100,150,.06) 44%,transparent 72%);
 }
 .shelf{
-  position:absolute;top:0;right:7px;bottom:0;left:7px;z-index:4;
+  position:absolute;top:0;right:7px;bottom:0;left:7px;z-index:6;
   display:flex;align-items:flex-end;justify-content:flex-start;
 }
 .lip{position:relative;height:9px;margin:0 -1px;background:linear-gradient(180deg,rgba(230,207,160,.3),transparent 26%),linear-gradient(180deg,#4a3052 0%,#2f1d39 48%,#1b1022 100%);box-shadow:inset 0 1px 0 rgba(240,220,180,.26),0 2px 3px rgba(0,0,0,.6)}
@@ -179,9 +179,9 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 
 /* --------------------------------------------------------------- groups */
 .group{position:relative;flex:0 0 auto;height:100%;display:flex;align-items:flex-end;justify-content:flex-start}
-.group.gap{cursor:grab;touch-action:none}
+.group.gap{cursor:default;touch-action:none;pointer-events:none}
 .group.gap .gap-mark{
-  position:absolute;top:16px;bottom:7px;left:50%;width:1px;opacity:0;
+  position:absolute;top:16px;bottom:7px;left:50%;width:1px;opacity:0;pointer-events:none;
   transform:translateX(-50%);
   background:repeating-linear-gradient(180deg,rgba(201,168,106,.55) 0 3px,transparent 3px 7px);
   transition:opacity .15s ease;
@@ -190,7 +190,8 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   position:absolute;bottom:9px;left:50%;transform:translateX(-50%) translateY(3px);
   padding:1px 5px;border:1px solid rgba(201,168,106,.28);background:rgba(15,9,20,.9);
   color:#a89270;font-family:var(--sans);font-size:6px;letter-spacing:.16em;
-  text-transform:uppercase;white-space:nowrap;opacity:0;transition:opacity .15s,transform .15s;
+  text-transform:uppercase;white-space:nowrap;opacity:0;pointer-events:none;
+  transition:opacity .15s,transform .15s;
 }
 .group.gap:hover .gap-mark,.group.gap:hover .gap-label{opacity:1}
 .group.gap:hover .gap-label{transform:translateX(-50%) translateY(0)}
@@ -337,21 +338,71 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 }
 .back-object svg{display:block;width:100%;height:100%;pointer-events:none}
 
-/* --------------------------------------------------------------- grips */
-.grip{
-  position:absolute;z-index:20;display:flex;align-items:center;justify-content:center;gap:2px;
-  border:1px solid rgba(201,168,106,.34);border-radius:2px;
-  background:linear-gradient(180deg,rgba(43,28,50,.94),rgba(16,10,21,.94));
-  box-shadow:0 1px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(236,214,166,.1);
-  opacity:0;transition:opacity .13s ease;cursor:grab;touch-action:none;
+/* ------------------------------------------- sequence rail (move handles) */
+/* The rail is the ordered model made literal: one always-visible tab per
+   group, under the case, in the same left-to-right order. No hover needed.
+   It lives outside .case-fit, so the narrow-screen scale on the case never
+   shrinks the tabs below a finger. */
+.sequence-rail{
+  position:relative;z-index:30;flex:0 0 auto;
+  width:min(576px,100%);height:52px;margin:18px auto 0;padding:3px;
+  border:1px solid rgba(201,168,106,.28);border-radius:3px;
+  background:linear-gradient(180deg,rgba(42,27,49,.94),rgba(12,7,16,.96));
+  box-shadow:0 10px 22px rgba(0,0,0,.55),inset 0 1px 0 rgba(236,214,166,.12);
+  display:flex;align-items:stretch;gap:2px;
 }
-.grip i{display:block;width:2px;height:2px;border-radius:50%;background:#c9a86a;opacity:.8}
-.group:hover .grip,.grip:focus-visible{opacity:1}
-.run-grip{left:50%;bottom:3px;width:22px;height:10px;transform:translateX(-50%)}
-.stack-handle{left:-9px;bottom:16px;width:8px;height:44px;flex-direction:column;opacity:.38}
-.object-grip{left:50%;bottom:1px;width:18px;height:9px;transform:translateX(-50%)}
-.gap-grip{left:50%;bottom:2px;width:14px;height:8px;transform:translateX(-50%)}
-.grip:hover{opacity:1;border-color:rgba(236,214,166,.7)}
+.sequence-rail::before{
+  content:"drag a tab to move a group";position:absolute;left:2px;top:-14px;
+  color:#8f7c62;font-family:var(--sans);font-size:6.5px;letter-spacing:.18em;
+  text-transform:uppercase;white-space:nowrap;
+}
+.rail-cell{
+  position:relative;flex:1 1 0;min-width:26px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:1px;padding:2px 1px;
+  border:1px solid rgba(201,168,106,.16);border-radius:2px;
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(0,0,0,.12));
+  color:#cbb891;font-family:var(--sans);cursor:grab;touch-action:none;overflow:hidden;
+}
+.rail-cell::before{
+  content:"";position:absolute;top:0;right:0;left:0;height:2px;opacity:.8;
+  background:var(--rail,#c9a86a);
+}
+.rail-cell[data-type="run"]{--rail:#b9a17c}
+.rail-cell[data-type="stack"]{--rail:#c98d7d}
+.rail-cell[data-type="object"]{--rail:#8fae8b}
+.rail-cell[data-type="gap"]{--rail:#75677e}
+.rail-cell:hover{border-color:rgba(236,214,166,.55);background:linear-gradient(180deg,rgba(236,214,166,.1),rgba(0,0,0,.14))}
+.rail-cell:active{cursor:grabbing}
+.rail-cell.is-dragged{opacity:.28;border-style:dashed}
+.rail-grip{display:grid;grid-template-columns:repeat(3,3px);grid-auto-rows:3px;gap:2px;flex:0 0 auto;margin-bottom:1px}
+.rail-grip i{display:block;width:3px;height:3px;border-radius:50%;background:#e2caa0;opacity:.9}
+.rail-t{max-width:100%;overflow:hidden;font-size:7.5px;letter-spacing:.1em;text-transform:uppercase;text-overflow:ellipsis;white-space:nowrap;line-height:1.1}
+.rail-w{font-size:6.5px;letter-spacing:.04em;color:#8f7c62;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1}
+.rail-caret{
+  position:absolute;top:1px;bottom:1px;width:2px;transform:translateX(-1px);z-index:3;
+  background:#ecd6a6;box-shadow:0 0 8px rgba(236,214,166,.9);pointer-events:none;
+}
+.rail-caret.refused{background:#d96b66;box-shadow:0 0 10px rgba(217,107,102,.95)}
+.rail-caret::after{
+  content:"";position:absolute;top:-1px;left:50%;transform:translateX(-50%);
+  border:3px solid transparent;border-top-color:#ecd6a6;
+}
+.rail-caret.refused::after{border-top-color:#d96b66}
+.rail-reason{
+  position:absolute;top:calc(100% + 5px);z-index:4;transform:translateX(-50%);
+  padding:2px 6px;border:1px solid rgba(201,168,106,.4);border-radius:2px;
+  background:rgba(14,8,18,.96);color:#ecd6a6;font-family:var(--sans);
+  font-size:7.5px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
+  pointer-events:none;
+}
+.rail-reason.refused{color:#ffb3ae;border-color:rgba(217,107,102,.72);background:rgba(42,12,14,.97)}
+.rail-reason[hidden],.rail-caret[hidden]{display:none}
+.scene-help{
+  max-width:600px;margin:14px auto 0;padding:0 18px;color:#8f7c62;
+  font-family:var(--sans);font-size:9.5px;line-height:1.55;letter-spacing:.02em;
+  text-align:center;
+}
+.scene-help b{color:#cbb891;font-weight:500}
 
 /* --------------------------------------------------------------- dev */
 .dev{
@@ -410,6 +461,20 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 }
 .attach-target{outline:1px solid rgba(236,214,166,.38);outline-offset:-1px}
 .preview-lifted{opacity:.18!important;pointer-events:none!important}
+/* On-shelf insertion line: drawn over the untouched row while dragging. */
+.shelf-caret{
+  position:absolute;top:0;bottom:0;z-index:8;width:2px;transform:translateX(-1px);
+  background:#ecd6a6;box-shadow:0 0 9px rgba(236,214,166,.85);pointer-events:none;
+}
+.shelf-caret::before,.shelf-caret::after{
+  content:"";position:absolute;left:50%;transform:translateX(-50%);
+  border:4px solid transparent;
+}
+.shelf-caret::before{top:0;border-top-color:#ecd6a6}
+.shelf-caret::after{bottom:0;border-bottom-color:#ecd6a6}
+.shelf-caret.refused{background:#d96b66;box-shadow:0 0 10px rgba(217,107,102,.9)}
+.shelf-caret.refused::before{border-top-color:#d96b66}
+.shelf-caret.refused::after{border-bottom-color:#d96b66}
 .drag-ghost{
   position:fixed;z-index:9999;pointer-events:none;opacity:.95;
   transform:translate(-50%,-58%) rotate(-2deg);
@@ -433,29 +498,33 @@ body.is-dragging .drag-ghost{filter:none;transform:translate(-50%,-58%)}
   white-space:nowrap;transform:translate(12px,14px);
 }
 .depth-guide{
-  position:fixed;z-index:10002;display:none;pointer-events:none;
-  padding:5px 6px 6px;border:1px solid rgba(201,168,106,.5);border-radius:3px;
-  background:linear-gradient(180deg,rgba(40,25,46,.97),rgba(14,8,18,.97));
+  position:fixed;left:0;top:0;z-index:10002;display:none;pointer-events:none;
+  padding:7px 8px 8px;border:1px solid rgba(201,168,106,.5);border-radius:3px;
+  background:linear-gradient(180deg,rgba(40,25,46,.98),rgba(14,8,18,.98));
   box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(236,214,166,.12);
 }
 .depth-guide.show{display:block}
 .dg-kicker{
-  display:block;margin:0 1px 4px;color:#9b8666;font-family:var(--sans);
-  font-size:7px;letter-spacing:.22em;text-transform:uppercase;
+  display:block;margin:0 1px 5px;color:#a89270;font-family:var(--sans);
+  font-size:7px;letter-spacing:.2em;text-transform:uppercase;text-align:center;
 }
-.dg-row{display:flex;gap:3px}
+.dg-row{display:flex;gap:4px}
 .dg-zone{
-  position:relative;flex:0 0 auto;padding:5px 9px 5px 8px;border:1px solid rgba(201,168,106,.28);
+  position:relative;flex:1 1 0;min-width:0;min-height:38px;padding:3px 4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:1px solid rgba(201,168,106,.3);
   border-radius:2px;background:rgba(22,13,28,.9);color:#cbb891;
-  font-family:var(--sans);font-size:8px;letter-spacing:.09em;text-transform:uppercase;
-  white-space:nowrap;
+  font-family:var(--sans);font-size:9px;letter-spacing:.09em;text-transform:uppercase;
+  white-space:nowrap;line-height:1.15;
 }
 .dg-zone.on{
   border-color:#ecd6a6;color:#1c1220;
   background:linear-gradient(180deg,#efdca9,#c9a86a);
   box-shadow:0 0 10px rgba(236,214,166,.35);
 }
-.dg-zone.off{opacity:.32}
+.dg-zone.off{opacity:.32;text-decoration:line-through}
+.dg-zone .dg-sub{display:block;font-size:6px;letter-spacing:.06em;opacity:.7;margin-top:1px;text-transform:none}
+.dg-zone.off .dg-sub{text-decoration:none}
 .above-badge{
   position:fixed;z-index:10002;display:none;pointer-events:none;
   padding:3px 7px;border:1px solid rgba(236,214,166,.6);border-radius:2px;
@@ -465,7 +534,7 @@ body.is-dragging .drag-ghost{filter:none;transform:translate(-50%,-58%)}
 }
 .above-badge.show{display:block}
 body.is-dragging{cursor:grabbing}
-body.is-dragging .book,body.is-dragging .band,body.is-dragging .grip,
+body.is-dragging .book,body.is-dragging .band,
 body.is-dragging .object-wrap,body.is-dragging .top-object,body.is-dragging .front-object,
 body.is-dragging .back-object{cursor:grabbing}
 body.dragging-book .front-object,body.dragging-book .top-object,body.dragging-book .back-object,
@@ -496,7 +565,7 @@ body.dragging-book .object-wrap{pointer-events:none!important}
     <div>
       <div class="eyebrow">Shelf study · variant B</div>
       <h1>B <em>—</em> Ordered</h1>
-      <p class="model-note">One sequence, left to right. Drag a grip to reorder; drop a book on a book to stack. Drag an object over a group and choose behind, in front or on top.</p>
+      <p class="model-note">One sequence, left to right. Every group has a tab in the rail under the case — drag a tab to move that group. Drop a book on a book to stack it. Drag an object over a group to choose behind, in front or on top.</p>
     </div>
     <div class="head-actions">
       <button class="btn" id="resetBtn" type="button">Reset shelf</button>
@@ -552,6 +621,13 @@ body.dragging-book .object-wrap{pointer-events:none!important}
         <div class="plinth"></div>
       </div>
     </div>
+    <div class="sequence-rail" id="sequenceRail" aria-label="Group order"></div>
+    <p class="scene-help">
+      The tabs below the case <b>are the shelf order</b>: drag one to move that
+      group left or right. Drop a book on a book to stack it. Drag an object
+      over a group to choose <b>behind</b>, <b>in front</b> or <b>on top</b> —
+      the tab turns red with the reason when it will not fit.
+    </p>
   </main>
 
   <details class="dev" id="dev" open>
@@ -871,27 +947,21 @@ function backHTML(g){
   </div>`;
 }
 
-function gripHTML(kind){
-  const cls = kind==="stack" ? "stack-handle" : kind==="run" ? "run-grip" : kind==="gap" ? "gap-grip" : "object-grip";
-  const title = kind==="stack" ? "Drag to move the stack" : kind==="run" ? "Drag to move the run" : kind==="gap" ? "Drag to move the gap" : "Drag to move the object";
-  return `<div class="grip ${cls}" data-grip="1" role="button" title="${title}" aria-label="Move ${kind}"><i></i><i></i><i></i></div>`;
-}
-
 function groupHTML(g){
   const w = Math.round(groupWidth(g));
   let inner = "";
   let cls = "group " + g.type;
   if(g.type==="gap"){
-    inner = `<span class="gap-mark"></span><span class="gap-label">gap ${w}</span>${gripHTML("gap")}`;
+    inner = `<span class="gap-mark"></span><span class="gap-label">gap ${w}</span>`;
   } else if(g.type==="object"){
     const lean = g.object.kind==="frame" ? "transform:rotate(-1.8deg);transform-origin:50% 100%" : "";
-    inner = `${backHTML(g)}${objectHTML(g.object,"",lean)}${gripHTML("object")}${topHTML(g)}${frontHTML(g)}`;
+    inner = `${backHTML(g)}${objectHTML(g.object,"",lean)}${topHTML(g)}${frontHTML(g)}`;
   } else if(g.type==="run"){
     cls = "group run";
-    inner = `${backHTML(g)}<div class="run-books" style="display:flex;align-items:flex-end;gap:1px">${g.books.map(bookHTML).join("")}</div>${gripHTML("run")}${topHTML(g)}${frontHTML(g)}`;
+    inner = `${backHTML(g)}<div class="run-books" style="display:flex;align-items:flex-end;gap:1px">${g.books.map(bookHTML).join("")}</div>${topHTML(g)}${frontHTML(g)}`;
   } else if(g.type==="stack"){
     cls = "group stack-group";
-    inner = `${backHTML(g)}${stackHTML(g)}${gripHTML("stack")}${topHTML(g)}${frontHTML(g)}`;
+    inner = `${backHTML(g)}${stackHTML(g)}${topHTML(g)}${frontHTML(g)}`;
   }
   return `<div class="${cls}" data-gid="${g.id}" data-type="${g.type}"${g.type==="object"?` data-kind="${g.object.kind}"`:""} style="width:${w}px">${inner}</div>`;
 }
@@ -958,6 +1028,108 @@ function drawShelf(groups){
   $("#shelf").innerHTML = groups.map(groupHTML).join("");
 }
 
+/* ------------------------------------------------------- sequence rail */
+/* One tab per group, in model order. The tab is the group's move handle:
+   dragging it runs exactly the old grip drag (kind:"group", viaGrip), so the
+   plan/preview path is identical. */
+function railLabel(g){
+  if(!g) return "?";
+  if(g.type==="run") return g.books.length===1 ? "1 book" : `run ${g.books.length}`;
+  if(g.type==="stack") return `stack ${g.books.length}`;
+  if(g.type==="object"){
+    const k = g.object.kind;
+    return k==="frame" ? "frame" : k;
+  }
+  return "gap";
+}
+function railHTML(){
+  return state.groups.map(g=>{
+    const w = Math.round(groupWidth(g));
+    return `<div class="rail-cell" data-gid="${g.id}" data-type="${g.type}" role="button"
+      tabindex="0" title="Drag to move ${railLabel(g)} — ${w}px" aria-label="Move ${railLabel(g)}, ${w} pixels">
+      <span class="rail-grip" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="rail-t">${railLabel(g)}</span>
+      <span class="rail-w">${w}</span>
+    </div>`;
+  }).join("");
+}
+function drawRail(){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  rail.innerHTML = railHTML();
+}
+function railInsertIndex(clientX){
+  const rail = $("#sequenceRail");
+  if(!rail) return 0;
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  if(!cells.length) return 0;
+  const rr = rail.getBoundingClientRect();
+  // Which tab is the finger over? That tab's index IS the final resting
+  // index of the dragged group (splice semantics: remove then insert at j).
+  const x = clamp(clientX, rr.left + 1, rr.right - 1);
+  for(let i=0;i<cells.length;i++){
+    const r = cells[i].getBoundingClientRect();
+    if(x >= r.left && x <= r.right) return i;
+  }
+  const last = cells[cells.length-1].getBoundingClientRect();
+  return x > last.right ? cells.length-1 : 0;
+}
+function showRailCaret(d,idx,refused,reason){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  let caret = rail.querySelector(".rail-caret");
+  if(!caret){
+    caret = document.createElement("span");
+    caret.className = "rail-caret";
+    rail.appendChild(caret);
+  }
+  let note = rail.querySelector(".rail-reason");
+  if(!note){
+    note = document.createElement("span");
+    note.className = "rail-reason";
+    rail.appendChild(note);
+  }
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  const rr = rail.getBoundingClientRect();
+  let x;
+  if(!cells.length) x = 1;
+  else if(idx <= 0) x = cells[0].getBoundingClientRect().left - rr.left;
+  else if(idx >= cells.length) x = cells[cells.length-1].getBoundingClientRect().right - rr.left;
+  else x = cells[idx].getBoundingClientRect().left - rr.left;
+  const pad = 1;
+  x = clamp(x, pad, rr.width - pad);
+  caret.hidden = false;
+  caret.classList.toggle("refused", !!refused);
+  caret.style.left = x + "px";
+  if(!reason){
+    note.hidden = true;
+  } else {
+    note.hidden = false;
+    note.classList.toggle("refused", !!refused);
+    note.textContent = reason;
+    const half = note.getBoundingClientRect().width / 2 || 0;
+    note.style.left = clamp(x, Math.min(rr.width/2, 48), Math.max(rr.width/2, rr.width-48)) + "px";
+  }
+  d.railCaretIdx = idx;
+  d.railCaretRefused = !!refused;
+}
+function hideRailCaret(){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  const caret = rail.querySelector(".rail-caret");
+  if(caret) caret.hidden = true;
+  const note = rail.querySelector(".rail-reason");
+  if(note) note.hidden = true;
+  const dragged = rail.querySelector(".rail-cell.is-dragged");
+  if(dragged) dragged.classList.remove("is-dragged");
+}
+function markRailDragged(gid){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  rail.querySelectorAll(".rail-cell").forEach(c=>
+    c.classList.toggle("is-dragged", c.dataset.gid===gid));
+}
+
 function updateChrome(st,refused){
   $("#devOut").textContent = devText(st);
   updateRoom(st,refused);
@@ -967,7 +1139,9 @@ function updateChrome(st,refused){
 function render(){
   tidy(state);
   drawShelf(state.groups);
+  drawRail();
   updateChrome(state,false);
+  hideRailCaret();
 }
 
 function tidy(st){
@@ -1152,7 +1326,7 @@ function slotFromGuide(d,x){
   return best;
 }
 function computeBookPlan(d,x,y){
-  const R = d.baseRects;
+  const R = d.hitRects;
   const hb = R.books.find(b=>pointIn(b,x,y));
   if(hb){
     if(hb.zone==="stack") return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
@@ -1176,13 +1350,31 @@ function computeBookPlan(d,x,y){
   return {kind:"newRun",index:insertionIndexGroups(R,x)};
 }
 function computeGroupPlan(d,x,y){
-  const R = d.baseRects;
-  if(!isObjectDrag(d) || d.viaGrip){
+  const R = d.hitRects;
+  if(!isObjectDrag(d)){
     return {kind:"reorder",index:insertionIndexGroups(R,x)};
   }
-  const inGuide = d.guideRect && pointIn(d.guideRect,x,y);
-  const inApproach = d.guideApproach && pointIn(d.guideApproach,x,y);
-  let tg = (inGuide || inApproach) && d.guideTarget ? R.groups.find(g=>g.gid===d.guideTarget) : groupAt(R,x,y);
+  // Two ways to choose the depth slot: point at the floating "Where does it
+  // go?" control, or point low/high inside a stack. The control's own rect
+  // (and a small halo above it) keeps the chosen group alive while the finger
+  // travels to it; a different group under the finger always takes over, so
+  // the target can never go stale.
+  const inGuide = !!(d.guideRect && pointIn(d.guideRect,x,y));
+  const inApproach = !!(d.guideApproach && pointIn(d.guideApproach,x,y));
+  const under = groupAt(R,x,y);
+  // The corridor between the shelf and the depth control exists only so the
+  // finger can leave the group without losing it. It must never beat a group
+  // that is genuinely under the finger: the corridor is a wide bounding box
+  // (guide ∪ target), so it used to pin whatever group the drag first crossed
+  // — dragging the frame to the plant across the run attached to the run.
+  // Rule: on the control itself, the remembered group wins; anywhere else, a
+  // real group under the finger takes over.
+  let tg = under;
+  if(inGuide && d.guideTarget){
+    tg = R.groups.find(g=>g.gid===d.guideTarget) || under;
+  } else if(inApproach && !under && d.guideTarget){
+    tg = R.groups.find(g=>g.gid===d.guideTarget) || null;
+  }
   if(tg && tg.type!=="gap"){
     const target = findGroup(tg.gid,d.base);
     if(target){
@@ -1210,8 +1402,31 @@ function computeGroupPlan(d,x,y){
 }
 function computePlan(d,x,y){
   if(!d || !d.baseRects) return null;
-  if(d.kind==="book") return computeBookPlan(d,x,y);
-  return computeGroupPlan(d,x,y);
+  // A rail-tab drag is expressed in rail terms: every tab is one equal slot,
+  // so "drag the tab past the neighbour's tab" means swap with that
+  // neighbour. Mapping it through shelf widths would make a short tab drag
+  // land back inside a wide group's own footprint. Indices from the rail are
+  // already in the item-removed model, so no hit-layout conversion.
+  if(d.viaGrip){
+    // The hovered tab's index is the final resting index (remove-then-insert
+    // semantics), so no item-removed adjustment is needed.
+    return {kind:"reorder",index:railInsertIndex(d.clientX)};
+  }
+  let plan = d.kind==="book" ? computeBookPlan(d,x,y) : computeGroupPlan(d,x,y);
+  // Insert indices are measured in the hit layout, which may still contain
+  // the dragged group (book drags) or already hide it (group drags). Convert
+  // them to indices in d.base.groups before anything splices with them.
+  if(plan && plan.index!=null && plan.kind!=="bookReorder"){
+    plan = {...plan, index: baseIndexForHit(d,plan.index)};
+  }
+  return plan;
+}
+function baseIndexForHit(d,idx){
+  const hitIds = d.hitRects.groups.map(g=>g.gid);
+  const baseIds = new Set(d.base.groups.map(g=>g.id));
+  let n = 0;
+  for(const id of hitIds.slice(0,clamp(idx,0,hitIds.length))) if(baseIds.has(id)) n++;
+  return n;
 }
 function planKey(p){
   if(!p) return "none";
@@ -1321,26 +1536,100 @@ function renderPreview(d,plan){
     // The drop would run past the shelf. Show the untouched scene (with the
     // lifted item held out of sight) and refuse; never clip a group.
     d.refused = true;
+    d.refusal = refusalReason(total);
     drawShelf(d.original.groups);
     markLifted(d);
     markRefusedTarget(d,plan);
+    drawShelfCaret(d,plan,true);
     updateChrome(d.original,true);
     d.preview = d.original;
   } else {
     d.refused = false;
-    drawShelf(candidate.groups);
+    d.refusal = null;
+    drawShelf(d.original.groups);
+    markLifted(d);
     markPreview(mark,plan);
+    drawShelfCaret(d,plan,false);
     updateChrome(candidate,false);
     d.preview = candidate;
   }
   perf.renders++;
 }
 
+function refusalReason(total){
+  const over = Math.round(total - 560);
+  return `needs ${Math.round(total)} / room 560 — over by ${over}`;
+}
+
+/* The on-shelf insertion line. The row never reflows during a drag; this
+   caret is the single answer to "where will it go", and it is red when the
+   drop cannot fit. Position is in scene px, converted from the measured
+   rects so case scaling is handled for free. */
+function shelfCaretX(d,plan){
+  const R = d.origRects;
+  if(!R) return null;
+  const shelfLeft = R.shelf.left;
+  const scale = R.scale || d.scale || 1;
+  const toSceneX = (viewX)=> (viewX - shelfLeft)/scale;
+  const groups = R.groups;
+  const gidLeft = (gid)=>{
+    const g = groups.find(x=>x.gid===gid);
+    return g ? toSceneX(g.left) : null;
+  };
+  if(plan.kind==="bookReorder"){
+    const g = groups.find(x=>x.gid===plan.targetGid);
+    if(!g) return null;
+    let books = R.books.filter(b=>b.gid===plan.targetGid);
+    let idx = clamp(plan.index,0,books.length);
+    if(d.kind==="book" && plan.targetGid===d.sourceGroupId && d.itemBookIndex!=null && plan.index>d.itemBookIndex){
+      idx = clamp(plan.index+1,0,books.length);
+    }
+    if(idx<=0) return toSceneX(g.left);
+    if(idx>=books.length) return toSceneX(g.right);
+    return toSceneX(books[idx].left);
+  }
+  if(plan.kind==="reorder" || plan.kind==="board" || plan.kind==="newRun"){
+    // Rail drags preview on the rail tab, not on the shelf.
+    if(d.viaGrip) return null;
+    const base = d.base.groups;
+    if(plan.index < base.length){
+      const targetId = base[plan.index].id;
+      const x = gidLeft(targetId);
+      if(x!=null) return x;
+    }
+    const last = groups[groups.length-1];
+    return last ? toSceneX(last.right) : 0;
+  }
+  if(plan.kind==="above"){
+    const b = R.books.find(x=>x.id===plan.targetBookId);
+    return b ? toSceneX(b.left) : null;
+  }
+  return null;
+}
+
+function drawShelfCaret(d,plan,refused){
+  const shelfEl = $("#shelf");
+  let caret = shelfEl.querySelector(".shelf-caret");
+  const x = shelfCaretX(d,plan);
+  if(x==null){
+    if(caret) caret.remove();
+    return;
+  }
+  if(!caret){
+    caret = document.createElement("div");
+    caret.className = "shelf-caret";
+    shelfEl.appendChild(caret);
+  }
+  caret.classList.toggle("refused", !!refused);
+  caret.style.left = Math.round(clamp(x,0,560)) + "px";
+  caret.style.height = "264px";
+}
+
 /* --------------------------------------------------------------- drag */
 let drag = null;
 const perf = {feedback:0,renders:0,maxFeedbackMs:0};
 window.__dragPerf = perf;
-window.__shelfDebug = () => drag && drag.baseRects ? {
+window.__shelfDebug = () => drag && drag.hitRects ? {
   plan: drag.plan ? {...drag.plan} : null,
   refused: !!drag.refused,
   previewTotal: drag.previewTotal == null ? null : drag.previewTotal,
@@ -1349,8 +1638,8 @@ window.__shelfDebug = () => drag && drag.baseRects ? {
     if(g.type==="object") return "object:" + g.object.kind;
     return typeof g.width==="number" ? "gap:" + g.width : "gap";
   }),
-  groups: drag.baseRects.groups.map(g=>({gid:g.gid,type:g.type,left:g.left,right:g.right,top:g.top,bottom:g.bottom,cx:g.cx,cy:g.cy,width:g.width,height:g.height})),
-  books: drag.baseRects.books.map(b=>({id:b.id,gid:b.gid,zone:b.zone,left:b.left,right:b.right,top:b.top,bottom:b.bottom,cx:b.cx,cy:b.cy,width:b.width,height:b.height,index:b.index}))
+  groups: drag.hitRects.groups.map(g=>({gid:g.gid,type:g.type,left:g.left,right:g.right,top:g.top,bottom:g.bottom,cx:g.cx,cy:g.cy,width:g.width,height:g.height})),
+  books: drag.hitRects.books.map(b=>({id:b.id,gid:b.gid,zone:b.zone,left:b.left,right:b.right,top:b.top,bottom:b.bottom,cx:b.cx,cy:b.cy,width:b.width,height:b.height,index:b.index}))
 } : null;
 
 function groupLabel(g){
@@ -1365,13 +1654,14 @@ function dragLabel(d){
 
 function onPointerDown(e){
   if(e.button!=null && e.button!==0) return;
+  if(drag) return; // one drag at a time; ignore a second finger entirely
   const t = e.target;
-  const grip = t.closest("[data-grip]");
-  if(grip){
-    const groupEl = grip.closest(".group");
+  const railCell = t.closest(".rail-cell");
+  if(railCell){
+    const groupEl = $(`#shelf .group[data-gid="${railCell.dataset.gid}"]`);
     if(groupEl){
       startDrag(e,{kind:"group",gid:groupEl.dataset.gid,el:groupEl,sourceEl:groupEl,
-        isObject:groupEl.classList.contains("object"),viaGrip:true});
+        isObject:groupEl.classList.contains("object"),viaGrip:true,railCell});
       return;
     }
   }
@@ -1409,6 +1699,7 @@ function onPointerDown(e){
 
 function startDrag(e,d){
   e.preventDefault();
+  d.pointerId = e.pointerId;
   d.startX = e.clientX; d.startY = e.clientY;
   d.x = e.clientX; d.y = e.clientY;
   d.active = false;
@@ -1421,10 +1712,52 @@ function startDrag(e,d){
   d.cavityRect = $("#cavity").getBoundingClientRect();
   d.scale = d.shelfRect.width ? d.shelfRect.width/560 : 1;
   drag = d;
+  // Capture on the stable container, not the item: activateDrag re-renders
+  // the shelf, and implicit capture on a removed node would be "lost" mid-
+  // drag (which we treat as a cancel).
+  d.captureEl = e.currentTarget && e.currentTarget.setPointerCapture ? e.currentTarget : $("#shelf");
+  try { d.captureEl.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   window.addEventListener("pointermove",onPointerMove);
   window.addEventListener("pointerup",onPointerUp);
-  window.addEventListener("pointercancel",onPointerUp);
-  window.addEventListener("blur",onPointerUp);
+  window.addEventListener("pointercancel",onPointerCancel);
+  window.addEventListener("lostpointercapture",onPointerCancel);
+  window.addEventListener("blur",onPointerCancel);
+}
+
+/* Abandon the gesture: restore the untouched scene, no drop, no toast.
+   pointercancel is the browser taking the gesture (scroll takeover, system
+   edge gesture, an incoming call) — it must never commit a drop. */
+function onPointerCancel(e){
+  if(!drag) return;
+  if(e && e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
+  endDrag({cancel:true});
+}
+
+function endDrag({cancel=false}={}){
+  if(!drag) return;
+  const d = drag;
+  drag = null;
+  window.removeEventListener("pointermove",onPointerMove);
+  window.removeEventListener("pointerup",onPointerUp);
+  window.removeEventListener("pointercancel",onPointerCancel);
+  window.removeEventListener("lostpointercapture",onPointerCancel);
+  window.removeEventListener("blur",onPointerCancel);
+  if(feedbackFrame){ cancelAnimationFrame(feedbackFrame); feedbackFrame = 0; }
+  if(d.ghost) d.ghost.remove();
+  document.body.classList.remove("is-dragging","dragging-book");
+  hideFeedback();
+  hideRailCaret();
+  if(!d.active) return;
+  if(cancel){
+    render();
+  } else if(d.item && d.plan && !d.refused){
+    applyPlan(d.base,d.plan,d.item);
+    state = d.base;
+    render();
+  } else {
+    render();
+    if(d.refused) showToast(d.refusal || "No room — move a book first");
+  }
 }
 
 function makeGhost(d){
@@ -1452,6 +1785,13 @@ function makeGhost(d){
 
 function buildBase(d){
   d.original = cloneState(state);
+  // Hit-test and preview against the layout the user grabbed. The shelf must
+  // not reflow under the finger: that is what made the drop indicator point
+  // at the wrong slot. The candidate state is computed silently and printed
+  // in the dev panel, so the promise check still sees it.
+  drawShelf(d.original.groups);
+  d.origRects = measureBase();
+  d.hitRects = d.origRects;
   const st = cloneState(state);
   d.base = st;
   d.item = null;
@@ -1483,8 +1823,30 @@ function buildBase(d){
     }
   }
   tidy(st);
+  // The hit layout leaves the dragged thing in place (lifted, dimmed), so a
+  // group must be taken out of the hit set or it would target itself.
+  if(d.kind==="group"){
+    d.hitRects = {
+      ...d.origRects,
+      groups: d.origRects.groups.filter(g=>g.gid!==d.gid).map((g,i)=>({...g,index:i})),
+      books: d.origRects.books.filter(b=>b.gid!==d.gid),
+    };
+  } else if(d.kind==="book"){
+    d.hitRects = {
+      ...d.origRects,
+      books: reindexBooks(d.origRects.books.filter(b=>b.id!==d.bookId)),
+    };
+  }
   drawShelf(st.groups);
   d.baseRects = measureBase();
+}
+
+function reindexBooks(books){
+  const seen = {};
+  return books.map(b=>{
+    seen[b.gid] = (seen[b.gid] || 0);
+    return {...b, index: seen[b.gid]++};
+  });
 }
 
 function activateDrag(){
@@ -1508,7 +1870,9 @@ function activateDrag(){
 
 function onPointerMove(e){
   if(!drag) return;
+  if(e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
   drag.x = e.clientX; drag.y = e.clientY;
+  drag.clientX = e.clientX;
   if(!drag.active){
     const dx = drag.x - drag.startX, dy = drag.y - drag.startY;
     if(Math.hypot(dx,dy) < 5) return;
@@ -1532,29 +1896,12 @@ function scheduleFeedback(){
 
 function onPointerUp(e){
   if(!drag) return;
-  const d = drag;
-  if(e && e.clientX!=null){ d.x = e.clientX; d.y = e.clientY; }
+  if(e && e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
+  if(e && e.clientX!=null){ drag.x = e.clientX; drag.y = e.clientY; }
   // Resolve once more at the exact release point so the last drawn preview
   // and the committed drop cannot disagree.
-  if(d.active && d.item && d.baseRects) feedback(d.x,d.y);
-  drag = null;
-  window.removeEventListener("pointermove",onPointerMove);
-  window.removeEventListener("pointerup",onPointerUp);
-  window.removeEventListener("pointercancel",onPointerUp);
-  window.removeEventListener("blur",onPointerUp);
-  if(feedbackFrame){ cancelAnimationFrame(feedbackFrame); feedbackFrame = 0; }
-  if(d.ghost) d.ghost.remove();
-  document.body.classList.remove("is-dragging","dragging-book");
-  hideFeedback();
-  if(!d.active) return;
-  if(d.item && d.plan && !d.refused){
-    applyPlan(d.base,d.plan,d.item);
-    state = d.base;
-    render();
-  } else {
-    render();
-    if(d.refused) showToast("No room — move a book first");
-  }
+  if(drag.active && drag.item && drag.baseRects) feedback(drag.x,drag.y);
+  endDrag();
 }
 
 /* --------------------------------------------------------------- feedback */
@@ -1577,10 +1924,59 @@ function feedback(x,y){
   d.guideTarget = plan.kind==="attach" ? plan.targetGid : null;
   updateDepthGuide(d,plan);
   updateAboveBadge(d,plan);
+  updateRailCaret(d,plan,x,y);
   updateHint(d,plan,x,y);
   const ms = performance.now() - t0;
   perf.feedback++;
   if(ms > perf.maxFeedbackMs) perf.maxFeedbackMs = ms;
+}
+
+/* The rail caret is the insertion preview: the candidate slot while
+   reordering, and the "will not fit" reason when the drop is refused.
+   It is the locateable answer to "where will this go?" during the drag. */
+function updateRailCaret(d,plan,x,y){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  if(d.railCell) markRailDragged(d.gid);
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  if(!cells.length){ hideRailCaret(); return; }
+  if(d.refused){
+    // Point at where the item would have gone, red, with the arithmetic.
+    const i = refusalAnchorIndex(d,plan);
+    showRailCaret(d,clamp(i,0,cells.length),true,d.refusal || "no room");
+    return;
+  }
+  // Only a group move has an insertion slot to preview on the rail.
+  if(plan.kind!=="reorder"){ hideRailCaret(); return; }
+  showRailCaret(d,reorderCaretIndex(d,plan,cells.length),false,null);
+  if(d.railCell) markRailDragged(d.gid);
+}
+
+/* Insert indices are in the base state (the dragged group removed). Convert
+   to a caret position in the full original rail. */
+function reorderCaretIndex(d,plan,n){
+  if(d.viaGrip) return clamp(plan.index,0,n);
+  const i = clamp(plan.index,0,Math.max(0,n-1));
+  const o = d.itemIndex == null ? -1 : d.itemIndex;
+  return o>=0 && i>o ? i+1 : i;
+}
+
+/* Where a refused drop tried to land, as a rail position. */
+function refusalAnchorIndex(d,plan){
+  const idxOf = (gid)=>state.groups.findIndex(g=>g.id===gid);
+  if(plan && plan.targetGid!=null){
+    const i = idxOf(plan.targetGid);
+    if(i>=0) return i+1;
+  }
+  if(plan && plan.targetBookId!=null){
+    const gi = state.groups.findIndex(g=>
+      (g.books||[]).includes(plan.targetBookId));
+    if(gi>=0) return gi+1;
+  }
+  if(plan && plan.index!=null && d.kind==="group" && d.itemIndex!=null){
+    return reorderCaretIndex(d,{index:plan.index},state.groups.length);
+  }
+  return state.groups.length;
 }
 
 function ensureDepthGuide(){
@@ -1594,10 +1990,10 @@ function ensureDepthGuide(){
   return g;
 }
 function guideHTML(){
-  return `<span class="dg-kicker">Drop depth</span><div class="dg-row">
-    <span class="dg-zone" data-slot="back">Behind</span>
-    <span class="dg-zone" data-slot="front">In front</span>
-    <span class="dg-zone" data-slot="top">On top</span>
+  return `<span class="dg-kicker">Where does it go?</span><div class="dg-row">
+    <span class="dg-zone" data-slot="back">Behind<span class="dg-sub">no added width</span></span>
+    <span class="dg-zone" data-slot="front">In front<span class="dg-sub">no added width</span></span>
+    <span class="dg-zone" data-slot="top">On top<span class="dg-sub">stacks only</span></span>
   </div>`;
 }
 function updateDepthGuide(d,plan){
@@ -1607,7 +2003,7 @@ function updateDepthGuide(d,plan){
     d.guideRect = null; d.guideSegs = null; d.guideKey = null; d.guideApproach = null;
     return;
   }
-  const tg = d.baseRects.groups.find(x=>x.gid===plan.targetGid);
+  const tg = d.hitRects.groups.find(x=>x.gid===plan.targetGid);
   if(!tg){
     g.classList.remove("show");
     d.guideRect = null; d.guideSegs = null; d.guideKey = null; d.guideApproach = null;
@@ -1616,17 +2012,31 @@ function updateDepthGuide(d,plan){
   if(d.guideKey !== plan.targetGid){
     g.innerHTML = guideHTML();
     g.classList.add("show");
-    const w = 246;
-    const left = clamp(tg.cx - w/2, 8, Math.max(8, window.innerWidth - w - 8));
-    const top = clamp(tg.top + 8, 8, Math.max(8, window.innerHeight - 86));
+    const w = Math.min(246, Math.max(220, window.innerWidth - 16));
     g.style.width = w + "px";
+    const caseRect = $("#caseFit").getBoundingClientRect();
+    const railRect = $("#sequenceRail").getBoundingClientRect();
+    const gh = g.getBoundingClientRect().height || 68;
+    const vh = window.innerHeight;
+    const targetCx = clamp(tg.cx, 8 + w/2, window.innerWidth - 8 - w/2);
+    const left = clamp(targetCx - w/2, 8, Math.max(8, window.innerWidth - w - 8));
+    // Prefer the strip between the case and the rail (nothing important
+    // there); fall back to just above the case, then to the viewport.
+    let top = caseRect.bottom + 8;
+    if(top + gh > Math.min(railRect.top - 6, vh - 8)) top = caseRect.top - gh - 8;
+    top = clamp(top, 8, Math.max(8, vh - gh - 8));
     g.style.left = left + "px";
     g.style.top = top + "px";
     d.guideRect = rectOf(g);
     d.guideSegs = [...g.querySelectorAll(".dg-zone")].map(el=>({slot:el.dataset.slot,rect:rectOf(el)}));
+    // Keep-alive corridor: the bounding box of the control and the target
+    // group (plus a small margin). Inside it the chosen group stays the
+    // target so the finger can travel from the shelf to the control.
     d.guideApproach = {
-      left:d.guideRect.left-6, right:d.guideRect.right+6,
-      top:d.guideRect.top-6, bottom:tg.top + tg.height*0.7
+      left: Math.min(d.guideRect.left, tg.left) - 10,
+      right: Math.max(d.guideRect.right, tg.right) + 10,
+      top: Math.min(d.guideRect.top, tg.top) - 8,
+      bottom: Math.max(d.guideRect.bottom, tg.bottom)
     };
     d.guideKey = plan.targetGid;
   } else {
@@ -1655,7 +2065,7 @@ function updateAboveBadge(d,plan){
     b.classList.remove("show");
     return;
   }
-  const base = d.baseRects.books.find(x=>x.id===plan.targetBookId);
+  const base = d.hitRects.books.find(x=>x.id===plan.targetBookId);
   const el = $("#shelf .preview-above");
   if(!base && !el){ b.classList.remove("show"); return; }
   const stack = el ? el.closest(".stack") : null;
@@ -1690,7 +2100,7 @@ function setHint(text,x,y){
   h.style.display = "block";
 }
 function updateHint(d,plan,x,y){
-  setHint(d && d.refused ? "No room — move a book first" : hintText(plan),x,y);
+  setHint(d && d.refused ? (d.refusal || "No room — move a book first") : hintText(plan),x,y);
 }
 function hideFeedback(){
   setHint("");
@@ -1742,7 +2152,15 @@ function fitCase(){
   const avail = Math.max(0, scene.clientWidth - 20);
   const s = Math.min(1, avail/576);
   fit.style.transform = s < 0.999 ? `scale(${s})` : "";
-  fit.style.height = (328*s) + "px";
+  // The transform already shrinks the case visually, so the layout box must
+  // stay at its unscaled height and be pulled back by the difference. Setting
+  // height to 328*s here scaled the box twice (328*s*s), leaving the case's
+  // layout rect ~75px shorter than what it painted: the depth guide was then
+  // positioned at caseRect.bottom and floated over the shelf, hijacking the
+  // object drop target.
+  const unscaled = 328;
+  fit.style.height = unscaled + "px";
+  fit.style.marginBottom = (-(unscaled * (1 - s))) + "px";
 }
 
 function init(){
@@ -1770,6 +2188,7 @@ function init(){
     if(d.open) d.scrollIntoView({block:"nearest",behavior:"smooth"});
   });
   $("#shelf").addEventListener("pointerdown",onPointerDown);
+  $("#sequenceRail").addEventListener("pointerdown",onPointerDown);
   $("#dev").addEventListener("toggle",updateDevScroll);
   $("#devOut").addEventListener("scroll",updateDevScroll);
   window.addEventListener("resize",fitCase);

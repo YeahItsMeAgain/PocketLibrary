@@ -204,7 +204,7 @@ button { cursor: pointer; }
 .picker-note b { color: #b39b72; font-weight: 500; }
 
 /* ================================================================== case */
-.case-wrap { position: relative; width: 100%; margin: 18px 0 0; }
+.case-wrap { position: relative; width: 100%; margin: 18px 0 0; touch-action: pan-y; }
 .case-fit {
   position: relative;
   left: 50%;
@@ -224,11 +224,12 @@ button { cursor: pointer; }
   transform: translateX(-50%);
   pointer-events: none;
 }
-.case { position: relative; width: 586px; }
+.case { position: relative; width: 586px; touch-action: pan-y; }
 .crown {
   position: relative;
   height: 27px;
   margin: 0 3px;
+  touch-action: pan-y;
   border-radius: 3px 3px 0 0;
   background:
     linear-gradient(180deg, rgba(230, 207, 160, .24), transparent 22%),
@@ -266,6 +267,7 @@ button { cursor: pointer; }
   position: relative;
   height: 264px;
   overflow: hidden;
+  touch-action: pan-y;
   background:
     radial-gradient(90% 44% at 50% -4%, rgba(232, 192, 126, .12), transparent 66%),
     radial-gradient(120% 70% at 50% -10%, rgba(120, 76, 120, .30), transparent 62%),
@@ -341,7 +343,10 @@ button { cursor: pointer; }
      overhanging selection ring, shadow and stack grip visible instead of
      sliding behind the case sides. */
   z-index: 4;
-  touch-action: none;
+  /* The bare stage may pan the page vertically, so the shelf is not a wall
+     you cannot scroll past. Items themselves are touch-action:none (below)
+     so a drag that starts on a book still belongs to the drag. */
+  touch-action: pan-y;
 }
 .stage::after {
   content: "";
@@ -356,6 +361,7 @@ button { cursor: pointer; }
   position: relative;
   height: 9px;
   margin: 0 -1px;
+  touch-action: pan-y;
   background:
     linear-gradient(180deg, rgba(230, 207, 160, .30), transparent 26%),
     linear-gradient(180deg, #4a3052 0%, #2f1d39 48%, #1b1022 100%);
@@ -372,6 +378,7 @@ button { cursor: pointer; }
   position: relative;
   height: 18px;
   margin: 0 1px;
+  touch-action: pan-y;
   background:
     linear-gradient(180deg, rgba(230, 207, 160, .18), transparent 20%),
     linear-gradient(180deg, #3d2846 0%, #2a1832 46%, #180d20 100%);
@@ -691,9 +698,24 @@ button { cursor: pointer; }
   white-space: nowrap;
 }
 .cover {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 0;
+  left: 50%;
   width: var(--len);
+  /* The drag strip over the top of the stack: 20 scene px (≈12 screen px on
+     the phone), painted only in its top 11 px (COVER_H). It stops short of the
+     object resting on the stack and of the top band, so both keep their own
+     pointer. The grip beside it is the finger-sized handle. */
+  height: 20px;
+  background: transparent;
+  cursor: grab;
+  transform: translateX(-50%);
+  touch-action: none;
+}
+.cover::before {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; left: 0;
   height: 11px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .14), transparent 34%),
@@ -701,7 +723,7 @@ button { cursor: pointer; }
     linear-gradient(180deg, var(--c1) 0%, var(--c2) 100%);
   clip-path: polygon(0 100%, 3% 0, 97% 0, 100% 100%);
   box-shadow: inset 0 1px 0 rgba(255, 235, 190, .24);
-  cursor: grab;
+  pointer-events: none;
 }
 .cover::after {
   content: "";
@@ -713,30 +735,45 @@ button { cursor: pointer; }
   border-top: 1px solid rgba(232, 203, 143, .55);
   border-bottom: 1px solid rgba(232, 203, 143, .3);
   transform: translateX(-50%);
+  pointer-events: none;
 }
 .stack-grip {
   position: absolute;
   top: 50%;
-  right: -5px;
+  right: -26px;
   z-index: 8;
-  width: 7px;
-  height: 26px;
-  border: 1px solid rgba(0, 0, 0, .55);
-  border-radius: 2px;
-  background: linear-gradient(90deg, #8a6a2e, #d8b877 42%, #f0dcae 50%, #b08d4a 72%, #7c5e28);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 246, 218, .4);
+  width: 48px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   cursor: grab;
-  opacity: .55;
+  opacity: .82;
   transform: translateY(-50%);
-  transition: opacity .15s;
+  transition: opacity .15s, transform .15s;
+  /* A real touch target: the button is 48×84 scene (≈29×51 screen on the
+     phone), well over the 24px minimum in both directions. The painted brass
+     tab is the ::before inside it; the rest is invisible but clickable. */
+  touch-action: none;
 }
 .stack-grip::before {
   content: "";
   position: absolute;
-  top: 4px; right: 2px; bottom: 4px; left: 2px;
-  background: radial-gradient(circle at 50% 22%, rgba(30, 18, 8, .8) 1px, transparent 1.4px) 0 0 / 3px 5px;
+  top: 5px; right: 5px; bottom: 5px; left: 5px;
+  border: 1px solid rgba(0, 0, 0, .55);
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 50% 22%, rgba(30, 18, 8, .8) 1.2px, transparent 1.6px) 0 0 / 3px 5px,
+    linear-gradient(90deg, #8a6a2e, #d8b877 42%, #f0dcae 50%, #b08d4a 72%, #7c5e28);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 246, 218, .4);
 }
-.stack:hover .stack-grip, .stack-grip:hover { opacity: 1; }
+.stack-grip::after {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+}
+.stack:hover .stack-grip, .stack-grip:hover { opacity: 1; transform: translateY(-50%) scale(1.04); }
 .stack-grip:active { cursor: grabbing; }
 
 /* --------------------------------------------------------------- objects */
@@ -1016,7 +1053,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   <header class="top">
     <div class="variant">
       <h1><span class="vnum">C</span> — Free</h1>
-      <p>Drag sideways to place · <b>up</b> for behind · <b>down</b> for in front.</p>
+      <p>Drag sideways to place · the <b>left edge</b> strip sets the layer: <b>up</b> behind, <b>down</b> in front.</p>
     </div>
     <div class="toolbar">
       <div class="tools-row">
@@ -1654,61 +1691,130 @@ function overlaps(x, w, list) {
   return list.some(o => x < o.x + o.w + GAP && x + w + GAP > o.x);
 }
 
-function placeX(desired, w, depth, ignoreIds) {
-  let x = clamp(r4(desired), 0, W - w);
+// Room is "a gap at the exact spot", "a gap within a small nudge", or (when
+// the shelf is dense) "reflow the row". `maxShift` is that nudge budget: a
+// legal slot further away than this is not a placement the finger asked for,
+// so the caller reflows instead.  Without it a full row would answer every
+// drag with "snap back to the slot you came from" — which reads as "it will
+// not let me move anything".
+const NEAR = 24;
+
+function placeX(desired, w, depth, ignoreIds, maxShift, originX) {
+  const limit = maxShift == null ? NEAR : maxShift;
   const list = blockers(depth, ignoreIds);
+  const inside = (v) => !overlaps(v, w, list);
+  // Snapping back into the slot the item came from is not movement. When the
+  // finger has asked for a real move, a legal spot that merely restores the
+  // origin is rejected, so the caller reflows the row and the shelf visibly
+  // responds instead of "doing nothing".
+  const realMove = originX != null && Math.abs(clamp(r4(desired), 0, W - w) - originX) > 3;
+  const isOrigin = (v) => originX != null && Math.abs(v - originX) <= 1.5;
+  let x = clamp(r4(desired), 0, W - w);
   for (const o of list) {
     if (Math.abs(x - (o.x + o.w + GAP)) <= 6) x = o.x + o.w + GAP;
     else if (Math.abs(x + w - (o.x - GAP)) <= 6) x = o.x - GAP - w;
   }
   x = clamp(x, 0, W - w);
-  if (!overlaps(x, w, list)) return x;
+  if (inside(x) && !(realMove && isOrigin(x))) return x;
+  // Nearest legal gap to where the finger asked: every candidate is an edge of
+  // an existing item (or the shelf end), so this finds room however tight the
+  // row is, without disturbing anything else.
   const candidates = [0, W - w];
   for (const o of list) {
     candidates.push(o.x - w - GAP);
     candidates.push(o.x + o.w + GAP);
   }
-  candidates.sort((a, b) => Math.abs(clamp(a, 0, W - w) - x) - Math.abs(clamp(b, 0, W - w) - x));
+  let best = null, bestD = Infinity;
   for (const c of candidates) {
     const cc = clamp(c, 0, W - w);
-    if (!overlaps(cc, w, list)) return cc;
+    if (!inside(cc)) continue;
+    if (realMove && isOrigin(cc)) continue;
+    // clamp can collapse several candidates onto the same legal spot
+    const d = Math.abs(cc - x);
+    if (d < bestD - 0.01) { bestD = d; best = cc; }
   }
-  return null;
+  return best != null && bestD <= limit ? best : null;
 }
 
-// Last resort when no single gap fits: pack the plane tightly, preserving the
-// left-to-right order and inserting the new item at the drop position.  This
-// is only allowed when the honest total width really fits, so a stack can
-// never be smuggled into the front layer to fake room.
-function packDepth(depth, ignoreIds, extra) {
-  const items = depthItems(depth, ignoreIds);
-  if (extra) items.push(extra);
-  if (!items.length) return [];
-  const total = items.reduce((n, it) => n + it.w, 0) + GAP * (items.length - 1);
+// The last resort when no single gap is wide enough: make room where the
+// finger asked, by pushing the row apart instead of packing it tight. Items
+// left of the drop stay where they are; items to the right slide just far
+// enough to clear the newcomer, keeping their own gaps. If the row would spill
+// past the right end it is pulled back in, again keeping as much gap as it
+// can. Nothing is ever left overlapping: the layout is computed left-to-right
+// with GAP between neighbours, so the zero-overlap invariant holds by
+// construction. Returns null only when the honest total width exceeds the
+// shelf — that is the one genuine refusal.
+function packNear(depth, ignoreIds, moving, insertX) {
+  const items = depthItems(depth, ignoreIds).slice().sort((a, b) => (a.x - b.x) || (a.w - b.w));
+  const total = items.reduce((n, it) => n + it.w, 0) + moving.w + GAP * items.length;
   if (total > W) return null;
-  items.sort((a, b) => (a.x - b.x) || (a.w - b.w));
-  const out = [];
-  let x = 0;
-  for (const it of items) {
-    out.push({ ref: it.ref, x: x });
-    x += it.w + GAP;
+  const wish = clamp(r4(insertX), 0, W - moving.w);
+  if (!items.length) return { list: [{ ref: moving.ref, x: wish }], x: wish, total };
+
+  // Where in the row does the drop belong? Compare centres so a book dropped
+  // over the left half of a neighbour goes before it, over the right half after.
+  const mid = wish + moving.w / 2;
+  let at = items.length;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].x + items[i].w / 2 > mid) { at = i; break; }
   }
-  return out;
+  const seq = items.slice(0, at)
+    .concat([{ ref: moving.ref, w: moving.w, moving: true }])
+    .concat(items.slice(at));
+  const pos = seq.map(it => (it.moving ? wish : it.x));
+
+  // forward: clear each neighbour to the right of the newcomer
+  for (let i = at + 1; i < seq.length; i++) {
+    const need = pos[i - 1] + seq[i - 1].w + GAP;
+    if (pos[i] < need) pos[i] = need;
+  }
+  // backward: if that spilled, slide the right-hand run left just enough
+  let right = W;
+  for (let i = seq.length - 1; i >= 0; i--) {
+    if (pos[i] + seq[i].w > right) pos[i] = right - seq[i].w;
+    right = pos[i] - GAP;
+  }
+  // forward again: nothing may leave the left end
+  let left = 0;
+  for (let i = 0; i < seq.length; i++) {
+    if (pos[i] < left) pos[i] = left;
+    left = pos[i] + seq[i].w + GAP;
+  }
+  if (left - GAP > W + 0.01) return null;
+  return { list: seq.map((it, i) => ({ ref: it.ref, x: pos[i] })), x: pos[at], total };
 }
 
 function applyPositions(list) {
   for (const p of list) p.ref.x = p.x;
 }
 
-// Place an item on a depth, using a free gap first and a board reflow second.
-// Mutates the item only on success; returns false when the total width is
-// genuinely too large.
-function placeOnDepth(item, desiredLeft, depth, ignoreIds) {
-  const spot = placeX(desiredLeft, item.w, depth, ignoreIds);
+// Where would a drop of width `w` land? Same rules as placeOnDepth, with no
+// mutation, so the drag HUD can promise exactly what the drop will do.
+// `pack: false` restricts the answer to a free (or nearly free) gap without
+// reflowing the row — used for small loose objects, which can always be
+// tucked into the nearest gap and should never shove the whole shelf.
+function previewPlace(w, desiredLeft, depth, ignoreIds, pack, originX) {
+  const wish = clamp(r4(desiredLeft), 0, W - w);
+  const spot = placeX(wish, w, depth, ignoreIds, pack === false ? Infinity : NEAR, originX);
+  if (spot != null) return spot;
+  if (pack === false) return null;
+  const packed = packNear(depth, ignoreIds, { ref: null, w }, wish);
+  return packed ? packed.x : null;
+}
+
+// Place an item on a depth: a free gap first, a reflow second. Mutates the
+// item only on success; returns false when the honest total width genuinely
+// does not fit — never because of where the gaps happen to be.
+function placeOnDepth(item, desiredLeft, depth, ignoreIds, pack, originX) {
+  const wish = clamp(r4(desiredLeft), 0, W - item.w);
+  const spot = placeX(wish, item.w, depth, ignoreIds, pack === false ? Infinity : NEAR, originX);
   if (spot != null) { item.x = spot; item.depth = depth; return true; }
-  const packed = packDepth(depth, ignoreIds, { ref: item, x: clamp(r4(desiredLeft), 0, W - item.w), w: item.w });
+  if (pack === false) return false;
+  const packed = packNear(depth, ignoreIds, { ref: item, w: item.w }, wish);
   if (!packed) return false;
-  applyPositions(packed);
+  applyPositions(packed.list);
+  item.x = packed.x;
   item.depth = depth;
   return true;
 }
@@ -1721,19 +1827,38 @@ function restoreState(snap) {
   state = snap;
 }
 
+// The depth guide is the only way to change a layer: drag the item into the
+// narrow strip on the left and choose a zone. Distance alone never flips depth,
+// so a short flick can never hide an object behind the row.
+const GUIDE = { left: 0, width: 54, top: 10, bottom: 10 };
+function guideZone(sx, sy) {
+  if (sx < GUIDE.left || sx > GUIDE.left + GUIDE.width) return null;
+  if (sy < GUIDE.top || sy > H - GUIDE.bottom) return null;
+  const innerH = H - GUIDE.top - GUIDE.bottom;
+  const backH = innerH * (0.9 / 3.1);
+  const boardH = innerH * (1.5 / 3.1);
+  if (sy < GUIDE.top + backH) return 'back';
+  if (sy < GUIDE.top + backH + boardH) return 'board';
+  return 'front';
+}
+
 function dragDepth(sy, sx, d) {
-  const t = clamp(d.itemH * .22, 16, 40);
-  const dy = sy - d.startSY;
-  const dx = Math.abs(sx - d.startSX);
-  // A sideways drag keeps the item on its depth; only a deliberate vertical
-  // move changes the layer. Without this a small wobble sends a board book
-  // behind the row.
-  if (Math.abs(dy) < t || Math.abs(dy) < dx * 0.9) return d.startDepth;
-  if (dy < -2 * t) return 'back';
-  if (dy < -t) return d.startDepth === 'front' ? 'board' : 'back';
-  if (dy > 2 * t) return 'front';
-  if (dy > t) return d.startDepth === 'back' ? 'board' : 'front';
-  return d.startDepth;
+  const zone = guideZone(sx, sy);
+  if (!zone) {
+    // Leaving the strip cancels any pending guide gesture.
+    d.guideEntry = null;
+    return d.startDepth;
+  }
+  // Remember where the finger first entered the strip, then require a real
+  // vertical commitment *inside* it. Using the entry point rather than the
+  // drag start means "drag left into the strip, then down" works, while a
+  // diagonal that merely flies across the strip on its way elsewhere does not
+  // silently change the layer.
+  if (!d.guideEntry) d.guideEntry = { sx, sy };
+  const dy = sy - d.guideEntry.sy;
+  const dx = sx - d.guideEntry.sx;
+  if (Math.abs(dy) < 20 || Math.abs(dy) < Math.abs(dx) * 0.8) return d.startDepth;
+  return zone;
 }
 
 function hitStack(sx, sy, excludeId, depth) {
@@ -1801,11 +1926,17 @@ function addBookToStack(s, book) {
   return { ok: true };
 }
 
+// An object left without its stack returns to the plane below it. A loose
+// object may nudge to the nearest free gap but must never reflow the whole
+// row; if there is truly no gap, it moves to the front plane, where it cannot
+// block a book anyway.
 function releaseTops(tops, x, depth) {
   for (const o of tops) {
     o.on = null;
     o.bottom = 0;
-    if (!placeOnDepth(o, x, depth, [o.id])) return false;
+    if (placeOnDepth(o, x, depth, [o.id], false)) continue;
+    o.depth = 'front';
+    if (!placeOnDepth(o, x, 'front', [o.id], false)) return false;
   }
   return true;
 }
@@ -1900,13 +2031,18 @@ function updateDropHighlight(hit) {
 }
 
 function onDown(e) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  // A second finger (or a stray pointer) must never hijack the live drag: it
+  // would orphan the first ghost and the first finger's drag would keep
+  // running against a detached clone. Only the primary pointer starts a drag.
+  if (drag) return;
+  if (e.isPrimary === false) return;
   const handle = e.target.closest('[data-drag]');
   if (!handle) return;
-  const itemEl = handle.closest('.item');
-  if (!itemEl) return;
-  const id = itemEl.dataset.id;
-  const kind = handle.dataset.drag;
+  const itemEl0 = handle.closest('.item');
+  if (!itemEl0) return;
+  let id = itemEl0.dataset.id;
+  let kind = handle.dataset.drag;
   let source, sourceType, srcStack = null, srcBook = null;
   if (kind === 'book') {
     source = bookById(id); sourceType = 'book';
@@ -1922,6 +2058,27 @@ function onDown(e) {
     source = objectById(id); sourceType = 'object';
   }
   if (!source) return;
+  // An object resting on a stack owns the seam it stands on. A finger on the
+  // stack's top band is aiming at the stack, not the object's foot — without
+  // this, the skull/frame eats the only visible handle the stack has (browser
+  // touch adjustment snaps the point up into the object's box). Re-resolve
+  // the element so the grab offset is measured on the stack, not the object.
+  let itemEl = itemEl0;
+  if (sourceType === 'object' && source.on) {
+    const host = stackById(source.on);
+    const sr0 = stage.getBoundingClientRect();
+    const sc0 = sr0.width / W;
+    const sx0 = (e.clientX - sr0.left) / sc0;
+    const sy0 = (e.clientY - sr0.top) / sc0;
+    if (host && sx0 >= host.x - 2 && sx0 <= host.x + host.w + 2 && sy0 >= H - host.h - 2 && sy0 <= H - host.h + 22) {
+      const hostEl = stage.querySelector('[data-id="' + host.id + '"]');
+      if (hostEl) {
+        source = host; sourceType = 'stack'; id = host.id;
+        itemEl = hostEl; kind = 'stack';
+        srcStack = null; srcBook = null;
+      }
+    }
+  }
   if (sourceType === 'object' && source.kind === 'frame') selectFrame(source.id);
 
   const rect = (kind === 'band' ? handle : itemEl).getBoundingClientRect();
@@ -1930,8 +2087,6 @@ function onDown(e) {
   const grabX = e.clientX - rect.left;
   const grabY = e.clientY - rect.top;
   const itemW = sourceType === 'band' ? srcBook.h : source.w;
-  const itemH = rect.height / scale;
-  const startCenterY = (rect.top - sr.top) / scale + itemH / 2;
   const startSY = (e.clientY - sr.top) / scale;
   const startSX = (e.clientX - sr.left) / scale;
   const ignoreId = sourceType === 'band' ? srcStack.id : source.id;
@@ -1953,11 +2108,13 @@ function onDown(e) {
   drag = {
     sourceType, sourceId: id, source, srcStack, srcBook,
     bookId: srcBook ? srcBook.id : null,
-    itemW, itemH, startCenterY, startSY, startSX, startDepth, ignoreId, depth: startDepth,
+    pointerId: e.pointerId,
+    itemW, startSY, startSX, startDepth, ignoreId, depth: startDepth, guideEntry: null,
     grabX, grabY, grabStageX: grabX / scale,
     startCX: e.clientX, startCY: e.clientY, moved: false,
     ghost, hit: null, previewX: startX,
   };
+  try { if (stage.setPointerCapture && e.pointerId != null) stage.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
   ghost.style.left = (e.clientX - grabX) + 'px';
   ghost.style.top = (e.clientY - grabY) + 'px';
   stage.classList.add('dragging');
@@ -1970,8 +2127,20 @@ function onDown(e) {
   e.preventDefault();
 }
 
+function zoneLabel(depth) {
+  return depth.toUpperCase() + (depth === 'back' ? ' (BEHIND)' : depth === 'front' ? ' (IN FRONT)' : '');
+}
+
+// Where the drop footprint wants to start, given the finger.  A book or stack
+// keeps the grab offset (it feels pinned to the hand); a band becomes an
+// upright book, so its spine is centred under the finger instead.
+function dropLeft(d, sx) {
+  return d.sourceType === 'band' ? sx - d.srcBook.w / 2 : sx - d.grabStageX;
+}
+
 function onMove(e) {
   if (!drag) return;
+  if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
   const dx = e.clientX - drag.startCX, dy = e.clientY - drag.startCY;
   if (!drag.moved) {
     if (Math.sqrt(dx * dx + dy * dy) < 4) return;
@@ -1989,27 +2158,38 @@ function onMove(e) {
   const hit = hitTest(sx, sy, drag);
   drag.hit = hit;
   updateDropHighlight(hit);
-  let px = null;
-  if (!hit) px = placeX(sx - drag.grabStageX, drag.itemW, depth, drag.ignoreId);
+  // The preview has to promise what the drop will really do, including the
+  // reflow that makes room.  So the ghost stands where the *standing* item
+  // would land (a band becomes an upright book on release), and the snap
+  // guide shows the honest packed slot instead of "no room".
+  const landW = drag.sourceType === 'band' ? drag.srcBook.w : drag.itemW;
+  const originX = drag.sourceType === 'band' ? null : drag.source.x;
+  const px = previewPlace(landW, dropLeft(drag, sx), depth, drag.ignoreId, drag.sourceType !== 'object', originX);
   drag.previewX = px;
   if (px == null) {
     snapGuide.classList.remove('show');
   } else {
     snapGuide.classList.add('show');
     snapGuide.style.left = (13 + px) + 'px';
-    snapGuide.style.width = drag.itemW + 'px';
+    snapGuide.style.width = landW + 'px';
   }
   let label;
-  if (hit) {
+  if (drag.sourceType === 'stack') {
+    label = px == null ? 'stack needs room' : 'Stack ' + drag.source.name + ' → x ' + px;
+  } else if (hit) {
     if (hit.type === 'stack') {
       const s = stackById(hit.id);
-      label = s ? '→ Stack ' + s.name : '→ stack';
+      label = s ? '→ onto Stack ' + s.name : '→ onto stack';
     } else {
       const b = bookById(hit.id);
-      label = b ? '→ on “' + b.title + '”' : '→ book';
+      label = b ? '→ stack on “' + b.title + '”' : '→ stack on book';
     }
+  } else if (px == null) {
+    label = drag.sourceType === 'band'
+      ? 'no room to stand it — drop back on the stack'
+      : 'no gap on ' + depth + ' — books need ' + landW + 'px free';
   } else {
-    label = 'x ' + (px == null ? '—' : Math.round(px)) + ' · ' + depth.toUpperCase();
+    label = 'x ' + Math.round(px) + ' · ' + zoneLabel(depth);
   }
   dragHud.classList.add('show');
   dragHud.textContent = label;
@@ -2018,7 +2198,7 @@ function onMove(e) {
   for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === depth);
 }
 
-function commitDrop(d, hit, px, depth, sx, sy) {
+function commitDrop(d, hit, depth, sx, sy) {
   if (d.sourceType === 'book') {
     const b = bookById(d.sourceId);
     if (!b) return;
@@ -2027,7 +2207,9 @@ function commitDrop(d, hit, px, depth, sx, sy) {
       if (s) {
         const added = addBookToStack(s, b);
         if (!added.ok) {
-          state.last = 'no room — “' + b.title + '” stayed on the board';
+          state.last = added.reason === 'tall'
+            ? 'no room — Stack ' + s.name + ' is already at the shelf head'
+            : 'no room — Stack ' + s.name + ' is wider than the space left';
           updateDev();
           toast(added.reason === 'tall' ? 'No room — stack is too tall' : 'No room — move a book first');
           return;
@@ -2041,32 +2223,29 @@ function commitDrop(d, hit, px, depth, sx, sy) {
     if (hit && hit.type === 'book') {
       const target = bookById(hit.id);
       if (target && target.id !== b.id) {
-        // The new stack lives on the same depth as the drop.  It never
-        // silently drifts to the front: either the board can hold its honest
-        // width, or the whole drop is refused.
+        // The new stack lives on the same depth as the drop.  If the pair's
+        // honest width cannot fit there at all, the dragged book is simply
+        // put down beside the target instead of the whole gesture refusing.
         const s = newStack([target, b], depth, target.x + target.w / 2, [target.id, b.id]);
-        if (!s) {
-          state.last = 'no room for a stack on “' + target.title + '” — scene unchanged';
-          updateDev();
-          toast('No room — move a book first');
+        if (s) {
+          state.books = state.books.filter(x => x.id !== b.id && x.id !== target.id);
+          state.stacks.push(s);
+          render('stacked “' + b.title + '” on “' + target.title + '”', s.id);
+          toast('Stacked on “' + target.title + '”');
           return;
         }
-        state.books = state.books.filter(x => x.id !== b.id && x.id !== target.id);
-        state.stacks.push(s);
-        render('stacked “' + b.title + '” on “' + target.title + '”', s.id);
-        toast('Stacked on “' + target.title + '”');
-        return;
+        state.last = 'no room to stack on “' + target.title + '” — placed “' + b.title + '” beside it';
       }
     }
-    if (px != null) {
-      b.x = px;
-      b.depth = depth;
-      render('moved “' + b.title + '” → x ' + px + ' · ' + depth, b.id);
+    if (placeOnDepth(b, dropLeft(d, sx), depth, [b.id], undefined, d.source.x)) {
+      const beside = /^no room to stack/.test(state.last);
+      render('moved “' + b.title + '” → x ' + b.x + ' · ' + depth, b.id);
+      if (beside) toast('No room to stack — stood “' + b.title + '” beside “' + target.title + '”');
       return;
     }
     state.last = 'no room — “' + b.title + '” stayed at x ' + b.x;
     updateDev();
-    toast('No room there — try the front');
+    toast('No room — the board is full');
     return;
   }
 
@@ -2108,6 +2287,9 @@ function commitDrop(d, hit, px, depth, sx, sy) {
         return;
       }
     }
+    // Pulling a band out ALWAYS ends with a standing book.  A drop on another
+    // book first tries to form a stack with it; if the pair is too wide for
+    // the plane, the band still comes out and stands next to the target.
     if (hit && hit.type === 'book') {
       const target = bookById(hit.id);
       if (target) {
@@ -2121,17 +2303,23 @@ function commitDrop(d, hit, px, depth, sx, sy) {
         }
         const tg = bookById(target.id);
         const s = tg ? newStack([tg, band], depth, tg.x + tg.w / 2, [tg.id]) : null;
-        if (!s) {
-          restoreState(snap);
-          state.last = 'no room for a stack on “' + target.title + '” — scene unchanged';
-          updateDev();
-          toast('No room — move a book first');
+        if (s) {
+          state.books = state.books.filter(x => x.id !== tg.id);
+          state.stacks.push(s);
+          render('stacked “' + band.title + '” on “' + target.title + '”', s.id);
+          toast('Stacked on “' + target.title + '”');
           return;
         }
-        state.books = state.books.filter(x => x.id !== tg.id);
-        state.stacks.push(s);
-        render('stacked “' + band.title + '” on “' + target.title + '”', s.id);
-        toast('Stacked on “' + target.title + '”');
+        if (placeOnDepth(band, dropLeft(d, sx), depth, [])) {
+          state.books.push(band);
+          render('unstacked “' + band.title + '” → x ' + band.x + ' · ' + depth, band.id);
+          toast('No room to stack — stood “' + band.title + '” beside it');
+          return;
+        }
+        restoreState(snap);
+        state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+        updateDev();
+        toast('No room — move a book first');
         return;
       }
     }
@@ -2151,7 +2339,7 @@ function commitDrop(d, hit, px, depth, sx, sy) {
       restoreState(snap);
       state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
       updateDev();
-      toast('No room — move a book first');
+      toast('No room — the shelf is full');
       return;
     }
     state.books.push(band);
@@ -2163,15 +2351,16 @@ function commitDrop(d, hit, px, depth, sx, sy) {
   if (d.sourceType === 'stack') {
     const s = stackById(d.sourceId);
     if (!s) return;
-    if (px != null) {
-      s.x = px;
-      s.depth = depth;
-      render('moved Stack ' + s.name + ' → x ' + px + ' · ' + depth, s.id);
+    // A stack moves exactly like a book: a free gap first, then the row is
+    // reflowed around it.  A 220px stack can therefore always be relocated
+    // when the plane's honest total fits.
+    if (placeOnDepth(s, dropLeft(d, sx), depth, [s.id], undefined, s.x)) {
+      render('moved Stack ' + s.name + ' → x ' + s.x + ' · ' + depth, s.id);
       return;
     }
-    state.last = 'no room — Stack ' + s.name + ' stayed at x ' + s.x;
+    state.last = 'no room — Stack ' + s.name + ' needs ' + s.w + 'px and the ' + depth + ' is full';
     updateDev();
-    toast('No room for the stack');
+    toast('No room for Stack ' + s.name + ' here');
     return;
   }
 
@@ -2195,26 +2384,22 @@ function commitDrop(d, hit, px, depth, sx, sy) {
       return;
     }
   }
-  if (px != null) {
-    o.on = null;
-    o.x = px;
-    o.depth = depth;
-    render('moved ' + o.kind + ' → x ' + px + ' · ' + depth, o.id);
-    return;
-  }
-  if (placeOnDepth(o, sx - d.grabStageX, depth, [o.id])) {
+  if (placeOnDepth(o, sx - d.grabStageX, depth, [o.id], false)) {
     o.on = null;
     render('moved ' + o.kind + ' → x ' + o.x + ' · ' + depth, o.id);
     return;
   }
-  state.last = 'no room — ' + o.kind + ' stayed at x ' + o.x;
+  state.last = 'no room — ' + o.kind + ' stays where it was';
   updateDev();
-  toast('No room there');
+  toast('No gap for the ' + o.kind + ' on the ' + depth);
 }
 
 function finishDrag() {
   if (!drag) return;
   if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+  if (drag.pointerId != null && stage.releasePointerCapture) {
+    try { stage.releasePointerCapture(drag.pointerId); } catch (_) { /* already gone */ }
+  }
   document.querySelectorAll('.dragging-source').forEach(el => el.classList.remove('dragging-source'));
   document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
   stage.classList.remove('dragging');
@@ -2227,6 +2412,7 @@ function finishDrag() {
 
 function onUp(e) {
   if (!drag) return;
+  if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
   const d = drag;
   const sr = stage.getBoundingClientRect();
   const scale = sr.width / W;
@@ -2239,14 +2425,17 @@ function onUp(e) {
   }
   if (outside) {
     finishDrag();
+    state.last = 'put back — dropped away from the shelf, scene unchanged';
+    updateDev();
     toast('Put it back on the shelf');
     return;
   }
   const depth = dragDepth(sy, sx, d);
   d.depth = depth;
   const hit = hitTest(sx, sy, d);
-  const px = placeX(sx - d.grabStageX, d.itemW, depth, d.ignoreId);
-  commitDrop(d, hit, px, depth, sx, sy);
+  // A band is released as a standing book, so its own drop footprint is the
+  // spine width, not the wide lying band the preview showed.
+  commitDrop(d, hit, depth, sx, sy);
   finishDrag();
 }
 

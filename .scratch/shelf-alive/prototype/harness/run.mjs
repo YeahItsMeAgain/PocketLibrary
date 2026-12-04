@@ -192,13 +192,35 @@ const B_SCENARIOS = [
   },
   {
     id: "b-grip-unreachable-on-touch",
-    title: "group/run/stack/gap grips are hover-only and sub-touch-target",
+    title: "every group has a move affordance that touch can find (rail tab, else grip)",
     profiles: ["phone"],
     evidence: true,
     async run(ctx) {
       await prepare(ctx);
       const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const rails = items.filter((i) => i.kind === "rail");
+      if (rails.length) {
+        // The rail replaced the hover grips: one visible tab per group is the
+        // whole point. Check it is actually visible and finger-sized.
+        const rows = rails.map((r) => ({
+          tab: `${r.label}:${r.id}`,
+          opacity: r.opacity,
+          viewPx: `${Math.round(r.view.width)}×${Math.round(r.view.height)}`,
+        }));
+        const invisible = rails.filter((r) => r.opacity < 0.5 || !r.visible).length;
+        const tiny = rails.filter((r) => r.view.width < 24 || r.view.height < 24).length;
+        const bad = invisible > 0 || tiny > 0;
+        await snap(ctx.page, "b-rail-reachability");
+        return {
+          status: bad ? "fail" : "pass",
+          detail: `${rails.length} rail tabs: ${invisible} invisible, ${tiny} smaller than 24px on screen${bad ? "" : " — every group is movable on touch without hover"}`,
+          data: { rows },
+        };
+      }
       const grips = items.filter((i) => i.kind === "grip");
+      if (!grips.length) {
+        return { status: "fail", detail: "no move affordance at all: no .rail-cell and no .grip in the shelf — nothing on touch can move a group" };
+      }
       const rows = grips.map((g) => ({
         grip: g.id,
         opacity: g.opacity,
@@ -225,12 +247,17 @@ const B_SCENARIOS = [
   },
   {
     id: "b-stack-handle-blind-drag",
-    title: "dragging the whole stack needs the 5px-wide half-visible handle",
+    title: "the stack is movable from its always-visible rail tab",
     profiles: ["phone"],
     async run(ctx) {
       await prepare(ctx);
       const items = await ctx.target.items(ctx.frame, ctx.geom);
-      const handle = items.find((i) => i.kind === "grip" && i.id.includes("stack-handle"));
+      // Prefer the rail tab (always visible); fall back to the old grip.
+      const handle = items.find((i) => i.kind === "rail" && i.label === "stack")
+        ?? items.find((i) => i.kind === "grip" && i.id.includes("stack-handle"));
+      if (!handle) {
+        return { status: "fail", detail: "no stack affordance found (neither .rail-cell nor .stack-handle)" };
+      }
       const before = await ctx.target.readState(ctx.frame);
       const to = { x: handle.view.cx - 60 * ctx.geom.scale, y: handle.view.cy };
       await slowDrag(ctx.input, { x: handle.view.cx, y: handle.view.cy }, to, { rng: rngFor(3), durationMs: 600 });
@@ -239,8 +266,8 @@ const B_SCENARIOS = [
       const { probeSummary, violations } = await finish(ctx, this);
       const moved = before.seq.join("|") !== after.seq.join("|");
       return {
-        status: moved ? "info" : "fail",
-        detail: `stack handle is ${Math.round(handle.view.width)}×${Math.round(handle.view.height)}px on screen at opacity ${handle.opacity}; blind drag ${moved ? "moved the stack" : "did NOT move the stack"} (outcome hint: users cannot find it)`,
+        status: moved ? "pass" : "fail",
+        detail: `${handle.kind === "rail" ? "rail tab" : "stack handle"} is ${Math.round(handle.view.width)}×${Math.round(handle.view.height)}px on screen at opacity ${handle.opacity}; blind drag ${moved ? "moved the stack" : "did NOT move the stack"}`,
         data: { violations, cancels: probeSummary.hasCancel },
       };
     },
@@ -264,10 +291,18 @@ const B_SCENARIOS = [
       const after = await target.readState(frame);
       const { violations } = await finish(ctx, this);
       const plan = debugAtRelease?.plan;
-      const ok = plan?.kind === "attach" && after.seq.join("|") !== before.seq.join("|");
+      // An object dropped onto another object must attach to THAT object in
+      // front (objects never take a width, and legalSlot forces front for an
+      // object target). Checking only kind==="attach" let a wrong-target,
+      // wrong-slot plan pass: the drag crossed the run on its way to the
+      // plant, and the keep-alive corridor pinned the run as the target.
+      const ok = plan?.kind === "attach"
+        && plan.targetType === "object"
+        && plan.slot === "front"
+        && after.seq.join("|") !== before.seq.join("|");
       return {
         status: ok ? "pass" : "fail",
-        detail: `plan=${plan?.kind}/${plan?.slot ?? "-"} refused=${debugAtRelease?.refused} seqChanged=${ok} — object drags DO work on touch (front attach adds no width)`,
+        detail: `plan=${plan?.kind}/${plan?.slot} target=${plan?.targetType}:${plan?.targetGid} refused=${debugAtRelease?.refused} seqChanged=${after.seq.join("|") !== before.seq.join("|")} — dropping on the plant must attach to the plant in front`,
         data: { plan, violations, devAfter: after.devText.slice(0, 400) },
       };
     },
@@ -734,7 +769,7 @@ const C_SCENARIOS = [
       await snap(ctx.page, "c-two-finger");
       return {
         status: stuckUi ? "fail" : "info",
-        detail: `two-finger scroll from a book: page moved ${afterY - beforeY}px (stage touch-action:none blocks all panning from the shelf) cancels=${probeSummary.hasCancel} stuckUI=${JSON.stringify(stuck)}${stuckUi ? " — second pointerdown hijacks `drag` with no isPrimary guard, orphaning the first ghost" : ""}`,
+        detail: `two-finger scroll from a book: page moved ${afterY - beforeY}px (a drag that starts on a book owns the gesture: items are touch-action:none; the shelf background is pan-y) cancels=${probeSummary.hasCancel} stuckUI=${JSON.stringify(stuck)}${stuckUi ? " — a second pointerdown hijacked `drag`, orphaning the first ghost" : ""}`,
       };
     },
   },
