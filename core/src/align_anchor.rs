@@ -200,10 +200,11 @@ impl AlignAnchor {
     /// fraction of the book that slice spans. The median residual is where the
     /// window says the mapping should be.
     ///
-    /// An anchor the probe made and no window has confirmed is set once, from
-    /// the probe's opening plus this window's local offset. A confirmed anchor
-    /// is refined by a damped, support-weighted step with a width cap, so a
-    /// noisy window cannot throw the next slice.
+    /// An anchor the probe made and no window has confirmed is set once: the
+    /// window's median residual is the correction to the anchor, because
+    /// [`anchor_residual`] already subtracts the shift the slice was given. A
+    /// confirmed anchor is refined by a damped, support-weighted step with a
+    /// width cap, so a noisy window cannot throw the next slice.
     ///
     /// `None` when the window belongs to another unit, when there is too little
     /// evidence, or when the correction is larger than the probe could have
@@ -240,15 +241,14 @@ impl AlignAnchor {
         sorted.sort_by(|left, right| left.partial_cmp(right).expect("finite residuals"));
         let median = sorted[support / 2];
 
-        // The probe measures where words sit in a three-minute opening, which
-        // is not yet a mapping: on *Ready Player One* it lands in the advance
-        // praise, 0.0015 of the book before chapter one, because the narrator
-        // opens with a publisher's announcement. The first completed window
-        // is the first real mapping, so it composes the two once: the opening
-        // the probe measured plus the offset the window measured from the
-        // audio. After that the slice already carries that offset, and adding
-        // it again is the double count that made the map creep by its own
-        // size every window. So this is a one-time set, not a refinement.
+        // `median` is already measured against the mapping the slice was given
+        // ([`anchor_residual`] subtracts the applied shift), so it is the
+        // correction to the anchor, not an absolute opening. On a correct
+        // window it is near zero and the probe's measurement stands. The old
+        // rule added the probe's own offset back before halving, so a window
+        // that agreed with its slice still walked the map forward by half the
+        // probe's offset — on *Ready Player One* 0.00527 became 0.00781 and the
+        // next window's slice started 114 s of text late.
         let step = if self.confirmed {
             if median.abs() > ALIGN_ANCHOR_MAX_SHIFT {
                 return None;
@@ -265,21 +265,13 @@ impl AlignAnchor {
                 .clamp(0.0, ALIGN_ANCHOR_MAX_SHIFT);
             (median * ALIGN_ANCHOR_DAMPING * weight).clamp(-cap, cap)
         } else {
-            // `median` is the residual against the anchor the slice was given;
-            // adding that anchor back recovers the window's local offset. The
-            // probe's opening and the local offset together are where the
-            // narration's words start, but the first window has thin support
-            // (eleven sentences on *Ready Player One*), so it takes half the
-            // step rather than the whole. That is what kept window 2 from
-            // moving with the first window's 0.0009 measurement noise: a full
-            // step lands at 0.00687 and 41 of 90, half at 0.00565 and near the
-            // 53 of 92 that pinning the older measurement reached. The result
-            // is still bounded by the probe's own search.
-            let measured = median + self.shift(window);
-            if measured.abs() > ALIGN_ANCHOR_MAX_SHIFT {
+            // The first window takes half the correction: its support is the
+            // thinnest evidence that may move an anchor at all, and the
+            // result must still lie inside the probe's search.
+            if median.abs() > ALIGN_ANCHOR_MAX_SHIFT {
                 return None;
             }
-            measured * ALIGN_ANCHOR_DAMPING
+            median * ALIGN_ANCHOR_DAMPING
         };
         let fraction = self.text_fraction + step;
         if !(0.0..=1.0).contains(&fraction) {
@@ -465,23 +457,26 @@ mod tests {
     }
 
     #[test]
-    fn the_first_completed_window_sets_the_probe_anchor_once() {
+    fn the_first_completed_window_corrects_the_probe_anchor_by_its_residual() {
         let probe = probe_anchor();
         let width = window_width();
-        // Ready Player One: the probe lands in the advance praise at 0.00442,
-        // and window 1 places 11 of 86 sentences whose median residual is
-        // -0.00197. The local offset is 0.00245, so a full step would put the
-        // anchor at 0.00687 (41 of 90 in window 2); half a step puts it at
-        // 0.00565, near the 53 of 92 that pinning reached. The residual is
-        // measured against the anchor the slice was given.
-        let first = vec![-0.00197; 11];
+        // A window whose slice and audio agree measures residuals near zero.
+        // The correction is that residual, not a second helping of the probe's
+        // own offset: 0.00442 + 0.00021 / 2.
+        let first = vec![0.00021; 71];
         let set = probe
-            .refined(whole_book(), &first, 86, width)
-            .expect("eleven of eighty-six is above the initial tenth");
+            .refined(whole_book(), &first, 95, width)
+            .expect("seventy-one of ninety-five is above the initial tenth");
         assert!(set.confirmed);
-        assert!((set.text_fraction - 0.005_645).abs() < 1e-9);
+        assert!((set.text_fraction - 0.004_525).abs() < 1e-9);
+        // A window that measured its words a little later moves the anchor by
+        // exactly half of that residual and no more.
+        let moved = probe
+            .refined(whole_book(), &[0.001; 60], 90, width)
+            .expect("a well-supported first window");
+        assert!((moved.text_fraction - (0.00442 + 0.0005)).abs() < 1e-9);
         // The next window measures no residual from that anchor, so it stays:
-        // the composition happens once and does not creep.
+        // setting happens once and does not creep.
         let held = set
             .refined(whole_book(), &[0.0; 53], 92, width)
             .expect("a well-supported window");

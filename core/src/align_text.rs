@@ -231,7 +231,16 @@ fn html_text(xhtml: &str) -> String {
             }
         }
         if let Some(value) = node.value().as_text() {
-            text.push_str(value);
+            // A source line wrap inside a text node is whitespace, not a
+            // paragraph. Only the block markers pushed above are newlines, so
+            // the sentence splitter can treat a newline as a real block edge
+            // without fragmenting a line-wrapped `<p>`.
+            for (index, line) in value.split(['\n', '\r']).enumerate() {
+                if index > 0 {
+                    text.push(' ');
+                }
+                text.push_str(line);
+            }
             text.push(' ');
         }
     }
@@ -277,7 +286,19 @@ fn split_sentences_at(text: &str) -> Vec<(String, usize)> {
         sentences.push((collapse_whitespace(trimmed), offset));
     };
 
-    for (position, (_byte, character)) in chars.iter().enumerate() {
+    for (position, (byte, character)) in chars.iter().enumerate() {
+        // A block boundary ends a sentence even when the block itself has no
+        // terminal punctuation: a heading, a dedication, a contents entry or
+        // the last line of a copyright page are separate units, not
+        // prefixes of the prose that follows. Without this, *Ready Player
+        // One*'s copyright tail, dedication, contents page and the prologue's
+        // opening sentence became one 823-character "sentence" that the
+        // aligner then had to place over two minutes of narration.
+        if matches!(character, '\n' | '\r') {
+            push(&text[start..*byte], start);
+            start = *byte + character.len_utf8();
+            continue;
+        }
         if !matches!(character, '.' | '!' | '?') {
             continue;
         }
@@ -336,6 +357,31 @@ mod tests {
                 "she asked!",
                 "Mr. Bennet replied.",
             ]
+        );
+    }
+
+    #[test]
+    fn an_unpunctuated_block_does_not_merge_into_the_prose_after_it() {
+        // *Ready Player One*'s copyright tail, dedication and contents page
+        // have no terminal punctuation. Treating the block break as nothing
+        // made one 823-character "sentence" that swallowed the prologue's
+        // opening line, and the aligner then spent the first two minutes of
+        // narration trying to place unread front matter.
+        let text = "PS3603.L548R43 2011\nFor Susan and Libby\nContents\nPrologue\nEveryone my age remembers the contest.";
+        assert_eq!(
+            split_sentences(text),
+            vec![
+                "PS3603.L548R43 2011",
+                "For Susan and Libby",
+                "Contents",
+                "Prologue",
+                "Everyone my age remembers the contest.",
+            ]
+        );
+        // A block that does end with punctuation still ends where it did.
+        assert_eq!(
+            split_sentences("A heading\nA sentence. Another sentence."),
+            vec!["A heading", "A sentence.", "Another sentence."]
         );
     }
 

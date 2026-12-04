@@ -32,8 +32,12 @@ pub const ALIGN_CONFIDENCE_THRESHOLD: f32 = 0.45;
 /// against the mapping it was given, not by its shift from the proportional
 /// estimate. An artifact from 3 may carry an anchor the old double count had
 /// already crept, so it is re-probed once to reset it; completed chapters keep
-/// their timings.
-pub const ALIGN_PROBE_VERSION: u32 = 4;
+/// their timings. 5: the probe anchors at the first word of the run the
+/// narration actually reads, not at the left edge of its fixed-width search
+/// window, which on an opening with a publisher's announcement could sit in
+/// unread front matter. An artifact from 4 is re-probed once; its completed
+/// chapters are kept.
+pub const ALIGN_PROBE_VERSION: u32 = 5;
 
 /// The longest audio slice aligned in one go.
 ///

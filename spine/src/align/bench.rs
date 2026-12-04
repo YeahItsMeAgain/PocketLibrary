@@ -287,7 +287,7 @@ fn align_bench() -> Result<()> {
             if probe.ids.is_empty() {
                 0
             } else {
-                locate_start(
+                let (frame, _) = super::locate::locate_start(
                     &log_probs,
                     frames,
                     classes,
@@ -296,7 +296,8 @@ fn align_bench() -> Result<()> {
                     aligner.blank as usize,
                     frame_seconds,
                     &mut || false,
-                )?
+                )?;
+                frame
             }
         }
         None => 0,

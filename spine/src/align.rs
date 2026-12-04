@@ -462,8 +462,7 @@ impl Aligner for CtcAligner {
         if audio.samples.len() < 8_000 {
             bail!("the audio chapter is too short to align");
         }
-        let text_ids = self.text_ids(text);
-        if text_ids.ids.is_empty() {
+        if self.text_ids(text).ids.is_empty() {
             return Ok(Alignment {
                 sentences: text
                     .iter()
@@ -490,37 +489,44 @@ impl Aligner for CtcAligner {
         }
         let frame_seconds = audio.duration_s() / frames.max(1) as f32;
 
-        // The book may start after a spoken intro the text does not contain.
-        // Locate the first substantial sentence, then align from just before it.
-        let offset_frames = if text.len() > 1 {
-            let probe = text
-                .iter()
-                .skip(1)
-                .find(|sentence| sentence.split_whitespace().count() > 5)
-                .or_else(|| text.first())
-                .map(|sentence| {
-                    (
-                        self.text_ids(std::slice::from_ref(sentence)),
-                        sentence.split_whitespace().count(),
-                    )
-                })
-                .filter(|(probe, _)| !probe.ids.is_empty());
-            match probe {
-                Some((probe, words)) => locate_start(
-                    &log_probs,
-                    frames,
-                    classes,
-                    &probe.ids,
-                    words,
-                    self.blank as usize,
-                    frame_seconds,
-                    &mut || !on_phase(AlignPhase::Matching),
-                )?,
-                None => 0,
-            }
+        // A window's slice is deliberately wider than its audio: an anchored
+        // window keeps a margin before its measured words, and a repeated
+        // window overlaps the previous one. That leading text was spoken
+        // *before* this audio began, and the walk cannot skip it — it can only
+        // advance one label at a time, so a minute of margin pushes the whole
+        // window a minute late. Find the first substantial sentence that
+        // actually sounds in the window's opening and drop the text before it.
+        let (text_start, offset_frames) = if text.len() > 1 {
+            locate::locate_window(
+                self,
+                &log_probs,
+                frames,
+                classes,
+                text,
+                frame_seconds,
+                &mut || !on_phase(AlignPhase::Matching),
+            )?
         } else {
-            0
+            (0, 0)
         };
+        let (prefix, text) = text.split_at(text_start.min(text.len()));
+        let text_ids = self.text_ids(text);
+        if text_ids.ids.is_empty() {
+            return Ok(Alignment {
+                sentences: prefix
+                    .iter()
+                    .chain(text)
+                    .map(|sentence| AlignedSentence {
+                        text: sentence.clone(),
+                        start_s: 0.0,
+                        end_s: 0.0,
+                        confidence: 0.0,
+                    })
+                    .collect(),
+                confidence: 0.0,
+                text_support: 0.0,
+            });
+        }
         let offset_frames = offset_frames.min(frames.saturating_sub(1));
         let sub_frames = frames - offset_frames;
         let sub = &log_probs[offset_frames * classes..];
@@ -539,7 +545,20 @@ impl Aligner for CtcAligner {
         }
 
         let duration = audio.duration_s();
-        let mut sentences = Vec::with_capacity(text.len());
+        // Sentences before the located start are the window's leading margin:
+        // their narration is behind this audio, so they get no timing and
+        // cannot be kept. One entry per input sentence is still returned, so
+        // the caller's slice indices stay valid.
+        let mut sentences: Vec<AlignedSentence> = prefix
+            .iter()
+            .map(|sentence| AlignedSentence {
+                text: sentence.clone(),
+                start_s: 0.0,
+                end_s: 0.0,
+                confidence: 0.0,
+            })
+            .collect();
+        sentences.reserve(text.len());
         for (index, sentence) in text.iter().enumerate() {
             let span = text_ids.spans.get(index).copied().flatten();
             let (start_s, confidence) = match span {
@@ -577,14 +596,15 @@ impl Aligner for CtcAligner {
                 confidence: confidence.clamp(0.0, 1.0),
             });
         }
-        let confidence = if sentences.is_empty() {
+        let spoken = &sentences[prefix.len()..];
+        let confidence = if spoken.is_empty() {
             0.0
         } else {
-            sentences
+            spoken
                 .iter()
                 .map(|sentence| sentence.confidence)
                 .sum::<f32>()
-                / sentences.len() as f32
+                / spoken.len() as f32
         };
         let total = text_ids
             .characters
@@ -615,52 +635,6 @@ struct TextIds {
     characters: Vec<Option<char>>,
     /// Per input sentence: the first and last id indices, excluding separators.
     spans: Vec<Option<(usize, usize)>>,
-}
-
-/// Slide the probe sentence over the first 45 s and keep the best-scoring
-/// window, then start the full alignment two seconds before it.
-#[allow(clippy::too_many_arguments)]
-fn locate_start(
-    log_probs: &[f32],
-    frames: usize,
-    classes: usize,
-    probe: &[u16],
-    words: usize,
-    blank: usize,
-    frame_seconds: f32,
-    cancel: &mut dyn FnMut() -> bool,
-) -> Result<usize> {
-    let duration = frames as f32 * frame_seconds;
-    let tokens = words.max(1) as f32;
-    let window_s = (0.42 * tokens + 3.0).clamp(12.0, 26.0).min(duration);
-    let window_frames = (window_s / frame_seconds).round() as usize;
-    if window_frames <= probe.len() + 2 {
-        return Ok(0);
-    }
-    let limit = (45.0f32.min(duration - window_s).max(0.0) / frame_seconds).round() as usize;
-    let mut best = f32::MIN;
-    let mut best_frame = 0usize;
-    for frame_start in (0..=limit).step_by((1.0 / frame_seconds).round().max(1.0) as usize) {
-        if cancel() {
-            bail!(Cancelled);
-        }
-        let frame_end = (frame_start + window_frames).min(frames);
-        if frame_end.saturating_sub(frame_start) <= probe.len() + 2 {
-            continue;
-        }
-        let window = &log_probs[frame_start * classes..frame_end * classes];
-        let (_, score) = viterbi(window, frame_end - frame_start, classes, probe, blank)?;
-        let score = score / probe.len() as f32;
-        if score > best {
-            best = score;
-            best_frame = frame_start;
-        }
-    }
-    if best == f32::MIN {
-        return Ok(0);
-    }
-    let lead = (2.0 / frame_seconds).round() as usize;
-    Ok(best_frame.saturating_sub(lead))
 }
 
 /// Forced alignment over the whole chapter, or in bounded windows when the
@@ -922,6 +896,7 @@ fn path_positions(
 
 #[cfg(test)]
 mod bench;
+mod locate;
 mod resample;
 mod window;
 

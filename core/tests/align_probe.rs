@@ -26,8 +26,10 @@
 //! isolate or pin one window, so the anchor's effect can be told from the
 //! matcher's; `ALIGN_PROBE_PLAYHEAD_MS` reproduces a lead-shifted window from a
 //! phone log; `ALIGN_PROBE_RESIDUALS` prints the residual quartiles the rule
-//! sees, and `ALIGN_PROBE_RUNS` prints every contiguous confident run and the
-//! longest one the artifact keeps.
+//! sees, `ALIGN_PROBE_RUNS` prints every contiguous confident run and the
+//! longest one the artifact keeps, and `ALIGN_PROBE_SENTENCES` prints every
+//! sentence's placement and confidence so a stretched or skipped span can be
+//! read directly.
 
 use std::collections::HashMap;
 
@@ -379,6 +381,17 @@ fn a_real_book_reaches_a_verdict() {
                     })
                     .collect();
                 println!("  confident runs: {}", parts.join(", "));
+            }
+            if std::env::var_os("ALIGN_PROBE_SENTENCES").is_some() {
+                for (index, sentence) in alignment.sentences.iter().enumerate() {
+                    println!(
+                        "    #{index:>3} {:>7.2}..{:<7.2} conf {:.3} {}",
+                        sentence.start_s,
+                        sentence.end_s,
+                        sentence.confidence,
+                        sentence.text.chars().take(64).collect::<String>()
+                    );
+                }
             }
             // What the artifact will actually hold: every confident, in-window
             // sentence (`spine::align::kept_window_sentences`), not only the longest

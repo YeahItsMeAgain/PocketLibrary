@@ -173,7 +173,15 @@ fn best_window(book_words: &[String], transcript: &[String]) -> (usize, usize) {
         best = matched;
         best_start = last;
     }
-    (best, best_start)
+    // `best_start` is the left edge of a fixed-width search window, not where
+    // the narration starts. On *Ready Player One* the transcript's publisher
+    // announcement ("Ready Player One … Ernest Cline") matches the copyright
+    // page, so the best window starts in unread front matter while every
+    // matched word is in the prologue. Report the start of the longest run of
+    // matched words, so the anchor starts where the voice does.
+    let end = (best_start + width).min(book_words.len());
+    let (_, first) = longest_common_tokens_anchor(&book_words[best_start..end], transcript);
+    (best, first.map_or(best_start, |offset| best_start + offset))
 }
 
 /// Which sentence of `text` holds the word at `word_index`.
@@ -261,6 +269,80 @@ fn longest_common_tokens(book: &[String], transcript: &[String]) -> usize {
     previous[transcript.len()]
 }
 
+/// [`longest_common_tokens`], plus the start of the run the narration reads.
+///
+/// Called once on the winning search window. Returning the window's left edge
+/// is not enough: on *Ready Player One* the transcript's publisher announcement
+/// ("Ready Player One … Ernest Cline") matches the copyright page, so the
+/// window starts there while the narration reads the prologue. Returning the
+/// first matched word is not enough either — that is the announcement's stray
+/// match. The narration's real text is one long run of matched words, so this
+/// returns the first book word of the longest run (allowing a few skipped
+/// words for a misheard token), which is where the voice starts.
+///
+/// The table is `(book + 1) × (transcript + 1)` and only one window is traced,
+/// so the extra memory is bounded by a transcript's own length.
+fn longest_common_tokens_anchor(book: &[String], transcript: &[String]) -> (usize, Option<usize>) {
+    if book.is_empty() || transcript.is_empty() {
+        return (0, None);
+    }
+    let columns = transcript.len() + 1;
+    let mut lengths = vec![0u32; (book.len() + 1) * columns];
+    for (row, word) in book.iter().enumerate() {
+        for (column, heard) in transcript.iter().enumerate() {
+            lengths[(row + 1) * columns + column + 1] = if word == heard {
+                lengths[row * columns + column] + 1
+            } else {
+                lengths[(row + 1) * columns + column].max(lengths[row * columns + column + 1])
+            };
+        }
+    }
+    let matched = lengths[book.len() * columns + transcript.len()] as usize;
+    let (mut row, mut column) = (book.len(), transcript.len());
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    while row > 0 && column > 0 {
+        if book[row - 1] == transcript[column - 1]
+            && lengths[row * columns + column] == lengths[(row - 1) * columns + column - 1] + 1
+        {
+            pairs.push((row - 1, column - 1));
+            row -= 1;
+            column -= 1;
+        } else if lengths[(row - 1) * columns + column] >= lengths[row * columns + column - 1] {
+            row -= 1;
+        } else {
+            column -= 1;
+        }
+    }
+    pairs.reverse();
+    // A run ends when the book jumps by more than a misheard word or two.
+    // The prologue's several hundred words are one run; the announcement's
+    // match on the copyright page is a handful and cannot win.
+    const RUN_SLACK: usize = 4;
+    let Some(first) = pairs.first() else {
+        return (matched, None);
+    };
+    let mut best_start = first.0;
+    let mut best_len = 0usize;
+    let mut run_start = 0usize;
+    let mut run_len = 1usize;
+    for index in 1..pairs.len() {
+        if pairs[index].0.saturating_sub(pairs[index - 1].0) <= RUN_SLACK {
+            run_len += 1;
+        } else {
+            if run_len > best_len {
+                best_len = run_len;
+                best_start = pairs[run_start].0;
+            }
+            run_start = index;
+            run_len = 1;
+        }
+    }
+    if run_len > best_len {
+        best_start = pairs[run_start].0;
+    }
+    (matched, Some(best_start))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,6 +385,39 @@ mod tests {
             tokenise_words("Everyone my age remembers where they were. You know what that is?");
         let (_, word_start) = best_window(&tokenise_words(&text.join(" ")), &heard);
         assert_eq!(sentence_at_word(&text, word_start), 2);
+    }
+
+    #[test]
+    fn an_anchor_ignores_intro_words_that_match_the_front_matter() {
+        // The narration opens with the publisher's announcement, and its title
+        // and author also appear on the copyright page. The best fixed-width
+        // search window can start there while every matched word is in the
+        // prologue; the anchor must be the first word the voice speaks, not the
+        // window's left edge.
+        let front = tokenise_words(
+            "Library of Congress cataloging data. Ready player one : a novel by Ernest Cline. \
+             Copyright page. Dedication. Contents Cover Title Page Copyright Dedication \
+             Prologue Level One Chapter 1 Chapter 2 Chapter 3 Chapter 4 Chapter 5 \
+             Chapter 6 Chapter 7 Chapter 8 Chapter 9 Acknowledgments About the Author.",
+        );
+        let prologue = tokenise_words(
+            "Everyone my age remembers where they were and what they were doing when they first \
+             heard about the contest. I was sitting in my hideout watching cartoons.",
+        );
+        let mut region = front.clone();
+        region.extend(prologue.iter().cloned());
+        let heard = tokenise_words(
+            "This is Random House Audio presents Ready Player One by Ernest Cline. Chapter one. \
+             Everyone my age remembers where they were and what they were doing when they first \
+             heard about the contest. I was sitting in my hideout watching cartoons.",
+        );
+        let (matched, word_start) = best_window(&region, &heard);
+        assert!(matched >= prologue.len());
+        assert_eq!(
+            word_start,
+            front.len(),
+            "the anchor starts at the prologue, not the copyright page"
+        );
     }
 
     #[test]
