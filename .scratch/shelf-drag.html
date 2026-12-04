@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf — the app's move, on the realistic shelf</title>
+<style>
+  :root{
+    --bg:#0b060e;--brass:#c9a86a;--brass-hi:#ecd6a6;--cream:#f4e6c4;--dim:#b9a888;
+    --green:#8fd094;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+    --ease-out:cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(120% 70% at 50% -10%,#2a1733,#150d1c 48%,var(--bg));color:var(--cream);font-family:var(--serif);padding:26px 16px 60px}
+  main{max-width:430px;margin:0 auto}
+  .kicker{margin:0 0 8px;color:var(--brass);font-family:var(--sans);font-size:11px;letter-spacing:.28em;text-transform:uppercase}
+  h1{margin:0;font-size:clamp(25px,5.8vw,36px);font-weight:400;line-height:1.12}
+  .lede{margin:10px 0 14px;color:var(--dim);font-size:14.5px;line-height:1.55}
+  .lede b{color:var(--cream);font-weight:400}
+  .hint{margin:0 0 6px;padding:8px 11px;border:1px solid rgba(201,168,106,.3);border-radius:5px;background:rgba(201,168,106,.06);color:#d8c6a4;font-family:var(--sans);font-size:11.5px;line-height:1.5}
+  .hint b{color:var(--brass-hi);font-weight:500}
+  .status{min-height:18px;margin:8px 0 0;color:#8e806a;font-family:var(--sans);font-size:11px}
+  .status b{color:var(--green);font-weight:500}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 2px;font-family:var(--sans);font-size:11px;color:var(--dim)}
+  .bar .lbl{letter-spacing:.06em;text-transform:uppercase;font-size:10px;margin-right:2px}
+  .seg{padding:5px 11px;border:1px solid rgba(201,168,106,.3);border-radius:999px;background:rgba(20,12,26,.7);color:var(--dim);font-family:var(--sans);font-size:11px;letter-spacing:.03em;cursor:pointer}
+  .seg:hover{color:var(--cream);border-color:rgba(201,168,106,.55)}
+  .seg[aria-pressed="true"]{color:var(--brass-hi);border-color:rgba(236,214,166,.65);background:rgba(54,36,66,.9);box-shadow:inset 0 0 0 1px rgba(236,214,166,.15)}
+
+  /* ---------------- shelf furniture (app wall.css) ---------------- */
+  .v4-shelf{position:relative;margin:0}
+  .v4-case{position:relative}
+  .v4-crown{position:relative;height:27px;margin:0 3px;border-radius:3px 3px 0 0;background:linear-gradient(180deg,rgba(230,207,160,.24),transparent 22%),repeating-linear-gradient(90deg,rgba(0,0,0,.22) 0 1px,transparent 1px 9px),linear-gradient(180deg,#3a2540,#271731 38%,#190f20 66%,#100812);box-shadow:inset 0 1px 0 rgba(240,220,180,.24),inset 0 -4px 6px rgba(0,0,0,.62),0 4px 8px rgba(0,0,0,.6)}
+  .v4-cavity{position:relative;height:264px;overflow:hidden;background:radial-gradient(120% 70% at 50% -10%,rgba(120,76,120,.3),transparent 62%),repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),rgba(201,168,106,.075) calc(25% - 1px) 25%),repeating-linear-gradient(0deg,transparent 0 calc(50% - 1px),rgba(201,168,106,.045) calc(50% - 1px) 50%),linear-gradient(180deg,#1a1020,#120a16 64%,#0b060e);box-shadow:inset 0 24px 36px rgba(0,0,0,.88),inset 0 0 0 1px rgba(201,168,106,.14),inset 16px 0 26px -18px #000,inset -16px 0 26px -18px #000}
+  .v4-back{position:absolute;inset:9px 26px 0;z-index:0;border:1px solid rgba(201,168,106,.12);box-shadow:inset 0 0 34px rgba(0,0,0,.7),inset 0 2px 0 rgba(201,168,106,.05)}
+  .v4-pil{position:absolute;top:0;bottom:0;z-index:4;width:13px;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.7),rgba(232,214,176,.1) 30%,rgba(0,0,0,.22) 55%,rgba(232,214,176,.08) 74%,rgba(0,0,0,.75)),repeating-linear-gradient(90deg,#33203a 0 2px,#1d1224 2px 4px,#402b46 4px 5px);box-shadow:inset 0 0 0 1px rgba(0,0,0,.45),0 0 10px rgba(0,0,0,.6)}
+  .v4-pil-l{left:0}.v4-pil-r{right:0}
+  .v4-lamp{position:absolute;top:-34px;left:50%;z-index:1;width:86%;height:176px;background:radial-gradient(ellipse at 50% 18%,rgba(216,186,130,.22),rgba(140,100,150,.06) 44%,transparent 72%);pointer-events:none;transform:translateX(-50%)}
+  .v4-lip{position:relative;height:9px;margin:0 -1px;background:linear-gradient(180deg,rgba(230,207,160,.3),transparent 26%),linear-gradient(180deg,#4a3052,#2f1d39 48%,#1b1022);box-shadow:inset 0 1px 0 rgba(240,220,180,.26),0 2px 3px rgba(0,0,0,.6)}
+  .v4-board{position:relative;height:18px;margin:0 1px;background:linear-gradient(180deg,rgba(230,207,160,.18),transparent 20%),linear-gradient(180deg,#3d2846,#2a1832 46%,#180d20);box-shadow:inset 0 1px 0 rgba(240,222,184,.22),0 14px 22px rgba(0,0,0,.72),0 3px 0 #0b060e}
+  .v4-plate{position:absolute;top:3px;left:13px;z-index:3;padding:1px 7px;border:1px solid rgba(201,168,106,.55);background:linear-gradient(180deg,#1e1326,#0f0914);box-shadow:inset 0 1px 0 rgba(230,207,160,.18),0 1px 2px rgba(0,0,0,.6);color:#e2caa0;font-size:6.2px;letter-spacing:.2em;text-transform:uppercase}
+  .v4-plinth{height:10px;margin:0 7px;border-radius:0 0 2px 2px;background:linear-gradient(180deg,#1c1024,#0b060e 70%,#060309);box-shadow:inset 0 1px 0 rgba(230,207,160,.15),0 6px 12px rgba(0,0,0,.55)}
+
+  /* ---------------- spines (app spines.css) ---------------- */
+  .spines{margin:0;padding:0;list-style:none}
+  .v4-books{position:absolute;top:0;right:7px;bottom:0;left:7px;z-index:2;display:flex;align-items:flex-end;justify-content:flex-start;gap:1px}
+  .spine{position:relative;display:block;width:var(--w);min-width:0;height:var(--h);border-radius:2px 2px 1px 1px;margin:0;
+    background:linear-gradient(90deg,rgba(0,0,0,.62) 0%,rgba(0,0,0,.16) 9%,rgba(255,255,255,.14) 27%,rgba(255,255,255,.02) 45%,rgba(0,0,0,.14) 72%,rgba(0,0,0,.58) 96%,rgba(0,0,0,.75) 100%),linear-gradient(180deg,var(--c1),var(--c2));
+    box-shadow:inset 0 1px 0 rgba(255,235,190,.22),inset 0 -1px 0 rgba(0,0,0,.6),0 7px 9px -3px rgba(0,0,0,.55);
+    color:var(--cream);cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:pan-y;
+    transform:rotate(var(--lean));transform-origin:50% 100%;
+    transition:opacity .32s ease,transform .32s var(--ease-out),box-shadow .2s ease;
+    --spine-head:24px;--art-foot:30%}
+  .spine::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,transparent 0 11px,rgba(216,185,118,.9) 11px 12px,transparent 12px calc(100% - 16px),rgba(216,185,118,.75) calc(100% - 16px) calc(100% - 15px),transparent calc(100% - 15px)),linear-gradient(180deg,rgba(255,255,255,.05),transparent 8%,transparent 88%,rgba(0,0,0,.38));pointer-events:none}
+  .spine-text{position:absolute;top:var(--spine-head);right:1px;bottom:calc(var(--art-foot) + 4px);left:1px;overflow:hidden;z-index:0}
+  .st{position:absolute;top:0;bottom:0;left:50%;writing-mode:vertical-rl;text-orientation:mixed;white-space:nowrap;font-size:var(--fs);color:#f4e6c4;text-shadow:0 1px 1px rgba(0,0,0,.9);transform:translateX(-50%)}
+  .spine-foot{position:absolute;right:0;bottom:0;left:0;z-index:0;display:flex;height:var(--art-foot);flex-direction:column;gap:2px;align-items:stretch;justify-content:center;overflow:visible;padding:4px 0}
+  .sa{display:block;width:calc(100% + 2px);margin-inline:-1px;font-size:6px;line-height:1.1;text-align:center;color:#e8d4a6;letter-spacing:0}
+  .gold-ribbon{position:absolute;top:0;right:3px;width:8px;height:26px;z-index:6;background:linear-gradient(180deg,#ecd7a4,#d8b976);clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 4px),0 100%)}
+  .v4-books > .spine:first-child .spine-foot{padding-left:7px}
+
+  .spine-art{position:absolute;inset:0;z-index:2;display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
+  .spine[data-style="art"]::after{display:none}
+  .spine[data-style="art"] .spine-text,
+  .spine[data-style="art"] .spine-foot{visibility:hidden}
+
+  /* ---------------- realistic treatment ---------------- */
+  .treat-real .light-warm{position:absolute;inset:0;z-index:3;pointer-events:none;background:radial-gradient(54% 46% at 50% 0%,rgba(255,216,152,.3),rgba(255,206,140,.1) 48%,transparent 74%);mix-blend-mode:screen}
+  .treat-real .light-shade{position:absolute;inset:0;z-index:3;pointer-events:none;background:radial-gradient(86% 82% at 50% 22%,transparent 44%,rgba(8,4,14,.3) 82%,rgba(5,2,9,.48) 100%),radial-gradient(62% 11% at 50% 99%,rgba(255,212,152,.22),transparent 76%)}
+  .treat-real .spine{filter:brightness(var(--bri,1))}
+  .treat-real .spine[data-style="art"]{filter:brightness(calc(var(--bri,1) * .9))}
+  .treat-real .spine::before{content:"";position:absolute;inset:0;z-index:3;border-radius:inherit;pointer-events:none;transform:scaleX(var(--dir,1));
+    background:
+      linear-gradient(180deg,rgba(255,235,196,calc(.34 * var(--rim,1))),rgba(255,235,196,0) 28%,rgba(0,0,0,.18) 76%,rgba(0,0,0,.3) 100%),
+      linear-gradient(90deg,rgba(0,0,0,.26) 0%,rgba(0,0,0,.1) 20%,transparent 50%,rgba(255,206,146,calc(.18 * var(--rim,1))) 88%,rgba(255,246,214,calc(.5 * var(--rim,1))) 100%)}
+  .treat-real .spine:not([data-style="art"]){
+    border-radius:3px 3px 1px 1px;
+    background:
+      linear-gradient(180deg,rgba(0,0,0,.55) 0 1px,rgba(255,244,214,.34) 1px 2px,transparent 2px 8px),
+      linear-gradient(0deg,rgba(0,0,0,.6) 0 2px,rgba(255,244,214,.2) 2px 3px,transparent 3px 9px),
+      linear-gradient(0deg,rgba(18,10,6,.34),transparent 26%),
+      linear-gradient(90deg,rgba(0,0,0,.62) 0%,rgba(0,0,0,.16) 9%,rgba(255,255,255,.14) 27%,rgba(255,255,255,.02) 45%,rgba(0,0,0,.14) 72%,rgba(0,0,0,.58) 96%,rgba(0,0,0,.75) 100%),
+      linear-gradient(180deg,var(--c1),var(--c2));
+  }
+  .treat-real .spine{
+    box-shadow:
+      calc((var(--x,.5) - .5) * 34px) 10px 16px -8px rgba(0,0,0,.86),
+      calc((var(--x,.5) - .5) * 15px) 5px 8px -4px rgba(0,0,0,.62),
+      0 2px 3px -1px rgba(0,0,0,.9),
+      inset 0 -7px 8px -7px rgba(0,0,0,1),
+      inset 1px 0 0 rgba(255,244,214,.09);
+  }
+  .treat-real .v4-cavity{box-shadow:inset 0 24px 36px rgba(0,0,0,.88),inset 0 0 0 1px rgba(201,168,106,.14),inset 0 -20px 26px -20px rgba(0,0,0,.95),inset 16px 0 26px -18px #000,inset -16px 0 26px -18px #000}
+
+  /* ---------------- version extras ---------------- */
+  .vnote{margin:6px 0 0;color:#8e806a;font-family:var(--sans);font-size:11px;line-height:1.5;min-height:16px}
+
+  /* brass bookend, tall enough to catch the last book's head */
+  .bookend{flex:0 0 auto;align-self:flex-end;width:13px;margin-left:2px;border-radius:2px 2px 0 0;position:relative;
+    background:linear-gradient(90deg,#4a3616,#c9a86a 26%,#f0dcae 44%,#a8863f 62%,#2e2110);
+    box-shadow:inset 0 1px 0 rgba(255,246,214,.6),0 6px 10px -5px rgba(0,0,0,.8)}
+  .bookend::after{content:"";position:absolute;left:-5px;right:-5px;bottom:-2px;height:5px;border-radius:2px;background:linear-gradient(180deg,#8a6a2c,#2a1d0a)}
+
+  /* wear: dust on the heads, dirt at the feet, foxing, dulled gold, faded cloth */
+  .dust{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;
+    background-image:
+      /* 1 dirt packed into the foot, darkest at the corners */
+      linear-gradient(0deg,rgba(16,10,4,.96) 0,rgba(16,10,4,.88) calc(1px + var(--wear,0) * 2px),rgba(16,10,4,.6) calc(3px + var(--wear,0) * 3px),rgba(16,10,4,.3) calc(6px + var(--wear,0) * 4px),rgba(16,10,4,.12) calc(11px + var(--wear,0) * 6px),transparent calc(18px + var(--wear,0) * 10px)),
+      /* 2 dust lying on the head */
+      linear-gradient(180deg,rgba(188,178,158,.5) 0,rgba(188,178,158,.42) calc(1px + var(--wear,0) * 1px),rgba(188,178,158,.2) calc(2px + var(--wear,0) * 2px),transparent calc(5px + var(--wear,0) * 4px)),
+      /* 3 the shadow the dust ridge casts below it */
+      linear-gradient(180deg,transparent calc(2px + var(--wear,0) * 2px),rgba(0,0,0,.28) calc(4px + var(--wear,0) * 3px),transparent calc(9px + var(--wear,0) * 5px)),
+      /* 4 trails running down from the head, at the book's own offsets */
+      linear-gradient(90deg,transparent 0 12%,rgba(200,189,166,.22) 18% 23%,transparent 29% 57%,rgba(196,185,162,.17) 63% 69%,transparent 75%),
+      /* 5 sun-fade: the exposed head is paler than the shadowed foot */
+      linear-gradient(180deg,rgba(232,220,198,.16),rgba(232,220,198,.05) 26%,transparent 58%),
+      /* 6,7 foxing: two soft rust spots, placed by the book's seed */
+      radial-gradient(1.9px 1.3px at calc(20% + var(--wear,0) * 48%) 58%,rgba(120,80,36,.5),transparent 72%),
+      radial-gradient(1.5px 1.1px at calc(76% - var(--wear,0) * 36%) 33%,rgba(120,80,36,.38),transparent 72%),
+      /* 8,9,10 dirt caught in the foot, in clumps rather than an even band */
+      radial-gradient(9px 7px at calc(6% + var(--wear,0) * 22%) 100%,rgba(14,9,4,.75),transparent 72%),
+      radial-gradient(7px 6px at calc(72% - var(--wear,0) * 26%) 100%,rgba(14,9,4,.65),transparent 72%),
+      radial-gradient(5px 5px at calc(38% + var(--wear,0) * 30%) 100%,rgba(14,9,4,.55),transparent 75%),
+      /* 11,12 the head is crushed at both corners */
+      radial-gradient(6px 5px at 0 0,rgba(0,0,0,.42),transparent 72%),
+      radial-gradient(6px 5px at 100% 0,rgba(0,0,0,.42),transparent 72%);
+    background-repeat:no-repeat;
+    background-position:0 100%,0 0,0 0,0 0,0 0,0 0,0 0,0 100%,0 100%,0 100%,0 0,100% 0;
+    background-size:100% 100%,100% 100%,100% 100%,100% calc(14px + var(--wear,0) * 12px),100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%;
+    box-shadow:inset 1px 0 0 rgba(236,226,204,.13),inset -1px 0 0 rgba(0,0,0,.42);
+    transition:opacity .25s ease}
+  /* real grit: pale specks where the dust has settled, dark grit where it has not */
+  .dust i{position:absolute;left:0;right:0;pointer-events:none;background-repeat:repeat}
+  .dust .dh{top:0;height:26px;opacity:.75;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.42' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.7 -0.68'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");background-size:46px 46px;
+    -webkit-mask-image:linear-gradient(180deg,#000 0,#000 2px,rgba(0,0,0,.4) 8px,transparent 24px);
+    mask-image:linear-gradient(180deg,#000 0,#000 2px,rgba(0,0,0,.4) 8px,transparent 24px)}
+  .dust .df{bottom:0;height:46px;opacity:.8;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.5' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.5 -0.55'/%3E%3C/filter%3E%3Crect width='46' height='46' filter='url(%23n)'/%3E%3C/svg%3E");background-size:46px 46px;
+    -webkit-mask-image:linear-gradient(0deg,#000 0,#000 3px,rgba(0,0,0,.5) 10px,transparent 42px);
+    mask-image:linear-gradient(0deg,#000 0,#000 3px,rgba(0,0,0,.5) 10px,transparent 42px)}
+  .v-wear.treat-real .spine{filter:brightness(calc(var(--bri,1) * (.96 + .06 * var(--fade,0)))) saturate(calc(.95 - .18 * var(--wear,0)))}
+  .v-wear.treat-real .spine[data-style="art"]{filter:brightness(calc(var(--bri,1) * (.9 + .06 * var(--fade,0)))) saturate(calc(.93 - .18 * var(--wear,0)))}
+  .dust::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;
+    background-image:
+      radial-gradient(3px 4px at 0 0,rgba(206,190,158,.85),rgba(122,96,58,.5) 52%,transparent 78%),
+      radial-gradient(3px 3px at 100% 0,rgba(200,184,152,.7),rgba(118,92,54,.45) 52%,transparent 78%);
+    background-repeat:no-repeat;background-size:100% 100%}
+  .v-wear.treat-real .dust::after{opacity:calc(.25 + .6 * var(--fade,0))}
+  .v-wear.treat-real .dust{opacity:calc(.6 + .35 * var(--wear,0))}
+  .v-wear.treat-real .spine::after{opacity:calc(.38 + .55 * (1 - var(--wear,0)))}
+  .v-wear .bookend{filter:brightness(.9) saturate(.82)}
+
+  /* ---------------- drag, copied from drag-layer.css ---------------- */
+  html.is-book-dragging,html.is-book-dragging body{touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+  .drag-layer{position:fixed;inset:0;z-index:700;pointer-events:none}
+  .spine.drag-ghost{position:fixed;z-index:701;margin:0;pointer-events:none;will-change:transform;transform-origin:50% 100%;opacity:1;
+    filter:drop-shadow(0 24px 24px rgba(0,0,0,.64)) brightness(1.06);
+    box-shadow:inset 0 1px 0 rgba(255,244,214,.35),0 0 0 1px rgba(236,214,160,.5)}
+  .spine.is-dragging-source,.spine[data-dragging="true"]{opacity:0;transform:none;transition:none;pointer-events:none}
+
+  /* FLIP runs through the Web Animations API, so the CSS transform transition
+     is off for the whole drag: nothing can re-trigger it mid-flight. */
+  html.is-book-dragging .spine{will-change:transform;transition:none}
+
+  .row{margin:0 0 24px}
+  .tag{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 7px;font-family:var(--sans);font-size:11px;letter-spacing:.03em;color:var(--dim);line-height:1.4}
+  .pill{padding:3px 9px;border-radius:999px;border:1px solid;letter-spacing:.07em;font-size:10px;text-transform:uppercase;white-space:nowrap}
+  .pill.a{color:#c7b8a0;border-color:rgba(199,184,160,.5);background:rgba(199,184,160,.08)}
+  .pill.c{color:var(--green);border-color:rgba(143,208,148,.55);background:rgba(143,208,148,.09)}
+  .tag b{color:var(--cream);font-weight:400}
+  .verdict{margin:8px 0 0;font-family:var(--sans);font-size:11.5px;line-height:1.55;color:var(--dim)}
+  .verdict strong{font-weight:500;color:var(--cream)}
+
+  table{width:100%;margin:6px 0 0;border-collapse:collapse;font-family:var(--sans);font-size:11.5px}
+  th,td{padding:7px 5px;border-top:1px solid rgba(201,168,106,.16);text-align:left;vertical-align:top;color:var(--dim)}
+  th{color:var(--brass);font-weight:500;letter-spacing:.02em}
+  td:first-child{color:var(--cream)}
+  .yes{color:var(--green)}.no{color:#9d8f74}
+
+  .note{margin:22px 0 0;padding:12px 14px;border:1px solid rgba(201,168,106,.22);border-radius:5px;background:rgba(201,168,106,.045);font-family:var(--sans);font-size:11.5px;line-height:1.6;color:var(--dim)}
+  .note b{color:var(--cream);font-weight:500}
+  .note code{padding:1px 4px;border:1px solid rgba(201,168,106,.22);border-radius:3px;background:rgba(201,168,106,.06);color:var(--brass-hi);font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+  .foot{margin:22px 0 0;padding-top:12px;border-top:1px solid rgba(201,168,106,.16);color:#8e806a;font-family:var(--sans);font-size:11px;line-height:1.65}
+  @media(prefers-reduced-motion:reduce){.spine{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker">PocketLibrary · shelf I</p>
+  <h1>Move a book the way the app does</h1>
+  <p class="lede">
+    Press and hold a spine, then drag. It lifts under your finger, the row parts around the slot it
+    would take, and the drop commits a <b>discrete slot index</b> — no float positions, no physics
+    engine in the move path. The lean is scattered now: any book can tip onto a neighbour tall enough
+    to catch it. Then pick a version below — a brass bookend, wear, or both —
+    and drag a book to see the shelf hold up.
+  </p>
+
+  <div class="hint"><b>How to move:</b> press and hold a book for a moment (a quick swipe scrolls the page), then drag it left or right and let go.</div>
+  <p class="status" id="status"></p>
+  <div class="bar" role="group" aria-label="Version">
+    <span class="lbl">Version</span>
+    <button class="seg" type="button" data-version="base" aria-pressed="true">Base</button>
+    <button class="seg" type="button" data-version="bookend" aria-pressed="false">Bookend</button>
+    <button class="seg" type="button" data-version="wear" aria-pressed="false">Wear</button>
+    <button class="seg" type="button" data-version="all" aria-pressed="false">All</button>
+  </div>
+  <p class="vnote" id="vnote">The row as it is now: scattered leans, one lamp, art and cloth.</p>
+
+  <section class="row">
+    <div class="tag"><span class="pill a">Today</span><b>Cloth, 27–34px, upright, flat light</b></div>
+    <div class="v4-shelf" id="shelf-today" data-row="today"></div>
+    <p class="verdict">Uniform widths, an even sheen, no shadows between books.</p>
+  </section>
+
+  <section class="row">
+    <div class="tag"><span class="pill c">Real</span><b>Art, 22–40px, lit, three leaning</b></div>
+    <div class="v4-shelf" id="shelf-real" data-row="real"></div>
+    <p class="verdict">Crevice shadows, one lamp, and leans scattered down the row — each onto a taller neighbour, each with its own angle and direction.</p>
+  </section>
+
+  <table>
+    <thead><tr><th></th><th>The app</th><th>Here</th></tr></thead>
+    <tbody>
+      <tr><td>Lift</td><td>380ms hold</td><td class="yes">380ms hold</td></tr>
+      <tr><td>Ghost under the finger</td><td>own box, no lean</td><td class="yes">own box, no lean</td></tr>
+      <tr><td>Preview</td><td>insertion index</td><td class="yes">insertion index</td></tr>
+      <tr><td>Drop</td><td><code>moveBookInList</code> + <code>moveBook</code></td><td class="yes"><code>moveBookInList</code></td></tr>
+      <tr><td>Neighbour animation</td><td>FLIP</td><td class="yes">FLIP</td></tr>
+      <tr><td>Leaning books</td><td>none</td><td class="yes">3, scattered</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>A lean needs something to rest on.</b> A book tips only toward a neighbour at least
+    <code>8px</code> taller, so its head meets that spine instead of hanging over it. Its foot then
+    moves out by <code>h·sin θ</code> and the triangle under it is the space the lean needs — that is
+    physics, not a gap. The angle (<code>4–8°</code>) and the direction come from the book itself, so
+    the row is varied but the same every time. Books that cannot reach a taller neighbour stay
+    upright, which is why the leans scatter instead of lining up.
+  </div>
+
+  <p class="foot">
+    Furniture and spine CSS are the app's. <i>Today</i> uses <code>shelfSpineStyle</code> as it
+    ships; <i>Real</i> widens the spread and paints the generated strip with <code>object-fit:cover</code>.
+    The drag is a direct port of <code>useShelfDrag</code>: 8px move threshold, 380ms lift, own-box
+    ghost, insertion index from the slot centres, FLIP on the preview, commit on drop. The lean is
+    solved after layout from the rendered heights: support check, angle from the book id, reach from
+    the height, margin on the lean side.
+  </p>
+</main>
+
+<div class="drag-layer" id="drag-layer"></div>
+
+<script>
+(() => {
+  /* ---------------- spine.ts ---------------- */
+  const SPINE_PALETTES=[["#5a201c","#2e0d0c"],["#33243f","#170f20"],["#1d2f45","#0b1623"],["#7a5a26","#402c10"],["#3b2233","#190e18"],["#4b3422","#24150c"],["#3a2436","#1a0f19"],["#333a45","#171b22"],["#6b3a24","#33170c"],["#5d1f2a","#2c0b11"],["#5a2637","#2a0f19"],["#1b2740","#0a1120"],["#3d2a1d","#1c1008"],["#3a3046","#191321"]];
+  function hashString(v){let h=2166136261;for(let i=0;i<v.length;i++){h^=v.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+  function shade(hex,amount){const n=parseInt(hex.slice(1),16);const r=Math.round(((n>>16)&255)*(1-amount));const g=Math.round(((n>>8)&255)*(1-amount));const b=Math.round((n&255)*(1-amount));return `#${((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)}`;}
+  function shelfSpineStyle(book){
+    const seed=hashString(book.contentHash||`${book.title}|${book.authors.join("|")}`);
+    const palette=SPINE_PALETTES[seed%SPINE_PALETTES.length];
+    const offset=book.format==="pdf"?5:0;
+    const alt=SPINE_PALETTES[(seed+offset)%SPINE_PALETTES.length];
+    const source=book.format==="pdf"?alt:palette;
+    const width=27+(seed%8);
+    return {width,height:198+((seed>>>3)%41),c1:shade(source[0],0.16),c2:shade(source[1],0.3),fontSize:width<29?"9.6px":width>33?"10.8px":"10.2px"};
+  }
+
+  /* ---------------- placement.ts (app) ---------------- */
+  const SHELVES=[{id:1,ordinal:0,capacity:12}];
+  function orderBookList(books,shelves){
+    const rank=new Map(shelves.map((s,i)=>[s.id,i]));
+    return [...books].sort((l,r)=>{
+      const lr=l.shelfId===null?Number.MAX_SAFE_INTEGER:(rank.get(l.shelfId)??Number.MAX_SAFE_INTEGER);
+      const rr=r.shelfId===null?Number.MAX_SAFE_INTEGER:(rank.get(r.shelfId)??Number.MAX_SAFE_INTEGER);
+      if(lr!==rr)return lr-rr;
+      const slot=(l.slotIndex??0)-(r.slotIndex??0);
+      return slot!==0?slot:l.id-r.id;
+    });
+  }
+  function moveBookInList(books,shelves,bookId,targetShelfId,targetIndex){
+    const moving=books.find(b=>b.id===bookId);
+    if(!moving||moving.shelfId===null)return books;
+    const sourceShelfId=moving.shelfId;
+    const sameShelf=sourceShelfId===targetShelfId;
+    const bySlot=(l,r)=>(l.slotIndex??0)-(r.slotIndex??0);
+    const sourceBooks=books.filter(b=>b.shelfId===sourceShelfId).sort(bySlot);
+    const targetBooks=(sameShelf?sourceBooks.filter(b=>b.id!==bookId):books.filter(b=>b.shelfId===targetShelfId).sort(bySlot)).slice();
+    const index=Math.max(0,Math.min(targetBooks.length,targetIndex));
+    targetBooks.splice(index,0,moving);
+    const placements=new Map();
+    targetBooks.forEach((b,slot)=>placements.set(b.id,{shelfId:targetShelfId,slotIndex:slot}));
+    if(!sameShelf)sourceBooks.filter(b=>b.id!==bookId).forEach((b,slot)=>placements.set(b.id,{shelfId:sourceShelfId,slotIndex:slot}));
+    return orderBookList(books.map(b=>{const p=placements.get(b.id);return p?{...b,...p}:b;}),shelves);
+  }
+
+  /* ---------------- books ---------------- */
+  const BOOKS=[
+    {id:1,title:"The Collector",authors:["John Fowles"],contentHash:"lean-15",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:0,realW:38,realH:240},
+    {id:2,title:"Dune",authors:["Frank Herbert"],contentHash:"lean-8",readingStatus:"finished",format:"epub",shelfId:1,slotIndex:1,art:"art/dune.jpg",realW:40,realH:236},
+    {id:3,title:"The Great Gatsby",authors:["F. Scott Fitzgerald"],contentHash:"lean-17",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:2,art:"art/gatsby.jpg",realW:22,realH:186},
+    {id:4,title:"Rock Paper Scissors",authors:["Alice Feeney"],contentHash:"lean-18",readingStatus:"reading",format:"epub",shelfId:1,slotIndex:3,art:"art/rps.jpg",realW:36,realH:200},
+    {id:5,title:"Killing Kate",authors:["Alex Lake"],contentHash:"lean-19",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:4,realW:23,realH:196},
+    {id:6,title:"Normal People",authors:["Sally Rooney"],contentHash:"lean-8",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:5,realW:30,realH:208},
+    {id:7,title:"The Hobbit",authors:["J.R.R. Tolkien"],contentHash:"lean-15",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:6,art:"art/hobbit.jpg",realW:40,realH:214},
+    {id:8,title:"The Lamplighter's Test",authors:["Pocket Library"],contentHash:"lean-17",readingStatus:"unread",format:"epub",shelfId:1,slotIndex:7,realW:25,realH:190},
+  ];
+  let books=orderBookList(BOOKS.map(b=>({...b})),SHELVES);
+  let preview=null;
+  let lifted=null;
+  let reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let version="base";
+  const VERSION_NOTES={
+    base:"The row as it is now: scattered leans, one lamp, art and cloth.",
+    bookend:"A brass bookend closes the row, and the last book leans right onto it instead of left onto the row.",
+    wear:"Dust on the heads, trails down the spine, grime at the feet, foxing, dulled gold, faded cloth. Seeded per book.",
+    all:"Brass bookend and wear together, with the scattered leans.",
+  };
+
+  const ROW_IDS=["today","real"];
+  const LEAN_DEG=6;
+  const LONG_PRESS_MS=380;
+  const DRAG_THRESHOLD=8;
+
+  const FURNITURE=(real)=>`
+    <div class="v4-crown" aria-hidden="true"></div>
+    <div class="v4-cavity">
+      <div class="v4-back" aria-hidden="true"></div>
+      <div class="v4-pil v4-pil-l" aria-hidden="true"></div>
+      <div class="v4-pil v4-pil-r" aria-hidden="true"></div>
+      <div class="v4-lamp" aria-hidden="true"></div>
+      <ul class="spines v4-books"></ul>
+      ${real?'<div class="light-shade" aria-hidden="true"></div><div class="light-warm" aria-hidden="true"></div>':""}
+    </div>
+    <div class="v4-lip" aria-hidden="true"></div>
+    <div class="v4-board" aria-hidden="true"><span class="v4-plate">Shelf I</span></div>
+    <div class="v4-plinth" aria-hidden="true"></div>`;
+
+  function spineEl(book,real){
+    const style=shelfSpineStyle(book);
+    const width=real?book.realW:style.width;
+    const height=real?book.realH:style.height;
+    const li=document.createElement("li");
+    li.className="spine book";
+    li.dataset.bookId=String(book.id);
+    const art=real&&book.art;
+    if(art)li.dataset.style="art";
+    li.style.setProperty("--w",`${width}px`);
+    li.style.setProperty("--h",`${height}px`);
+    li.style.setProperty("--c1",style.c1);
+    li.style.setProperty("--c2",style.c2);
+    li.style.setProperty("--fs",style.fontSize);
+    li.style.setProperty("--lean","0deg");
+    li.innerHTML=(art?`<img class="spine-art" src="${art}" alt="">`:"")+
+      `<span class="spine-text"><span class="st">${book.title}</span></span>`+
+      `<span class="spine-foot"><span class="sa">${book.authors[0]||""}</span></span>`+
+      `<span class="dust"><i class="dh"></i><i class="df"></i></span>`+
+      (book.readingStatus==="finished"?`<span class="gold-ribbon"></span>`:"");
+    return li;
+  }
+
+  function displayBooks(){
+    if(!preview)return books;
+    return moveBookInList(books,SHELVES,preview.bookId,1,preview.index);
+  }
+
+  function listOf(id){return document.getElementById(`shelf-${id}`).querySelector(".v4-books");}
+  function allSpines(){
+    const out=[];
+    for(const id of ROW_IDS){
+      for(const el of listOf(id).children){
+        if(el.classList.contains("spine"))out.push({id,el});
+      }
+    }
+    return out;
+  }
+
+  /* ---------------- build once ---------------- */
+  function bookendEl(list){
+    const spines=[...list.children].filter(el=>el.classList.contains("spine"));
+    const last=spines[spines.length-1];
+    const el=document.createElement("li");
+    el.className="bookend";
+    el.style.height=`${Math.min(252,last?last.offsetHeight+10:200)}px`;
+    return el;
+  }
+
+  function extrasFor(real,list){
+    if(!real)return [];
+    if(version==="bookend"||version==="all")return [bookendEl(list)];
+    return [];
+  }
+
+  function buildRow(id,real){
+    const host=document.getElementById(`shelf-${id}`);
+    host.className=`v4-shelf${real?" treat-real":""} v-${version}`;
+    host.innerHTML=FURNITURE(real);
+    const list=host.querySelector(".v4-books");
+    for(const book of books)list.appendChild(spineEl(book,real));
+    for(const extra of extrasFor(real,list))list.appendChild(extra);
+  }
+
+  function syncRow(id){
+    const list=listOf(id);
+    const byId=new Map([...list.children].filter(el=>el.classList.contains("spine")).map(el=>[el.dataset.bookId,el]));
+    const wanted=displayBooks().filter(b=>b.shelfId===1).sort((a,b)=>(a.slotIndex??0)-(b.slotIndex??0));
+    for(const book of wanted){
+      const el=byId.get(String(book.id));
+      if(el)list.appendChild(el);
+    }
+    // The bookend always trails the row.
+    for(const extra of [...list.children].filter(el=>!el.classList.contains("spine")))list.appendChild(extra);
+  }
+
+  /**
+   * A book may only lean onto a neighbour it can actually rest on: that
+   * neighbour must be at least MIN_SUPPORT px taller, so the head meets the
+   * spine instead of hanging over it. One leaning book per pair, and the angle
+   * is derived from the book's id, so the shelf is varied but deterministic.
+   */
+  const MIN_SUPPORT = 8;
+
+  function leanPlan(spines, width){
+    const items = spines.map((el) => ({ el, h: el.offsetHeight, w: el.offsetWidth }));
+    const plan = new Map();
+    let total = items.reduce((sum, item) => sum + item.w + 1, 0);
+    let skipNext = false;
+    for (let i = 0; i < items.length; i += 1){
+      if (skipNext){ skipNext = false; continue; }
+      const { el, h } = items[i];
+      const leftH = i > 0 ? items[i - 1].h : null;
+      const rightH = i < items.length - 1 ? items[i + 1].h : null;
+      const canLeft = leftH !== null && leftH >= h + MIN_SUPPORT;
+      const canRight = rightH !== null && rightH >= h + MIN_SUPPORT;
+      if (!canLeft && !canRight) continue;
+      // Lean toward the taller neighbour, right on a tie.
+      const dir = canRight && (!canLeft || rightH >= leftH) ? 1 : -1;
+      const deg = 4 + ((Number(el.dataset.bookId) * 7) % 5); // 4..8
+      const reach = Math.ceil(Math.sin((deg * Math.PI) / 180) * h);
+      if (total + reach > width - 2) continue;
+      plan.set(el, { dir, deg, reach });
+      total += reach;
+      skipNext = true;
+    }
+    return plan;
+  }
+
+  function poseRow(id){
+    const list=listOf(id);
+    const spines=[...list.children].filter(el=>el.classList.contains("spine"));
+    const draggingId=lifted?String(lifted.bookId):null;
+    for(const el of spines){
+      el.style.transformOrigin="50% 100%";
+      el.style.setProperty("--lean","0deg");
+      el.style.marginLeft="0px";
+      el.style.marginRight="0px";
+      // Seed the per-book wear so the dust and fading never move between renders.
+      const number=Number(el.dataset.bookId);
+      el.style.setProperty("--wear",(.4 + .6 * (((number*13)%7)/7)).toFixed(3));
+      el.style.setProperty("--fade",(((number*5)%3)/2).toFixed(3));
+      const isSource=draggingId!==null&&el.dataset.bookId===draggingId;
+      el.classList.toggle("is-dragging-source",isSource);
+      if(isSource)el.dataset.dragging="true";else el.removeAttribute("data-dragging");
+    }
+    if(id==="real"&&spines.length){
+      const visible=spines.filter(el=>el.dataset.bookId!==draggingId);
+      const width=list.clientWidth||343;
+      // With a bookend the last book leans right, onto it, not left onto the row.
+      const bookend=version==="bookend"||version==="all";
+      const reserved=bookend?15:0; // the brass plus its margin
+      const candidates=bookend?visible.slice(0,-1):visible;
+      const intrinsic=visible.reduce((sum,el)=>sum+(parseFloat(el.style.getPropertyValue("--w"))||el.offsetWidth),0)+Math.max(0,visible.length-1);
+      let plan;
+      if(bookend&&visible.length){
+        const last=visible[visible.length-1];
+        const reachAt=(deg)=>Math.ceil(Math.sin((deg*Math.PI)/180)*last.offsetHeight);
+        // The lean onto the bookend is the point of this version, so reserve it
+        // first: 6deg, then 4deg, then upright. The scattered leans take what
+        // is left, and the row is never squeezed to make either fit.
+        let endLean=null;
+        for(const deg of [6,4]){
+          if(intrinsic+reachAt(deg)+reserved<=width){endLean={dir:1,deg,reach:reachAt(deg),end:true};break;}
+        }
+        const lastW=parseFloat(last.style.getPropertyValue("--w"))||last.offsetWidth;
+        plan=leanPlan(candidates,width-reserved-(endLean?endLean.reach:0)-lastW-1);
+        if(endLean)plan.set(last,endLean);
+      } else {
+        plan=leanPlan(candidates,width);
+      }
+      for(const [el,item] of plan){
+        el.style.transformOrigin=item.dir>0?"0% 100%":"100% 100%";
+        el.style.setProperty("--lean",`${item.dir*item.deg}deg`);
+        // The leaning head's corner is a hair inside the reach, so the brass
+        // closes the last 2px: the book rests on it instead of beside it.
+        if(item.dir>0)el.style.marginRight=`${Math.max(0,item.reach-(item.end?2:0))}px`;
+        else el.style.marginLeft=`${item.reach}px`;
+      }
+    }
+    const width=list.clientWidth||343;
+    for(const el of spines){
+      const x=(el.offsetLeft+el.offsetWidth/2)/width;
+      const near=Math.max(0,1-Math.abs(x-0.5)*2);
+      el.style.setProperty("--x",x.toFixed(3));
+      el.style.setProperty("--bri",(0.88+0.12*near).toFixed(3));
+      el.style.setProperty("--rim",(0.2+0.8*near).toFixed(3));
+      el.style.setProperty("--dir",x<0.5?"1":"-1");
+    }
+  }
+
+  /**
+   * FLIP through the Web Animations API. A CSS `transition` cannot be used
+   * here: a preview change sets a transform while the transition property is
+   * live, and the browser re-animates every spine from its layout box — which
+   * reads as the lean shaking. A WAAPI animation owns `transform` outright and
+   * is simply replaced when the next preview lands.
+   */
+  function capture(){
+    const m=new Map();
+    for(const {id,el} of allSpines()){
+      m.set(`${id}:${el.dataset.bookId}`,{
+        rect:el.getBoundingClientRect(),
+        lean:getComputedStyle(el).getPropertyValue("--lean").trim()||"0deg",
+      });
+    }
+    return m;
+  }
+
+  function playFlip(before){
+    const entries=allSpines();
+    for(const {el} of entries){
+      if(el.__flip){el.__flip.cancel();el.__flip=null;}
+    }
+    const moves=[];
+    for(const {id,el} of entries){
+      const start=before.get(`${id}:${el.dataset.bookId}`);
+      if(!start)continue;
+      if(el.classList.contains("is-dragging-source"))continue;
+      const now=el.getBoundingClientRect();
+      const dx=start.rect.left-now.left;
+      const dy=start.rect.top-now.top;
+      const lean=getComputedStyle(el).getPropertyValue("--lean").trim()||"0deg";
+      const turned=start.lean!==lean;
+      if(Math.abs(dx)<.5&&Math.abs(dy)<.5&&!turned)continue;
+      moves.push({el,dx,dy,fromLean:start.lean,toLean:lean});
+    }
+    if(!moves.length||reduced)return;
+    for(const move of moves){
+      move.el.__flip=move.el.animate(
+        [
+          {transform:`translate(${move.dx}px, ${move.dy}px) rotate(${move.fromLean})`},
+          {transform:`translate(0px, 0px) rotate(${move.toLean})`},
+        ],
+        {duration:200,easing:"cubic-bezier(.16,1,.3,1)"},
+      );
+      move.el.__flip.onfinish=()=>{move.el.__flip=null;};
+    }
+  }
+
+  function refresh(){
+    const before=capture();
+    for(const id of ROW_IDS)syncRow(id);
+    for(const id of ROW_IDS)poseRow(id);
+    playFlip(before);
+  }
+
+  /* ---------------- insertion index, ported from useShelfDrag ---------------- */
+  function insertionIndex(slots,bookId,x){
+    let index=0;
+    for(const slot of slots){
+      if(slot.bookId===bookId)continue;
+      if(x>slot.center)index+=1;
+    }
+    return index;
+  }
+  function slotCenters(rowId){
+    const list=listOf(rowId);
+    const left=list.getBoundingClientRect().left;
+    return [...list.children].filter(el=>el.classList.contains("spine")).map(el=>({
+      bookId:Number(el.dataset.bookId),
+      center:left+el.offsetLeft+el.offsetWidth/2,
+    }));
+  }
+
+  /* ---------------- drag, ported from useShelfDrag ---------------- */
+  const ghostLayer=document.getElementById("drag-layer");
+  let ghost=null;
+  let pendingX=null;
+  let frame=0;
+
+  /** The spine's own box: layout, no lean, no in-flight animation. */
+  function ownBox(el){
+    const list=el.parentElement;
+    const lr=list.getBoundingClientRect();
+    return {
+      left:lr.left+el.offsetLeft,
+      top:lr.top+el.offsetTop,
+      width:el.offsetWidth,
+      height:el.offsetHeight,
+    };
+  }
+
+  function makeGhost(el,rect){
+    const clone=el.cloneNode(true);
+    clone.classList.remove("is-dragging-source");
+    clone.classList.add("drag-ghost");
+    clone.removeAttribute("data-dragging");
+    clone.style.setProperty("--lean","0deg");
+    clone.style.margin="0";
+    clone.style.transformOrigin="50% 100%";
+    clone.style.left=`${rect.left}px`;
+    clone.style.top=`${rect.top}px`;
+    clone.style.width=`${rect.width}px`;
+    clone.style.height=`${rect.height}px`;
+    ghostLayer.appendChild(clone);
+    return clone;
+  }
+
+  function beginsLift(){
+    if(!lifted||lifted.lifted)return;
+    lifted.lifted=true;
+    document.documentElement.classList.add("is-book-dragging");
+    ghost=makeGhost(lifted.element,ownBox(lifted.element));
+    preview={bookId:lifted.bookId,index:lifted.sourceIndex};
+    refresh();
+    moveGhost(0,0);
+  }
+
+  function moveGhost(dx,dy){
+    if(!ghost)return;
+    ghost.style.transform=`translate3d(${dx}px, ${dy-8}px, 0) scale(1.04)`;
+  }
+
+  function updatePreview(x){
+    if(!lifted||!lifted.lifted)return;
+    const index=insertionIndex(slotCenters(lifted.rowId),lifted.bookId,x);
+    if(preview&&preview.index===index)return;
+    preview={bookId:lifted.bookId,index};
+    refresh();
+  }
+
+  function stopListening(){
+    window.removeEventListener("pointermove",onMove);
+    window.removeEventListener("pointerup",onUp);
+    window.removeEventListener("pointercancel",onUp);
+  }
+
+  function endDrag(commit){
+    if(!lifted)return;
+    const g=lifted;
+    lifted=null;
+    if(frame){cancelAnimationFrame(frame);frame=0;}
+    pendingX=null;
+    document.documentElement.classList.remove("is-book-dragging");
+    if(ghost){ghost.remove();ghost=null;}
+    if(commit&&preview){
+      const index=preview.index;
+      books=moveBookInList(books,SHELVES,g.bookId,1,index);
+      const book=books.find(b=>b.id===g.bookId);
+      document.getElementById("status").innerHTML=book
+        ? `Moved <b>${book.title}</b> to slot ${(book.slotIndex??0)+1}. <code>moveBookInList(${book.id}, 1, ${index})</code>`
+        : "";
+    }
+    preview=null;
+    refresh();
+    stopListening();
+  }
+
+  function onMove(event){
+    if(!lifted||event.pointerId!==lifted.pointerId)return;
+    lifted.lastX=event.clientX;
+    lifted.lastY=event.clientY;
+    if(!lifted.lifted){
+      const distance=Math.hypot(event.clientX-lifted.startX,event.clientY-lifted.startY);
+      if(distance>DRAG_THRESHOLD){
+        clearTimeout(lifted.timer);
+        lifted.timer=0;
+        lifted.movedPre=true;
+      }
+      return;
+    }
+    if(event.cancelable)event.preventDefault();
+    moveGhost(event.clientX-lifted.startX,event.clientY-lifted.startY);
+    pendingX=event.clientX;
+    if(!frame){
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        if(pendingX!==null&&lifted&&lifted.lifted)updatePreview(pendingX);
+      });
+    }
+  }
+
+  function onUp(event){
+    if(!lifted)return;
+    if(event.type!=="pointercancel"&&event.pointerId!==lifted.pointerId)return;
+    if(!lifted.lifted){
+      clearTimeout(lifted.timer);
+      lifted=null;
+      stopListening();
+      return;
+    }
+    if(event.cancelable)event.preventDefault();
+    endDrag(event.type!=="pointercancel");
+  }
+
+  function startPress(event,rowId,element){
+    if(event.pointerType==="mouse"&&event.button!==0)return;
+    lifted={
+      bookId:Number(element.dataset.bookId),
+      rowId,
+      element,
+      pointerId:event.pointerId,
+      startX:event.clientX,
+      startY:event.clientY,
+      lastX:event.clientX,
+      lastY:event.clientY,
+      sourceIndex:[...element.parentElement.children].indexOf(element),
+      lifted:false,
+      movedPre:false,
+      timer:0,
+    };
+    const g=lifted;
+    g.timer=window.setTimeout(()=>{if(lifted===g)beginsLift();},LONG_PRESS_MS);
+    window.addEventListener("pointermove",onMove,{passive:false});
+    window.addEventListener("pointerup",onUp);
+    window.addEventListener("pointercancel",onUp);
+  }
+
+  for(const id of ROW_IDS){
+    const row=document.getElementById(`shelf-${id}`);
+    row.addEventListener("pointerdown",(event)=>{
+      const spine=event.target.closest(".spine");
+      if(!spine||!row.contains(spine))return;
+      startPress(event,id,spine);
+    });
+  }
+
+  /* ---------------- boot ---------------- */
+  function renderAll(){
+    buildRow("today",false);
+    buildRow("real",true);
+    refresh();
+  }
+
+  for(const button of document.querySelectorAll(".seg")){
+    button.addEventListener("click",()=>{
+      version=button.dataset.version;
+      for(const other of document.querySelectorAll(".seg")){
+        other.setAttribute("aria-pressed",String(other===button));
+      }
+      document.getElementById("vnote").textContent=VERSION_NOTES[version]||"";
+      renderAll();
+    });
+  }
+
+  renderAll();
+  window.addEventListener("resize",renderAll);
+})();
+</script>
+</body>
+</html>
