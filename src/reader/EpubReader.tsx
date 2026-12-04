@@ -57,7 +57,7 @@ import {
 } from "./followChase";
 import { useFollowPreference } from "./useFollowPreference";
 import { useAlignMapRefresh } from "./useAlignMap";
-import { resolveVoiceStart } from "./voiceStart";
+import { resolveVoiceStartAtPlayhead } from "./voiceStart";
 import {
   READER_FONTS,
   READER_MARGINS,
@@ -824,15 +824,12 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         if (cancelled) return;
         let start = await resolveStart(view, locator);
         if (!start) {
-          const player = playbackRef.current.state;
-          if (player?.bookId === book.id && player.positionMs >= 0) {
-            start = await resolveVoiceStart(
-              view,
-              book.id,
-              player.positionMs,
-              artifactRef.current,
-            );
-          }
+          start = await resolveVoiceStartAtPlayhead(
+            view,
+            book.id,
+            playbackRef.current.state,
+            artifactRef.current,
+          );
         }
         if (cancelled) return;
         await view.init({ lastLocation: start, showTextStart: !start });

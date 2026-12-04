@@ -82,6 +82,52 @@ impl SpineVerdictRow {
     }
 }
 
+/// The copy-log sections: the queue, the models and the verdict rows.
+///
+/// The formatting lives here so `lib.rs` stays wiring; it is a cheap snapshot
+/// read plus the attention books' cached artifacts.
+pub fn sections(app: &AppHandle, queue: &SpineQueueState) -> Vec<(&'static str, String)> {
+    let queue_section = format!(
+        "running={} paused={} pending={} completed={} failed={} current={} stage={} backfillPending={}",
+        queue.running,
+        queue.paused,
+        queue.pending,
+        queue.completed,
+        queue.failed,
+        queue
+            .current_book_id
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "none".to_owned()),
+        queue.stage.as_deref().unwrap_or("none"),
+        queue.backfill_pending,
+    );
+    let models_present = app
+        .path()
+        .app_data_dir()
+        .map(|dir| {
+            dir.join("spine")
+                .join("models")
+                .join(crate::spine_assets::MODEL_DIR_NAME)
+                .is_dir()
+        })
+        .unwrap_or(false);
+    let model_section = format!(
+        "bundle={} modelsPathPresent={}",
+        crate::spine_service::BUNDLE_ID,
+        models_present
+    );
+    let rows = attention_verdicts(
+        app.state::<Api>().inner(),
+        app.state::<SpineService>().inner(),
+        queue,
+    );
+    vec![
+        ("spine queue", queue_section),
+        ("spine models", model_section),
+        ("spine verdicts", verdicts_section(&rows)),
+    ]
+}
+
 /// The `===== spine verdicts =====` body: one line per attention book.
 pub fn verdicts_section(rows: &[SpineVerdictRow]) -> String {
     if rows.is_empty() {

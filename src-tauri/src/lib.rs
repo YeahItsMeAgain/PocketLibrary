@@ -29,6 +29,7 @@ use pocketlibrary_core::{
 
 mod align_assets;
 mod align_audio;
+mod align_diagnostics;
 mod align_foreground;
 mod align_queue;
 mod align_service;
@@ -1065,62 +1066,17 @@ fn diagnostics_summary(diag: tauri::State<'_, Arc<Diagnostics>>) -> DiagnosticsS
 
 /// One plain-text report for the Copy logs button.
 ///
-/// Queue state is a cheap mutex read. Verdict rows read the cached artifacts
-/// for attention books only. Model status is only a path-presence check;
-/// resolving the bundle would extract assets and is too heavy for a clipboard
-/// action.
+/// Each worker formats its own sections: queue state is a cheap mutex read,
+/// verdict rows read the cached artifacts for attention books only, and the
+/// aligner reports its queue plus the map files' metadata, never a parsed map.
 #[tauri::command]
 async fn diagnostics_text(app: AppHandle) -> Result<String, ApiError> {
     blocking(move || {
         let environment = diagnostics_environment(&app)?;
         let queue = app.state::<spine_queue::SpineQueue>().snapshot();
-        let queue_section = format!(
-            "running={} paused={} pending={} completed={} failed={} current={} stage={} backfillPending={}",
-            queue.running,
-            queue.paused,
-            queue.pending,
-            queue.completed,
-            queue.failed,
-            queue
-                .current_book_id
-                .map(|id| id.to_string())
-                .unwrap_or_else(|| "none".to_owned()),
-            queue.stage.as_deref().unwrap_or("none"),
-            queue.backfill_pending,
-        );
-        let models_present = app
-            .path()
-            .app_data_dir()
-            .ok()
-            .map(|dir| {
-                dir.join("spine")
-                    .join("models")
-                    .join(spine_assets::MODEL_DIR_NAME)
-                    .is_dir()
-            })
-            .unwrap_or(false);
-        let model_section = format!(
-            "bundle={} modelsPathPresent={}",
-            spine_service::BUNDLE_ID,
-            models_present
-        );
-        // One line per attention book: route, verdict, mask and QA reasons.
-        // Copy logs alone then explains why the cloth spine is still shown.
-        let verdicts = spine_diagnostics::verdicts_section(
-            &spine_diagnostics::attention_verdicts(
-                app.state::<Api>().inner(),
-                app.state::<spine_service::SpineService>().inner(),
-                &queue,
-            ),
-        );
-        Ok(diagnostics_of(&app).export_text(
-            &environment,
-            &[
-                ("spine queue", queue_section),
-                ("spine models", model_section),
-                ("spine verdicts", verdicts),
-            ],
-        ))
+        let mut sections = spine_diagnostics::sections(&app, &queue);
+        sections.extend(align_diagnostics::sections(&app));
+        Ok(diagnostics_of(&app).export_text(&environment, &sections))
     })
     .await
 }
