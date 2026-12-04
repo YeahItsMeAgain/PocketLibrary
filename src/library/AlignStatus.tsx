@@ -130,11 +130,13 @@ export function AlignStatus({ bookId }: { bookId: number }) {
     // before the map or in a hole between windows, the reader's Follow is off
     // there; saying "More follows your place" here would contradict it.
     const position = playback?.bookId === bookId ? playback.positionMs : null;
+    // Only a live voice can be "your place". With nothing playing, the far
+    // edge is all this line knows, and claiming more would contradict the
+    // reader the moment the Book opens somewhere the map does not cover.
     const here =
-      position === null ||
       artifact?.complete ||
-      alignedAt(artifact, position) ||
-      position >= end - 1_000;
+      (position !== null &&
+        (alignedAt(artifact, position) || position >= end - 1_000));
     return (
       <Line
         state={here ? "ready" : "queued"}
@@ -143,7 +145,9 @@ export function AlignStatus({ bookId }: { bookId: number }) {
             ? `Aligned through the whole recording, to ${clock(end)}.`
             : here
               ? `Aligned up to ${clock(end)}. More follows your place.`
-              : `Aligned up to ${clock(end)}. This place is still to align.`
+              : position === null
+                ? `Aligned up to ${clock(end)}.`
+                : `Aligned up to ${clock(end)}. This place is not matched to the text.`
         }
       />
     );

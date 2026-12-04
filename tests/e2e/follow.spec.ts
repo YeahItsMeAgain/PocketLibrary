@@ -785,7 +785,7 @@ test("the Flip does not claim a place is aligned when only the map ahead is", as
   const line = page.getByTestId("detail-align-status");
   await expect(line).toHaveAttribute("data-state", "queued");
   await expect(line).toContainText(
-    "Aligned up to 0:14. This place is still to align.",
+    "Aligned up to 0:14. This place is not matched to the text.",
   );
 
   // Move into the kept sentence: the same line becomes ready again.

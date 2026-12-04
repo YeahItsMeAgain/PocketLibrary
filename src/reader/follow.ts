@@ -309,13 +309,16 @@ export function followExplanation(
     case "mismatch":
       return "This narration does not match this text.";
     case "pending":
+      // With a job running, say so and show its clock. With nothing running,
+      // claiming the narration "is aligning" is a lie the listener can catch:
+      // the map simply has no matched text at this place.
       return availability.job
         ? `Follow is off while this narration aligns · ${availability.job}.`
-        : "Follow is off while this narration aligns.";
+        : "Follow is off here · this stretch is not matched to the text.";
     case "none":
       return availability.job
         ? `Follow is off until this narration is aligned · ${availability.job}.`
-        : "Follow is off until this narration is aligned.";
+        : "Follow is off · this narration has no alignment yet.";
     case "ahead":
       return availability.job
         ? `Follow has reached the end of the aligned text · ${availability.job}.`

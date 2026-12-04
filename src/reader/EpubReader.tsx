@@ -57,6 +57,7 @@ import {
 } from "./followChase";
 import { useFollowPreference } from "./useFollowPreference";
 import { useAlignMapRefresh } from "./useAlignMap";
+import { useFollowProbe } from "./useFollowProbe";
 import { resolveVoiceStartAtPlayhead } from "./voiceStart";
 import {
   READER_FONTS,
@@ -244,7 +245,6 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     },
     [book.id],
   );
-
   const {
     enabled: followEnabled,
     enabledRef: followEnabledRef,
@@ -263,6 +263,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const appliedSettings = useRef<ReaderSettings | null>(null);
   const firstReady = useRef(true);
   const [ready, setReady] = useState(false);
+  useFollowProbe(ready, availability, artifact, positionMs, noteFollow);
   const [failed, setFailed] = useState<string | null>(null);
   const [toc, setToc] = useState<Array<FoliateTocItem & { depth: number }>>([]);
   const [sheet, setSheet] = useState<Sheet>(null);

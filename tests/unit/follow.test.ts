@@ -244,7 +244,12 @@ describe("Follow's state transitions", () => {
   test("no job reads as not aligned yet, with the worker's state when known", () => {
     const none = followAvailability(null, status(), 7);
     assert.equal(none.state, "none");
-    assert.match(followExplanation(none, false) ?? "", /until this narration/);
+    assert.doesNotMatch(
+      followExplanation(none, false) ?? "",
+      /aligns/,
+      "with nothing running, Follow must not claim the narration is aligning",
+    );
+    assert.match(followExplanation(none, false) ?? "", /has no alignment yet/);
     assert.match(
       alignJobLabel(status({ paused: true }), 7) ?? "",
       /paused/,
