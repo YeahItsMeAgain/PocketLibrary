@@ -1,0 +1,2277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PocketLibrary — Shelf C — Free</title>
+<style>
+/* ============================================================ base / room */
+:root {
+  color-scheme: dark;
+  --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, "Hoefler Text", Georgia, "Noto Serif", serif;
+  --body: "Iowan Old Style", Palatino, "Book Antiqua", Georgia, "Noto Serif", serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --brass: #c9a86a;
+  --brass-bright: #ecd6a6;
+  --brass-dim: #8f7446;
+  --cream: #d9cbb2;
+  --plum-950: #0b060e;
+  --plum-900: #120a16;
+  --plum-800: #1a1020;
+  --plum-700: #271731;
+  --plum-600: #3a2540;
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: #0e0810; overflow-x: hidden; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: 22px 20px 100px;
+  overflow-x: hidden;
+  color: var(--cream);
+  font-family: var(--body);
+  background:
+    radial-gradient(1100px 640px at 50% -6%, rgba(92, 50, 96, .30), transparent 62%),
+    radial-gradient(760px 520px at 50% 38%, rgba(62, 32, 66, .16), transparent 70%),
+    linear-gradient(180deg, #150c1a 0%, #0e0810 46%, #08050b 100%);
+  background-attachment: fixed;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button, select { font: inherit; }
+button { cursor: pointer; }
+.shell { width: 100%; max-width: 860px; margin: 0 auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ================================================================= header */
+.top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  min-height: 66px;
+}
+.variant { min-width: 0; }
+.variant h1 {
+  margin: 0 0 5px;
+  color: var(--brass-bright);
+  font-family: var(--display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: .035em;
+  line-height: 1;
+  text-shadow: 0 1px 0 #000, 0 0 18px rgba(201, 168, 106, .18);
+}
+.variant h1 .vnum {
+  display: inline-block;
+  margin-right: 2px;
+  color: #f4e3ba;
+  font-size: 25px;
+  font-weight: 700;
+}
+.variant p {
+  margin: 0;
+  max-width: 360px;
+  color: #9e8c6e;
+  font-size: 11.5px;
+  line-height: 1.45;
+  letter-spacing: .012em;
+}
+.variant p b { color: #c6b18a; font-weight: 500; }
+
+.toolbar {
+  display: flex;
+  flex: 0 1 430px;
+  flex-wrap: wrap;
+  gap: 7px 8px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-top: 1px;
+}
+.tools-row { display: flex; gap: 7px; align-items: center; justify-content: flex-end; }
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 5px;
+  border: 1px solid rgba(201, 168, 106, .42);
+  border-radius: 2px;
+  color: #e2caa0;
+  background:
+    linear-gradient(180deg, rgba(236, 214, 166, .08), transparent 44%),
+    linear-gradient(180deg, #2c1934 0%, #180d20 100%);
+  box-shadow: inset 0 1px 0 rgba(236, 214, 166, .16), 0 2px 5px rgba(0, 0, 0, .5);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  transition: border-color .15s, color .15s, transform .15s;
+}
+.btn:hover { border-color: rgba(236, 214, 166, .8); color: #f6e4b8; transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
+.btn .caret { font-size: 8px; opacity: .8; }
+.btn.ghost { border-color: rgba(201, 168, 106, .26); color: #b7a17c; background: linear-gradient(180deg, #211329, #150c1b); }
+.btn.ghost:hover { color: #e8d3a6; border-color: rgba(201, 168, 106, .55); }
+.add-wrap { position: relative; }
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  display: none;
+  width: 168px;
+  padding: 5px;
+  border: 1px solid rgba(201, 168, 106, .5);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #24142d, #130b19);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(236, 214, 166, .14);
+}
+.menu.open { display: block; }
+.menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 1px;
+  color: #d9c7a5;
+  background: transparent;
+  font-size: 11px;
+  letter-spacing: .02em;
+  text-align: left;
+}
+.menu button:hover { color: #f6e4b8; background: rgba(201, 168, 106, .12); }
+.menu button i {
+  display: inline-block;
+  width: 6px; height: 6px;
+  border: 1px solid rgba(201, 168, 106, .65);
+  transform: rotate(45deg);
+}
+.frame-row {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.frame-row .flabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #9d8a68;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.frame-row .flabel::before {
+  content: "";
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: var(--brass);
+  box-shadow: 0 0 5px rgba(201, 168, 106, .7);
+}
+.frame-row select {
+  max-width: 92px;
+  padding: 5px 20px 4px 7px;
+  border: 1px solid rgba(201, 168, 106, .32);
+  border-radius: 2px;
+  color: #dcc8a2;
+  background:
+    linear-gradient(45deg, transparent 50%, #b89a63 50%) calc(100% - 10px) 50% / 4px 4px no-repeat,
+    linear-gradient(135deg, #b89a63 50%, transparent 50%) calc(100% - 6px) 50% / 4px 4px no-repeat,
+    linear-gradient(180deg, #24142d, #150c1b);
+  font-size: 10px;
+  letter-spacing: .02em;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.frame-row select:hover { border-color: rgba(201, 168, 106, .65); color: #f1dfb6; }
+.frame-row select:focus-visible { outline: 1px solid var(--brass); outline-offset: 1px; }
+.picker-note {
+  flex: 1 1 100%;
+  margin: -2px 0 0;
+  color: #7f7058;
+  font-size: 8.5px;
+  letter-spacing: .06em;
+  text-align: right;
+}
+.picker-note b { color: #b39b72; font-weight: 500; }
+
+/* ================================================================== case */
+.case-wrap { position: relative; width: 100%; margin: 18px 0 0; }
+.case-fit {
+  position: relative;
+  left: 50%;
+  width: 586px;
+  height: 328px;
+  margin-left: -293px;
+  transform-origin: 50% 0;
+}
+.case-wrap::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -18px;
+  width: 760px;
+  height: 120px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, .72), transparent 68%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.case { position: relative; width: 586px; }
+.crown {
+  position: relative;
+  height: 27px;
+  margin: 0 3px;
+  border-radius: 3px 3px 0 0;
+  background:
+    linear-gradient(180deg, rgba(230, 207, 160, .24), transparent 22%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 9px),
+    linear-gradient(180deg, #3a2540 0%, #271731 38%, #190f20 66%, #100812 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 220, 180, .24),
+    inset 0 -4px 6px rgba(0, 0, 0, .62),
+    0 4px 8px rgba(0, 0, 0, .6);
+}
+.crown::before {
+  content: "";
+  position: absolute;
+  top: 7px; right: 0; left: 0;
+  height: 4px;
+  background: linear-gradient(180deg, rgba(230, 207, 160, .32), rgba(0, 0, 0, .45) 48%, rgba(230, 207, 160, .1));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .5);
+}
+.crown::after {
+  content: "";
+  position: absolute;
+  right: 10px; bottom: 4px; left: 10px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(230, 207, 160, .32) 18%, rgba(230, 207, 160, .08) 50%, rgba(230, 207, 160, .3) 82%, transparent);
+}
+.crest {
+  position: absolute;
+  top: 7px; left: 50%;
+  width: 62px; height: 17px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='18' viewBox='0 0 64 18' fill='none'%3E%3Cpath d='M2 15h18M44 15h18' stroke='%23c9a86a' opacity='.5'/%3E%3Cpath d='M32 2c-3 4-6.5 6-11 6 4 1.8 6.8 4.6 8.2 8 1.1-2.4 2-2.8 2.8-4.2.8 1.4 1.7 1.8 2.8 4.2C36.2 12.6 39 9.8 43 8c-4.5 0-8-2-11-6z' fill='%23c9a86a' opacity='.9'/%3E%3Ccircle cx='32' cy='16' r='1.1' fill='%23c9a86a'/%3E%3C/svg%3E") center / 62px 17px no-repeat;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+.cavity {
+  position: relative;
+  height: 264px;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 44% at 50% -4%, rgba(232, 192, 126, .12), transparent 66%),
+    radial-gradient(120% 70% at 50% -10%, rgba(120, 76, 120, .30), transparent 62%),
+    repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgba(201, 168, 106, .075) calc(25% - 1px) 25%),
+    repeating-linear-gradient(0deg, transparent 0 calc(50% - 1px), rgba(201, 168, 106, .045) calc(50% - 1px) 50%),
+    linear-gradient(180deg, #1a1020 0%, #120a16 64%, #0b060e 100%);
+  box-shadow:
+    inset 0 24px 36px rgba(0, 0, 0, .88),
+    inset 0 0 0 1px rgba(201, 168, 106, .14),
+    inset 16px 0 26px -18px #000,
+    inset -16px 0 26px -18px #000;
+}
+.cavity::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 215, 160, .025) 0 1px, transparent 1px 5px, rgba(0, 0, 0, .10) 5px 6px, transparent 6px 19px),
+    repeating-linear-gradient(0deg, rgba(255, 240, 210, .018) 0 1px, transparent 1px 7px);
+  opacity: .38;
+}
+.back {
+  position: absolute;
+  inset: 9px 22px 0;
+  z-index: 0;
+  border: 1px solid rgba(201, 168, 106, .12);
+  pointer-events: none;
+  box-shadow: inset 0 0 34px rgba(0, 0, 0, .7), inset 0 2px 0 rgba(201, 168, 106, .05);
+}
+.pil {
+  position: absolute;
+  top: 0; bottom: 0;
+  z-index: 3;
+  width: 13px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .7), rgba(232, 214, 176, .10) 30%, rgba(0, 0, 0, .22) 55%, rgba(232, 214, 176, .08) 74%, rgba(0, 0, 0, .75)),
+    repeating-linear-gradient(90deg, #33203a 0 2px, #1d1224 2px 4px, #402b46 4px 5px);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 0 10px rgba(0, 0, 0, .6);
+}
+.pil-l { left: 0; }
+.pil-r { right: 0; }
+.pil::before {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; left: 0;
+  height: 9px;
+  background: linear-gradient(180deg, #4a3152, #251730);
+  box-shadow: inset 0 1px 0 rgba(230, 207, 160, .3), 0 1px 3px rgba(0, 0, 0, .6);
+}
+.lamp {
+  position: absolute;
+  top: -46px; left: 50%;
+  z-index: 1;
+  width: 94%;
+  height: 210px;
+  background: radial-gradient(ellipse at 50% 18%, rgba(232, 198, 136, .34), rgba(140, 100, 150, .09) 44%, transparent 72%);
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: lamp-breathe 7s ease-in-out infinite;
+}
+@keyframes lamp-breathe {
+  0%, 100% { opacity: .92; }
+  50% { opacity: 1; }
+}
+.stage {
+  position: absolute;
+  top: 0; bottom: 0;
+  left: 13px; right: 13px;
+  /* Above the pillars: an item pushed to x 0 or the far right keeps its
+     overhanging selection ring, shadow and stack grip visible instead of
+     sliding behind the case sides. */
+  z-index: 4;
+  touch-action: none;
+}
+.stage::after {
+  content: "";
+  position: absolute;
+  right: 0; bottom: 0; left: 0;
+  z-index: 60;
+  height: 9px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, .6), transparent);
+  pointer-events: none;
+}
+.lip {
+  position: relative;
+  height: 9px;
+  margin: 0 -1px;
+  background:
+    linear-gradient(180deg, rgba(230, 207, 160, .30), transparent 26%),
+    linear-gradient(180deg, #4a3052 0%, #2f1d39 48%, #1b1022 100%);
+  box-shadow: inset 0 1px 0 rgba(240, 220, 180, .26), 0 2px 3px rgba(0, 0, 0, .6);
+}
+.lip::after {
+  content: "";
+  position: absolute;
+  top: 3px; right: 8px; left: 8px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(230, 207, 160, .45), transparent);
+}
+.board {
+  position: relative;
+  height: 18px;
+  margin: 0 1px;
+  background:
+    linear-gradient(180deg, rgba(230, 207, 160, .18), transparent 20%),
+    linear-gradient(180deg, #3d2846 0%, #2a1832 46%, #180d20 100%);
+  box-shadow: inset 0 1px 0 rgba(240, 222, 184, .22), 0 14px 22px rgba(0, 0, 0, .72), 0 3px 0 #0b060e;
+}
+.board::before {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(230, 207, 160, .45) 16%, rgba(230, 207, 160, .16) 50%, rgba(230, 207, 160, .42) 84%, transparent);
+}
+.plinth {
+  height: 10px;
+  margin: 0 7px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(180deg, #1c1024, #0b060e 70%, #060309);
+  box-shadow: inset 0 1px 0 rgba(230, 207, 160, .1), 0 6px 12px rgba(0, 0, 0, .55);
+}
+.plate, .room-plate {
+  position: absolute;
+  top: 3px;
+  z-index: 4;
+  padding: 1px 7px;
+  border: 1px solid rgba(201, 168, 106, .55);
+  background: linear-gradient(180deg, #1e1326, #0f0914);
+  box-shadow: inset 0 1px 0 rgba(230, 207, 160, .18), 0 1px 2px rgba(0, 0, 0, .6);
+  color: #e2caa0;
+  font-size: 6.8px;
+  letter-spacing: .2em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.plate { left: 16px; }
+.room-plate { right: 16px; color: #bda67c; letter-spacing: .16em; }
+.case::before, .case::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  z-index: 0;
+  width: 30px; height: 30px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 34 34' fill='none'%3E%3Cpath d='M3 3c0 16 7 25 27 28' stroke='%239a8058' stroke-width='1.2'/%3E%3Cpath d='M8 4c.5 12 5.5 19 20 22' stroke='%239a8058' stroke-width='1' opacity='.55'/%3E%3Cpath d='M13 5c.6 8 3.6 13 12 15' stroke='%239a8058' stroke-width='1' opacity='.4'/%3E%3Ccircle cx='5' cy='5' r='2' fill='%239a8058' opacity='.7'/%3E%3C/svg%3E") center / 30px 30px no-repeat;
+  opacity: .75;
+  pointer-events: none;
+}
+.case::before { left: -8px; }
+.case::after { right: -8px; transform: scaleX(-1); }
+/* ================================================================= items */
+.item {
+  position: absolute;
+  bottom: 0;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.item[data-depth="back"] { filter: brightness(.80) saturate(.9); opacity: .94; }
+.item[data-depth="front"] { filter: drop-shadow(0 10px 12px rgba(0, 0, 0, .55)); }
+.item.dragging-source { opacity: .22 !important; filter: none !important; }
+.item.just-moved { animation: settle .26s var(--ease-out); }
+@keyframes settle {
+  from { transform: translateY(-4px); opacity: .55; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.item.selected::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: 90;
+  border: 1px dashed rgba(236, 214, 166, .8);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.item.drop-target::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  z-index: 95;
+  border: 1px solid rgba(246, 226, 178, .95);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 0 16px rgba(236, 214, 166, .38);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------- standing book */
+.book { cursor: grab; }
+.book:active { cursor: grabbing; }
+.spine {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2px 2px 1px 1px;
+  color: var(--ink);
+  background:
+    linear-gradient(90deg, rgba(0,0,0,.62) 0%, rgba(0,0,0,.16) 9%, rgba(255,255,255,.14) 27%, rgba(255,255,255,.02) 45%, rgba(0,0,0,.14) 72%, rgba(0,0,0,.58) 96%, rgba(0,0,0,.75) 100%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.028) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, rgba(0,0,0,.05) 1px 2px),
+    linear-gradient(180deg, var(--c1) 0%, var(--c2) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 190, .22),
+    inset 0 -1px 0 rgba(0, 0, 0, .6),
+    0 7px 9px -3px rgba(0, 0, 0, .55);
+  transform: translateY(0);
+  transition: transform .18s var(--ease-out), box-shadow .18s;
+}
+.book:hover .spine {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 190, .26),
+    inset 0 -1px 0 rgba(0, 0, 0, .6),
+    0 10px 13px -3px rgba(0, 0, 0, .62);
+}
+.spine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg,
+      transparent 0 11px,
+      rgba(216, 185, 118, .82) 11px 12px,
+      transparent 12px calc(100% - 16px),
+      rgba(216, 185, 118, .68) calc(100% - 16px) calc(100% - 15px),
+      transparent calc(100% - 15px)),
+    linear-gradient(180deg, rgba(255,255,255,.05), transparent 8%, transparent 88%, rgba(0,0,0,.38));
+}
+.spine .dust {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: .5;
+  background-image:
+    linear-gradient(0deg, rgba(12, 8, 4, .82) 0, rgba(12, 8, 4, .5) 5px, transparent 18px),
+    linear-gradient(180deg, rgba(196, 184, 158, .22) 0, rgba(196, 184, 158, .10) 2px, transparent 6px),
+    radial-gradient(1.8px 1.2px at 24% 58%, rgba(120, 80, 36, .5), transparent 72%),
+    radial-gradient(1.4px 1px at 72% 34%, rgba(120, 80, 36, .4), transparent 72%),
+    radial-gradient(7px 5px at 8% 100%, rgba(10, 6, 2, .6), transparent 72%),
+    radial-gradient(5px 4px at 88% 100%, rgba(10, 6, 2, .5), transparent 75%);
+  background-repeat: no-repeat;
+}
+.spine-text {
+  position: absolute;
+  top: var(--head, 24px);
+  right: 1px;
+  bottom: calc(30% + 4px);
+  left: 1px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.st {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: var(--fs, 10.5px);
+  font-weight: 600;
+  line-height: .95;
+  letter-spacing: .012em;
+  text-align: center;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .9), 0 0 4px rgba(0, 0, 0, .5);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sa {
+  flex: 0 0 auto;
+  max-width: 100%;
+  max-height: 48px;
+  overflow: hidden;
+  color: var(--dim, #cbb78c);
+  font-family: var(--display);
+  font-size: 6.1px;
+  font-weight: 500;
+  letter-spacing: .07em;
+  line-height: 1.05;
+  opacity: .94;
+  text-align: center;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .85);
+  text-transform: uppercase;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+.ribbon {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  z-index: 6;
+  width: 8px;
+  height: 26px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+  pointer-events: none;
+}
+.ribbon.reading {
+  background: linear-gradient(90deg, #4c0a0f 0%, #8e1b22 30%, #c3353d 50%, #8e1b22 72%, #4c0a0f 100%);
+  box-shadow: 1px 1px 2px rgba(0, 0, 0, .55);
+}
+.ribbon.finished {
+  background: linear-gradient(90deg, #8a6a2e 0%, #b08d4a 14%, #d2ac62 34%, #f0dcae 48%, #d2ac62 64%, #b08d4a 84%, #8a6a2e 100%);
+  box-shadow: inset 0 0 0 1px #3a280f, inset 0 1px 0 rgba(255, 246, 218, .5), inset 0 -1px 0 rgba(56, 38, 12, .55);
+}
+.chip {
+  position: absolute;
+  right: 3px;
+  bottom: 7px;
+  left: 3px;
+  z-index: 5;
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(201, 168, 106, .42);
+  border-radius: 1px;
+  color: #e8d6b2;
+  background: linear-gradient(180deg, #24152c, #120a17);
+  box-shadow: inset 0 1px 0 rgba(236, 214, 166, .15);
+  font-family: var(--mono);
+  font-size: 4.6px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  line-height: 9px;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- stacks */
+.stack { cursor: default; }
+.stack-inner {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: flex-start;
+}
+.band {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--len);
+  height: var(--th);
+  overflow: hidden;
+  border-radius: 1px;
+  color: var(--ink);
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, .52) 0%, rgba(0, 0, 0, .10) 12%, rgba(255, 255, 255, .12) 30%, rgba(255, 255, 255, .02) 52%, rgba(0, 0, 0, .16) 82%, rgba(0, 0, 0, .55) 100%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, rgba(0,0,0,.05) 1px 2px),
+    linear-gradient(180deg, var(--c1) 0%, var(--c2) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 190, .18),
+    inset 0 -1px 0 rgba(0, 0, 0, .55),
+    0 2px 3px rgba(0, 0, 0, .45);
+  cursor: grab;
+  transition: transform .14s var(--ease-out), filter .14s;
+}
+.band:hover { transform: translateX(1px); filter: brightness(1.14); }
+.band:active { cursor: grabbing; }
+.band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg,
+      transparent 0 6px,
+      rgba(232, 203, 143, .72) 6px 7px,
+      transparent 7px calc(100% - 7px),
+      rgba(232, 203, 143, .62) calc(100% - 7px) calc(100% - 6px),
+      transparent calc(100% - 6px)),
+    linear-gradient(180deg, rgba(255,255,255,.05), transparent 18%, transparent 82%, rgba(0,0,0,.36));
+}
+.band .bt {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  left: 9px;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .012em;
+  line-height: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .9);
+  white-space: nowrap;
+  transform: translateY(-58%);
+}
+.band .ba {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  left: 9px;
+  margin-top: 3.5px;
+  overflow: hidden;
+  color: var(--dim);
+  font-family: var(--display);
+  font-size: 5px;
+  font-weight: 500;
+  letter-spacing: .13em;
+  line-height: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cover {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--len);
+  height: 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .14), transparent 34%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, rgba(0,0,0,.05) 1px 2px),
+    linear-gradient(180deg, var(--c1) 0%, var(--c2) 100%);
+  clip-path: polygon(0 100%, 3% 0, 97% 0, 100% 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 190, .24);
+  cursor: grab;
+}
+.cover::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 26px;
+  height: 2px;
+  border-top: 1px solid rgba(232, 203, 143, .55);
+  border-bottom: 1px solid rgba(232, 203, 143, .3);
+  transform: translateX(-50%);
+}
+.stack-grip {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  z-index: 8;
+  width: 7px;
+  height: 26px;
+  border: 1px solid rgba(0, 0, 0, .55);
+  border-radius: 2px;
+  background: linear-gradient(90deg, #8a6a2e, #d8b877 42%, #f0dcae 50%, #b08d4a 72%, #7c5e28);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 246, 218, .4);
+  cursor: grab;
+  opacity: .55;
+  transform: translateY(-50%);
+  transition: opacity .15s;
+}
+.stack-grip::before {
+  content: "";
+  position: absolute;
+  top: 4px; right: 2px; bottom: 4px; left: 2px;
+  background: radial-gradient(circle at 50% 22%, rgba(30, 18, 8, .8) 1px, transparent 1.4px) 0 0 / 3px 5px;
+}
+.stack:hover .stack-grip, .stack-grip:hover { opacity: 1; }
+.stack-grip:active { cursor: grabbing; }
+
+/* --------------------------------------------------------------- objects */
+.object { cursor: grab; }
+.object:active { cursor: grabbing; }
+.object svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.object .obj-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  z-index: -1;
+  width: 190px;
+  height: 230px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 178, 84, .20), rgba(255, 150, 60, .07) 42%, transparent 70%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.flame { transform-origin: 50% 100%; animation: flicker 2.8s ease-in-out infinite; }
+@keyframes flicker {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  28% { transform: scale(.94, 1.04) rotate(-1.2deg); opacity: .94; }
+  56% { transform: scale(1.05, .97) rotate(1deg); opacity: 1; }
+  78% { transform: scale(.97, 1.02) rotate(-.6deg); opacity: .96; }
+}
+.object .cast {
+  position: absolute;
+  right: 8%;
+  bottom: -2px;
+  left: 8%;
+  z-index: -1;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, .62), transparent 70%);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------- drag overlays */
+.depth-guide {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 17px;
+  z-index: 70;
+  display: flex;
+  width: 38px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(201, 168, 106, .34);
+  border-radius: 2px;
+  background: rgba(10, 6, 14, .82);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-6px);
+  transition: opacity .16s, transform .16s;
+}
+.stage.dragging .depth-guide { opacity: 1; transform: none; }
+.depth-guide span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid rgba(201, 168, 106, .16);
+  color: #7d6c51;
+  font-family: var(--mono);
+  font-size: 6.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  writing-mode: vertical-rl;
+  transition: color .12s, background .12s;
+}
+.depth-guide span:last-child { border-bottom: 0; }
+.depth-guide span.on { color: #f0dca8; background: rgba(201, 168, 106, .14); }
+.depth-guide span:nth-child(1) { flex: .9; }
+.depth-guide span:nth-child(2) { flex: 1.5; }
+.depth-guide span:nth-child(3) { flex: .7; }
+.snap-guide {
+  position: absolute;
+  top: 0; bottom: 0;
+  z-index: 55;
+  display: none;
+  pointer-events: none;
+}
+.snap-guide.show { display: block; }
+.snap-guide i {
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 1px;
+  background: linear-gradient(180deg, transparent, rgba(240, 220, 168, .7) 12%, rgba(240, 220, 168, .7) 88%, transparent);
+  box-shadow: 0 0 6px rgba(236, 214, 166, .35);
+}
+.snap-guide i:first-child { left: 0; }
+.snap-guide i:last-child { left: 100%; }
+.drag-hud {
+  position: absolute;
+  z-index: 75;
+  display: none;
+  padding: 4px 7px;
+  border: 1px solid rgba(201, 168, 106, .55);
+  border-radius: 2px;
+  color: #f0dca8;
+  background: rgba(14, 8, 19, .93);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .55);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: .04em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-130%);
+}
+.drag-hud.show { display: block; }
+.drag-ghost {
+  position: fixed;
+  z-index: 200;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 18px rgba(0, 0, 0, .55));
+  opacity: .97;
+  will-change: left, top;
+}
+.drag-ghost .item, .drag-ghost .band { position: absolute; }
+.drag-ghost .item { bottom: auto; }
+body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
+
+/* ================================================================== dev */
+.help {
+  margin: 16px 0 0;
+  color: #8e7c5f;
+  font-size: 10px;
+  letter-spacing: .05em;
+  text-align: center;
+}
+.help span { margin: 0 5px; color: #5f5038; }
+.dev {
+  width: 100%;
+  max-width: 840px;
+  margin: 16px auto 0;
+  border: 1px solid rgba(201, 168, 106, .28);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(26, 15, 33, .86), rgba(13, 8, 18, .9));
+  box-shadow: inset 0 1px 0 rgba(236, 214, 166, .08), 0 8px 22px rgba(0, 0, 0, .35);
+  overflow: hidden;
+}
+.dev summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 11px;
+  color: #d9c39a;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.dev summary::-webkit-details-marker { display: none; }
+.dev summary::before {
+  content: "";
+  width: 0; height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid #b99b66;
+  transition: transform .15s;
+}
+.dev[open] summary::before { transform: rotate(90deg); }
+.dev summary:hover { color: #f0dca8; }
+.dev-title { letter-spacing: .2em; }
+.dev-meta {
+  margin-left: auto;
+  color: #7f6e54;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .04em;
+  text-transform: none;
+}
+.dev-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid rgba(201, 168, 106, .16);
+}
+.dev pre {
+  min-width: 0;
+  margin: 0;
+  padding: 9px 11px 11px;
+  overflow: auto;
+  color: #c3b393;
+  font-family: var(--mono);
+  font-size: 8.4px;
+  line-height: 1.5;
+  tab-size: 2;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 168, 106, .3) transparent;
+}
+.dev-cols pre:first-child { border-right: 1px solid rgba(201, 168, 106, .14); }
+.dev pre::-webkit-scrollbar { width: 7px; height: 7px; }
+.dev pre::-webkit-scrollbar-thumb { background: rgba(201, 168, 106, .28); border-radius: 4px; }
+@media (max-width: 720px) {
+  .dev-cols { grid-template-columns: 1fr; }
+  .dev-cols pre:first-child { border-right: 0; border-bottom: 1px solid rgba(201, 168, 106, .14); }
+}
+
+/* ================================================================ toast */
+.toast {
+  position: fixed;
+  bottom: 114px;
+  left: 50%;
+  z-index: 300;
+  padding: 7px 13px;
+  border: 1px solid rgba(201, 168, 106, .55);
+  border-radius: 2px;
+  color: #f2dfb4;
+  background: linear-gradient(180deg, rgba(39, 23, 49, .97), rgba(17, 10, 23, .97));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(236, 214, 166, .16);
+  font-size: 10.5px;
+  letter-spacing: .03em;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity .18s, transform .18s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 720px) {
+  body { padding: 16px 12px 100px; }
+  .top { flex-direction: column; gap: 12px; }
+  .toolbar { flex: 1 1 auto; justify-content: flex-start; }
+  .tools-row, .frame-row { justify-content: flex-start; }
+  .picker-note { text-align: left; }
+  .variant p { max-width: none; }
+  .help { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flame, .lamp { animation: none; }
+  * { transition-duration: .01ms !important; }
+}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="leafGrad" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#122b1a"/><stop offset=".55" stop-color="#2b5a36"/><stop offset="1" stop-color="#4d804f"/>
+  </linearGradient>
+  <linearGradient id="leafLight" x1="0" y1="1" x2=".4" y2="0">
+    <stop offset="0" stop-color="#1d4227"/><stop offset=".6" stop-color="#3d7044"/><stop offset="1" stop-color="#63945f"/>
+  </linearGradient>
+  <linearGradient id="flameOuter" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#e86a18"/><stop offset=".55" stop-color="#ffab3d"/><stop offset="1" stop-color="#ffe39a"/>
+  </linearGradient>
+  <linearGradient id="flameInner" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#fff8d8"/>
+  </linearGradient>
+  <radialGradient id="flameGlow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ffcf7a" stop-opacity=".55"/><stop offset=".55" stop-color="#ff9b3a" stop-opacity=".16"/><stop offset="1" stop-color="#ff9b3a" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="skullGrad" cx=".34" cy=".24" r=".85">
+    <stop offset="0" stop-color="#8f8893"/><stop offset=".34" stop-color="#5a545f"/><stop offset=".68" stop-color="#2a262e"/><stop offset="1" stop-color="#0a090c"/>
+  </radialGradient>
+  <linearGradient id="glassGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".42" stop-color="#fff" stop-opacity=".03"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="artCrown" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#33203b"/><stop offset="1" stop-color="#120a16"/>
+  </linearGradient>
+  <linearGradient id="artBot" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f2ead8"/><stop offset="1" stop-color="#d6c9ad"/>
+  </linearGradient>
+  <linearGradient id="artCat" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#22303b"/><stop offset="1" stop-color="#0b1117"/>
+  </linearGradient>
+</defs></svg>
+<div class="shell">
+  <header class="top">
+    <div class="variant">
+      <h1><span class="vnum">C</span> — Free</h1>
+      <p>Drag sideways to place · <b>up</b> for behind · <b>down</b> for in front.</p>
+    </div>
+    <div class="toolbar">
+      <div class="tools-row">
+        <button class="btn ghost" id="resetBtn" type="button">Reset</button>
+        <div class="add-wrap">
+          <button class="btn" id="addBtn" type="button" aria-expanded="false" aria-controls="addMenu">Add object <span class="caret">▾</span></button>
+          <div class="menu" id="addMenu" role="menu">
+            <button type="button" data-add="plant" role="menuitem"><i></i>Potted plant</button>
+            <button type="button" data-add="candle" role="menuitem"><i></i>Pillar candle</button>
+            <button type="button" data-add="frame" role="menuitem"><i></i>Framed print</button>
+            <button type="button" data-add="skull" role="menuitem"><i></i>Skull</button>
+            <button type="button" data-add="car" role="menuitem"><i></i>Toy car</button>
+          </div>
+        </div>
+      </div>
+      <div class="frame-row">
+        <span class="flabel">Frame</span>
+        <select id="frameFinish" aria-label="Frame finish">
+          <option value="black">Black</option>
+          <option value="oak">Oak</option>
+          <option value="gilt">Gilt</option>
+          <option value="white">White</option>
+        </select>
+        <select id="frameSize" aria-label="Frame size">
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+        <select id="framePrint" aria-label="Frame print">
+          <option value="crown">Crown</option>
+          <option value="botanical">Botanical</option>
+          <option value="cat">Cat</option>
+        </select>
+      </div>
+      <p class="picker-note" id="pickerNote">editing <b>frame on Stack B</b></p>
+    </div>
+  </header>
+
+  <div class="case-wrap" id="caseWrap">
+    <div class="case-fit" id="caseFit">
+      <div class="case">
+        <div class="crown"><span class="crest"></span></div>
+        <div class="cavity" id="cavity">
+          <div class="back"></div>
+          <div class="pil pil-l"></div>
+          <div class="pil pil-r"></div>
+          <div class="lamp"></div>
+          <div class="stage" id="stage"></div>
+          <div class="depth-guide" id="depthGuide" aria-hidden="true">
+            <span data-zone="back">Back</span>
+            <span data-zone="board">Board</span>
+            <span data-zone="front">Front</span>
+          </div>
+          <div class="snap-guide" id="snapGuide" aria-hidden="true"><i></i><i></i></div>
+          <div class="drag-hud" id="dragHud" aria-hidden="true"></div>
+        </div>
+        <div class="lip"></div>
+        <div class="board">
+          <span class="plate">Shelf I</span>
+          <span class="room-plate">Room 560</span>
+        </div>
+        <div class="plinth"></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="help">Drag a book across a book to stack it <span>·</span> drag a band out to unstack <span>·</span> drag down to bring it forward</p>
+
+  <details class="dev" id="dev" open>
+    <summary>
+      <span class="dev-title">State</span>
+      <span class="dev-meta" id="devMeta">shelf 560 × 264 · snap 4</span>
+    </summary>
+    <div class="dev-cols">
+      <pre id="devLeft"></pre>
+      <pre id="devRight"></pre>
+    </div>
+  </details>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(() => {
+'use strict';
+const W = 560, H = 264, SNAP = 4, GAP = 1, COVER_H = 11;
+const stage = document.getElementById('stage');
+const caseWrap = document.getElementById('caseWrap');
+const caseFit = document.getElementById('caseFit');
+const devLeft = document.getElementById('devLeft');
+const devRight = document.getElementById('devRight');
+const devMeta = document.getElementById('devMeta');
+const depthGuide = document.getElementById('depthGuide');
+const snapGuide = document.getElementById('snapGuide');
+const dragHud = document.getElementById('dragHud');
+const toastEl = document.getElementById('toast');
+const addBtn = document.getElementById('addBtn');
+const addMenu = document.getElementById('addMenu');
+const pickerNote = document.getElementById('pickerNote');
+const selFinish = document.getElementById('frameFinish');
+const selSize = document.getElementById('frameSize');
+const selPrint = document.getElementById('framePrint');
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r4 = v => Math.round(v / SNAP) * SNAP;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad = (v, n) => String(v).padStart(n, ' ');
+let uid = 1;
+const nid = p => p + (uid++);
+let toastTimer = 0;
+let activeFrameId = null;
+let frameSelected = false;
+
+const CLOTH = {
+  oxblood: ['#5a1a20', '#2a0a0e', '#f0d9b8', '#c9a87e'],
+  wine:    ['#46182a', '#1c0912', '#efd7bc', '#c7a17c'],
+  forest:  ['#24402e', '#0f2118', '#e7dcc0', '#b9b089'],
+  navy:    ['#233350', '#0d1424', '#e6d9b8', '#b3a681'],
+  charcoal:['#343033', '#161315', '#e8dcc4', '#b8ab90'],
+  plum:    ['#43254a', '#1e1024', '#f0ddbe', '#c8a97f'],
+  brown:   ['#4a3020', '#22140c', '#eddcbb', '#c5a97f'],
+  teal:    ['#173638', '#08191b', '#dfe0c4', '#a9b39a'],
+  ochre:   ['#4a3a1c', '#241a0a', '#f2e3bd', '#cbb583'],
+};
+
+function mkBook(o) {
+  const b = {
+    id: o.id || nid('b'),
+    title: o.title,
+    author: o.author,
+    w: o.w,
+    h: o.h,
+    len: o.len || clamp(Math.round(o.h * .47 / 4) * 4, 92, 112),
+    c1: o.c1,
+    c2: o.c2,
+    ink: o.ink || '#f1e3c4',
+    dim: o.dim || '#cbb78c',
+    ribbon: o.ribbon || null,
+    chip: o.chip || null,
+    fs: o.fs || 10.4,
+    wear: o.wear == null ? .5 : o.wear,
+  };
+  if (o.len) b.h = o.len;
+  return b;
+}
+
+function lying(title, author, len, th, pal, extra) {
+  const c = CLOTH[pal];
+  return mkBook(Object.assign({ title, author, len, w: th, h: len, c1: c[0], c2: c[1], ink: c[2], dim: c[3] }, extra || {}));
+}
+
+const FRAME_FINISH = {
+  black: { base: '#1b171c', edge: '#070508', inner: '#0f0c11', hi: '#4a4148', mat: '#ded4bf' },
+  oak:   { base: '#6b4a2c', edge: '#2e1d10', inner: '#7d5835', hi: '#a47748', mat: '#e6dbc4' },
+  gilt:  { base: '#a9863f', edge: '#5a4218', inner: '#c2a05a', hi: '#efd794', mat: '#f0e6cd' },
+  white: { base: '#d6cec0', edge: '#8f877a', inner: '#e6dfd2', hi: '#fbf7ee', mat: '#cfc4b0' },
+};
+const FRAME_SIZE = {
+  small:  { w: 52, h: 62 },
+  medium: { w: 66, h: 78 },
+  large:  { w: 80, h: 94 },
+};
+
+function makeInitial() {
+  uid = 1;
+  const defs = [
+    ['Rock Paper Scissors', 'Alice Feeney', 34, 228, 'oxblood', { fs: 9.9, wear: .62 }],
+    ['The Whisper Man', 'Alex North', 30, 214, 'navy', { fs: 10.4, wear: .44 }],
+    ['You Will Never Be Found', 'Tove Alsterdal', 33, 236, 'forest', { fs: 9.5, wear: .7 }],
+    ['The Collector', 'John Fowles', 29, 210, 'charcoal', { fs: 10.2, wear: .38 }],
+    ['Ready Player One', 'Ernest Cline', 31, 222, 'plum', { fs: 10.3, wear: .55 }],
+    ['I Am Pilgrim', 'Terry Hayes', 28, 232, 'brown', { fs: 10.9, wear: .5 }],
+  ];
+  let bx = 58;
+  const books = defs.map(d => {
+    const c = CLOTH[d[4]];
+    const b = mkBook({ title: d[0], author: d[1], w: d[2], h: d[3], c1: c[0], c2: c[1], ink: c[2], dim: c[3] });
+    b.fs = d[5].fs;
+    b.wear = d[5].wear;
+    b.x = bx;
+    b.depth = 'board';
+    bx += d[2] + GAP;
+    return b;
+  });
+  books[2].ribbon = 'reading';
+  books[4].ribbon = 'finished';
+  books[3].chip = 'Book club';
+
+  const stackA = {
+    id: nid('s'), type: 'stack', name: 'A', x: 260, depth: 'board',
+    books: [
+      lying('Dracula', 'Bram Stoker', 220, 32, 'oxblood', { fs: 8.6 }),
+      lying('Frankenstein', 'Mary Shelley', 210, 30, 'forest', { fs: 8.0 }),
+      lying('Woman in Black', 'Susan Hill', 204, 28, 'charcoal', { fs: 8.2 }),
+    ],
+  };
+  recalcStack(stackA);
+
+  const frame = {
+    id: nid('o'), type: 'object', kind: 'frame', x: 484, depth: 'board', on: null,
+    w: FRAME_SIZE.medium.w, h: FRAME_SIZE.medium.h, opts: { finish: 'black', size: 'medium', print: 'crown' },
+  };
+  const plant = { id: nid('o'), type: 'object', kind: 'plant', x: 4, depth: 'board', on: null, w: 44, h: 114 };
+  const skull = { id: nid('o'), type: 'object', kind: 'skull', x: 0, depth: 'board', on: stackA.id, w: 44, h: 40 };
+  const candle = { id: nid('o'), type: 'object', kind: 'candle', x: 130, depth: 'front', on: null, w: 30, h: 98 };
+  const car = { id: nid('o'), type: 'object', kind: 'car', x: 300, depth: 'front', on: null, w: 56, h: 24 };
+
+  return {
+    books,
+    stacks: [stackA],
+    objects: [plant, candle, car, skull, frame],
+    last: 'first paint',
+  };
+}
+
+let state = makeInitial();
+activeFrameId = state.objects.find(o => o.kind === 'frame').id;
+
+function recalcStack(s) {
+  s.w = Math.max.apply(null, s.books.map(b => b.h));
+  s.h = s.books.reduce((n, b) => n + b.w, 0) + COVER_H;
+  s.x = clamp(s.x, 0, W - s.w);
+}
+
+function stackById(id) { return state.stacks.find(s => s.id === id); }
+function objectById(id) { return state.objects.find(o => o.id === id); }
+function bookById(id) { return state.books.find(b => b.id === id); }
+
+function layoutOn() {
+  for (const o of state.objects) {
+    o.bottom = 0;
+    if (o.on) {
+      const s = stackById(o.on);
+      if (s) {
+        o.x = clamp(Math.round((s.x + (s.w - o.w) / 2) / SNAP) * SNAP, 0, W - o.w);
+        o.depth = s.depth;
+        o.bottom = s.h;
+      } else {
+        o.on = null;
+      }
+    }
+  }
+}
+
+function zOf(it) {
+  if (it.type === 'object' && it.on) return it.depth === 'front' ? 46 : it.depth === 'back' ? 6 : 32;
+  return it.depth === 'front' ? 40 : it.depth === 'back' ? 5 : 20;
+}
+
+/* --------------------------------------------------------------- drawing */
+function bookHTML(b, flash) {
+  return '<div class="item book' + (flash === b.id ? ' just-moved' : '') + '" data-id="' + b.id + '" data-drag="book" data-depth="' + b.depth + '" style="left:' + b.x + 'px;width:' + b.w + 'px;height:' + b.h + 'px;z-index:' + zOf(b) + '">'
+    + '<div class="spine" style="--c1:' + b.c1 + ';--c2:' + b.c2 + ';--ink:' + b.ink + ';--dim:' + b.dim + ';--fs:' + b.fs + 'px;--head:' + (b.ribbon ? 28 : 24) + 'px">'
+    + '<div class="dust"></div>'
+    + '<div class="spine-text"><span class="st">' + esc(b.title) + '</span><span class="sa">' + esc(b.author) + '</span></div>'
+    + (b.ribbon ? '<i class="ribbon ' + b.ribbon + '"></i>' : '')
+    + (b.chip ? '<i class="chip">' + esc(b.chip) + '</i>' : '')
+    + '</div></div>';
+}
+
+function bandHTML(b) {
+  return '<div class="band" data-drag="band" data-book-id="' + b.id + '" style="--len:' + b.h + 'px;--th:' + b.w + 'px;--c1:' + b.c1 + ';--c2:' + b.c2 + ';--ink:' + b.ink + ';--dim:' + b.dim + '">'
+    + '<span class="bt">' + esc(b.title) + '</span><span class="ba">' + esc(b.author) + '</span></div>';
+}
+
+function stackHTML(s, flash) {
+  const top = s.books[s.books.length - 1];
+  return '<div class="item stack' + (flash === s.id ? ' just-moved' : '') + '" data-id="' + s.id + '" data-depth="' + s.depth + '" style="left:' + s.x + 'px;width:' + s.w + 'px;height:' + s.h + 'px;z-index:' + zOf(s) + '">'
+    + '<div class="stack-inner">' + s.books.map(bandHTML).join('')
+    + '<div class="cover" data-drag="stack" style="--len:' + top.h + 'px;--c1:' + top.c1 + ';--c2:' + top.c2 + '" title="Drag the stack"></div>'
+    + '</div><div class="stack-grip" data-drag="stack" title="Drag the stack"></div></div>';
+}
+
+function objectHTML(o, flash) {
+  const body = o.kind === 'plant' ? svgPlant()
+    : o.kind === 'candle' ? svgCandle()
+    : o.kind === 'skull' ? svgSkull()
+    : o.kind === 'car' ? svgCar()
+    : svgFrame(o);
+  return '<div class="item object obj-' + o.kind + (flash === o.id ? ' just-moved' : '') + (o.id === activeFrameId && o.kind === 'frame' && frameSelected ? ' selected' : '') + '" data-id="' + o.id + '" data-drag="object" data-depth="' + o.depth + '" style="left:' + o.x + 'px;bottom:' + (o.bottom || 0) + 'px;width:' + o.w + 'px;height:' + o.h + 'px;z-index:' + zOf(o) + '">'
+    + (o.kind === 'candle' ? '<span class="obj-glow"></span>' : '')
+    + '<span class="cast"></span>' + body + '</div>';
+}
+
+function render(reason, flashId) {
+  state.last = reason || state.last;
+  layoutOn();
+  const nodes = [];
+  for (const b of state.books) nodes.push({ it: b, html: bookHTML(b, flashId) });
+  for (const s of state.stacks) nodes.push({ it: s, html: stackHTML(s, flashId) });
+  for (const o of state.objects) nodes.push({ it: o, html: objectHTML(o, flashId) });
+  nodes.sort((a, b) => (zOf(a.it) - zOf(b.it)) || (a.it.x - b.it.x));
+  stage.innerHTML = nodes.map(n => n.html).join('');
+  updateDev();
+  syncPicker();
+}
+
+/* ------------------------------------------------------------------ SVGs */
+function svgPlant() {
+  return '<svg viewBox="0 0 44 114" aria-hidden="true">'
+    + '<ellipse cx="22" cy="111" rx="16" ry="2.6" fill="#000" opacity=".55"/>'
+    + '<path d="M13.5 82 h17 l-2.4 26 q-.3 3-3 3 h-6.2 q-2.7 0-3-3z" fill="#151216" stroke="#2b242c" stroke-width=".8"/>'
+    + '<rect x="11.5" y="78" width="21" height="6.2" rx="1" fill="#1d181f" stroke="#3a3038" stroke-width=".7"/>'
+    + '<path d="M12.5 81.2 h19" stroke="#9a8058" stroke-width=".55" opacity=".55"/>'
+    + '<path d="M17.5 85 q2.2 10 1.3 22" stroke="#3a3038" stroke-width=".7" opacity=".7"/>'
+    + '<ellipse cx="22" cy="79.5" rx="9" ry="1.9" fill="#0a0708"/>'
+    + '<path d="M21 80 C20 64 19 50 17 32" stroke="#1d3a24" stroke-width="1.2" fill="none"/>'
+    + '<path d="M22 80 C23 62 24 48 25 36" stroke="#1d3a24" stroke-width="1.1" fill="none"/>'
+    + '<path d="M22 80 C21 66 23 54 27 44" stroke="#1d3a24" stroke-width="1" fill="none"/>'
+    + '<path d="M20 63 C12 58 7 50 7 42 C14 46 19 52 21 60 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M19 51 C11 46 6 38 7 30 C14 34 18 40 20 48 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M18 39 C12 33 10 25 12 17 C17 22 19 29 19 36 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M21 31 C19 21 20 12 23 5 C26 12 26 21 23 30 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M24 37 C27 27 31 20 36 16 C36 24 32 32 26 39 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M25 50 C30 42 35 38 40 36 C38 44 33 51 26 54 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M25 64 C31 58 36 55 41 54 C38 61 32 66 26 68 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
+    + '<path d="M21 61 L15 47 M20 49 L13 37 M20 36 L21 19 M25 48 L35 40 M26 63 L36 57" stroke="#7fa477" stroke-width=".35" opacity=".45"/>'
+    + '</svg>';
+}
+
+function svgCandle() {
+  return '<svg viewBox="0 0 32 100" aria-hidden="true">'
+    + '<ellipse cx="16" cy="97" rx="10" ry="2.2" fill="#000" opacity=".55"/>'
+    + '<rect x="7" y="34" width="18" height="63" rx="2" fill="#141015" stroke="#050406" stroke-width=".6"/>'
+    + '<rect x="8" y="36" width="4.5" height="59" rx="1.6" fill="#2b232e" opacity=".55"/>'
+    + '<rect x="21" y="38" width="2.2" height="55" rx="1" fill="#3a303c" opacity=".35"/>'
+    + '<ellipse cx="16" cy="34" rx="9" ry="2.7" fill="#2a202c"/>'
+    + '<ellipse cx="16" cy="34" rx="5.4" ry="1.4" fill="#0d0a0f"/>'
+    + '<path d="M16 34 v-3" stroke="#0a0709" stroke-width="1.2"/>'
+    + '<path d="M9 38 q1.4 5 .4 9 q-2 .6-2-2 v-7 M23 38 q-1.4 6-.3 10 q2 .4 2-2.4 v-7.6" fill="#1c161d"/>'
+    + '<path d="M7.4 44 h17.2 M7.4 46.2 h17.2" stroke="#c9a86a" stroke-width=".5" opacity=".38"/>'
+    + '<circle cx="16" cy="21" r="17" fill="url(#flameGlow)"/>'
+    + '<g class="flame">'
+    + '<path d="M16 7 C11.6 14 9.6 20 11.6 26.4 C13 30.6 19 30.6 20.4 26.4 C22.4 20 20.4 14 16 7 Z" fill="url(#flameOuter)"/>'
+    + '<path d="M16 15 C14 19 14 24 16 27.4 C18 24 18 19 16 15 Z" fill="url(#flameInner)"/>'
+    + '</g></svg>';
+}
+
+function svgSkull() {
+  return '<svg viewBox="0 0 46 40" preserveAspectRatio="xMidYMax meet" aria-hidden="true">'
+    + '<ellipse cx="23" cy="39.4" rx="16" ry="2.2" fill="#000" opacity=".5"/>'
+    + '<path d="M23 4 C12 4 7 12 7 21 C7 27 10 30.5 13 32.5 L13 37 Q13 39.4 16 39.4 H30 Q33 39.4 33 37 L33 32.5 C36 30.5 39 27 39 21 C39 12 34 4 23 4Z" fill="url(#skullGrad)" stroke="#050406" stroke-width=".8"/>'
+    + '<path d="M13 31 q-1 6 3 7 h14 q4-1 3-7" fill="#1a171c" stroke="#050406" stroke-width=".5"/>'
+    + '<ellipse cx="16.4" cy="20" rx="5.3" ry="6.2" fill="#040305"/>'
+    + '<ellipse cx="29.6" cy="20" rx="5.3" ry="6.2" fill="#040305"/>'
+    + '<ellipse cx="18.1" cy="18" rx="1.5" ry="1.9" fill="#5b4a3a" opacity=".38"/>'
+    + '<path d="M23 23.5 l-2.7 4.8 h5.4 Z" fill="#07060a"/>'
+    + '<path d="M17.5 32.6 h11 M18.5 35.2 h9" stroke="#3a3338" stroke-width=".55" opacity=".8"/>'
+    + '<path d="M19.4 31.2 v6.4 M23 31.2 v7 M26.6 31.2 v6.4" stroke="#2a2429" stroke-width=".65"/>'
+    + '<ellipse cx="16.6" cy="10.4" rx="5.2" ry="2.9" fill="#8a848e" opacity=".22"/>'
+    + '<path d="M34.5 12.5 c2.6 4 2.8 8.6 1 12.4" stroke="#5b555e" stroke-width=".9" opacity=".4" fill="none"/>'
+    + '<path d="M13.5 8 c1.6-1.6 3.8-2.5 6-2.8" stroke="#7a747d" stroke-width=".7" opacity=".3" fill="none"/>'
+    + '<path d="M25.4 5.5 c1.2 1.4 1.8 2.8 2 4.2" stroke="#0a090c" stroke-width=".5" opacity=".55" fill="none"/>'
+    + '</svg>';
+}
+
+function svgCar() {
+  return '<svg viewBox="0 0 58 24" aria-hidden="true">'
+    + '<ellipse cx="29" cy="22" rx="24" ry="2.1" fill="#000" opacity=".5"/>'
+    + '<path d="M4 18 L5 13.4 Q6 10.4 10 10.2 L15 10.2 L20 5.4 Q22 4 26 4 L36 4 Q40 4 42 6 L47 10.2 L52 10.2 Q55 11 55 14 L55 18 Z" fill="#1b171d" stroke="#4a424d" stroke-width=".8"/>'
+    + '<path d="M21 9.6 L25 6.2 Q27 5 30 5 L34 5 L38 9.6 Z" fill="#3d4d5a" opacity=".92"/>'
+    + '<path d="M11 10.4 L18 10.4 L14 13.4 L9 13.4 Z" fill="#3d4d5a" opacity=".5"/>'
+    + '<path d="M22 5.2 Q27 4.4 32 5.2" stroke="#6d7d88" stroke-width=".5" opacity=".7" fill="none"/>'
+    + '<path d="M8 12.2 Q15 10.8 22 12" stroke="#5b535e" stroke-width=".45" opacity=".55" fill="none"/>'
+    + '<path d="M6.5 14.4 h7 M46 14.4 h5.5" stroke="#c9a86a" stroke-width=".6" opacity=".65"/>'
+    + '<circle cx="16" cy="18" r="4.1" fill="#0b090c" stroke="#3a343a" stroke-width=".7"/>'
+    + '<circle cx="16" cy="18" r="1.6" fill="#8f7446"/>'
+    + '<circle cx="44" cy="18" r="4.1" fill="#0b090c" stroke="#3a343a" stroke-width=".7"/>'
+    + '<circle cx="44" cy="18" r="1.6" fill="#8f7446"/>'
+    + '<circle cx="53.4" cy="13.2" r="1.5" fill="#f6e4b4"/>'
+    + '<path d="M5.5 17 h4" stroke="#c9a86a" stroke-width=".8" opacity=".55"/>'
+    + '</svg>';
+}
+
+function frameArt(print) {
+  if (print === 'botanical') {
+    return '<rect x="17" y="15" width="46" height="62" fill="url(#artBot)"/>'
+      + '<path d="M40 74 C40 60 39.5 45 40 28" stroke="#3d5c3a" stroke-width=".8" fill="none"/>'
+      + '<path d="M40 60 C34 56 31 51 31 45 C36 48 39 52 40 57 Z" fill="#4f7a4a"/>'
+      + '<path d="M40 52 C46 48 49 43 49 37 C44 40 41 45 40 49 Z" fill="#6a8f5e"/>'
+      + '<path d="M40 43 C35 39 33 34 34 29 C38 32 40 36 40 40 Z" fill="#5d8455"/>'
+      + '<path d="M40 36 C45 32 46 27 45 23 C42 26 40 30 40 33 Z" fill="#6a8f5e"/>'
+      + '<circle cx="37" cy="47" r="1.1" fill="#8e1b22" opacity=".8"/>'
+      + '<circle cx="44" cy="55" r=".9" fill="#8e1b22" opacity=".7"/>'
+      + '<path d="M23 70 h34" stroke="#b9a47c" stroke-width=".35"/>'
+      + '<text x="40" y="74" fill="#8f7446" font-size="3" text-anchor="middle" font-family="Georgia" letter-spacing="1.2">PL. IV</text>';
+  }
+  if (print === 'cat') {
+    return '<rect x="17" y="15" width="46" height="62" fill="url(#artCat)"/>'
+      + '<path d="M31 72 q-3 -10 1 -16 q3 -5 8 -5 q6 0 9 5 q4 6 1 16 Z" fill="#060608"/>'
+      + '<circle cx="40" cy="45" r="7.4" fill="#060608"/>'
+      + '<path d="M33.6 41 L31.8 33.6 L37.4 37 Z M46.4 41 L48.2 33.6 L42.6 37 Z" fill="#060608"/>'
+      + '<path d="M46 68 q8 1 7 -7" stroke="#060608" stroke-width="2.2" fill="none" stroke-linecap="round"/>'
+      + '<circle cx="37.6" cy="44.6" r="1.1" fill="#d8b96e"/><circle cx="42.4" cy="44.6" r="1.1" fill="#d8b96e"/>'
+      + '<path d="M40 47.6 l-.8 1 h1.6 Z" fill="#8f7446"/>'
+      + '<path d="M22 72 h36" stroke="#8f7446" stroke-width=".35" opacity=".7"/>';
+  }
+  return '<rect x="17" y="15" width="46" height="62" fill="url(#artCrown)"/>'
+    + '<path d="M25 57 L27.6 40.5 L34 48 L40 34.5 L46 48 L52.4 40.5 L55 57 Z" fill="#d9b877" stroke="#8f6a2e" stroke-width=".45"/>'
+    + '<rect x="25" y="56.4" width="30" height="3.4" fill="#c9a86a"/>'
+    + '<circle cx="40" cy="37.4" r="1.6" fill="#8e1b22"/>'
+    + '<circle cx="28.4" cy="42.4" r="1" fill="#5b7fa8"/>'
+    + '<circle cx="51.6" cy="42.4" r="1" fill="#5b7fa8"/>'
+    + '<path d="M22 66 h36" stroke="#c9a86a" stroke-width=".35" opacity=".55"/>'
+    + '<text x="40" y="72" fill="#c9a86a" font-size="3" text-anchor="middle" font-family="Georgia" letter-spacing="1.2">SHELF I</text>';
+}
+
+function svgFrame(o) {
+  const f = FRAME_FINISH[o.opts.finish] || FRAME_FINISH.black;
+  const lean = o.on ? -2.7 : -1.6;
+  return '<svg viewBox="0 0 80 92" aria-hidden="true" style="transform:rotate(' + lean + 'deg);transform-origin:50% 100%">'
+    + '<rect x="5" y="3" width="70" height="86" rx="1" fill="' + f.base + '" stroke="' + f.edge + '" stroke-width="1.4"/>'
+    + '<rect x="9" y="7" width="62" height="78" fill="' + f.inner + '" stroke="' + f.hi + '" stroke-width=".6"/>'
+    + '<rect x="13" y="11" width="54" height="70" fill="' + f.mat + '"/>'
+    + frameArt(o.opts.print)
+    + '<rect x="13" y="11" width="54" height="70" fill="url(#glassGrad)"/>'
+    + '<path d="M9 7 h62 M9 85 h62" stroke="#c9a86a" stroke-width=".45" opacity=".45"/>'
+    + '</svg>';
+}
+/* ------------------------------------------------------------- dev panel */
+function updateDev() {
+  const books = state.books.slice().sort((a, b) => a.x - b.x);
+  const left = [];
+  left.push('STANDING BOOKS (' + books.length + ')');
+  if (!books.length) left.push('  —');
+  for (const b of books) {
+    let tags = '';
+    if (b.ribbon) tags += '  [' + b.ribbon + ']';
+    if (b.chip) tags += '  [' + b.chip + ']';
+    left.push('  x ' + pad(b.x, 3) + '  ' + pad(b.depth, 5) + '  ' + pad(b.w, 2) + ' × ' + pad(b.h, 3) + '  ' + b.title + ' — ' + b.author + tags);
+  }
+  const stacks = state.stacks.slice().sort((a, b) => a.x - b.x);
+  const right = [];
+  right.push('STACKS (' + stacks.length + ')');
+  if (!stacks.length) right.push('  —');
+  for (const s of stacks) {
+    right.push('  Stack ' + s.name + '  x ' + pad(s.x, 3) + '  ' + pad(s.depth, 5) + '  w ' + pad(s.w, 3) + '  h ' + pad(s.h, 3) + '  · ' + s.books.length + ' books');
+    s.books.forEach((b, i) => {
+      right.push('      ' + pad(i + 1, 2) + '. ' + pad(b.h, 3) + ' × ' + pad(b.w, 2) + '  ' + b.title + ' — ' + b.author + (i === s.books.length - 1 ? '  ↑top' : ''));
+    });
+  }
+  right.push('');
+  const objects = state.objects.slice().sort((a, b) => a.x - b.x);
+  right.push('OBJECTS (' + objects.length + ')');
+  if (!objects.length) right.push('  —');
+  for (const o of objects) {
+    let extra = '';
+    if (o.on) {
+      const s = stackById(o.on);
+      if (s) extra = '  on Stack ' + s.name;
+    }
+    right.push('  x ' + pad(o.x, 3) + '  ' + pad(o.depth, 5) + '  ' + pad(o.w, 2) + ' × ' + pad(o.h, 3) + '  ' + o.kind + extra);
+    if (o.kind === 'frame') right.push('        ' + o.opts.finish + ' / ' + o.opts.size + ' / ' + o.opts.print);
+  }
+  right.push('');
+  right.push('last: ' + state.last);
+  devLeft.textContent = left.join('\n');
+  devRight.textContent = right.join('\n');
+  const count = state.books.length + state.stacks.length + state.objects.length;
+  devMeta.textContent = 'shelf ' + W + ' × ' + H + ' · ' + SNAP + 'px snap · ' + count + ' items';
+}
+
+/* ---------------------------------------------------------------- picker */
+function activeFrame() {
+  return state.objects.find(o => o.id === activeFrameId && o.kind === 'frame')
+    || state.objects.find(o => o.kind === 'frame')
+    || null;
+}
+
+function syncPicker() {
+  const f = activeFrame();
+  if (!f) {
+    pickerNote.textContent = 'no frame on the shelf';
+    return;
+  }
+  activeFrameId = f.id;
+  selFinish.value = f.opts.finish;
+  selSize.value = f.opts.size;
+  selPrint.value = f.opts.print;
+  let where = f.depth === 'front' ? 'in front' : 'on the board';
+  if (f.on) {
+    const s = stackById(f.on);
+    if (s) where = 'on Stack ' + s.name;
+  }
+  pickerNote.innerHTML = (frameSelected ? 'editing ' : '') + '<b>frame ' + where + '</b>';
+}
+
+function onFrameChange() {
+  const f = activeFrame();
+  if (!f) { addObject('frame'); return; }
+  const before = { opts: Object.assign({}, f.opts), w: f.w, h: f.h, x: f.x, depth: f.depth };
+  f.opts.finish = selFinish.value;
+  f.opts.size = selSize.value;
+  f.opts.print = selPrint.value;
+  const sz = FRAME_SIZE[f.opts.size] || FRAME_SIZE.medium;
+  f.w = sz.w;
+  f.h = sz.h;
+  if (!f.on && !placeOnDepth(f, before.x, before.depth, [f.id])) {
+    // A bigger frame that no longer fits stays the size it was; it does not
+    // get pushed into the front layer behind the reader's back.
+    f.opts = before.opts;
+    f.w = before.w;
+    f.h = before.h;
+    f.x = before.x;
+    f.depth = before.depth;
+    syncPicker();
+    updateDev();
+    toast('No room — move something first');
+    return;
+  }
+  render('frame → ' + f.opts.finish + ' / ' + f.opts.size + ' / ' + f.opts.print, f.id);
+}
+
+/* ------------------------------------------------------------------ add */
+const ADD_LABEL = { plant: 'potted plant', candle: 'pillar candle', frame: 'framed print', skull: 'skull', car: 'toy car' };
+
+function addObject(kind) {
+  let o;
+  if (kind === 'plant') {
+    o = { id: nid('o'), type: 'object', kind, x: 236, depth: 'board', on: null, w: 44, h: 114 };
+  } else if (kind === 'candle') {
+    o = { id: nid('o'), type: 'object', kind, x: 262, depth: 'front', on: null, w: 30, h: 98 };
+  } else if (kind === 'skull') {
+    o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'board', on: null, w: 44, h: 40 };
+  } else if (kind === 'car') {
+    o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'front', on: null, w: 56, h: 24 };
+  } else {
+    const sz = FRAME_SIZE[selSize.value] || FRAME_SIZE.medium;
+    o = {
+      id: nid('o'), type: 'object', kind: 'frame', x: 246, depth: 'board', on: null,
+      w: sz.w, h: sz.h,
+      opts: { finish: selFinish.value, size: selSize.value, print: selPrint.value },
+    };
+  }
+  let note = '';
+  if (o.depth !== 'front') {
+    if (!placeOnDepth(o, o.x, o.depth, [])) {
+      // The board is full: try the front plane, but the same no-overlap rule
+      // applies there too.  If neither plane has room, add nothing.
+      o.depth = 'front';
+      if (!placeOnDepth(o, o.x, 'front', [])) {
+        state.last = 'no room for added ' + kind + ' — scene unchanged';
+        updateDev();
+        toast('No room — move a book first');
+        return;
+      }
+      note = ' — no room on the board, added in front';
+    }
+  } else if (!placeOnDepth(o, o.x, 'front', [])) {
+    state.last = 'no room for added ' + kind + ' — scene unchanged';
+    updateDev();
+    toast('No room — move a book first');
+    return;
+  }
+  state.objects.push(o);
+  if (kind === 'frame') {
+    activeFrameId = o.id;
+    frameSelected = true;
+  }
+  render('added ' + kind, o.id);
+  toast('Added ' + ADD_LABEL[kind] + note);
+}
+
+/* --------------------------------------------------------------- chrome */
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+function closeMenu() {
+  addMenu.classList.remove('open');
+  addBtn.setAttribute('aria-expanded', 'false');
+}
+
+addBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  const open = addMenu.classList.toggle('open');
+  addBtn.setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', e => {
+  if (!addMenu.contains(e.target) && e.target !== addBtn) closeMenu();
+});
+addMenu.querySelectorAll('[data-add]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    addObject(btn.dataset.add);
+    closeMenu();
+  });
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  state = makeInitial();
+  activeFrameId = state.objects.find(o => o.kind === 'frame').id;
+  frameSelected = false;
+  render('shelf reset');
+  toast('Shelf reset');
+});
+selFinish.addEventListener('change', onFrameChange);
+selSize.addEventListener('change', onFrameChange);
+selPrint.addEventListener('change', onFrameChange);
+
+function fitCase() {
+  // The layout viewport can stay wider than the visual one while the case
+  // overflows; clientWidth is the reliable phone width.
+  const avail = Math.min(586, Math.max(320, document.documentElement.clientWidth - 32));
+  const s = clamp(avail / 586, .45, 1);
+  caseFit.style.transform = 'scale(' + s + ')';
+  caseWrap.style.height = (328 * s) + 'px';
+}
+window.addEventListener('resize', fitCase);
+fitCase();
+/* ------------------------------------------------------------- geometry */
+function ignoreSet(ignoreIds) {
+  if (ignoreIds == null) return new Set();
+  if (ignoreIds instanceof Set) return ignoreIds;
+  return new Set(Array.isArray(ignoreIds) ? ignoreIds : [ignoreIds]);
+}
+
+// Everything that takes horizontal room on one depth plane.  The global
+// invariant is that two items on the same depth never overlap; only an object
+// resting on a stack (o.on) is exempt, because it sits above the stack.
+// Front and back planes are therefore just as real as the board.
+function depthItems(depth, ignoreIds) {
+  const ignore = ignoreSet(ignoreIds);
+  const out = [];
+  for (const b of state.books) if (b.depth === depth && !ignore.has(b.id)) out.push({ ref: b, x: b.x, w: b.w });
+  for (const s of state.stacks) if (s.depth === depth && !ignore.has(s.id)) out.push({ ref: s, x: s.x, w: s.w });
+  for (const o of state.objects) if (o.depth === depth && !o.on && !ignore.has(o.id)) out.push({ ref: o, x: o.x, w: o.w });
+  return out;
+}
+
+function blockers(depth, ignoreIds) {
+  return depthItems(depth, ignoreIds).map(it => ({ x: it.x, w: it.w, id: it.ref.id }));
+}
+
+function overlaps(x, w, list) {
+  return list.some(o => x < o.x + o.w + GAP && x + w + GAP > o.x);
+}
+
+function placeX(desired, w, depth, ignoreIds) {
+  let x = clamp(r4(desired), 0, W - w);
+  const list = blockers(depth, ignoreIds);
+  for (const o of list) {
+    if (Math.abs(x - (o.x + o.w + GAP)) <= 6) x = o.x + o.w + GAP;
+    else if (Math.abs(x + w - (o.x - GAP)) <= 6) x = o.x - GAP - w;
+  }
+  x = clamp(x, 0, W - w);
+  if (!overlaps(x, w, list)) return x;
+  const candidates = [0, W - w];
+  for (const o of list) {
+    candidates.push(o.x - w - GAP);
+    candidates.push(o.x + o.w + GAP);
+  }
+  candidates.sort((a, b) => Math.abs(clamp(a, 0, W - w) - x) - Math.abs(clamp(b, 0, W - w) - x));
+  for (const c of candidates) {
+    const cc = clamp(c, 0, W - w);
+    if (!overlaps(cc, w, list)) return cc;
+  }
+  return null;
+}
+
+// Last resort when no single gap fits: pack the plane tightly, preserving the
+// left-to-right order and inserting the new item at the drop position.  This
+// is only allowed when the honest total width really fits, so a stack can
+// never be smuggled into the front layer to fake room.
+function packDepth(depth, ignoreIds, extra) {
+  const items = depthItems(depth, ignoreIds);
+  if (extra) items.push(extra);
+  if (!items.length) return [];
+  const total = items.reduce((n, it) => n + it.w, 0) + GAP * (items.length - 1);
+  if (total > W) return null;
+  items.sort((a, b) => (a.x - b.x) || (a.w - b.w));
+  const out = [];
+  let x = 0;
+  for (const it of items) {
+    out.push({ ref: it.ref, x: x });
+    x += it.w + GAP;
+  }
+  return out;
+}
+
+function applyPositions(list) {
+  for (const p of list) p.ref.x = p.x;
+}
+
+// Place an item on a depth, using a free gap first and a board reflow second.
+// Mutates the item only on success; returns false when the total width is
+// genuinely too large.
+function placeOnDepth(item, desiredLeft, depth, ignoreIds) {
+  const spot = placeX(desiredLeft, item.w, depth, ignoreIds);
+  if (spot != null) { item.x = spot; item.depth = depth; return true; }
+  const packed = packDepth(depth, ignoreIds, { ref: item, x: clamp(r4(desiredLeft), 0, W - item.w), w: item.w });
+  if (!packed) return false;
+  applyPositions(packed);
+  item.depth = depth;
+  return true;
+}
+
+function cloneState() {
+  return JSON.parse(JSON.stringify(state));
+}
+
+function restoreState(snap) {
+  state = snap;
+}
+
+function dragDepth(sy, sx, d) {
+  const t = clamp(d.itemH * .22, 16, 40);
+  const dy = sy - d.startSY;
+  const dx = Math.abs(sx - d.startSX);
+  // A sideways drag keeps the item on its depth; only a deliberate vertical
+  // move changes the layer. Without this a small wobble sends a board book
+  // behind the row.
+  if (Math.abs(dy) < t || Math.abs(dy) < dx * 0.9) return d.startDepth;
+  if (dy < -2 * t) return 'back';
+  if (dy < -t) return d.startDepth === 'front' ? 'board' : 'back';
+  if (dy > 2 * t) return 'front';
+  if (dy > t) return d.startDepth === 'back' ? 'board' : 'front';
+  return d.startDepth;
+}
+
+function hitStack(sx, sy, excludeId, depth) {
+  const list = state.stacks.slice().sort((a, b) => zOf(b) - zOf(a));
+  for (const s of list) {
+    if (s.id === excludeId) continue;
+    if (depth && s.depth !== depth) continue;
+    if (sx >= s.x && sx <= s.x + s.w && sy >= H - s.h && sy <= H) return { type: 'stack', id: s.id };
+  }
+  return null;
+}
+
+function hitBook(sx, sy, excludeId, depth) {
+  const list = state.books.slice().sort((a, b) => zOf(b) - zOf(a));
+  for (const b of list) {
+    if (b.id === excludeId) continue;
+    if (depth && b.depth !== depth) continue;
+    if (sx >= b.x && sx <= b.x + b.w && sy >= H - b.h && sy <= H) return { type: 'book', id: b.id };
+  }
+  return null;
+}
+
+function hitTest(sx, sy, d) {
+  if (d.sourceType === 'object') return hitStack(sx, sy, null, d.depth);
+  if (d.sourceType === 'stack') return null;
+  const hs = hitStack(sx, sy, d.sourceType === 'band' ? d.srcStack.id : null, d.depth);
+  if (hs) return hs;
+  return hitBook(sx, sy, d.sourceType === 'book' ? d.sourceId : d.bookId, d.depth);
+}
+
+function nextName() {
+  for (let i = 0; i < 26; i++) {
+    const n = String.fromCharCode(65 + i);
+    if (!state.stacks.some(s => s.name === n)) return n;
+  }
+  return String(state.stacks.length + 1);
+}
+
+function newStack(books, depth, centreX, ignoreIds) {
+  const s = { id: nid('s'), type: 'stack', name: nextName(), x: 0, depth, books };
+  recalcStack(s);
+  const ok = placeOnDepth(s, centreX - s.w / 2, depth, ignoreIds || []);
+  return ok ? s : null;
+}
+
+function addBookToStack(s, book) {
+  const before = { books: s.books.slice(), x: s.x, depth: s.depth };
+  s.books.push(book);
+  recalcStack(s);
+  // A stack stops at the shelf head: its own height is the limit.
+  if (s.h > H - 6) {
+    s.books = before.books;
+    recalcStack(s);
+    s.x = before.x;
+    s.depth = before.depth;
+    return { ok: false, reason: 'tall' };
+  }
+  if (!placeOnDepth(s, before.x, s.depth, [s.id, book.id])) {
+    s.books = before.books;
+    recalcStack(s);
+    s.x = before.x;
+    s.depth = before.depth;
+    return { ok: false, reason: 'room' };
+  }
+  return { ok: true };
+}
+
+function releaseTops(tops, x, depth) {
+  for (const o of tops) {
+    o.on = null;
+    o.bottom = 0;
+    if (!placeOnDepth(o, x, depth, [o.id])) return false;
+  }
+  return true;
+}
+
+// Take one band out of its stack.  The source stack shrinks; a stack left
+// with one book becomes a standing book; an empty stack disappears and its
+// top object returns to the board.  Callers snapshot state first, because a
+// failed placement must leave the scene untouched.
+function detachBandFromSource(src, band) {
+  const i = src.books.indexOf(band);
+  if (i < 0) return false;
+  const tops = state.objects.filter(o => o.on === src.id);
+  const sx = src.x, sd = src.depth;
+  src.books.splice(i, 1);
+
+  if (src.books.length === 0) {
+    state.stacks = state.stacks.filter(s => s !== src);
+    return releaseTops(tops, sx, sd);
+  }
+
+  if (src.books.length === 1) {
+    const rem = src.books[0];
+    state.stacks = state.stacks.filter(s => s !== src);
+    rem.depth = sd;
+    if (!placeOnDepth(rem, sx, sd, [])) return false;
+    state.books.push(rem);
+    return releaseTops(tops, sx, sd);
+  }
+
+  recalcStack(src);
+  return true;
+}
+
+/* ------------------------------------------------------------------ drag */
+let drag = null;
+
+function selectFrame(id) {
+  activeFrameId = id;
+  frameSelected = true;
+  for (const el of stage.querySelectorAll('.item.object.selected')) el.classList.remove('selected');
+  const el = stage.querySelector('[data-id="' + id + '"]');
+  if (el) el.classList.add('selected');
+  syncPicker();
+  const f = objectById(id);
+  if (f) {
+    state.last = 'selected frame · x ' + f.x + ' · ' + f.depth;
+    updateDev();
+  }
+}
+
+function buildGhost(itemEl, handle, kind, sourceType, rect) {
+  const ghost = document.createElement('div');
+  ghost.className = 'drag-ghost';
+  ghost.style.width = rect.width + 'px';
+  ghost.style.height = rect.height + 'px';
+  const clone = (kind === 'band' ? handle : itemEl).cloneNode(true);
+  clone.classList.remove('selected', 'just-moved', 'drop-target');
+  clone.style.position = 'absolute';
+  clone.style.left = '0px';
+  clone.style.top = '0px';
+  clone.style.bottom = 'auto';
+  clone.style.width = rect.width + 'px';
+  clone.style.height = rect.height + 'px';
+  clone.style.zIndex = '1';
+  ghost.appendChild(clone);
+  if (sourceType === 'stack') {
+    const top = state.objects.find(o => o.on === itemEl.dataset.id);
+    if (top) {
+      const el = stage.querySelector('[data-id="' + top.id + '"]');
+      if (el) {
+        const or = el.getBoundingClientRect();
+        const oc = el.cloneNode(true);
+        oc.classList.remove('selected', 'just-moved', 'drop-target');
+        oc.style.position = 'absolute';
+        oc.style.left = (or.left - rect.left) + 'px';
+        oc.style.top = (or.top - rect.top) + 'px';
+        oc.style.bottom = 'auto';
+        oc.style.width = or.width + 'px';
+        oc.style.height = or.height + 'px';
+        ghost.appendChild(oc);
+      }
+    }
+  }
+  return ghost;
+}
+
+function updateDropHighlight(hit) {
+  document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  if (!hit) return;
+  const el = stage.querySelector('[data-id="' + hit.id + '"]');
+  if (el) el.classList.add('drop-target');
+}
+
+function onDown(e) {
+  if (e.button !== 0) return;
+  const handle = e.target.closest('[data-drag]');
+  if (!handle) return;
+  const itemEl = handle.closest('.item');
+  if (!itemEl) return;
+  const id = itemEl.dataset.id;
+  const kind = handle.dataset.drag;
+  let source, sourceType, srcStack = null, srcBook = null;
+  if (kind === 'book') {
+    source = bookById(id); sourceType = 'book';
+  } else if (kind === 'stack') {
+    source = stackById(id); sourceType = 'stack';
+  } else if (kind === 'band') {
+    srcStack = stackById(id);
+    if (!srcStack) return;
+    srcBook = srcStack.books.find(b => b.id === handle.dataset.bookId);
+    if (!srcBook) return;
+    source = srcBook; sourceType = 'band';
+  } else {
+    source = objectById(id); sourceType = 'object';
+  }
+  if (!source) return;
+  if (sourceType === 'object' && source.kind === 'frame') selectFrame(source.id);
+
+  const rect = (kind === 'band' ? handle : itemEl).getBoundingClientRect();
+  const sr = stage.getBoundingClientRect();
+  const scale = sr.width / W;
+  const grabX = e.clientX - rect.left;
+  const grabY = e.clientY - rect.top;
+  const itemW = sourceType === 'band' ? srcBook.h : source.w;
+  const itemH = rect.height / scale;
+  const startCenterY = (rect.top - sr.top) / scale + itemH / 2;
+  const startSY = (e.clientY - sr.top) / scale;
+  const startSX = (e.clientX - sr.left) / scale;
+  const ignoreId = sourceType === 'band' ? srcStack.id : source.id;
+  const startDepth = sourceType === 'band' ? srcStack.depth : source.depth;
+  const startX = sourceType === 'band' ? srcStack.x : source.x;
+  const ghost = buildGhost(itemEl, handle, kind, sourceType, rect);
+  document.body.appendChild(ghost);
+
+  if (sourceType === 'band') handle.classList.add('dragging-source');
+  else itemEl.classList.add('dragging-source');
+  if (sourceType === 'stack') {
+    const top = state.objects.find(o => o.on === source.id);
+    if (top) {
+      const el = stage.querySelector('[data-id="' + top.id + '"]');
+      if (el) el.classList.add('dragging-source');
+    }
+  }
+
+  drag = {
+    sourceType, sourceId: id, source, srcStack, srcBook,
+    bookId: srcBook ? srcBook.id : null,
+    itemW, itemH, startCenterY, startSY, startSX, startDepth, ignoreId, depth: startDepth,
+    grabX, grabY, grabStageX: grabX / scale,
+    startCX: e.clientX, startCY: e.clientY, moved: false,
+    ghost, hit: null, previewX: startX,
+  };
+  ghost.style.left = (e.clientX - grabX) + 'px';
+  ghost.style.top = (e.clientY - grabY) + 'px';
+  stage.classList.add('dragging');
+  document.body.classList.add('is-dragging');
+  for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === startDepth);
+  dragHud.classList.add('show');
+  dragHud.textContent = 'x ' + startX + ' · ' + startDepth.toUpperCase();
+  dragHud.style.left = (13 + clamp((e.clientX - sr.left) / scale + 12, 0, W - 150)) + 'px';
+  dragHud.style.top = clamp((e.clientY - sr.top) / scale - 10, 14, H - 6) + 'px';
+  e.preventDefault();
+}
+
+function onMove(e) {
+  if (!drag) return;
+  const dx = e.clientX - drag.startCX, dy = e.clientY - drag.startCY;
+  if (!drag.moved) {
+    if (Math.sqrt(dx * dx + dy * dy) < 4) return;
+    drag.moved = true;
+  }
+  e.preventDefault();
+  drag.ghost.style.left = (e.clientX - drag.grabX) + 'px';
+  drag.ghost.style.top = (e.clientY - drag.grabY) + 'px';
+  const sr = stage.getBoundingClientRect();
+  const scale = sr.width / W;
+  const sx = (e.clientX - sr.left) / scale;
+  const sy = (e.clientY - sr.top) / scale;
+  const depth = dragDepth(sy, sx, drag);
+  drag.depth = depth;
+  const hit = hitTest(sx, sy, drag);
+  drag.hit = hit;
+  updateDropHighlight(hit);
+  let px = null;
+  if (!hit) px = placeX(sx - drag.grabStageX, drag.itemW, depth, drag.ignoreId);
+  drag.previewX = px;
+  if (px == null) {
+    snapGuide.classList.remove('show');
+  } else {
+    snapGuide.classList.add('show');
+    snapGuide.style.left = (13 + px) + 'px';
+    snapGuide.style.width = drag.itemW + 'px';
+  }
+  let label;
+  if (hit) {
+    if (hit.type === 'stack') {
+      const s = stackById(hit.id);
+      label = s ? '→ Stack ' + s.name : '→ stack';
+    } else {
+      const b = bookById(hit.id);
+      label = b ? '→ on “' + b.title + '”' : '→ book';
+    }
+  } else {
+    label = 'x ' + (px == null ? '—' : Math.round(px)) + ' · ' + depth.toUpperCase();
+  }
+  dragHud.classList.add('show');
+  dragHud.textContent = label;
+  dragHud.style.left = (13 + clamp(sx + 12, 0, W - 150)) + 'px';
+  dragHud.style.top = clamp(sy - 10, 14, H - 6) + 'px';
+  for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === depth);
+}
+
+function commitDrop(d, hit, px, depth, sx, sy) {
+  if (d.sourceType === 'book') {
+    const b = bookById(d.sourceId);
+    if (!b) return;
+    if (hit && hit.type === 'stack') {
+      const s = stackById(hit.id);
+      if (s) {
+        const added = addBookToStack(s, b);
+        if (!added.ok) {
+          state.last = 'no room — “' + b.title + '” stayed on the board';
+          updateDev();
+          toast(added.reason === 'tall' ? 'No room — stack is too tall' : 'No room — move a book first');
+          return;
+        }
+        state.books = state.books.filter(x => x.id !== b.id);
+        render('stacked “' + b.title + '” on Stack ' + s.name, s.id);
+        toast('Stacked on Stack ' + s.name);
+        return;
+      }
+    }
+    if (hit && hit.type === 'book') {
+      const target = bookById(hit.id);
+      if (target && target.id !== b.id) {
+        // The new stack lives on the same depth as the drop.  It never
+        // silently drifts to the front: either the board can hold its honest
+        // width, or the whole drop is refused.
+        const s = newStack([target, b], depth, target.x + target.w / 2, [target.id, b.id]);
+        if (!s) {
+          state.last = 'no room for a stack on “' + target.title + '” — scene unchanged';
+          updateDev();
+          toast('No room — move a book first');
+          return;
+        }
+        state.books = state.books.filter(x => x.id !== b.id && x.id !== target.id);
+        state.stacks.push(s);
+        render('stacked “' + b.title + '” on “' + target.title + '”', s.id);
+        toast('Stacked on “' + target.title + '”');
+        return;
+      }
+    }
+    if (px != null) {
+      b.x = px;
+      b.depth = depth;
+      render('moved “' + b.title + '” → x ' + px + ' · ' + depth, b.id);
+      return;
+    }
+    state.last = 'no room — “' + b.title + '” stayed at x ' + b.x;
+    updateDev();
+    toast('No room there — try the front');
+    return;
+  }
+
+  if (d.sourceType === 'band') {
+    const src = stackById(d.srcStack.id);
+    const band = src && src.books.find(x => x.id === d.srcBook.id);
+    if (!src || !band) return;
+    if (!hit && depth === src.depth && sx >= src.x && sx <= src.x + src.w && sy >= H - src.h && sy <= H) {
+      state.last = 'returned “' + band.title + '” to Stack ' + src.name;
+      updateDev();
+      return;
+    }
+    if (hit && hit.type === 'stack' && hit.id === src.id) {
+      state.last = 'returned “' + band.title + '” to Stack ' + src.name;
+      updateDev();
+      return;
+    }
+    if (hit && hit.type === 'stack') {
+      const t = stackById(hit.id);
+      if (t) {
+        const snap = cloneState();
+        if (!detachBandFromSource(src, band)) {
+          restoreState(snap);
+          state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+          updateDev();
+          toast('No room — move a book first');
+          return;
+        }
+        const added = addBookToStack(t, band);
+        if (!added.ok) {
+          restoreState(snap);
+          state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+          updateDev();
+          toast(added.reason === 'tall' ? 'No room — stack is too tall' : 'No room — move a book first');
+          return;
+        }
+        render('added “' + band.title + '” to Stack ' + t.name, t.id);
+        toast('Added to Stack ' + t.name);
+        return;
+      }
+    }
+    if (hit && hit.type === 'book') {
+      const target = bookById(hit.id);
+      if (target) {
+        const snap = cloneState();
+        if (!detachBandFromSource(src, band)) {
+          restoreState(snap);
+          state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+          updateDev();
+          toast('No room — move a book first');
+          return;
+        }
+        const tg = bookById(target.id);
+        const s = tg ? newStack([tg, band], depth, tg.x + tg.w / 2, [tg.id]) : null;
+        if (!s) {
+          restoreState(snap);
+          state.last = 'no room for a stack on “' + target.title + '” — scene unchanged';
+          updateDev();
+          toast('No room — move a book first');
+          return;
+        }
+        state.books = state.books.filter(x => x.id !== tg.id);
+        state.stacks.push(s);
+        render('stacked “' + band.title + '” on “' + target.title + '”', s.id);
+        toast('Stacked on “' + target.title + '”');
+        return;
+      }
+    }
+    // The drag preview is the wide lying band, but the drop creates an
+    // upright book whose footprint is only the spine width.  Place that
+    // standing width; do not refuse because the old band preview had no gap.
+    const snap = cloneState();
+    if (!detachBandFromSource(src, band)) {
+      restoreState(snap);
+      state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+      updateDev();
+      toast('No room — move a book first');
+      return;
+    }
+    const centreX = sx - d.grabStageX + band.h / 2;
+    if (!placeOnDepth(band, centreX - band.w / 2, depth, [])) {
+      restoreState(snap);
+      state.last = 'no room — “' + band.title + '” stayed on Stack ' + src.name;
+      updateDev();
+      toast('No room — move a book first');
+      return;
+    }
+    state.books.push(band);
+    render('unstacked “' + band.title + '” → x ' + band.x + ' · ' + depth, band.id);
+    toast('Unstacked “' + band.title + '”');
+    return;
+  }
+
+  if (d.sourceType === 'stack') {
+    const s = stackById(d.sourceId);
+    if (!s) return;
+    if (px != null) {
+      s.x = px;
+      s.depth = depth;
+      render('moved Stack ' + s.name + ' → x ' + px + ' · ' + depth, s.id);
+      return;
+    }
+    state.last = 'no room — Stack ' + s.name + ' stayed at x ' + s.x;
+    updateDev();
+    toast('No room for the stack');
+    return;
+  }
+
+  const o = objectById(d.sourceId);
+  if (!o) return;
+  if (hit && hit.type === 'stack') {
+    const s = stackById(hit.id);
+    if (s) {
+      const other = state.objects.find(x => x.on === s.id && x.id !== o.id);
+      if (other) {
+        state.last = 'Stack ' + s.name + ' already holds the ' + other.kind;
+        updateDev();
+        toast('Stack ' + s.name + ' already holds the ' + other.kind);
+        return;
+      }
+      o.on = s.id;
+      o.depth = s.depth;
+      layoutOn();
+      render('rested ' + o.kind + ' on Stack ' + s.name, o.id);
+      toast('Rested on Stack ' + s.name);
+      return;
+    }
+  }
+  if (px != null) {
+    o.on = null;
+    o.x = px;
+    o.depth = depth;
+    render('moved ' + o.kind + ' → x ' + px + ' · ' + depth, o.id);
+    return;
+  }
+  if (placeOnDepth(o, sx - d.grabStageX, depth, [o.id])) {
+    o.on = null;
+    render('moved ' + o.kind + ' → x ' + o.x + ' · ' + depth, o.id);
+    return;
+  }
+  state.last = 'no room — ' + o.kind + ' stayed at x ' + o.x;
+  updateDev();
+  toast('No room there');
+}
+
+function finishDrag() {
+  if (!drag) return;
+  if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+  document.querySelectorAll('.dragging-source').forEach(el => el.classList.remove('dragging-source'));
+  document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  stage.classList.remove('dragging');
+  document.body.classList.remove('is-dragging');
+  dragHud.classList.remove('show');
+  snapGuide.classList.remove('show');
+  for (const span of depthGuide.children) span.classList.remove('on');
+  drag = null;
+}
+
+function onUp(e) {
+  if (!drag) return;
+  const d = drag;
+  const sr = stage.getBoundingClientRect();
+  const scale = sr.width / W;
+  const sx = (e.clientX - sr.left) / scale;
+  const sy = (e.clientY - sr.top) / scale;
+  const outside = sy < -70 || sy > H + 70 || sx < -80 || sx > W + 80;
+  if (!d.moved) {
+    finishDrag();
+    return;
+  }
+  if (outside) {
+    finishDrag();
+    toast('Put it back on the shelf');
+    return;
+  }
+  const depth = dragDepth(sy, sx, d);
+  d.depth = depth;
+  const hit = hitTest(sx, sy, d);
+  const px = placeX(sx - d.grabStageX, d.itemW, depth, d.ignoreId);
+  commitDrop(d, hit, px, depth, sx, sy);
+  finishDrag();
+}
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeMenu();
+    if (drag) {
+      finishDrag();
+      toast('Cancelled');
+    }
+  }
+});
+stage.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove, { passive: false });
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', () => { if (drag) finishDrag(); });
+
+render('first paint');
+
+// Read-only inspection hook for the prototype tests; no UI or model effect.
+window.__freeShelf = {
+  get state() { return JSON.parse(JSON.stringify(state)); },
+  get size() { return { W: W, H: H, SNAP: SNAP }; },
+};
+})();
+</script>
+</body>
+</html>

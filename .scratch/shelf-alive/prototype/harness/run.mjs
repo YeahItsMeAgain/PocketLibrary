@@ -1,0 +1,922 @@
+/**
+ * Scenario matrix runner for the shelf prototypes.
+ *
+ *   node run.mjs [--variant b|c|both] [--profile phone|desktop|both]
+ *                [--host] [--only <substr>] [--base <url>] [--shots always]
+ *
+ * Profiles: desktop-mouse 900×1000 (synthesized mouse, pointerType "mouse")
+ *           phone-touch  390×844 DPR3 isMobile (CDP touch, pointerType "touch")
+ * --host runs against index.html?variant=… (the iframe the real user sees).
+ *
+ * Every scenario starts from a reset scene, runs one gesture family, checks
+ * invariants and records an outcome. Screenshots on failure land in shots/.
+ * A JSON report lands in reports/.
+ */
+import {
+  launch, newContext, attachErrorRecorder, snap, writeReport,
+  record, summarizeResults, results, PROFILES,
+} from "./session.mjs";
+import { installProbe, drainProbe, summarizeProbe } from "./probe.mjs";
+import { openTarget, remeasure, sceneToView, hitInfoAt } from "./targets.mjs";
+import {
+  touchDriver, mouseDriver, slowDrag, fastFling, dragWithPause,
+  dragChangeDirection, longPressThenDrag, twoFingerScrollAttempt,
+  dragThenForceCancel, tap, makeRng,
+} from "./gestures.mjs";
+import * as inv from "./invariants.mjs";
+
+/* ------------------------------------------------------------------ args */
+
+const args = process.argv.slice(2);
+const arg = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : dflt;
+};
+const variantArg = arg("variant", "both");
+const profileArg = arg("profile", "both");
+const onlyArg = arg("only", "");
+const viaHost = args.includes("--host");
+const shotsAlways = arg("shots", "") === "always";
+const BASE = arg("base", process.env.SHELF_PROTO_BASE || "http://192.168.31.221:8765");
+
+const variants = variantArg === "both" ? ["b", "c"] : [variantArg];
+const profiles = profileArg === "both" ? ["desktop", "phone"] : [profileArg];
+
+/* ------------------------------------------------------------- utilities */
+
+function rngFor(id) { return makeRng(id * 7919 + 13); }
+
+async function prepare(ctx, { reset = true } = {}) {
+  if (reset) await ctx.target.reset(ctx.frame);
+  await ctx.target.settle();
+  ctx.geom = await remeasure(ctx.target, ctx.frame, ctx.offset);
+  await drainProbe(ctx.frame);
+  ctx.errors.length = 0;
+}
+
+async function scrollCaseIntoView(ctx) {
+  await ctx.frame.evaluate(() =>
+    document.querySelector("#caseFit")?.scrollIntoView({ block: "center", behavior: "instant" }));
+  await ctx.page.waitForTimeout(250);
+}
+
+async function finish(ctx, sc, extra = {}) {
+  const drain = await drainProbe(ctx.frame);
+  const probeSummary = summarizeProbe(drain);
+  const violations = extra.violations ?? [];
+  if (ctx.errors.length) violations.push(...ctx.errors.map((e) => `${e.kind}: ${e.text}`));
+  return { drain, probeSummary, violations };
+}
+
+/* ------------------------------------------------------- B scenario impls */
+
+/** Shared B drag: returns {before, after, debug, toast, cls, promise}. */
+async function bDrag(ctx, fromItem, toPoint, gesture = slowDrag, gopts = {}) {
+  const { target, frame, page, geom } = ctx;
+  const before = await target.readState(frame);
+  let debugAtRelease = null;
+  const rng = gopts.rng ?? Math.random;
+  const onBeforeUp = async () => {
+    debugAtRelease = await target.dragDebug(frame);
+    gopts.captureDevText && (gopts.captureDevText.value = (await target.readState(frame)).devText);
+  };
+  await gesture(ctx.input, fromItem, toPoint, { ...gopts, rng, onBeforeUp });
+  await target.settle();
+  const after = await target.readState(frame);
+  const cls = inv.bClassify(before, after, {
+    toast: after.toastShown ? after.toast : "",
+    debugAtRelease,
+    probeSummary: gopts.probeSummary ?? null,
+  });
+  return { before, after, debugAtRelease, cls };
+}
+
+const B_SCENARIOS = [
+  {
+    id: "b-touch-survival-reorder",
+    title: "touch drag survives shelf re-renders; edge reorder is accepted",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const b2 = items.find((i) => i.kind === "book" && i.id === "b2");
+      const b4 = items.find((i) => i.kind === "book" && i.id === "b4");
+      // drop on b4's LEFT edge zone → bookReorder before b4 (accepted)
+      const edge = Math.min(14, Math.max(5, b4.view.width * 0.3));
+      const to = { x: b4.view.left + edge * 0.4, y: b4.view.cy };
+      const r = await bDrag(ctx, { x: b2.view.cx, y: b2.view.cy }, to, slowDrag, { rng: rngFor(1), durationMs: 650 });
+      const { probeSummary, violations } = await finish(ctx, this);
+      const ok = r.cls.outcome === "moved" && !probeSummary.hasCancel && violations.length === 0;
+      return {
+        status: ok ? "pass" : "fail",
+        detail: `outcome=${r.cls.outcome} plan=${r.debugAtRelease?.plan?.kind} cancels=${probeSummary.hasCancel} lostCapture=${probeSummary.lostCapture} seqChanged=${r.cls.diff.seqChanged} moved=${JSON.stringify(r.cls.diff.movedBooks)}`,
+        data: { violations, notes: r.cls.notes, stream: probeSummary.line.slice(0, 600) },
+      };
+    },
+  },
+  {
+    id: "b-refusal-grid",
+    title: "what fraction of book drops refuse, from the default 529/560 scene",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      const { target, frame, geom } = ctx;
+      const rows = [];
+      let refused = 0, accepted = 0;
+      const byPlan = {};
+      // drop b3 across 21 x positions spanning the shelf, at book mid height
+      const N = 21;
+      for (let i = 0; i < N; i++) {
+        await prepare(ctx);
+        const g = ctx.geom;
+        const items = await target.items(frame, g);
+        const b3 = items.find((x) => x.kind === "book" && x.id === "b3");
+        const sceneX = 8 + (544 * i) / (N - 1);
+        const sceneY = 150;
+        const to = sceneToView(g, { x: sceneX, y: sceneY });
+        if (to.y < 4 || to.y > ctx.page.viewportSize().height - 4) continue;
+        const r = await bDrag(ctx, { x: b3.view.cx, y: b3.view.cy }, to, slowDrag, {
+          rng: rngFor(100 + i), durationMs: 480,
+        });
+        const plan = r.debugAtRelease?.plan;
+        const isRefused = r.debugAtRelease?.refused === true;
+        byPlan[plan?.kind ?? "none"] = byPlan[plan?.kind ?? "none"] ?? { n: 0, refused: 0 };
+        byPlan[plan?.kind ?? "none"].n++;
+        if (isRefused) { refused++; byPlan[plan?.kind ?? "none"].refused++; }
+        else accepted++;
+        rows.push({ i, sceneX: Math.round(sceneX), plan: plan?.kind, target: plan?.targetBookId ?? plan?.index ?? null, refused: isRefused, previewTotal: r.debugAtRelease?.previewTotal });
+      }
+      const { violations } = await finish(ctx, this);
+      const rate = refused / (refused + accepted);
+      await snap(ctx.page, `b-refusal-grid-${ctx.profileName}`);
+      return {
+        status: "info",
+        detail: `refusal rate ${refused}/${refused + accepted} = ${(rate * 100).toFixed(0)}% of book drops across the shelf; byPlan=${JSON.stringify(byPlan)}`,
+        data: { rows, violations },
+      };
+    },
+  },
+  {
+    id: "b-book-on-book-always-refuses",
+    title: "every book-on-book (stack) drop refuses from the default scene",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      const { target, frame } = ctx;
+      const pairs = [["b1", "b4"], ["b2", "b5"], ["b4", "b2"], ["b6", "b1"], ["b5", "b6"]];
+      const out = [];
+      for (const [srcId, dstId] of pairs) {
+        await prepare(ctx);
+        const items = await target.items(frame, ctx.geom);
+        const src = items.find((x) => x.kind === "book" && x.id === srcId);
+        const dst = items.find((x) => x.kind === "book" && x.id === dstId);
+        const r = await bDrag(ctx, { x: src.view.cx, y: src.view.cy }, { x: dst.view.cx, y: dst.view.cy }, slowDrag, { rng: rngFor(2), durationMs: 550 });
+        out.push({
+          pair: `${srcId}→${dstId}`,
+          plan: r.debugAtRelease?.plan?.kind,
+          refused: r.debugAtRelease?.refused === true,
+          previewTotal: r.debugAtRelease?.previewTotal,
+          outcome: r.cls.outcome,
+          toast: r.after.toastShown ? r.after.toast : "",
+        });
+      }
+      const allAbove = out.every((o) => o.plan === "above");
+      const allRefused = out.every((o) => o.refused && o.outcome === "refused");
+      await snap(ctx.page, "b-book-on-book-refusals");
+      return {
+        status: allAbove && allRefused ? "info" : "fail",
+        detail: `${out.length}/${out.length} book-on-book drops planned "above", ${out.filter((o) => o.refused).length} refused (previewTotals ${out.map((o) => o.previewTotal).join(",")} vs 560) — model consequence of honest widths`,
+        data: { out },
+      };
+    },
+  },
+  {
+    id: "b-grip-unreachable-on-touch",
+    title: "group/run/stack/gap grips are hover-only and sub-touch-target",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const grips = items.filter((i) => i.kind === "grip");
+      const rows = grips.map((g) => ({
+        grip: g.id,
+        opacity: g.opacity,
+        viewPx: `${Math.round(g.view.width)}×${Math.round(g.view.height)}`,
+      }));
+      const invisible = grips.filter((g) => g.opacity < 0.1).length;
+      const tiny = grips.filter((g) => g.view.width < 24 || g.view.height < 24).length;
+      // prove hover-only: no hover on touch; check computed rule reacts to :hover only
+      const hoverRule = await ctx.frame.evaluate(() => {
+        let found = false;
+        for (const sheet of document.styleSheets)
+          for (const rule of sheet.cssRules)
+            if (rule.selectorText?.includes(":hover") && rule.selectorText?.includes(".grip") && /opacity/.test(rule.cssText)) found = true;
+        return found;
+      });
+      const bad = invisible > 0 && tiny === grips.length && hoverRule;
+      await snap(ctx.page, "b-grip-reachability");
+      return {
+        status: bad ? "fail" : "info",
+        detail: `${grips.length} grips: ${invisible} fully invisible without hover, ${tiny}/${grips.length} smaller than 24px on screen, hover-only CSS rule present=${hoverRule} → moving runs/stacks/gaps is impossible to discover on touch`,
+        data: { rows },
+      };
+    },
+  },
+  {
+    id: "b-stack-handle-blind-drag",
+    title: "dragging the whole stack needs the 5px-wide half-visible handle",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const handle = items.find((i) => i.kind === "grip" && i.id.includes("stack-handle"));
+      const before = await ctx.target.readState(ctx.frame);
+      const to = { x: handle.view.cx - 60 * ctx.geom.scale, y: handle.view.cy };
+      await slowDrag(ctx.input, { x: handle.view.cx, y: handle.view.cy }, to, { rng: rngFor(3), durationMs: 600 });
+      await ctx.target.settle();
+      const after = await ctx.target.readState(ctx.frame);
+      const { probeSummary, violations } = await finish(ctx, this);
+      const moved = before.seq.join("|") !== after.seq.join("|");
+      return {
+        status: moved ? "info" : "fail",
+        detail: `stack handle is ${Math.round(handle.view.width)}×${Math.round(handle.view.height)}px on screen at opacity ${handle.opacity}; blind drag ${moved ? "moved the stack" : "did NOT move the stack"} (outcome hint: users cannot find it)`,
+        data: { violations, cancels: probeSummary.hasCancel },
+      };
+    },
+  },
+  {
+    id: "b-object-attach-default-front",
+    title: "object dropped on a group attaches in front (no width, accepted)",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame } = ctx;
+      const items = await target.items(frame, ctx.geom);
+      const frameObj = items.find((i) => i.kind === "object" && i.label === "frame");
+      const plant = items.find((i) => i.kind === "object" && i.label === "plant");
+      const from = { x: frameObj.view.cx, y: frameObj.view.cy };
+      const to = { x: plant.view.cx, y: plant.view.bottom - 10 };
+      const before = await target.readState(frame);
+      let debugAtRelease = null;
+      await slowDrag(ctx.input, from, to, { rng: rngFor(4), durationMs: 650, onBeforeUp: async () => { debugAtRelease = await target.dragDebug(frame); } });
+      await target.settle();
+      const after = await target.readState(frame);
+      const { violations } = await finish(ctx, this);
+      const plan = debugAtRelease?.plan;
+      const ok = plan?.kind === "attach" && after.seq.join("|") !== before.seq.join("|");
+      return {
+        status: ok ? "pass" : "fail",
+        detail: `plan=${plan?.kind}/${plan?.slot ?? "-"} refused=${debugAtRelease?.refused} seqChanged=${ok} — object drags DO work on touch (front attach adds no width)`,
+        data: { plan, violations, devAfter: after.devText.slice(0, 400) },
+      };
+    },
+  },
+  {
+    id: "b-object-top-on-stack-refuses",
+    title: "dropping an object On Top of the stack refuses (displaced skull needs 56px)",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const frameObj = items.find((i) => i.kind === "object" && i.label === "frame");
+      const band = items.find((i) => i.kind === "band" && i.id === "s3"); // top band
+      const to = { x: band.view.cx, y: band.view.top + 2 };
+      let debugAtRelease = null;
+      await slowDrag(ctx.input, { x: frameObj.view.cx, y: frameObj.view.cy }, to, {
+        rng: rngFor(5), durationMs: 650,
+        onBeforeUp: async () => { debugAtRelease = await target.dragDebug(frame); },
+      });
+      await target.settle();
+      const after = await target.readState(frame);
+      const plan = debugAtRelease?.plan;
+      await finish(ctx, this);
+      return {
+        status: "info",
+        detail: `drop on stack top: plan=${plan?.kind}/${plan?.slot ?? "-"} refused=${debugAtRelease?.refused} previewTotal=${debugAtRelease?.previewTotal} toast="${after.toastShown ? after.toast : ""}"`,
+        data: { plan },
+      };
+    },
+  },
+  {
+    id: "b-cancel-commits-phantom-drop",
+    title: "pointercancel mid-drag COMMITS the drop (handler = onPointerUp)",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b2 = items.find((i) => i.kind === "book" && i.id === "b2");
+      const b5 = items.find((i) => i.kind === "book" && i.id === "b5");
+      const before = await target.readState(frame);
+      const edge = Math.min(14, Math.max(5, b5.view.width * 0.3));
+      const to = { x: b5.view.left + edge * 0.4, y: b5.view.cy };
+      let debugAtCancel = null;
+      await dragThenForceCancel(ctx.input, { x: b2.view.cx, y: b2.view.cy }, to, {
+        rng: rngFor(6), cancelAt: 0.92, durationMs: 600,
+        onBeforeCancel: async () => { debugAtCancel = await target.dragDebug(frame); },
+      });
+      await target.settle();
+      const after = await target.readState(frame);
+      const { probeSummary } = await finish(ctx, this);
+      const changed = before.seq.join("|") !== after.seq.join("|");
+      await snap(ctx.page, "b-cancel-commits");
+      return {
+        status: changed ? "fail" : "pass",
+        detail: changed
+          ? `CONFIRMED BUG: browser pointercancel (scroll takeover / system gesture / incoming call) committed a phantom drop — seq changed without any pointerup (plan at cancel: ${JSON.stringify(debugAtCancel?.plan)})`
+          : `cancel did not commit (plan at cancel: ${JSON.stringify(debugAtCancel?.plan)})`,
+        data: { before: before.seq, after: after.seq, probeSummary: probeSummary.line.slice(0, 400) },
+      };
+    },
+  },
+  {
+    id: "b-scroll-takeover-above-books",
+    title: "touch above the books (group area, touch-action auto) scrolls the page",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { frame, geom } = ctx;
+      const p = sceneToView(geom, { x: 120, y: 8 }); // cavity top inside a group row
+      const hit = await hitInfoAt(frame, ctx.offset, p);
+      const beforeY = await frame.evaluate(() => Math.round(window.scrollY));
+      await slowDrag(ctx.input, p, { x: p.x, y: p.y + 220 }, { rng: rngFor(7), durationMs: 500 });
+      await frame.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      const afterY = await frame.evaluate(() => Math.round(window.scrollY));
+      const { probeSummary } = await finish(ctx, this);
+      return {
+        status: "info",
+        detail: `touch on ${hit.top?.tag}.${hit.top?.cls} (touch-action ${hit.top?.touchAction}): scrolled ${afterY - beforeY}px, cancel=${probeSummary.hasCancel} — expected page scroll, no drag started`,
+      };
+    },
+  },
+  {
+    id: "b-two-finger-over-book",
+    title: "two-finger scroll attempt starting on a book",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+      const before = await ctx.target.readState(ctx.frame);
+      await twoFingerScrollAttempt(ctx.input, { x: b3.view.cx, y: b3.view.cy }, { dy: 160 });
+      await ctx.target.settle();
+      const after = await ctx.target.readState(ctx.frame);
+      const stuck = await ctx.frame.evaluate(() => ({
+        ghosts: document.querySelectorAll(".drag-ghost").length,
+        bodyDragging: document.body.classList.contains("is-dragging"),
+        hintShown: getComputedStyle(document.querySelector("#dragHint")).display !== "none",
+      }));
+      const { probeSummary } = await finish(ctx, this);
+      const changed = before.seq.join("|") !== after.seq.join("|");
+      const stuckUi = stuck.ghosts > 0 || stuck.bodyDragging || stuck.hintShown;
+      await snap(ctx.page, "b-two-finger");
+      return {
+        status: stuckUi ? "fail" : "info",
+        detail: `two fingers over a book: seqChanged=${changed} cancels=${probeSummary.hasCancel} scrolled=${probeSummary.scrolled}(${probeSummary.scrollDelta}px) stuckUI=${JSON.stringify(stuck)}${stuckUi ? " — second pointerdown hijacks `drag` with no isPrimary guard, orphaning the first ghost" : ""}`,
+      };
+    },
+  },
+  {
+    id: "b-promise-preview-matches-drop",
+    title: "accepted drop equals the previewed scene (promise check)",
+    profiles: ["phone", "desktop"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame } = ctx;
+      const items = await target.items(frame, ctx.geom);
+      const b2 = items.find((i) => i.kind === "book" && i.id === "b2");
+      const b6 = items.find((i) => i.kind === "book" && i.id === "b6");
+      const edge = Math.min(14, Math.max(5, b6.view.width * 0.3));
+      const before = await target.readState(frame);
+      let debugAtRelease = null;
+      const devRef = {};
+      await slowDrag(ctx.input, { x: b2.view.cx, y: b2.view.cy }, { x: b6.view.right - edge * 0.4, y: b6.view.cy }, {
+        rng: rngFor(8), durationMs: 650,
+        onBeforeUp: async () => {
+          debugAtRelease = await target.dragDebug(frame);
+          devRef.atRelease = (await target.readState(frame)).devText;
+        },
+      });
+      await target.settle();
+      const after = await target.readState(frame);
+      const promise = inv.bPromiseCheck({
+        devTextBeforeDrag: before.devText,
+        devTextAtRelease: devRef.atRelease,
+        devTextAfter: after.devText,
+        refused: debugAtRelease?.refused === true,
+      });
+      await finish(ctx, this);
+      return {
+        status: promise.ok ? "pass" : "fail",
+        detail: `${promise.detail} (plan=${debugAtRelease?.plan?.kind})`,
+      };
+    },
+  },
+  {
+    id: "b-fling-and-pause",
+    title: "fast fling + drag-with-pause + direction change behave like slow drag",
+    profiles: ["phone"],
+    async run(ctx) {
+      const out = [];
+      for (const [name, gesture, gopts] of [
+        ["fling", fastFling, { durationMs: 110 }],
+        ["pause", dragWithPause, { pauseAt: 0.5, pauseMs: 400, durationMs: 800 }],
+        ["dirChange", dragChangeDirection, { durationMs: 850 }],
+        ["longPress", longPressThenDrag, { holdMs: 700, durationMs: 550 }],
+      ]) {
+        await prepare(ctx);
+        const items = await ctx.target.items(ctx.frame, ctx.geom);
+        const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+        const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
+        const edge = Math.min(14, Math.max(5, b1.view.width * 0.3));
+        const to = { x: b1.view.left + edge * 0.4, y: b1.view.cy };
+        const r = await bDrag(ctx, { x: b3.view.cx, y: b3.view.cy }, to, gesture, { rng: rngFor(9), ...gopts });
+        const { probeSummary } = await finish(ctx, this);
+        out.push({ gesture: name, outcome: r.cls.outcome, plan: r.debugAtRelease?.plan?.kind, cancel: probeSummary.hasCancel });
+      }
+      const ok = out.every((o) => o.outcome === "moved" && !o.cancel);
+      return {
+        status: ok ? "pass" : "fail",
+        detail: out.map((o) => `${o.gesture}=${o.outcome}(${o.plan})`).join(" "),
+        data: { out },
+      };
+    },
+  },
+];
+
+/* ------------------------------------------------------- C scenario impls */
+
+async function cDrag(ctx, fromPt, toPt, gesture = slowDrag, gopts = {}) {
+  const { target, frame } = ctx;
+  const before = await target.readState(frame);
+  let debugAtRelease = null;
+  await gesture(ctx.input, fromPt, toPt, {
+    rng: gopts.rng ?? Math.random,
+    ...gopts,
+    onBeforeUp: async () => { debugAtRelease = await target.dragDebug(frame); },
+  });
+  await target.settle();
+  const after = await target.readState(frame);
+  return { before, after, debugAtRelease };
+}
+
+const C_SCENARIOS = [
+  {
+    id: "c-touch-survival-horizontal",
+    title: "touch drag survives; horizontal board move into a real gap is accepted",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
+      // move b1 (w34, x58) ~10 scene px LEFT at constant height — the only
+      // board slack in the default scene is between the plant and b1; this
+      // must be accepted without a depth change.
+      const to = { x: b1.view.cx - 10 * geom.scale, y: b1.view.cy };
+      const r = await cDrag(ctx, { x: b1.view.cx, y: b1.view.cy }, to, slowDrag, { rng: rngFor(11), durationMs: 600 });
+      const cls = inv.cClassify(r.before, r.after, { id: "b1", kind: "book", intendedDepthChange: false },
+        { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+      const { probeSummary, violations } = await finish(ctx, this);
+      const ok = !probeSummary.hasCancel && violations.length === 0 && cls.outcome !== "noop";
+      return {
+        status: ok ? "pass" : "fail",
+        detail: `outcome=${cls.outcome} cancels=${probeSummary.hasCancel} hud="${r.debugAtRelease?.hud}" last="${r.after.last}"`,
+        data: { violations, diff: cls.diff, notes: cls.notes },
+      };
+    },
+  },
+  {
+    id: "c-refusal-grid",
+    title: "what fraction of horizontal book drops refuse on the default board",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      const { target, frame } = ctx;
+      const rows = [];
+      let refused = 0, moved = 0, stacked = 0, other = 0;
+      const N = 17;
+      for (let i = 0; i < N; i++) {
+        await prepare(ctx);
+        const g = ctx.geom;
+        const items = await target.items(frame, g);
+        const b3 = items.find((x) => x.kind === "book" && x.id === "b3");
+        const sceneX = 8 + (544 * i) / (N - 1);
+        const to = sceneToView(g, { x: sceneX, y: 170 });
+        const r = await cDrag(ctx, { x: b3.view.cx, y: b3.view.cy }, to, slowDrag, { rng: rngFor(200 + i), durationMs: 480 });
+        const cls = inv.cClassify(r.before, r.after, { id: "b3", kind: "book", intendedDepthChange: false },
+          { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+        if (cls.outcome === "refused") refused++;
+        else if (cls.diff.added.some((a) => a.t === "stack") || cls.diff.removed.some((x) => x.t === "book")) stacked++;
+        else if (cls.outcome === "moved") moved++;
+        else other++;
+        rows.push({ i, sceneX: Math.round(sceneX), outcome: cls.outcome, othersMoved: cls.diff.changed.filter((c) => c.id !== "b3").length, hud: r.debugAtRelease?.hud, last: r.after.last.slice(0, 60) });
+      }
+      const { violations } = await finish(ctx, this);
+      const total = refused + moved + stacked + other;
+      await snap(ctx.page, `c-refusal-grid-${ctx.profileName}`);
+      return {
+        status: "info",
+        detail: `horizontal board drops of b3: refused ${refused}/${total} (${((refused / total) * 100).toFixed(0)}%), stacked-onto ${stacked}, moved ${moved}, other ${other}`,
+        data: { rows, violations },
+      };
+    },
+  },
+  {
+    id: "c-depth-envelope",
+    title: "which finger paths flip depth (front/board/back) unintentionally",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      const { target, frame } = ctx;
+      // screen-px vectors; scale≈0.61 → depth threshold t=40 scene ≈ 25 screen px
+      const vectors = [
+        [40, -60], [40, -40], [40, -25], [40, -12], [40, 12], [40, 25], [40, 40], [40, 60],
+        [100, -40], [100, -25], [100, 25], [100, 40],
+        [160, -30], [160, 30],
+        [20, -35], [20, 35],
+      ];
+      const rows = [];
+      let flips = 0;
+      for (const [dx, dy] of vectors) {
+        await prepare(ctx);
+        const g = ctx.geom;
+        const items = await target.items(frame, g);
+        const b2 = items.find((x) => x.kind === "book" && x.id === "b2");
+        const from = { x: b2.view.cx, y: b2.view.cy };
+        const r = await cDrag(ctx, from, { x: from.x + dx, y: from.y + dy }, slowDrag,
+          { rng: rngFor(300 + dx + dy), durationMs: 520, wobbleAmp: 1.5 });
+        const b = r.before.state.books.find((x) => x.id === "b2");
+        const a = r.after.state.books.find((x) => x.id === "b2");
+        const depthAfter = a?.depth ?? (r.after.state.stacks.flatMap((s) => s.books).find((x) => x.id === "b2") ? "stacked" : "gone");
+        const flipped = depthAfter !== b.depth && depthAfter !== "stacked" && depthAfter !== "gone";
+        if (flipped) flips++;
+        rows.push({ dx, dy, depthBefore: b.depth, depthAfter, outcome: r.after.last.slice(0, 52), flipped });
+      }
+      await snap(ctx.page, "c-depth-envelope");
+      await finish(ctx, this);
+      return {
+        status: "info",
+        detail: `${flips}/${vectors.length} drags changed the depth plane; flips happen for near-vertical moves once |dy| ≥ ~25 screen px (40 scene px) — see rows`,
+        data: { rows },
+      };
+    },
+  },
+  {
+    id: "c-short-flick-changes-depth",
+    title: "short drag with release flick (dy≈35px) silently changes depth",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b5 = items.find((i) => i.kind === "book" && i.id === "b5");
+      const from = { x: b5.view.cx, y: b5.view.cy };
+      // realistic: tiny horizontal intent, upward curl at release
+      const r = await cDrag(ctx, from, { x: from.x + 14, y: from.y - 38 }, slowDrag,
+        { rng: rngFor(12), durationMs: 420, wobbleAmp: 2.5 });
+      const b = r.before.state.books.find((x) => x.id === "b5");
+      const a = r.after.state.books.find((x) => x.id === "b5");
+      const changed = a && b && a.depth !== b.depth;
+      await snap(ctx.page, "c-flick-depth");
+      await finish(ctx, this);
+      return {
+        status: changed ? "fail" : "info",
+        detail: changed
+          ? `CONFIRMED: 14px right / 38px up flick moved the book ${b.depth} → ${a.depth} — it now renders ${a.depth === "back" ? "BEHIND the row, dimmed" : "IN FRONT of the row"} ("objects moved behind other objects")`
+          : `depth stayed ${b?.depth} (last: "${r.after.last}")`,
+        data: { before: b, after: a },
+      };
+    },
+  },
+  {
+    id: "c-object-drag-repacks-board",
+    title: "dragging a board object teleports every other board item (packing)",
+    profiles: ["phone"],
+    evidence: true,
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const plant = items.find((i) => i.kind === "object" && i.label.includes("plant"));
+      const st0 = await target.readState(frame);
+      const from = { x: plant.view.cx, y: plant.view.bottom - 10 };
+      const to = sceneToView(geom, { x: 250, y: 240 });
+      const r = await cDrag(ctx, from, to, slowDrag, { rng: rngFor(13), durationMs: 700 });
+      const cls = inv.cClassify(r.before, r.after, { id: plant.id, kind: "object", intendedDepthChange: false },
+        { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+      const beforeXs = Object.fromEntries([...inv.cLocMap(st0)].map(([id, l]) => [id, l.x]));
+      const movedOthers = cls.diff.changed.filter((c) => c.id !== plant.id);
+      await snap(ctx.page, "c-repack-teleport");
+      const { violations } = await finish(ctx, this);
+      return {
+        status: movedOthers.length ? "fail" : "info",
+        detail: movedOthers.length
+          ? `CONFIRMED: one plant drag relocated ${movedOthers.length} untouched items (${movedOthers.map((m) => `${m.id}:${m.x?.[0]}→${m.x?.[1]}`).join(", ")}) — packDepth destroys every gap on the plane`
+          : `no collateral movement (outcome=${cls.outcome}, last="${r.after.last}")`,
+        data: { beforeXs, violations, diff: cls.diff },
+      };
+    },
+  },
+  {
+    id: "c-drop-on-existing-stack-works",
+    title: "dropping a book on the existing stack is accepted (the one stacking path that fits)",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b2 = items.find((i) => i.kind === "book" && i.id === "b2");
+      const band = items.find((i) => i.kind === "band" && i.id === "b9");
+      const r = await cDrag(ctx, { x: b2.view.cx, y: b2.view.cy }, { x: band.view.cx, y: band.view.cy }, slowDrag,
+        { rng: rngFor(14), durationMs: 650 });
+      const stacked = r.after.state.stacks.some((s) => s.books.some((b) => b.id === "b2"));
+      const { violations } = await finish(ctx, this);
+      return {
+        status: stacked && violations.length === 0 ? "pass" : "fail",
+        detail: `book on existing stack: stacked=${stacked} last="${r.after.last}" violations=${violations.length}`,
+      };
+    },
+  },
+  {
+    id: "c-band-out-reachability",
+    title: "dragging a band out of the stack works on touch",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const band = items.find((i) => i.kind === "band" && i.id === "b9");
+      const to = sceneToView(geom, { x: 150, y: 60 }); // up-left, into the back plane? aim board gap above books
+      const r = await cDrag(ctx, { x: band.view.cx, y: band.view.cy }, to, slowDrag, { rng: rngFor(15), durationMs: 700 });
+      const out = r.after.state.books.find((b) => b.id === "b9");
+      const srcStackId = r.before.state.stacks[0]?.id;
+      const cls = inv.cClassify(r.before, r.after, { id: "b9", kind: "band", srcStackId, intendedDepthChange: false },
+        { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+      await finish(ctx, this);
+      return {
+        status: out ? "pass" : "fail",
+        detail: `band b9 unstacked=${!!out} at x=${out?.x} depth=${out?.depth}; others moved: ${cls.diff.changed.filter((c) => c.id !== "b9").length}; last="${r.after.last.slice(0, 60)}"`,
+        data: { diff: cls.diff },
+      };
+    },
+  },
+  {
+    id: "c-stack-move-reachability",
+    title: "stack drag handles on phone: cover strip + grip sizes; board move outcome",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const cover = items.find((i) => i.kind === "stack-cover");
+      const grip = items.find((i) => i.kind === "stack-grip");
+      // try an actual cover drag leftward on the board plane
+      const before = await ctx.target.readState(ctx.frame);
+      const to = { x: cover.view.cx - 40 * ctx.geom.scale, y: cover.view.cy };
+      await slowDrag(ctx.input, { x: cover.view.cx, y: cover.view.cy }, to, { rng: rngFor(16), durationMs: 600 });
+      await ctx.target.settle();
+      const after = await ctx.target.readState(ctx.frame);
+      const s0 = before.state.stacks[0], s1 = after.state.stacks.find((s) => s.id === s0.id);
+      const moved = s1 && Math.abs(s1.x - s0.x) > 2;
+      await finish(ctx, this);
+      const tooSmall = cover.view.height < 12 || grip.view.width < 12;
+      return {
+        status: tooSmall ? "fail" : "info",
+        detail: `handles on screen: cover ${Math.round(cover.view.width)}×${Math.round(cover.view.height)}px, grip ${Math.round(grip.view.width)}×${Math.round(grip.view.height)}px (min touch target ≈ 24–44px); leftward board drag: ${moved ? `moved x ${s0.x}→${s1.x}` : `REFUSED ("${after.last.slice(0, 50)}") — the stack drop path uses placeX only and never packs, so a 220px stack can never move on the full default board`}`,
+      };
+    },
+  },
+  {
+    id: "c-cancel-is-safe",
+    title: "pointercancel mid-drag leaves the scene untouched (contrast with B)",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b4 = items.find((i) => i.kind === "book" && i.id === "b4");
+      const before = await target.readState(frame);
+      await dragThenForceCancel(ctx.input, { x: b4.view.cx, y: b4.view.cy },
+        { x: b4.view.cx + 50 * geom.scale, y: b4.view.cy }, { rng: rngFor(17), cancelAt: 0.7 });
+      await target.settle();
+      const after = await target.readState(frame);
+      const unchanged = JSON.stringify(inv.cLocMap(before)) === JSON.stringify(inv.cLocMap(after));
+      await finish(ctx, this);
+      return {
+        status: unchanged ? "pass" : "fail",
+        detail: `cancel → scene unchanged=${unchanged} (C finishes the drag without committing; B commits)`,
+      };
+    },
+  },
+  {
+    id: "c-two-finger-over-book",
+    title: "two-finger scroll over the shelf cannot scroll the page at all",
+    profiles: ["phone"],
+    async run(ctx) {
+      await prepare(ctx);
+      const items = await ctx.target.items(ctx.frame, ctx.geom);
+      const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+      const beforeY = await ctx.frame.evaluate(() => Math.round(window.scrollY));
+      await twoFingerScrollAttempt(ctx.input, { x: b3.view.cx, y: b3.view.cy }, { dy: 160 });
+      await ctx.page.waitForTimeout(200);
+      const afterY = await ctx.frame.evaluate(() => Math.round(window.scrollY));
+      const stuck = await ctx.frame.evaluate(() => ({
+        ghosts: document.querySelectorAll(".drag-ghost").length,
+        bodyDragging: document.body.classList.contains("is-dragging"),
+        hudShown: document.querySelector("#dragHud")?.classList.contains("show") ?? false,
+      }));
+      const { probeSummary } = await finish(ctx, this);
+      const stuckUi = stuck.ghosts > 0 || stuck.bodyDragging || stuck.hudShown;
+      await snap(ctx.page, "c-two-finger");
+      return {
+        status: stuckUi ? "fail" : "info",
+        detail: `two-finger scroll from a book: page moved ${afterY - beforeY}px (stage touch-action:none blocks all panning from the shelf) cancels=${probeSummary.hasCancel} stuckUI=${JSON.stringify(stuck)}${stuckUi ? " — second pointerdown hijacks `drag` with no isPrimary guard, orphaning the first ghost" : ""}`,
+      };
+    },
+  },
+  {
+    id: "c-promise-hud-matches-landing",
+    title: "accepted moves land where the HUD promised (x · DEPTH)",
+    profiles: ["phone", "desktop"],
+    async run(ctx) {
+      await prepare(ctx);
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
+      const from = { x: b1.view.cx, y: b1.view.cy };
+      const to = { x: from.x + 8 * geom.scale, y: from.y + 45 * geom.scale }; // downward → front plane, has room
+      const r = await cDrag(ctx, from, to, slowDrag, { rng: rngFor(18), durationMs: 650 });
+      const beforeLoc = inv.cLocMap(r.before).get("b1");
+      const afterLoc = inv.cLocMap(r.after).get("b1");
+      const diff = inv.cDiff(r.before, r.after);
+      const promise = inv.cPromiseCheck({ hudAtRelease: r.debugAtRelease, afterLoc, beforeLoc, diff });
+      await finish(ctx, this);
+      return {
+        status: promise.ok ? "pass" : "fail",
+        detail: `${promise.detail} (hud="${r.debugAtRelease?.hud}")`,
+      };
+    },
+  },
+  {
+    id: "c-gesture-variety",
+    title: "fling / pause / direction-change / long-press on a book",
+    profiles: ["phone"],
+    async run(ctx) {
+      const out = [];
+      for (const [name, gesture, gopts] of [
+        ["fling", fastFling, { durationMs: 120 }],
+        ["pause", dragWithPause, { pauseMs: 400 }],
+        ["dirChange", dragChangeDirection, {}],
+        ["longPress", longPressThenDrag, { holdMs: 700 }],
+      ]) {
+        await prepare(ctx);
+        const { geom } = ctx;
+        const items = await ctx.target.items(ctx.frame, geom);
+        const b6 = items.find((i) => i.kind === "book" && i.id === "b6");
+        const from = { x: b6.view.cx, y: b6.view.cy };
+        const r = await cDrag(ctx, from, { x: from.x - 30 * geom.scale, y: from.y + 40 * geom.scale }, gesture,
+          { rng: rngFor(19), ...gopts });
+        const cls = inv.cClassify(r.before, r.after, { id: "b6", kind: "book", intendedDepthChange: true },
+          { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+        out.push({ gesture: name, outcome: cls.outcome, depthFlip: !!cls.depthFlipped, last: r.after.last.slice(0, 40) });
+      }
+      await finish(ctx, this);
+      return {
+        status: "info",
+        detail: out.map((o) => `${o.gesture}=${o.outcome}${o.depthFlip ? "(depth-flip)" : ""}`).join(" "),
+        data: { out },
+      };
+    },
+  },
+];
+
+/* ------------------------------------------------------------ host modes */
+
+const HOSTED_SCENARIOS = {
+  b: [
+    {
+      id: "b-hosted-iframe-reorder",
+      title: "touch reorder inside the index.html iframe host",
+      profiles: ["phone"],
+      async run(ctx) {
+        await prepare(ctx);
+        const items = await ctx.target.items(ctx.frame, ctx.geom);
+        const b2 = items.find((i) => i.kind === "book" && i.id === "b2");
+        const b5 = items.find((i) => i.kind === "book" && i.id === "b5");
+        const edge = Math.min(14, Math.max(5, b5.view.width * 0.3));
+        const r = await bDrag(ctx, { x: b2.view.cx, y: b2.view.cy }, { x: b5.view.left + edge * 0.4, y: b5.view.cy }, slowDrag, { rng: rngFor(21), durationMs: 650 });
+        const { probeSummary, violations } = await finish(ctx, this);
+        const ok = r.cls.outcome === "moved" && !probeSummary.hasCancel && violations.length === 0;
+        return {
+          status: ok ? "pass" : "fail",
+          detail: `hosted iframe touch reorder: outcome=${r.cls.outcome} cancels=${probeSummary.hasCancel} scrolled=${probeSummary.scrolled} violations=${violations.length}`,
+        };
+      },
+    },
+  ],
+  c: [
+    {
+      id: "c-hosted-iframe-drag",
+      title: "touch drag inside the index.html iframe host",
+      profiles: ["phone"],
+      async run(ctx) {
+        await prepare(ctx);
+        const { geom } = ctx;
+        const items = await ctx.target.items(ctx.frame, geom);
+        const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
+        const r = await cDrag(ctx, { x: b1.view.cx, y: b1.view.cy },
+          { x: b1.view.cx + 6 * geom.scale, y: b1.view.cy + 40 * geom.scale }, slowDrag, { rng: rngFor(22), durationMs: 600 });
+        const cls = inv.cClassify(r.before, r.after, { id: "b1", kind: "book", intendedDepthChange: true },
+          { toast: r.after.toastShown ? r.after.toast : "", last: r.after.last });
+        const { probeSummary, violations } = await finish(ctx, this);
+        return {
+          status: cls.outcome === "moved" && !probeSummary.hasCancel && violations.length === 0 ? "pass" : "fail",
+          detail: `hosted iframe touch drag: outcome=${cls.outcome} depthFlip=${!!cls.depthFlipped} cancels=${probeSummary.hasCancel} hostScroll=${probeSummary.scrolled}`,
+        };
+      },
+    },
+  ],
+};
+
+/* ---------------------------------------------------------------- runner */
+
+async function runProfile(variant, profileName) {
+  const profile = PROFILES[profileName];
+  const browser = await launch();
+  const { context } = await newContext(browser, profileName);
+  const page = await context.newPage();
+  const errors = attachErrorRecorder(page);
+  await installProbe(page);
+
+  const { target, frame, offset } = await openTarget(page, { variant, base: BASE, viaHost });
+  const input = profile.input === "touch" ? await touchDriver(page) : mouseDriver(page);
+  const ctx = { page, frame, offset, target, geom: null, input, errors, profileName, variant, viaHost };
+  await scrollCaseIntoView(ctx);
+  ctx.geom = await remeasure(target, frame, offset);
+
+  const scenarios = [
+    ...(variant === "b" ? B_SCENARIOS : C_SCENARIOS),
+    ...(viaHost ? HOSTED_SCENARIOS[variant] : []),
+  ].filter((sc) => {
+    if (sc.profiles && !sc.profiles.includes(profileName)) return false;
+    if (onlyArg && !sc.id.includes(onlyArg)) return false;
+    return true;
+  });
+
+  for (const sc of scenarios) {
+    const label = `${sc.id} [${variant}/${profile.label}${viaHost ? "/hosted" : ""}]`;
+    try {
+      // fresh geometry per scenario (scroll may have moved)
+      await scrollCaseIntoView(ctx);
+      ctx.geom = await remeasure(target, frame, offset);
+      const out = await sc.run(ctx);
+      record({ id: label, title: sc.title, ...out });
+      if ((out.status === "fail" || shotsAlways || sc.evidence) ) {
+        out.screenshot = await snap(page, `${sc.id}-${profileName}${viaHost ? "-hosted" : ""}`);
+      }
+      // invariant sweep + console errors after every scenario (re-measure:
+      // scenarios may have scrolled the page)
+      const sweepGeom = await remeasure(target, frame, offset);
+      const state = await target.readState(frame);
+      const viols = variant === "b" ? inv.bCheckAll(state, sweepGeom) : inv.cCheckAll(state.state);
+      if (viols.length) {
+        record({ id: `${label}/invariants`, status: "fail", detail: `scene invariants broken after scenario: ${viols.join("; ")}` });
+        await snap(page, `${sc.id}-${profileName}-CORRUPT`);
+        await target.reset(frame);
+      }
+      if (errors.length) {
+        record({ id: `${label}/console`, status: "fail", detail: `console/page errors: ${errors.map((e) => e.text).join(" | ").slice(0, 300)}` });
+        errors.length = 0;
+      }
+    } catch (err) {
+      record({ id: label, status: "fail", detail: `scenario crashed: ${err.message}` });
+      await snap(page, `${sc.id}-${profileName}-CRASH`).catch(() => {});
+      // try to recover: release any stuck pointer, reset scene
+      try { await input.upAll?.(); } catch { /* ignore */ }
+      try { await target.reset(frame); } catch { /* ignore */ }
+    }
+  }
+
+  await context.close();
+  await browser.close();
+}
+
+const report = { startedAt: new Date().toISOString(), base: BASE, viaHost, entries: results };
+for (const variant of variants) {
+  for (const profileName of profiles) {
+    if (viaHost && profileName !== "phone") continue; // host mode is the phone story
+    console.log(`\n=== ${variant} / ${PROFILES[profileName].label}${viaHost ? " / hosted iframe" : ""} ===`);
+    await runProfile(variant, profileName);
+  }
+}
+report.entries = results;
+report.finishedAt = new Date().toISOString();
+const summary = summarizeResults();
+report.summary = summary;
+const file = await writeReport(`run-${new Date().toISOString().replace(/[:.]/g, "-")}.json`, report);
+console.log(`report: ${file}`);
+process.exit(summary.fail > 0 ? 1 : 0);
