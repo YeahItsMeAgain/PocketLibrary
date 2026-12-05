@@ -189,6 +189,8 @@ every scenario and every fuzz drag. The full per-scenario list is in
 | Ghost fidelity | `c-stack-ghost-is-faithful` | The mid-drag clone is a true copy: same part sizes and offsets, bands not collapsed |
 | Depth intent | `c-sideways-never-hides` | An ordinary sideways drag never sends an item behind the row |
 | Object proportion | `c-objects-read-at-scale` | Shelf objects are drawn near their real size relative to a book, and the art fills its declared box |
+| Solid placement | `c-solid-never-inside-a-stack` | No standing book or stack may sit inside another's footprint on any layer (see note below) |
+| Stack order | `c-stack-band-reorder`, `b-stack-band-reorder` | Dragging a band within its own stack reorders it, at the right index, both directions |
 
 ### The checks that came from real bugs
 
@@ -221,6 +223,19 @@ A second rule, from the same round of bugs: **check the thing against its
 reference, not against itself.** A size invariant that only says "it fits" will
 happily bless a trinket; it has to say "it is the right size compared to a
 book".
+
+A third, from the placement and stack-order reports: **the layer is not the
+footprint.** Depth (behind/board/front) is decoration for z-order and shading;
+every book and stack still physically stands on the board, so their spans may
+never intersect whatever the label says. The early checks only compared items on
+the *same* depth, which is why a book could be dropped "in front" straight
+through a stack. Compare the physical span, not the tag.
+
+And a fourth, about state arrays: **index 0 is not always the bottom.** The
+stack order is stored top-first while the DOM uses `column-reverse`, so an
+insertion computed against DOM order lands in the middle. Each reorder check
+asserts the state array directly, in both directions, because a one-directional
+test passes happily while the mirror is broken.
 
 
 ### Scene invariants

@@ -594,6 +594,58 @@ const B_SCENARIOS = [
       };
     },
   },
+  {
+    id: "b-stack-band-reorder",
+    title: "dragging a band within its own stack reorders it (B)",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // B reorders but at the wrong index: bottom -> top produced
+      // [s1>s3>s2] instead of [s3>s1>s2], i.e. it landed in the middle.
+      const { target, frame, geom } = ctx;
+      const order = async () => {
+        const s = await target.readState(frame);
+        const entry = s.seq.find((x) => x.startsWith("stack"));
+        const m = entry && entry.match(/\[(.*)\]/);
+        return m ? m[1].split(">") : [];
+      };
+      const rows = [];
+      let bad = 0;
+      for (const c of [
+        { name: "bottom -> top", expect: (o) => o.length >= 2 && o[0] === o[o.length - 1] },
+        { name: "top -> bottom", expect: (o) => o.length >= 2 && o[o.length - 1] === o[0] },
+      ]) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const bands = items.filter((i) => i.kind === "band");
+        const before = await order();
+        if (bands.length < 2 || before.length < 2) { rows.push({ drag: c.name, skipped: true }); continue; }
+        const movingId = c.name.startsWith("bottom") ? before[before.length - 1] : before[0];
+        const anchorId = c.name.startsWith("bottom") ? before[0] : before[before.length - 1];
+        const a = bands.find((x) => x.id === movingId);
+        const b = bands.find((x) => x.id === anchorId);
+        if (!a || !b) { rows.push({ drag: c.name, skipped: true }); continue; }
+        const to = c.name.startsWith("bottom")
+          ? { x: b.view.cx, y: b.view.top + 2 }
+          : { x: b.view.cx, y: b.view.bottom - 2 };
+        await slowDrag(ctx.input, { x: a.view.cx, y: a.view.cy }, to,
+          { rng: rngFor(c.name.startsWith("bottom") ? 211 : 212), durationMs: 800 });
+        await target.settle();
+        const after = await order();
+        const reordered = JSON.stringify(before) !== JSON.stringify(after);
+        const ok = reordered && c.expect(after) && after.length === before.length;
+        if (!ok) bad++;
+        rows.push({ drag: c.name, before, after, reordered, ok });
+      }
+      await snap(ctx.page, "b-band-reorder");
+      return {
+        status: bad ? "fail" : "pass",
+        detail: rows.map((r) => r.skipped ? `${r.drag}: skipped`
+          : `${r.drag}: ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
+        data: { rows },
+      };
+    },
+  },
 ];
 
 async function cDrag(ctx, fromPt, toPt, gesture = slowDrag, gopts = {}) {
@@ -936,6 +988,61 @@ const C_SCENARIOS = [
         status: "info",
         detail: out.map((o) => `${o.gesture}=${o.outcome}${o.depthFlip ? "(depth-flip)" : ""}`).join(" "),
         data: { out },
+      };
+    },
+  },
+  {
+    id: "c-stack-band-reorder",
+    title: "dragging a band within its own stack reorders it (bottom -> top, top -> bottom)",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // "I can't reorganize the stack." Releasing a band on its own stack used
+      // to mean "return it unchanged", so the order could never change; and the
+      // one variant that did reorder dropped it at the wrong index because it
+      // used the wrong end of the list. The order string here is the state's
+      // own array (index 0 = top book), not DOM order.
+      const { target, frame, geom } = ctx;
+      const order = async () => {
+        const s = await target.readState(frame);
+        const st = s.state?.stacks?.[0];
+        return st ? st.books.map((b) => b.id) : [];
+      };
+      const rows = [];
+      let bad = 0;
+      const cases = [
+        { name: "bottom -> top", from: "bottom", to: "top", expect: (o) => o.length >= 2 && o[0] === o[o.length - 1] },
+        { name: "top -> bottom", from: "top", to: "bottom", expect: (o) => o.length >= 2 && o[o.length - 1] === o[0] },
+      ];
+      for (const c of cases) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const bands = items.filter((i) => i.kind === "band");
+        if (bands.length < 2) { rows.push({ drag: c.name, skipped: "stack has <2 bands" }); continue; }
+        const before = await order();
+        const a = bands.find((b) => b.id === before[c.from === "bottom" ? before.length - 1 : 0]);
+        const b = bands.find((x) => x.id === before[c.to === "bottom" ? before.length - 1 : 0]);
+        if (!a || !b) { rows.push({ drag: c.name, skipped: "band elements not found" }); continue; }
+        const to = c.to === "top"
+          ? { x: b.view.cx, y: b.view.top + 2 }
+          : { x: b.view.cx, y: b.view.bottom - 2 };
+        await slowDrag(ctx.input, { x: a.view.cx, y: a.view.cy }, to,
+          { rng: rngFor(c.from === "bottom" ? 201 : 202), durationMs: 800 });
+        await target.settle();
+        const after = await order();
+        const reordered = JSON.stringify(before) !== JSON.stringify(after);
+        const movedEnd = c.expect(after);
+        const ok = reordered && movedEnd && after.length === before.length;
+        if (!ok) bad++;
+        rows.push({ drag: c.name, before, after, reordered, movedEnd, ok });
+      }
+      await snap(ctx.page, "c-band-reorder");
+      const failing = rows.filter((r) => r.ok === false);
+      return {
+        status: failing.length ? "fail" : "pass",
+        detail: rows.map((r) => r.skipped ? `${r.drag}: skipped (${r.skipped})`
+          : `${r.drag}: ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
+        data: { rows },
       };
     },
   },
