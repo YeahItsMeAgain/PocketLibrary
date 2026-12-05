@@ -91,7 +91,193 @@ async function bDrag(ctx, fromItem, toPoint, gesture = slowDrag, gopts = {}) {
   return { before, after, debugAtRelease, cls };
 }
 
+/* Checks that are about a mechanism both variants share (the drag ghost
+   is built the same way in both files), so both spread it rather than one
+   variant owning the guarantee. */
+const SHARED_SCENARIOS = [
+  {
+    id: "ghost-holds-the-grabbed-art",
+    title: "the drag ghost paints under the finger: no jump, no offset silhouette",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // The user's report: "when long pressing they jump and I'm able to move
+      // only a silhouette". The ghost was a clone of the live element, and the
+      // live element is absolutely positioned INSIDE its parent, so the clone
+      // kept `left:49px` (candle) / `bottom:95px` (skull) and painted outside
+      // its own box. Mid-drag screenshots did not catch it because the ghost is
+      // gone by the time the drop is inspected, and every rect-level invariant
+      // asks about the committed scene.
+      //
+      // Measures the promise directly: with the finger held still nothing may
+      // appear; once moving, the painted art must sit inside the ghost box and
+      // that box must follow the finger with no drift.
+      const { target, frame, geom } = ctx;
+      // One pick per variant: B stores the candle in a stack's front slot and
+      // the skull on top of it, while C keeps both as free-standing objects.
+      // What matters is that a dark object held over the dark case is visible
+      // and under the finger, not which slot it lives in.
+      const picks = ctx.variant === "b"
+        ? [
+            { kinds: ["front"], name: "candle" },
+            { kinds: ["top"], name: "skull" },
+            { kinds: ["object"], name: "frame" },
+          ]
+        : [
+            { kinds: ["object"], match: /candle/i, name: "candle" },
+            { kinds: ["object"], match: /skull/i, name: "skull" },
+            { kinds: ["object"], match: /frame/i, name: "frame" },
+          ];
+      const rows = [];
+      let bad = 0;
+      for (const pick of picks) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const it = items.find((i) => pick.kinds.includes(i.kind) &&
+          (!pick.match || pick.match.test(i.label || "")));
+        if (!it) { rows.push({ item: pick.name, skipped: "not in this scene" }); continue; }
+        const from = { x: it.view.cx, y: it.view.cy };
+        let held = null;
+        let mid = null;
+        let atStart = null;
+        await ctx.input.down(from);
+        await ctx.page.waitForTimeout(700);
+        held = await frame.evaluate(() => ({
+          ghost: !!document.querySelector(".drag-ghost"),
+          dragging: document.body.classList.contains("is-dragging"),
+        }));
+        // Small, deliberate travel: enough to activate, not enough to re-plan.
+        for (let i = 1; i <= 8; i++) {
+          await ctx.input.move({ x: from.x - (26 * i) / 8, y: from.y - (30 * i) / 8 });
+          await ctx.page.waitForTimeout(30);
+        }
+        await ctx.page.waitForTimeout(200);
+        mid = await frame.evaluate(() => {
+          const g = document.querySelector(".drag-ghost");
+          if (!g) return null;
+          const gr = g.getBoundingClientRect();
+          // Largest painted descendant: the art itself, whatever the wrapper.
+          const painted = [...g.querySelectorAll("svg, .book, .band, .object-wrap, [data-zone]")]
+            .map((el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left, t: r.top }; });
+          const big = painted.length
+            ? painted.reduce((a, b) => (a.w * a.h >= b.w * b.h ? a : b))
+            : null;
+          return {
+            box: [gr.left, gr.top, gr.width, gr.height],
+            art: big,
+            filter: getComputedStyle(g).filter,
+          };
+        });
+        await ctx.input.upAll();
+        await target.settle();
+
+        const grabX = from.x - it.view.left;
+        const grabY = from.y - it.view.top;
+        const wantX = from.x - 26 - grabX;
+        const wantY = from.y - 30 - grabY;
+        const issues = [];
+        if (held.ghost) issues.push("a still long press created a ghost");
+        if (!mid) issues.push("no ghost once moving");
+        else {
+          const dx = mid.box[0] - wantX, dy = mid.box[1] - wantY;
+          if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
+            issues.push(`ghost corner is ${dx.toFixed(1)},${dy.toFixed(1)} px from the finger's grab point`);
+          }
+          if (mid.art) {
+            // Compare CENTRES, not bounding boxes. A frame is drawn with a
+            // small `rotate()` lean, and the bbox of a rotated rect is larger
+            // than the rect by 2*h*sin(theta) — ~2px at 1.6deg. That is the
+            // art, not a drift, so bbox-vs-box equality would fail a correct
+            // ghost. The promise is that the art is centred in the ghost and
+            // that the ghost is under the finger.
+            const artCx = mid.art.l + mid.art.w / 2;
+            const artCy = mid.art.t + mid.art.h / 2;
+            const boxCx = mid.box[0] + mid.box[2] / 2;
+            const boxCy = mid.box[1] + mid.box[3] / 2;
+            const offX = artCx - boxCx, offY = artCy - boxCy;
+            if (Math.abs(offX) > 1.5 || Math.abs(offY) > 1.5) {
+              issues.push(`art is ${offX.toFixed(1)},${offY.toFixed(1)} px off the centre of the ghost`);
+            }
+          }
+          // A dark candle/skull needs a lift to separate it from the case
+          // (luminance 22-42 vs a ~20 body). drop-shadow follows the art's
+          // alpha; an outline would be a rectangle.
+          if (!mid.filter || mid.filter === "none") issues.push("the ghost has no lift, so a dark object vanishes");
+        }
+        if (issues.length) bad++;
+        rows.push({ item: pick.name, ok: !issues.length, held, mid: mid?.box, issues });
+      }
+      await snap(ctx.page, "b-ghost-fidelity");
+      return {
+        status: bad ? "fail" : "pass",
+        detail: rows.map((r) => r.skipped ? `${r.item}: skipped (${r.skipped})`
+          : `${r.item}: ${r.ok ? "holds the finger, art inside the box" : r.issues.join("; ")}`).join(" · "),
+        data: { rows },
+      };
+    },
+  },
+  {
+    id: "long-press-is-not-a-text-gesture",
+    title: "a long press on the shelf never selects text or opens the callout menu",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // The user's screenshot showed Android's Copy / Select all menu over the
+      // case. On a phone a long press is the start of a drag, so neither the
+      // system callout nor a DOM selection may appear. Chromium headless cannot
+      // raise the Android callout, so this asserts the mechanisms that cause it:
+      // the CSS opt-out is declared and the events are cancelled.
+      const { target, frame, geom } = ctx;
+      await prepare(ctx);
+      const items = await target.items(frame, geom);
+      const book = items.find((i) => i.kind === "book");
+      if (!book) return { status: "info", detail: "no book in this scene" };
+      await ctx.input.down({ x: book.view.cx, y: book.view.cy });
+      await ctx.page.waitForTimeout(700);
+      const state = await frame.evaluate(() => {
+        const cs = getComputedStyle(document.body);
+        const targetEl = document.querySelector(".book") || document.body;
+        // Dispatch the two events that open the callout / start a selection
+        // drag, and record whether the page cancelled them.
+        const fire = (type) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          targetEl.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        };
+        // Chromium DROPS -webkit-touch-callout at parse time, so it can never be
+        // read back from computed style or cssRules. Assert the declaration in
+        // the stylesheet text instead; that is the only evidence available in
+        // this engine, and it is what Android's WebView reads.
+        const styles = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
+        const state = getComputedStyle(document.documentElement);
+        return {
+          calloutDeclared: /-webkit-touch-callout\s*:\s*none/.test(styles),
+          userSelect: cs.userSelect || cs.getPropertyValue("-webkit-user-select").trim(),
+          touchAction: state.touchAction,
+          selection: String(window.getSelection()),
+          contextmenuCanceled: fire("contextmenu"),
+          selectstartCanceled: fire("selectstart"),
+        };
+      });
+      await ctx.input.upAll();
+      await target.settle();
+      const issues = [];
+      if (state.selection) issues.push(`text got selected: "${state.selection.slice(0, 30)}"`);
+      if (!state.calloutDeclared) issues.push("the stylesheet does not declare -webkit-touch-callout:none");
+      if (state.userSelect !== "none") issues.push(`user-select is "${state.userSelect}"`);
+      if (!state.contextmenuCanceled) issues.push("contextmenu is not cancelled");
+      if (!state.selectstartCanceled) issues.push("selectstart is not cancelled");
+      return {
+        status: issues.length ? "fail" : "pass",
+        detail: issues.length ? issues.join("; ") : "no selection, callout opted out, both events cancelled",
+        data: state,
+      };
+    },
+  },
+];
+
 const B_SCENARIOS = [
+  ...SHARED_SCENARIOS,
   {
     id: "b-touch-survival-reorder",
     title: "touch drag survives shelf re-renders; edge reorder is accepted",
@@ -683,6 +869,7 @@ async function cDrag(ctx, fromPt, toPt, gesture = slowDrag, gopts = {}) {
 }
 
 const C_SCENARIOS = [
+  ...SHARED_SCENARIOS,
   {
     id: "c-touch-survival-horizontal",
     title: "touch drag survives; horizontal board move into a real gap is accepted",

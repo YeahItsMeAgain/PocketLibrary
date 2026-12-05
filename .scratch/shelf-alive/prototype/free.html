@@ -38,6 +38,16 @@ body {
   background-attachment: fixed;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  /* A long press is a drag, never a text gesture: no selection handles or
+     system callout anywhere on the page. Only the dev panel's own text stays
+     selectable (see .dev textarea rules if that is ever needed). */
+  -webkit-user-select: none;
+  user-select: none;
+  /* Android raises the system Copy / Select all menu on a long press of text,
+     even inside an app WebView. A long press on a book or object is the start
+     of a drag, so the callout must never appear; the JS guard beside the
+     pointer listeners also cancels `contextmenu`/`selectstart` on the stage. */
+  -webkit-touch-callout: none;
 }
 button, select { font: inherit; }
 button { cursor: pointer; }
@@ -1132,7 +1142,12 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   <linearGradient id="artCat" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#22303b"/><stop offset="1" stop-color="#0b1117"/>
   </linearGradient>
-  <symbol id="skullArt" viewBox="60.6 61 902 902" preserveAspectRatio="xMidYMid meet">
+  <!-- viewBox = the trace's MEASURED ink bbox in its 1024-unit source space
+       (use.getBBox()). A square box letterboxes the art and leaves the chin
+       that far above the box's bottom edge — the reason a skull on a stack
+       floated by ~11.6 scene px. xMidYMax pins the ink's bottom to the box's
+       bottom, which is the surface the object is seated on. -->
+  <symbol id="skullArt" viewBox="78.4345 81.4045 866.4103 861.3148" preserveAspectRatio="xMidYMax meet">
     <!-- Cartoon skull: a potrace line drawing re-coloured into solid bone
          shapes with an ink outline. See the header of /tmp/opencode/art2/art.mjs
          for why each traced band is decomposed instead of filled as-is. -->
@@ -1684,9 +1699,11 @@ function svgCandle() {
 
 function svgSkull() {
   // Cartoon skull from the shared #skullArt sprite (see the page-level <defs>).
-  // The viewBox is the symbol's own square box, and the scene width/height are
-  // square too (112x112), so the art fills its footprint.
-  return '<svg viewBox="60.6 61 902 902" width="128" height="128" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><use href="#skullArt"/></svg>';
+  // The sprite's viewBox is the trace's real ink bbox, so the ink fills the
+  // declared box instead of letterboxing inside a square.  The outer viewBox
+  // is that same square: the chin's ink then ends exactly on the box's bottom
+  // edge, which is the surface o.bottom (= stack height) seats it on.
+  return '<svg viewBox="0 0 128 128" width="128" height="128" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><use href="#skullArt"/></svg>';
 }
 
 function svgCar() {
@@ -2849,24 +2866,12 @@ function onDown(e) {
   // stack includes its top object.
   const sceneW = sourceType === 'band' ? srcBook.h : source.w;
   const sceneH = sourceType === 'band' ? srcBook.w : source.h;
-  // A band starts as a *possible* layer placement, so it builds no lift ghost
-  // yet: the gesture is classified on its first real movement. Everything else
-  // lifts immediately, exactly as before.
-  const ghost = sourceType === 'band' ? null : buildGhost(itemEl, handle, kind, sourceType, rect, sceneW, sceneH);
-  if (ghost) document.body.appendChild(ghost);
 
-  if (sourceType === 'band') {
-    // No dim yet: a band may turn out to be a placement, not a lift. The
-    // ghost/dim is added when the gesture is classified (ensureGhost).
-  } else itemEl.classList.add('dragging-source');
-  if (sourceType === 'stack') {
-    const top = state.objects.find(o => o.on === source.id);
-    if (top) {
-      const el = stage.querySelector('[data-id="' + top.id + '"]');
-      if (el) el.classList.add('dragging-source');
-    }
-  }
-
+  // Nothing is shown on a press. A long press that never moves must produce no
+  // ghost, no dim and no HUD — building them here meant a still finger flashed
+  // a lifted copy of the object under itself (the "they jump when long
+  // pressing" report). The lift is built on the first real movement
+  // (activateDrag), except for a band, which may turn out to be a placement.
   drag = {
     sourceType, sourceId: id, source, srcStack, srcBook,
     bookId: srcBook ? srcBook.id : null,
@@ -2878,28 +2883,46 @@ function onDown(e) {
     // Scene position of the grab point. Placement travel is measured from here,
     // so the 10px used to classify the gesture still counts as movement.
     startSX: (e.clientX - sr.left) / scale, startSY: (e.clientY - sr.top) / scale,
-    ghost, hit: null, previewX: startX,
+    ghost: null, active: false, hit: null, previewX: startX,
+    // What activateDrag needs, captured at the moment of the grab.
+    itemEl, handle, kind, rect, sceneW, sceneH,
     // A band grabbed inside its own pile can be *placed* (sideways) or
     // *reordered* (up/down). Nothing is decided until the first real movement;
     // until then it is a potential layer-placement gesture (see onMove).
     mode: sourceType === 'band' ? 'pending' : 'move',
   };
   try { if (stage.setPointerCapture && e.pointerId != null) stage.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
-  if (ghost) {
-    ghost.style.left = (e.clientX - grabX) + 'px';
-    ghost.style.top = (e.clientY - grabY) + 'px';
+  e.preventDefault();
+}
+
+// First real movement: build the lift and open the drag UI. Called once.
+function activateDrag(d) {
+  if (!d || d.active) return;
+  d.active = true;
+  if (d.sourceType !== 'band') {
+    d.ghost = buildGhost(d.itemEl, d.handle, d.kind, d.sourceType, d.rect, d.sceneW, d.sceneH);
+    if (d.ghost) document.body.appendChild(d.ghost);
+    d.itemEl.classList.add('dragging-source');
+    if (d.sourceType === 'stack') {
+      const top = state.objects.find(o => o.on === d.source.id);
+      if (top) {
+        const el = stage.querySelector('[data-id="' + top.id + '"]');
+        if (el) el.classList.add('dragging-source');
+      }
+    }
   }
   stage.classList.add('dragging');
   document.body.classList.add('is-dragging');
   positionDepthGuide();
-  for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === startDepth);
+  for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === d.startDepth);
   dragHud.classList.add('show');
-  dragHud.textContent = sourceType === 'band'
+  dragHud.textContent = d.sourceType === 'band'
     ? 'drag sideways to place this layer · up/down to reorder · pull out to unstack'
-    : 'x ' + startX + ' · ' + zoneLabel(startDepth);
-  dragHud.style.left = (13 + clamp((e.clientX - sr.left) / scale + 12, 0, W - 150)) + 'px';
-  dragHud.style.top = clamp((e.clientY - sr.top) / scale - 10, 14, H - 6) + 'px';
-  e.preventDefault();
+    : 'x ' + d.source.x + ' · ' + zoneLabel(d.startDepth);
+  const sr = stage.getBoundingClientRect();
+  const scale = sr.width / W;
+  dragHud.style.left = (13 + clamp((d.lastCX - sr.left) / scale + 12, 0, W - 150)) + 'px';
+  dragHud.style.top = clamp((d.lastCY - sr.top) / scale - 10, 14, H - 6) + 'px';
 }
 
 // Pin the depth bar just below the case, clear of the finger's grab area and
@@ -2927,7 +2950,10 @@ function onMove(e) {
   if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
   const dx = e.clientX - drag.startCX, dy = e.clientY - drag.startCY;
   if (!drag.moved) {
-    if (Math.sqrt(dx * dx + dy * dy) < 4) return;
+    // The activation threshold applies to objects, books and stacks too, not
+    // just bands: a jittery long press must not lift anything. 6 screen px is
+    // platform touch-slop territory.
+    if (Math.sqrt(dx * dx + dy * dy) < 6) return;
     drag.moved = true;
   }
   e.preventDefault();
@@ -2945,7 +2971,7 @@ function onMove(e) {
     const sx0 = (e.clientX - sr0.left) / sc0;
     const sy0 = (e.clientY - sr0.top) / sc0;
     if (drag.mode === 'pending') {
-      // Do not classify on the first 4px of finger jitter (a slow vertical
+      // Do not classify on the first few px of finger jitter (a slow vertical
       // drag starts with a couple of wobble samples). Wait for a real 10px of
       // travel, then let the dominant axis decide.
       const ax = Math.abs(dx), ay = Math.abs(dy);
@@ -2953,6 +2979,7 @@ function onMove(e) {
       // Place = the sideways component clearly leads (≥ ~49° off vertical).
       // Reorder = up/down leads, so reordering stays the easier gesture.
       if (ax > ay * 1.15) {
+        activateDrag(drag); // dim/cursor/HUD belong to a real gesture too
         beginPlace(drag, sx0, sy0);
       } else {
         // A deliberate up/down drag: this is a reorder, not a placement.
@@ -2973,8 +3000,10 @@ function onMove(e) {
     }
   }
 
-  // The depth bar is a discovery aid, so it appears once the drag is real
-  // (not on a press that has not moved yet).
+  // First real frame of a lift: build the ghost and the drag UI NOW, then fall
+  // through and place the ghost in the same frame. Building it at pointerdown
+  // (the old order) showed a still-pressed finger a lifted copy under itself.
+  if (!drag.active) activateDrag(drag);
   if (!drag.ghost) { finishDrag(); return; }
   if (!depthGuide.classList.contains('show')) {
     positionDepthGuide();
@@ -3339,6 +3368,10 @@ function onUp(e) {
   const sy = (e.clientY - sr.top) / scale;
   // A press that never decided (a tap on a band) changes nothing.
   if (!d.moved || d.mode === 'pending') { finishDrag(); return; }
+  // A press that crossed the dead zone but never built a lift (a hold that
+  // ended before activateDrag) must not commit either. A placement is not a
+  // lift — it has its own commit path below — so it is exempt.
+  if (!d.active && d.mode !== 'place') { finishDrag(); return; }
   // Placing a layer is committed where the finger stopped; no drop semantics.
   if (d.mode === 'place') {
     updatePlace(d, sx, sy);
@@ -3379,6 +3412,18 @@ window.addEventListener('keydown', e => {
 stage.addEventListener('pointerdown', onDown);
 window.addEventListener('pointermove', onMove, { passive: false });
 window.addEventListener('pointerup', onUp);
+// A long press on a book or object is the start of a drag, not a text gesture.
+// Android otherwise raises the system Copy / Select all menu over the stage
+// (the user's screenshot); Chromium on desktop also starts a selection drag on
+// the spine titles. Cancel both on the stage only — the dev panel and the
+// <select> controls keep their normal behaviour.
+const guardSelect = (e) => {
+  if (e.target.closest && e.target.closest('#dev, select, input, textarea, a[href]')) return;
+  e.preventDefault();
+};
+stage.addEventListener('selectstart', guardSelect);
+stage.addEventListener('contextmenu', guardSelect);
+stage.addEventListener('dragstart', guardSelect);
 window.addEventListener('pointercancel', () => {
   if (!drag) return;
   // A cancelled placement restores the layer's pre-gesture look: the browser

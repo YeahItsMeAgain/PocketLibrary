@@ -21,6 +21,11 @@ body{
   overflow-x:hidden; color:var(--cream); background:var(--room);
   font-family:var(--display); -webkit-font-smoothing:antialiased;
   text-rendering:optimizeLegibility; -webkit-user-select:none; user-select:none;
+  /* Android raises the system Copy / Select all menu on a long press of text,
+     even inside an app WebView. A long press on a spine is the start of a
+     drag, so the callout must never appear; the JS guard beside the pointer
+     listeners also cancels `contextmenu` and `selectstart` on the case. */
+  -webkit-touch-callout:none;
 }
 body::before{
   content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
@@ -504,7 +509,11 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   will-change:left,top;
 }
 body.is-dragging .case{filter:none}
-body.is-dragging .drag-ghost{filter:none}
+/* The ghost KEEPS its drop-shadow while dragging: the case behind an object is
+   luminance 22-42 and a near-black candle/skull body is ~20, so removing the
+   lift makes the held object invisible except its rim — the "only a silhouette"
+   report. The drop-shadow follows the art's alpha, so it cannot read as a
+   selection rectangle. */
 .drag-ghost>*{pointer-events:none}
 .ghost-pill{
   padding:6px 10px;border:1px solid rgba(201,168,106,.55);border-radius:2px;
@@ -593,7 +602,14 @@ body.dragging-book .object-wrap{pointer-events:none!important}
      clipPath declared inside a <symbol> does not resolve for a <use> instance,
      which silently rendered this sprite at 0 px once already. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-  <symbol id="skullArt" viewBox="60.6 61 902 902" preserveAspectRatio="xMidYMid meet">
+  <!-- The viewBox is the trace's MEASURED ink bbox in its 1024-unit source
+       space (use.getBBox()), not a square. A square box letterboxes the art
+       and leaves the chin that far above the box's bottom edge, which is what
+       made a skull on a stack float by ~11.6 scene px. xMidYMax pins the ink's
+       bottom edge to the box's bottom edge, so the drawn chin touches the
+       surface the div is seated on. The defs stay at page level: a clipPath or
+       gradient inside this <symbol> renders zero pixels through <use>. -->
+  <symbol id="skullArt" viewBox="78.4345 81.4045 866.4103 861.3148" preserveAspectRatio="xMidYMax meet">
     <!-- Cartoon skull: a potrace line drawing re-coloured into solid bone
          shapes with an ink outline. See the header of /tmp/opencode/art2/art.mjs
          for why each traced band is decomposed instead of filled as-is. -->
@@ -836,10 +852,23 @@ function candleSVG(){
 }
 
 function skullSVG(){
-  // Cartoon skull (see #skullArt). viewBox matches the symbol's own square
-  // box, and the object box in objectSize() is square too (112x112), so the
-  // art fills its footprint instead of letterboxing inside a portrait box.
-  return '<svg viewBox="60.6 61 902 902" aria-hidden="true"><use href="#skullArt"/></svg>';
+  // Cartoon skull (see #skullArt).
+  //
+  // Seating (measured, not eyeballed): the sprite's viewBox is the trace's real
+  // ink bbox in the 1024-unit source space —
+  //     x 78.4345  y 81.4045  w 866.4103  h 861.3148
+  // — with preserveAspectRatio="xMidYMax". The old viewBox was a square
+  // "60.6 61 902 902", which letterboxed the ink: the chin's paint ended
+  // 11.6 scene px above the div's own bottom edge, so a skull "on" a stack
+  // visibly floated. Matching the viewBox to the ink makes the painted bottom
+  // edge exactly the div's bottom edge, and `topHTML` anchors that div's
+  // bottom to the stack top (`bottom:${stackHeight(g)}px`), so the chin
+  // lands on the cover at every scale and for every book thickness.
+  //
+  // The outer viewBox is the declared box's own user space: with the symbol's
+  // ink box and this one, the ink fills the div edge to edge (fill 1.0).
+  const s = objectSize({kind:"skull"});
+  return `<svg viewBox="0 0 ${s.w} ${s.h}" aria-hidden="true"><use href="#skullArt"/></svg>`;
 }
 
 function carSVG(){
@@ -2143,6 +2172,16 @@ function makeGhost(d){
     g.style.height = d.sourceRect.height + "px";
     if(d.ghostEl){
       const c = d.ghostEl;
+      // The clone carries the LIVE element's own inline position (the candle's
+      // `left:49px`, the skull's `bottom:95px` + `left:50%`). Left alone, the
+      // art paints outside the ghost box — a sliver of candle 49px right of the
+      // finger, a skull 41px right and 95px up. Neutralise the clone's
+      // placement so it fills the ghost exactly, which is the box the grab
+      // offset was measured against.
+      c.style.left = "0";
+      c.style.top = "0";
+      c.style.right = "auto";
+      c.style.bottom = "auto";
       c.style.width = "100%";
       c.style.height = "100%";
       c.style.margin = "0";
@@ -2605,6 +2644,23 @@ function init(){
   });
   $("#shelf").addEventListener("pointerdown",onPointerDown);
   $("#sequenceRail").addEventListener("pointerdown",onPointerDown);
+  // A long press on a spine is the start of a drag, not a text gesture. Android
+  // otherwise raises the system Copy / Select all menu over the case (the
+  // user's screenshot); Chromium on desktop also starts a selection drag on
+  // the title spans. Cancel both on the scene only — the dev panel and the
+  // <select> controls keep their normal behaviour.
+  const guardSelect = (e)=>{
+    if(e.target.closest && e.target.closest("#dev, select, input, textarea, a[href]")) return;
+    e.preventDefault();
+  };
+  const sceneRoots = ["#shelf","#sequenceRail"];
+  for(const sel of sceneRoots){
+    const root = $(sel);
+    if(!root) continue;
+    root.addEventListener("selectstart",guardSelect);
+    root.addEventListener("contextmenu",guardSelect);
+    root.addEventListener("dragstart",guardSelect);
+  }
   $("#dev").addEventListener("toggle",updateDevScroll);
   $("#devOut").addEventListener("scroll",updateDevScroll);
   window.addEventListener("resize",fitCase);
