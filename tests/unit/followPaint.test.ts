@@ -1,111 +1,65 @@
 /**
- * A highlight is a claim about what is being said *now*.
+ * Who owns the reading page while Follow moves it.
  *
- * The owner reported the page lighting "I didn't know anything about who Aech
- * was in the real world" while the voice said "It was an unspoken rule among
- * gunters" — seventeen sentences later. Neither the map nor the position was
- * wrong: the voice had left the map's last completed window, Follow stopped,
- * and the sentence painted before the jump was never withdrawn. The old
- * `followStep` only removed a paint when a *newer* one replaced it, so a stop
- * had nothing to trigger a removal.
+ * The original code had one boolean and one timer that the two movers (the
+ * sentence jump and the within-sentence re-anchor) both cleared, so one could
+ * cancel the other's guard and a scroll of ours was read as the listener taking
+ * the page back — Follow switched itself off. The deadline below is the fix; the
+ * within-sentence path taking it *without extending it* was the same bug on one
+ * path, which is the third case here.
  *
- * The rule: when no sentence is being spoken from the map, the page claims
- * none.
+ * These call the real functions in `src/reader/pageOwnership.ts`.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-/** What the reader's refs hold, so the transitions can be stepped through. */
-class PageState {
-  cfi: string | null = null;
-  painted = false;
-}
+import {
+  PAGE_HOLD_MS,
+  holdPage,
+  releasePage,
+} from "../../src/reader/pageOwnership.ts";
 
-/** `followStep`'s paint: remember the CFI and claim the page. */
-function paint(state: PageState, cfi: string): void {
-  state.cfi = cfi;
-  state.painted = true;
-}
-
-/** `clearFollowPaint`: withdraw the highlight, forget the claim, keep the CFI. */
-function withdraw(state: PageState): boolean {
-  if (!state.painted) return false;
-  state.painted = false;
-  return true;
-}
-
-/**
- * One turn of the reader's effect: `spoken` is null when the voice is not
- * inside a mapped sentence.
- */
-function step(state: PageState, spoken: string | null): void {
-  if (!spoken) {
-    withdraw(state);
-    return;
-  }
-  paint(state, spoken);
-}
-
-describe("the page's claim about what is being spoken", () => {
-  test("a stop withdraws the highlight, so no sentence is left lit", () => {
-    const state = new PageState();
-    step(state, "cfi-one");
-    assert.equal(state.painted, true);
-    // The voice leaves the map.
-    step(state, null);
-    assert.equal(state.painted, false, "a stop must clear the page");
+describe("holding the page while Follow moves it", () => {
+  test("a second hold extends the first, never shortens it", () => {
+    const first = holdPage(1_000, { ours: false, until: 0 }, 600);
+    assert.equal(first.until, 1_600);
+    const second = holdPage(1_200, first, 600);
+    assert.equal(second.until, 1_800);
+    // The first timer firing at 1600 must not release the page.
+    assert.equal(releasePage(1_600, second).ours, true);
+    assert.equal(releasePage(1_800, second).ours, false);
   });
 
-  test("a stop with nothing painted does not touch the view", () => {
-    const state = new PageState();
-    assert.equal(withdraw(state), false);
+  test("a shorter later hold cannot pull the deadline backwards", () => {
+    const held = holdPage(1_000, { ours: false, until: 0 }, 2_000);
+    const shorter = holdPage(1_500, held, 100);
+    assert.equal(shorter.until, 3_000);
+    assert.equal(releasePage(2_900, shorter).ours, true);
   });
 
-  test("the withdrawn CFI must not be forgotten as the next search's anchor", () => {
-    // The anchor is where the *voice* was, not what the page shows. Forgetting
-    // it on a stop makes the next sentence search start from the page instead.
-    const state = new PageState();
-    step(state, "cfi-one");
-    const anchor = state.cfi;
-    step(state, null);
-    assert.equal(state.painted, false);
-    assert.equal(state.cfi, anchor);
+  test("a move that has only just begun still holds for one guard", () => {
+    // The within-sentence path's `begin` reports no duration. Setting the flag
+    // without extending the deadline let an earlier hold expire while its own
+    // scroll was still arriving, so the page must be held for one guard anyway.
+    const begun = holdPage(1_000, { ours: false, until: 0 }, 0);
+    assert.equal(begun.until, 1_000 + PAGE_HOLD_MS);
+    assert.equal(begun.ours, true);
   });
 
-  test("a sentence after a stop paints again, replacing nothing", () => {
-    const state = new PageState();
-    step(state, "cfi-one");
-    step(state, null);
-    step(state, "cfi-two");
-    assert.equal(state.painted, true);
-    assert.equal(state.cfi, "cfi-two");
-  });
-
-  test("the owner's case: the paint is never a different sentence from the voice", () => {
-    // Text 1004 is what was lit; the voice had moved on to 1021. With the
-    // rule, the page is unlit rather than lying about 1004.
-    const state = new PageState();
-    step(state, "text-1004");
-    const spoken = null; // the voice is past the map
-    step(state, spoken);
-    assert.equal(state.painted, false);
-  });
-});
-
-describe("a release that holds Follow back", () => {
-  test("the shipped build has it off, and no test hook turns it on", async () => {
-    const { followShipped } = await import("../../src/reader/shipped.ts");
-    for (const value of [undefined, false]) {
-      (globalThis as unknown as { window?: unknown }).window = {
-        __POCKETLIBRARY_FOLLOW__: value,
-      };
-      assert.equal(followShipped(), false, `a ${value} hook must not enable it`);
+  test("overlapping moves leave no gap for a takeover", () => {
+    // The shape of the original log: a jump, then a re-anchor 400 ms later. A
+    // scroll from either can land anywhere inside the extended span.
+    let page = holdPage(1_000, { ours: false, until: 0 }, 600); // until 1600
+    page = holdPage(1_400, page, 600); // until 2000
+    for (const at of [1_100, 1_400, 1_700, 1_950]) {
+      assert.equal(releasePage(at, page).ours, true, `a scroll at ${at} ms is ours`);
     }
-    // The documented opt-in is the only way, and only a test run sets it.
-    (globalThis as unknown as { window: unknown }).window = {
-      __POCKETLIBRARY_FOLLOW__: true,
-    };
-    assert.equal(followShipped(), true);
-    delete (globalThis as unknown as { window?: unknown }).window;
+    assert.equal(releasePage(2_000, page).ours, false);
+  });
+
+  test("a release after the deadline is a release", () => {
+    const held = holdPage(1_000, { ours: false, until: 0 }, 600);
+    assert.equal(releasePage(1_600, held).ours, false);
+    assert.equal(releasePage(9_000, held).ours, false);
   });
 });

@@ -212,9 +212,11 @@ export function useFollowChase(config: {
       void clearFollowPaint({
         view: config.view() as FoliateView,
         painted: refs.cfi.current,
-        clear: () => {
-          refs.cfi.current = null;
-        },
+        // The CFI is *kept*: it records where the voice was last mapped, and it
+        // is the next sentence search's anchor. Forgetting it made the next
+        // search start from the visible page — the stale place — which is how a
+        // withdrawn paint used to turn into a wrong one.
+        clear: () => {},
       }).catch(() => {});
       return;
     }

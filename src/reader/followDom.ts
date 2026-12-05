@@ -150,7 +150,6 @@ async function searchOnce(
 ): Promise<string | null> {
   const { nearOrder, nearSection, direction } = search;
   let first: { cfi: string; order: number[] } | null = null;
-  let last: { cfi: string; order: number[] } | null = null;
   let behind: { cfi: string; order: number[] } | null = null;
   try {
     for await (const result of view.search({
@@ -165,7 +164,6 @@ async function searchOnce(
       if (!cfi) continue;
       const candidate = { cfi, order: cfiOrder(cfi) };
       first ??= candidate;
-      last = candidate;
       if (!nearOrder) break;
       const side = compareOrder(candidate.order, nearOrder);
       if (direction === "forward" && side >= 0) {
@@ -193,9 +191,11 @@ async function searchOnce(
   }
   view.clearSearch();
   if (direction === "back") return (behind ?? first)?.cfi ?? null;
-  // A forward search with no match ahead keeps the last match behind rather
-  // than refusing to paint anything.
-  if (direction === "forward") return (last ?? first)?.cfi ?? null;
+  // A forward search with nothing ahead must NOT fall back to the last match
+  // anywhere: on the whole-book pass that is the last occurrence in the last
+  // section, so one failed search teleported the page to the end of the Book.
+  // Refusing to paint is the honest answer and the next tick retries.
+  if (direction === "forward") return null;
   return first?.cfi ?? null;
 }
 

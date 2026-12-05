@@ -50,6 +50,7 @@ import { ListenBar } from "./ListenBar";
 import { sentenceFromPoint, sentenceIsOnScreen } from "./followDom";
 import { useFollowWithinSentence } from "./followWithinChase";
 import { followActive, followAttributes, followLine } from "./followRelease";
+import { usePageOwnership } from "./pageOwnership";
 import { SearchPanel } from "./SearchPanel";
 import { SearchStepper } from "./SearchStepper";
 import { AnnotationPopover, SelectionPopover } from "./SelectionPopover";
@@ -214,14 +215,14 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const availabilityRef = useRef(availability);
   const artifactRef = useRef(artifact);
   const playbackRef = useRef(playback);
-  const followingRef = useRef(false);
+  const page = usePageOwnership();
+  const followingRef = page.owns;
   // When our own scroll guard expires, as a deadline rather than one shared
   // timer. Two chases move the page — the sentence jump and the within-sentence
   // re-anchor — and a single timer they both clear let one cancel the other's
   // guard, so a later scroll of ours was read as the reader taking the page and
   // Follow switched itself off. A deadline can only ever be extended.
-  const followOwnedUntil = useRef(0);
-  const followReleaseTimer = useRef(0);
+  const followOwnedUntil = page.until;
   // Ignore the opening layout's own scrolls; a user scroll after the page has
   // settled still stops Follow.
   const followScrollArmedAt = useRef(Number.POSITIVE_INFINITY);
@@ -455,21 +456,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   });
 
   /** The page is ours until `ms` from now; only ever extend, never shorten. */
-  const holdPageFor = useCallback((ms: number) => {
-    followingRef.current = true;
-    followOwnedUntil.current = Math.max(
-      followOwnedUntil.current,
-      performance.now() + ms,
-    );
-    // One timer, armed for the furthest hold, releases ownership once.
-    window.clearTimeout(followReleaseTimer.current);
-    const remaining = followOwnedUntil.current - performance.now();
-    followReleaseTimer.current = window.setTimeout(() => {
-      if (performance.now() >= followOwnedUntil.current) {
-        followingRef.current = false;
-      }
-    }, Math.max(0, remaining));
-  }, []);
+  const holdPageFor = page.hold;
 
   // 0.2.0 holds Follow back; the chase stays mounted so a test can drive it.
   const followOn = followActive(followEnabled);
@@ -516,9 +503,12 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     // Follow owns the page: its own scrolls are expected, not takeovers.
     following: () => followEnabledRef.current,
     chase: {
-      begin: () => {
-        followingRef.current = true;
-      },
+      // Both chases must take the *same* hold. Setting the flag here without
+      // extending the deadline let an earlier hold expire while this move's
+      // scroll was still arriving, so the within-sentence chase could switch
+      // Follow off — the bug the deadline exists to prevent, on one path.
+      begin: () => holdPageFor(0),
+
       end: (ms) => holdPageFor(ms),
     },
   });
@@ -950,7 +940,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     return () => {
       cancelled = true;
       window.clearTimeout(selectionTimer.current);
-      window.clearTimeout(followReleaseTimer.current);
+      page.cancel();
       session.close();
       view.removeEventListener("relocate", onRelocate);
       view.removeEventListener("load", onLoad);
