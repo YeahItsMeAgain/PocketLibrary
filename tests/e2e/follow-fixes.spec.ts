@@ -615,3 +615,76 @@ test("4. the selection popover can copy, since the system menu is gone", async (
     .poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied))
     .toContain("before the rain");
 });
+
+test("3d. a two-word query keeps its space and finds the phrase", async ({
+  page,
+}) => {
+  await boot(page);
+  await page.getByTestId("spine").first().click();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await openReader(page);
+  await page.getByTestId("reader-pull").click();
+  await page.getByTestId("reader-desk-tab-search").click();
+  const input = page.getByTestId("reader-search-input");
+
+  // Type a phrase key by key, as a keyboard would.
+  await input.click();
+  await page.keyboard.type("lamp was", { delay: 20 });
+
+  // The space must survive: a trimmed value in the controlled input would
+  // delete it as it is typed, and the second word could never be entered.
+  await expect(input).toHaveValue("lamp was");
+  await expect(page.getByTestId("reader-search-hits")).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(await page.getByTestId("reader-search-hit").count()).toBeGreaterThan(0);
+
+  // A leading or trailing space is only ignored for the search, not display.
+  await input.fill("  the lamp  ");
+  await expect(input).toHaveValue("  the lamp  ");
+  await expect(page.getByTestId("reader-search-hits")).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // A space on its own is not a search: no hits, no status, no cleared term.
+  await input.fill("   ");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("reader-search-hits")).toHaveCount(0);
+  await expect(page.getByTestId("reader-search-status")).toHaveCount(0);
+  await expect(input).toHaveValue("   ");
+
+  // And deleting back to empty leaves the field empty rather than reverting.
+  await input.fill("");
+  await expect(input).toHaveValue("");
+});
+
+test("2f. Follow of a long sentence does not switch itself off", async ({
+  page,
+}) => {
+  await boot(page, { mode: "scrolled" });
+  await page.setViewportSize({ width: 320, height: 200 });
+  await startListening(page, 34_000);
+  await openReader(page);
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on", {
+    timeout: 20_000,
+  });
+
+  // Read the whole of a sentence taller than the screen. Every re-anchor is
+  // the page's own scroll; none of them may be read as the reader taking over.
+  const seen: string[] = [];
+  for (let step = 0; step < 12; step += 1) {
+    await advance(page, 3_000);
+    await page.waitForTimeout(350);
+    seen.push((await followVisibility(page)) || "?");
+  }
+  expect(seen.filter((value) => value !== "on")).toEqual([]);
+  const log = await page.evaluate(() => {
+    const entries = JSON.parse(
+      window.localStorage.getItem("pocketlibrary.mock.diagnostics") ?? "[]",
+    ) as Array<{ event: string; message: string }>;
+    return entries
+      .filter((entry) => entry.event === "align.follow")
+      .map((entry) => entry.message);
+  });
+  expect(log.filter((line) => line.includes("off: scrolled"))).toEqual([]);
+});

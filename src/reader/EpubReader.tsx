@@ -215,6 +215,12 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const artifactRef = useRef(artifact);
   const playbackRef = useRef(playback);
   const followingRef = useRef(false);
+  // When our own scroll guard expires, as a deadline rather than one shared
+  // timer. Two chases move the page — the sentence jump and the within-sentence
+  // re-anchor — and a single timer they both clear let one cancel the other's
+  // guard, so a later scroll of ours was read as the reader taking the page and
+  // Follow switched itself off. A deadline can only ever be extended.
+  const followOwnedUntil = useRef(0);
   const followReleaseTimer = useRef(0);
   // Ignore the opening layout's own scrolls; a user scroll after the page has
   // settled still stops Follow.
@@ -445,6 +451,23 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     reload: reloadAlignment,
   });
 
+  /** The page is ours until `ms` from now; only ever extend, never shorten. */
+  const holdPageFor = useCallback((ms: number) => {
+    followingRef.current = true;
+    followOwnedUntil.current = Math.max(
+      followOwnedUntil.current,
+      performance.now() + ms,
+    );
+    // One timer, armed for the furthest hold, releases ownership once.
+    window.clearTimeout(followReleaseTimer.current);
+    const remaining = followOwnedUntil.current - performance.now();
+    followReleaseTimer.current = window.setTimeout(() => {
+      if (performance.now() >= followOwnedUntil.current) {
+        followingRef.current = false;
+      }
+    }, Math.max(0, remaining));
+  }, []);
+
   useFollowChase({
     ready,
     available: availability.state === "ready",
@@ -468,12 +491,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     },
     chase: {
       begin: () => {},
-      end: (ms) => {
-        window.clearTimeout(followReleaseTimer.current);
-        followReleaseTimer.current = window.setTimeout(() => {
-          followingRef.current = false;
-        }, ms);
-      },
+      end: (ms) => holdPageFor(ms),
     },
     log: noteFollow,
   });
@@ -494,12 +512,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       begin: () => {
         followingRef.current = true;
       },
-      end: (ms) => {
-        window.clearTimeout(followReleaseTimer.current);
-        followReleaseTimer.current = window.setTimeout(() => {
-          followingRef.current = false;
-        }, ms);
-      },
+      end: (ms) => holdPageFor(ms),
     },
   });
 
@@ -605,6 +618,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     const stopFollowByScroll = () => {
       if (
         followingRef.current ||
+        performance.now() < followOwnedUntil.current ||
         performance.now() < followScrollArmedAt.current ||
         !followEnabledRef.current
       ) {
@@ -1290,9 +1304,9 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         />
       ) : null}
 
-      {bookSearch.state.query && bookSearch.state.results.length > 0 ? (
+      {bookSearch.state.term && bookSearch.state.results.length > 0 ? (
         <SearchStepper
-          query={bookSearch.state.query}
+          query={bookSearch.state.term}
           count={bookSearch.state.results.length}
           active={bookSearch.state.active}
           onStep={(delta) => void bookSearch.step(delta)}

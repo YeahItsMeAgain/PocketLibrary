@@ -23,7 +23,16 @@ export interface SearchHit {
 }
 
 export interface SearchState {
+  /**
+   * Exactly what the reader typed, spaces and all.
+   *
+   * Kept separate from the text that is actually searched: `query.trim()` is the
+   * term handed to foliate, but the field must hold the raw value or a trailing
+   * space is deleted as it is typed and a second word can never be entered.
+   */
   query: string;
+  /** The trimmed term the current results belong to. Empty means no search. */
+  term: string;
   results: SearchHit[];
   /** 0..1 while walking the book; 1 when a section's sweep is done. */
   progress: number;
@@ -40,6 +49,7 @@ function excerptLine(excerpt: FoliateExcerpt | undefined): string {
 
 const EMPTY: SearchState = {
   query: "",
+  term: "",
   results: [],
   progress: 0,
   running: false,
@@ -89,13 +99,23 @@ export function useBookSearch(view: () => FoliateView | null) {
   const search = useCallback(async (query: string) => {
     const trimmed = query.trim();
     if (!trimmed) {
-      clear();
+      // Whitespace is not a search, but it is still what the reader typed:
+      // drop the results and the outlines, keep the field's text so deleting
+      // back to a space does not make the field empty itself.
+      runId.current += 1;
+      try {
+        viewRef.current()?.clearSearch();
+      } catch {
+        // A replaced view has nothing to clear.
+      }
+      setState({ ...EMPTY, query });
       return;
     }
     const live = viewRef.current();
     if (!live) return;
     const id = (runId.current += 1);
-    setState({ ...EMPTY, query: trimmed, running: true });
+    // Display the raw input; search the trimmed term.
+    setState({ ...EMPTY, query, term: trimmed, running: true });
     const hits: SearchHit[] = [];
     let active = -1;
     try {
@@ -120,7 +140,8 @@ export function useBookSearch(view: () => FoliateView | null) {
           });
         }
         setState({
-          query: trimmed,
+          query,
+          term: trimmed,
           results: hits.slice(0, MAX_HITS),
           progress: typeof result.progress === "number" ? result.progress : 0,
           running: true,
@@ -129,7 +150,8 @@ export function useBookSearch(view: () => FoliateView | null) {
       }
       if (id !== runId.current) return;
       setState({
-        query: trimmed,
+        query,
+        term: trimmed,
         results: hits.slice(0, MAX_HITS),
         progress: 1,
         running: false,
@@ -138,7 +160,8 @@ export function useBookSearch(view: () => FoliateView | null) {
     } catch {
       if (id !== runId.current) return;
       setState({
-        query: trimmed,
+        query,
+        term: trimmed,
         results: hits.slice(0, MAX_HITS),
         progress: 1,
         running: false,

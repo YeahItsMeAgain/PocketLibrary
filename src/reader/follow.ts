@@ -124,8 +124,8 @@ export function alignedAt(
   // audio end. The kept sentences may not reach the very end (a low-confidence
   // tail), and refusing to follow there is what made a finished window say
   // "Follow is off until narration aligns" for its last minute; hold the last
-  // sentence instead. The lead is not held as *text*: `sentenceAt` returns null
-  // before the first sentence, so a short lead only keeps Follow's status calm.
+  // sentence instead. The lead is not held: before the first matched sentence
+  // the map genuinely does not know the words.
   const first = chapter.sentences[0].startMs;
   return (
     positionMs >= first - 1_000 &&

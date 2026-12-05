@@ -18,7 +18,7 @@ export function SearchPanel({ state, onChange, onJump }: SearchPanelProps) {
   const status = state.running
     ? `Searching… ${Math.round(state.progress * 100)}%`
     : count === 0
-      ? state.query
+      ? state.term
         ? "No matches"
         : ""
       : `${count} match${count === 1 ? "" : "es"}`;

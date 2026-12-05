@@ -439,3 +439,50 @@ without duplicating a generated file.
 Unverified on hardware: OEM WebView divergence and whether `getHitTestResult()`
 is fresh when the callback runs. If it is stale the effect is only that the
 native menu appears — the pre-change behaviour — never a lost selection.
+
+## 10. Two phone-log findings (0.1.38, 2026-12-05)
+
+From the owner's own diagnostics on a real device, while Follow felt "completely
+wrong". Both are fixed; the numbers are the evidence.
+
+### 10.1 The ResizeObserver loop was real, continuous, and expensive
+
+`js_error: ResizeObserver loop completed with undelivered notifications`
+appeared **12,925 times** across the log's sessions — the logger's dedup counts
+included, 7,758 of them in one twenty-minute window on 0.1.38. Bursts arrive
+exactly every 10 s with ~1,200 counts each, which is a per-frame loop, not a
+resize event.
+
+`foliate` expands the iframe from inside its `ResizeObserver` callback, and the
+expand writes iframe/element sizes that resize the body and fire the observer
+again. The guard compared a *body* measurement, which the expand itself changes,
+so it could never prove the work was done. The fix compares the **text size** the
+expand is derived from (`#contentSizeNow`), so a callback with nothing new to do
+is a no-op, and rounds the measurements because a phone's fractional device pixel
+ratio makes raw CSS pixels differ by a hair.
+
+This matters to Follow directly: a main thread in that loop is a main thread the
+4 Hz playhead poll and the CFI search have to share.
+
+### 10.2 A shared "release" timer let one chase end the other's guard
+
+The log shows Follow switching itself off seconds after being switched on:
+
+```
+10:40:17 on: resumed
+10:40:24 off: scrolled
+10:40:25 on: toggled
+10:40:33 off: scrolled
+```
+
+Two chases move the page — the jump to a sentence, and (new in 0.1.38) the
+re-anchor inside a long one. Both mark the page as ours for 600 ms so their own
+scroll is not read as the reader taking over, **and both cleared the same
+`followReleaseTimer`**. The second chase therefore cancelled the first's guard,
+which could expire while that scroll was still arriving; `stopFollowByScroll`
+then saw the page off its sentence and logged a takeover.
+
+Ownership is now a **deadline that can only be extended** (`holdPageFor` /
+`followOwnedUntil`), with a unit test for the overlap. `docs` note: this is why
+"auto-scroll mid-sentence" and "Follow turns itself off" were the same bug seen
+twice.

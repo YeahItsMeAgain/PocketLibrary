@@ -216,6 +216,7 @@ class View {
     #observer = new ResizeObserver(() => this.#scheduleExpand())
     #expandFrame = 0
     #bodySize = ''
+    #contentSizeExpanded = ''
     #element = document.createElement('div')
     #iframe = document.createElement('iframe')
     #contentRange = document.createRange()
@@ -419,17 +420,39 @@ class View {
     #bodySizeNow() {
         const body = this.document?.body
         if (!body) return ''
-        const { width, height } = body.getBoundingClientRect()
-        return `${Math.round(width)}x${Math.round(height)}`
+        const rect = body.getBoundingClientRect()
+        return `${Math.round(rect.width)}x${Math.round(rect.height)}`
+    }
+    /** The laid-out size of the text, which is what an expand is derived from. */
+    #contentSizeNow() {
+        if (!this.document || !this.#size) return ''
+        if (this.#column) {
+            const rect = this.#contentRange.getBoundingClientRect()
+            return `${Math.round(rect[this.#vertical ? 'height' : 'width'])}`
+        }
+        const { documentElement } = this.document
+        return `${Math.round(
+            documentElement.getBoundingClientRect()[this.#vertical ? 'width' : 'height']
+        )}`
     }
     #scheduleExpand() {
         if (this.#expandFrame) return
         this.#expandFrame = requestAnimationFrame(() => {
             this.#expandFrame = 0
-            // The observer already told us the body changed; if this is the
-            // size the last expand produced, acting again would only bounce.
+            // Two guards, because an expand is not idempotent to observe:
+            // writing the iframe and element sizes resizes the body and fires
+            // this observer again. Compare the body size the last expand left
+            // (a genuine external resize), then the *text* size expand is
+            // actually derived from: if neither moved, another pass cannot
+            // change anything and repeating it only spins, which the engine
+            // reports as "ResizeObserver loop completed with undelivered
+            // notifications". Rounded, because a phone's fractional device
+            // pixel ratio makes raw CSS pixels differ by a hair every measure.
             if (this.#bodySizeNow() === this.#bodySize) return
+            if (this.#contentSizeNow() === this.#contentSizeExpanded) return
+            this.#contentSizeExpanded = this.#contentSizeNow()
             this.expand()
+            this.#contentSizeExpanded = this.#contentSizeNow()
         })
     }
     set overlayer(overlayer) {

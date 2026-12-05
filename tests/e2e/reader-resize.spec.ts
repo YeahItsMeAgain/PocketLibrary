@@ -202,7 +202,10 @@ test("the reader settles without a ResizeObserver loop", async ({ page }) => {
       (window as unknown as { __RESIZE_ERRORS__?: string[] })
         .__RESIZE_ERRORS__ ?? [],
   );
-  // Chromium may still report the benign warning once while settling.
+  // Chromium may report the benign warning once while the layout settles, but
+  // a real loop produces hundreds per second: a phone log showed 12 925 in one
+  // sitting, which starves the main thread Follow needs. Pin it low enough to
+  // fail on a loop, not just on the volume the logger happens to keep.
   expect(engineErrors.length).toBeLessThanOrEqual(1);
 
   const resizeLines = (await logEntries(page)).filter((entry) =>
