@@ -1855,6 +1855,7 @@ pub fn run() {
             audio::playback_seek,
             audio::playback_set_speed,
             audio::playback_set_sleep_timer,
+            audio::playback_position,
             audio::playback_state,
             library_status,
             choose_library_folder,

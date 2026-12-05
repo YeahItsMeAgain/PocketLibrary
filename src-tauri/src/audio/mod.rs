@@ -570,23 +570,44 @@ pub async fn playback_set_sleep_timer(
 /// The service's current state, not the page's belief about it.
 #[tauri::command]
 pub async fn playback_state(app: AppHandle) -> Result<PlaybackState, ApiError> {
+    read_playback_state(&app, true).await
+}
+
+/// The same read, for a caller that asks several times a second.
+///
+/// `Follow` asks the player where it is a few times a second so the page can
+/// turn on the sentence boundary instead of at the service's one-second tick.
+/// Broadcasting every one of those reads would re-render every surface
+/// listening to `playback://state` four times a second for no visible change,
+/// so this returns the state without emitting it. The reader is the only caller,
+/// and it re-renders on its own terms.
+#[tauri::command]
+pub async fn playback_position(app: AppHandle) -> Result<PlaybackState, ApiError> {
+    read_playback_state(&app, false).await
+}
+
+async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<PlaybackState, ApiError> {
     #[cfg(target_os = "android")]
     {
         // A fresh read covers a change that happened while the WebView was
         // suspended, before the next JNI tick refreshed the mirror.
         if app.try_state::<android::AndroidAudio>().is_some() {
-            if let Ok(live) = invoke_plugin(&app, "state", serde_json::json!({})).await
+            if let Ok(live) = invoke_plugin(app, "state", serde_json::json!({})).await
                 && (live.book_id.is_some() || live.status != PlaybackStatus::Idle)
             {
                 let state = app.state::<PlaybackBridge>().apply(live);
-                let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                if announce {
+                    let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                }
                 return Ok(state);
             }
             // The service died with the process, but the Position it wrote
             // through Rust did not. Reopen paused at the last played moment.
-            if let Some(restored) = restored_state(&app) {
+            if let Some(restored) = restored_state(app) {
                 let state = app.state::<PlaybackBridge>().apply(restored);
-                let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                if announce {
+                    let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
+                }
                 return Ok(state);
             }
         }

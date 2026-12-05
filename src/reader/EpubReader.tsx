@@ -58,7 +58,7 @@ import {
 import { useFollowPreference } from "./useFollowPreference";
 import { useAlignMapRefresh } from "./useAlignMap";
 import { useFollowProbe } from "./useFollowProbe";
-import { useFollowPosition } from "./useSmoothedPosition";
+import { useFollowPosition } from "./useFollowPosition";
 import { resolveVoiceStartAtPlayhead } from "./voiceStart";
 import {
   READER_FONTS,
@@ -194,7 +194,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const artifact = artifacts[book.id] ?? null;
   // The player reports once a second; Follow asks the map between reports, so
   // the page turns when the sentence changes rather than at the next tick.
-  const positionMs = useFollowPosition(playback.state, book.id, artifact);
+  const positionMs = useFollowPosition(platform, playback.state, book.id, artifact);
   const alignError = alignErrors[book.id] ?? null;
   const availability = useMemo(
     () =>

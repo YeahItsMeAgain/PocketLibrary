@@ -816,6 +816,15 @@ export interface Platform {
   playbackSetSleepTimer(minutes: number | null): Promise<PlaybackState>;
   /** Read the service's state, not the page's belief about it. */
   playbackState(): Promise<PlaybackState>;
+  /**
+   * The same read, without announcing it to every surface.
+   *
+   * Follow asks the player where it is several times a second so the page can
+   * turn on the sentence boundary; broadcasting each read would re-render the
+   * whole shell four times a second for no visible change. Absent on a shell
+   * that only has the announcing command, where the reader falls back to it.
+   */
+  playbackPosition?(): Promise<PlaybackState>;
   /** Subscribe to `playback://state`; resolves to an unsubscribe function. */
   onPlayback(handler: PlaybackListener): Promise<() => void>;
   /** The alignment worker, the model bundle and the current stage. */

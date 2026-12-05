@@ -187,7 +187,16 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun state(invoke: Invoke) {
-    invoke.resolve(AudioService.latest.toJSObject())
+    // Report the player's position now, not the last tick's. `latest` is only
+    // refreshed once a second, so serving it here meant the WebView could never
+    // learn where the voice was between ticks, and Follow could only be as
+    // current as that cache. A MediaController reads its position locally
+    // (ExoPlayer answers from its own clock), so this is cheap and it is the
+    // honest number.
+    val live = controller?.let { media ->
+      snapshotOf(media, AudioService.latest.durationMs).also { AudioService.latest = it }
+    }
+    invoke.resolve((live ?: AudioService.latest).toJSObject())
   }
 
   @Command

@@ -128,6 +128,7 @@ export function createTauriPlatform(call: Invoke): Platform {
     playbackSetSleepTimer: (minutes) =>
       call<PlaybackState>("playback_set_sleep_timer", { minutes }),
     playbackState: () => call<PlaybackState>("playback_state"),
+    playbackPosition: () => call<PlaybackState>("playback_position"),
     onPlayback: (handler) =>
       listen<PlaybackState>("playback://state", (event) =>
         handler(event.payload),

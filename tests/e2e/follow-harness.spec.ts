@@ -418,3 +418,38 @@ test("symptom 5: at 1.5x the paint should still name the spoken sentence", async
     `\n=== symptom 5: 1.5x ===\n${rows.join("\n")}\nwrong paints ${wrong}/40, ticks that crossed a whole sentence: ${skipped}`,
   );
 });
+
+test("symptom 6: the paint must never name a sentence the voice has not reached", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await boot(page);
+  await openReader(page, 60_000);
+  // The service reports once a second; between reports the reader guesses. Ask
+  // after each report plus a little wall time: a guess that grows while the
+  // voice does not is exactly the "sentence before it is spoken" report.
+  const rows: string[] = [];
+  let worstAhead = 0;
+  for (let step = 0; step < 40; step += 1) {
+    await advance(page, 1_000);
+    // Real time passes without the player moving, as it does between reports.
+    await page.waitForTimeout(400);
+    const reported = await position(page);
+    const state = await probe(page);
+    const painted = mapSentence(state.painted);
+    if (!painted) continue;
+    const ahead = painted.startMs - reported;
+    if (ahead > worstAhead) worstAhead = ahead;
+    if (ahead > 0) {
+      rows.push(
+        `reported ${String(Math.round(reported / 1000)).padStart(3)}s, painted starts ${String(
+          Math.round(painted.startMs / 1000),
+        ).padStart(3)}s => ${ahead} ms AHEAD  ${JSON.stringify(painted.text.slice(0, 34))}`,
+      );
+    }
+  }
+  console.log(
+    `\n=== symptom 6: paint ahead of the reported voice ===\n` +
+      `cases ahead: ${rows.length}/40, worst ${worstAhead} ms\n${rows.slice(0, 12).join("\n")}`,
+  );
+});
