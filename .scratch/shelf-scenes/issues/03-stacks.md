@@ -32,6 +32,18 @@ the shelf's current camera:
 | shift toward the room (depth) | **0.00 css px** | φ > 0 |
 | the top **cover** (top face) | **zero area** | φ > 0 |
 
+**Pose is per book, per stack** (user's correction, from their own photo: top and
+bottom the same angle, middle opposite). A band stores `pose = {yaw, dx, dz}`.
+The pitch is **not** per book — it is the camera, one per shelf view, because two
+pitches in a frame means two rooms. Pillars to measure:
+
+- the pile must be painted **bottom-first by height**, not by depth: from above,
+  a higher book always covers a lower one;
+- what sells "hand-placed" is **neighbour disagreement** (the photo is ~27°); all
+  bands at one yaw reads as a single slab that slid;
+- a label on a yawed band must be **rotated onto the band's axis** and clipped,
+  and the clip belongs on an untransformed parent.
+
 So a stack can be staggered and turned today, but it will read as overlapping
 bands, never as a pile seen from above. Do not specify a target appearance until
 the camera question is answered.

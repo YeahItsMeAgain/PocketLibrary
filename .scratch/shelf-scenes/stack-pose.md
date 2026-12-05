@@ -72,6 +72,40 @@ The honest range is therefore **≈20–25°**, and at that pitch every standing
 in the library gains a ~35–38 px top edge. That is not a rounding error on the
 case; it is a different drawing of it.
 
+## The pose is per book, not per pile
+
+The user's correction: *"my original photo had the upper and lower books the same
+angle and the middle one in another angle. I should be able to change it per book
+per stack."*
+
+That is the right model, and it is also a clean split between two different kinds
+of value:
+
+| Value | Scope | Where it lives |
+|---|---|---|
+| a band's **yaw** | **per book, per stack** | `pose.yaw` on that book inside that stack |
+| the **drift** (x/z stagger) | per book | `pose.dx`, `pose.dz` |
+| the **pitch** | **one per shelf view** | the camera, not the books |
+
+The pitch cannot be per book: it is a property of where the eye is, and two
+pitches in one frame would mean two rooms. A band that disagreed with the camera
+would be a drawing error, not a pose. So the prototype puts a slider on every
+band and exactly one on the camera, and labels them that way.
+
+Two measured consequences:
+
+- **Neighbour disagreement is what sells it.** With all three bands at the same
+  yaw the pile reads as one slab that slid sideways. The photo's pattern — top
+  and bottom alike, middle opposite — is a **27° disagreement** between
+  neighbours, and the readout reports that number directly. The prototype warns
+  when it drops below 6°.
+- **A pile is painted bottom-first by height, not by depth.** From a camera above
+  the board a higher book always covers a lower one, so sorting by depth puts the
+  books in the wrong order. This is why the first attempt hid the lower spines.
+
+The prototype's opening values are the photo's: **Whisper Man 18°, Collector
+−9°, Going Postal 18°**, drift 30 px, pitch 24°.
+
 ## Why this is a decision, not a task
 
 There are three coherent answers and they lead to different products:
@@ -79,7 +113,8 @@ There are three coherent answers and they lead to different products:
 1. **Give the whole case a ~22° pitch.** Stacks can then be genuinely posed, and
    every standing book is drawn from above. Honest and consistent; the largest
    change, and it re-decides the case ADR by implication. At 22° the uprights
-   gain ~35 px of page-block top, which is the price of admission.
+   gain ~35 px of page-block top, which is the price of admission. The pose
+   itself is per book (see above), so this option also needs `pose` on the band.
 2. **Keep φ = 0 and model stack pose in the plane only.** Yaw + slide are
    expressible; depth and cover are not. A pile can be staggered side to side and
    turned, but it will always look like overlapping bands — which is what B and C

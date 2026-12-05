@@ -1,29 +1,34 @@
 # Stack-pose prototype (source of the artifact)
 
-Two pages, both orthographic, both computing their own numbers from the same
+Three pages, all orthographic, all computing their own numbers from the same
 constants. Kept as primary sources; throwaway pages, not merged into the app.
 
 ```bash
 python3 -m http.server 8833 --directory .scratch/shelf-scenes/prototype/stack-pose
 ```
 
-- **`index.html` — "Turn it up".** The artifact's front page. Three dials (yaw,
-  drift, pitch) over one scene. The standing books share the camera, so the cost
-  of any pitch lands in the same frame. Presets: *Your photo*, *Flat (today)*,
-  *Too far*.
+- **`index.html` — "One angle per book".** The artifact's front page. A yaw slider
+  on **each band**, one pitch slider for the camera, and one drift. Presets:
+  *Your photo* (18 / −9 / 18, drift 30, pitch 24), *Flat*, *Fan*, *Too far*.
 - **`panels.html` — the four fixed cases (A–D).** The original argument: flat,
   photo-pose-flat, stack-only pitched, whole-case pitched.
+- **`turnup.html`** — the earlier single-yaw version, kept because its readout
+  shows the sweep from 0° upward.
 
-## The finding
+## The two findings
 
-Stack misalignment is yaw + x + depth. At φ = 0 the cover has zero area and a
-depth shift moves zero pixels, so the pile in the user's photo cannot be drawn at
-all. It is a **camera** decision before an interaction one.
+1. **A pile's pose is per book; the camera is not.** Yaw, dx and dz belong to a
+   band inside a stack. Pitch is the eye, so it is one value for the whole shelf —
+   two pitches in one frame would be two rooms. The user's photo is
+   top-18 / middle−9 / bottom-18: a **27° neighbour disagreement**, which is what
+   makes it look placed by hand.
+2. **Stack misalignment needs a camera that sees covers.** At φ = 0 a cover has
+   zero area and a depth shift moves zero pixels, so the pile in the photos cannot
+   be drawn at all. The honest range is ~20–25°, where the cover is a real surface
+   — and every standing spine gains the same ~35–38 px top edge, because a cover
+   and a page-block are the same surface.
 
-At ≈22–25° the pile reads like the photos, and every standing spine in the
-library gains a ~35–38 px top edge — the same number, because a cover and a
-page-block are the same surface. `../../stack-pose.md` has the numbers and the
-three options.
+`../../stack-pose.md` has the numbers and the three options.
 
 ## Traps to keep
 
@@ -32,17 +37,20 @@ three options.
 - **A standing book's top edge is its depth (150 px), not its spine width.**
   Using the spine understates the cost by ~5×.
 - **8° is not "the sweet spot".** It is the smallest pitch where a cover starts
-  to read; the pile still looks like slabs. The user's verdict on the four panels
-  was "none of them are tilted enough", and the photos show 20–25°. An earlier
-  version of the doc over-claimed 8° from too narrow a range.
+  to read; the pile still looks like slabs. The photos show 20–25°.
+- **A pile is painted bottom-first by height, not by depth.** From above, a higher
+  book always covers a lower one; sorting by depth hid the lower spines.
+- **The stagger steps backwards as it rises**, or the top book hides the spines
+  beneath it. The middle book may sit proud, as in the photo.
 - **The projection's z sign**: `screenY = -(y·cos φ) + (z·sin φ)`. Flipping it
-  renders the board's top face inside out, so the slab reads as two disconnected
-  boards — which looks plausible enough to miss.
-- **A yawed band's face is a slanted parallelogram**, so horizontal text can
-  never fit inside it. Rotate the label onto the band's long axis and clip it as
-  a backstop, or it bleeds across the neighbour.
+  renders the board's top face inside out, so the slab reads as two boards.
+- **A yawed band's face is a slanted parallelogram**, so horizontal text can never
+  fit. Rotate the label onto the band's long axis, fit it by testing all four
+  corners against the face polygon, and clip it as a backstop.
+- **Clip in untransformed space**: `g[clip-path] > g[transform]`. On the rotated
+  group the clip rotates too and slices the label diagonally.
+- **Draw each object's faces and its label as one unit**, sorted between objects,
+  never as globally sorted faces — otherwise a book's own nearer side face paints
+  over its spine.
 - **A shelf board is deeper than a book** (216 vs 150), or the books' front faces
-  stick out past the board's edge.
-- The text is clipped in *untransformed* space: `g[clip-path] > g[transform]`.
-  Putting clip-path on the rotated group rotates the clip too, and the label gets
-  cut diagonally.
+  hide its edge.
