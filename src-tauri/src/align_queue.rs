@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use pocketlibrary_core::align::{
     ALIGN_WINDOW_AHEAD_MS, ALIGN_WINDOW_MS, AlignWindow, AlignmentSource, extension_cursor,
-    window_at,
+    first_window_at, window_at,
 };
 use pocketlibrary_core::align_cache::{AlignmentArtifact, ChapterAlignment};
 use pocketlibrary_core::align_queue::AlignWorkItem;
@@ -371,10 +371,9 @@ impl AlignQueue {
             None => {
                 let position =
                     self.playhead_position(book_id, source.duration_ms.unwrap_or(unit.duration_ms));
-                (
-                    window_at(unit.start_ms, unit.duration_ms, position, ALIGN_WINDOW_MS),
-                    position,
-                )
+                let mapped = self.completed_window(book_id, position).is_some();
+                let window = first_window_at(unit.start_ms, unit.duration_ms, position, mapped);
+                (window, position)
             }
         };
         if candidate.duration_ms <= 0 {

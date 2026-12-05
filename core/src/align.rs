@@ -145,6 +145,38 @@ pub fn window_at(
     }
 }
 
+/// The first window to align for a unit that has no map yet.
+///
+/// A listener who is already playing when alignment starts is somewhere in the
+/// Book, and [`window_at`] would centre the window on them. That buries the
+/// opening: on *Ready Player One* a listener at 63.7 s produced the window
+/// 33.7..633.7 s, so the prologue's first sentence at 12.7 s had no map and
+/// Follow stayed off for the first half minute of the recording.
+///
+/// So an unmapped unit starts at its beginning whenever that window still
+/// reaches the listener. Someone who has jumped deep into a long Book keeps
+/// their own place instead: the opening is then covered later by the ordinary
+/// contiguous extension, which is better than making them wait for audio they
+/// have already passed.
+pub fn first_window_at(
+    unit_start_ms: i64,
+    unit_duration_ms: i64,
+    position_ms: i64,
+    mapped: bool,
+) -> AlignWindow {
+    let start = unit_start_ms.max(0);
+    if !mapped && position_ms < start.saturating_add(ALIGN_WINDOW_MS) {
+        window_at(unit_start_ms, unit_duration_ms, start, ALIGN_WINDOW_MS)
+    } else {
+        window_at(
+            unit_start_ms,
+            unit_duration_ms,
+            position_ms,
+            ALIGN_WINDOW_MS,
+        )
+    }
+}
+
 /// Where the next window extension starts after a completed window.
 ///
 /// The cursor is set to the window's audio end at queue time. Once the entry is
@@ -431,6 +463,26 @@ mod tests {
             duration_ms: Some(21 * 60 * MINUTE),
             chapters: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_unmapped_book_starts_its_first_window_at_the_beginning() {
+        // The phone log that prompted this: play began at 63.7 s, so the window
+        // was 33.7..633.7 s and the prologue's first sentence at 12.7 s had no
+        // map. Follow stayed off for the first half minute of the recording.
+        let hour = 60 * MINUTE;
+        let unmapped = first_window_at(0, hour, 63_700, false);
+        assert_eq!(unmapped.start_ms, 0);
+        assert_eq!(unmapped.duration_ms, ALIGN_WINDOW_MS);
+
+        // A listener deep into the Book keeps their own place: starting at zero
+        // would not reach them, and the opening is covered later.
+        let deep = first_window_at(0, hour, 30 * MINUTE, false);
+        assert_eq!(deep.start_ms, 30 * MINUTE - ALIGN_WINDOW_LEAD_MS);
+
+        // Once anything is mapped the playhead leads again.
+        let mapped = first_window_at(0, hour, 63_700, true);
+        assert_eq!(mapped.start_ms, 63_700 - ALIGN_WINDOW_LEAD_MS);
     }
 
     #[test]

@@ -47,6 +47,17 @@ function sectionOf(
   }
 }
 
+/**
+ * Shorter prefixes to try when the whole sentence is not in the rendered page.
+ *
+ * Extraction and the DOM can disagree on a non-breaking space, a footnote
+ * marker or an entity, and then only part of the sentence matches. These are
+ * ordered longest first, and each still resolves to a range the reader can
+ * paint — a prefix paints a prefix, which is the honest result when the rest
+ * cannot be found.
+ */
+const SEARCH_PREFIXES = [240, 160, 120, 80, 48];
+
 export type SentenceSearchDirection = "forward" | "back" | "nearest";
 
 export interface SentenceSearchOptions {
@@ -102,12 +113,48 @@ async function searchForSentence(
   const nearOrder = near ? cfiOrder(near) : null;
   const nearSection = sectionOf(view, near);
   const direction = options.direction ?? "nearest";
+  // Query the whole sentence, not a fixed prefix. `view.search` returns a CFI
+  // for exactly the text it matched, so an 80-character query painted only the
+  // first 80 characters: on *Ready Player One* more than half of the aligned
+  // sentences are longer, and the words past the cut never lit up ("the
+  // unwashed masses could shake their heads in envy…" sits at character 80 of
+  // a 160-character sentence). Shorter prefixes stay as fallbacks because an
+  // extraction and the rendered DOM can differ by a non-breaking space or a
+  // stripped marker; the longest query the page actually holds wins.
+  const wanted = text.trim().replace(/\s+/g, " ");
+  const attempts = [wanted, ...SEARCH_PREFIXES.map((length) => wanted.slice(0, length))]
+    .map((candidate) => candidate.trim())
+    .filter((candidate) => candidate.length > 0)
+    .filter((candidate, at, all) => all.indexOf(candidate) === at);
+  for (const attempt of attempts) {
+    const found = await searchOnce(view, attempt, index, {
+      nearOrder,
+      nearSection,
+      direction,
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+/** One query, resolved into the CFI the direction asks for. */
+async function searchOnce(
+  view: FoliateView,
+  query: string,
+  index: number | null,
+  search: {
+    nearOrder: number[] | null;
+    nearSection: number | null;
+    direction: SentenceSearchDirection;
+  },
+): Promise<string | null> {
+  const { nearOrder, nearSection, direction } = search;
   let first: { cfi: string; order: number[] } | null = null;
   let last: { cfi: string; order: number[] } | null = null;
   let behind: { cfi: string; order: number[] } | null = null;
   try {
     for await (const result of view.search({
-      query: text.slice(0, 80),
+      query,
       ...(index === null ? {} : { index }),
       draw: blankDraw,
     })) {
