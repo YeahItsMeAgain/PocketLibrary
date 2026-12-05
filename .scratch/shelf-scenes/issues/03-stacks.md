@@ -1,7 +1,16 @@
 # 03: Stacks — books lying flat, and objects on top
 
-**Status:** ready-for-agent
-**Blocked by:** 02
+**Status:** blocked — needs a camera decision before it can be specified
+**Blocked by:** 02, and the open question in `../stack-pose.md`
+
+> **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
+> show that stack misalignment is a **camera** problem before it is an
+> interaction problem. At the shelf's current straight-on camera (φ = 0) the top
+> cover has zero visible area and a depth shift moves zero pixels, so the thing
+> the photos are about cannot be drawn at all. Three coherent answers are laid
+> out there with measured costs. Pick one before implementing anything about how
+> a pile is *posed*; the width/capacity question below is independent and can
+> proceed either way.
 
 ## What to build
 
@@ -9,6 +18,23 @@ Books lying flat in a pile, occupying the row as one width, with objects allowed
 to rest on top. This is the largest piece and it changes what `capacity` means.
 
 ## The shape (from prototype B)
+
+### What a pile can be posed with, and what it cannot
+
+Measured, not assumed (see `../stack-pose.md`). A lying book is a box
+`L × T × D`; the three moves the user's photos show behave very differently on
+the shelf's current camera:
+
+| Move | At φ = 0 | Needs |
+|---|---|---|
+| turn in the shelf plane (yaw) | shows as a `D·sin θ` end sliver — **12.6 css px** at 8° | nothing new |
+| slide along the shelf (x) | shows fully | nothing new |
+| shift toward the room (depth) | **0.00 css px** | φ > 0 |
+| the top **cover** (top face) | **zero area** | φ > 0 |
+
+So a stack can be staggered and turned today, but it will read as overlapping
+bands, never as a pile seen from above. Do not specify a target appearance until
+the camera question is answered.
 
 - A stack is an ordered list of books lying flat. Prototype B stores it
   **bottom-first**: `books[0]` is the book on the shelf, `books[last]` is the top

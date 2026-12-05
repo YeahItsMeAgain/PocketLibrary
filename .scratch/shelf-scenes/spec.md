@@ -59,6 +59,25 @@ The row is still an ordered list. You just stop being forced upright and flush.
 
 ## What the prototypes established
 
+### Stack misalignment is a camera problem, not a drag problem
+
+The user's two photos of one real stacked pile — one shot from above, one almost
+level — are the clearest statement of the limit. The books did not move; only the
+camera did. At the shelf's current straight-on camera:
+
+- a **turn** in the shelf plane survives as a `D·sin θ` end sliver
+  (**12.6 css px** at 8° on a 146 px-deep book);
+- a **slide** along the shelf survives fully;
+- a **depth** shift moves exactly **0.00 css px**;
+- the **top cover** — the subject of the photo — has **zero area**.
+
+The foot-placement prototype below is yaw-and-slide, so it is unaffected by
+this. But **stacks (Layer 3) cannot be specified until the camera is decided**:
+an 8° pitch would expose a readable 18 px cover and cost every standing book a
+13 px top edge. `stack-pose.md` lays out the three coherent answers with measured
+costs. Do not pitch the stack alone; a pile lit by a camera the shelf does not
+share reads as visibly wrong, and the prototype shows it.
+
 ### The room a pose drag actually has is the verdict on it
 
 The misalignment prototype (`misalign.html`) tried the "steal C's directness"
@@ -174,6 +193,12 @@ The mechanism B already proved, but with its usability defects fixed:
 
 The largest piece and the least certain: it changes `capacity` from "slots" to
 "width", which is a data-model change, not a UI change.
+
+**It also cannot be specified until the camera is decided.** The user's photos
+show that a pile's hand-placed look lives in its top cover and its depth shift,
+and both are invisible at φ = 0. See `stack-pose.md` for the three answers and
+their measured cost (8° pitch = a readable 18 px cover, and 13 px of top edge on
+every standing book). Do not pitch the stack alone.
 
 - A stack is an ordered list of books lying flat, occupying the row as one
   width. A stack's height is limited by the shelf head.
