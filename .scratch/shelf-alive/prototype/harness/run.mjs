@@ -96,6 +96,83 @@ async function bDrag(ctx, fromItem, toPoint, gesture = slowDrag, gopts = {}) {
    variant owning the guarantee. */
 const SHARED_SCENARIOS = [
   {
+    id: "all-svg-references-resolve",
+    title: "no object silently loses its fill: every url(#id) resolves",
+    profiles: ["phone", "desktop"],
+    evidence: false,
+    async run(ctx) {
+      // A redraw replaced the page-level <defs> block and dropped the plant's
+      // two gradients while `plantSVG()` kept filling its leaves with
+      // `url(#plLeaf)`. Every leaf rendered as nothing and the plant became
+      // bare stems - and no check noticed, because the SVG is still present,
+      // has a size and sits inside the shelf. A missing paint server is
+      // invisible to geometry, so assert the references against the document.
+      const { frame } = ctx;
+      const res = await frame.evaluate(() => {
+        const missing = [];
+        const seen = new Set();
+        for (const el of document.querySelectorAll("*")) {
+          for (const attr of ["fill", "stroke"]) {
+            const v = el.getAttribute && el.getAttribute(attr);
+            if (!v) continue;
+            const m = /^url\(["']?#([^"')]+)["']?\)$/.exec(v.trim());
+            if (!m) continue;
+            const id = m[1];
+            const key = attr + ":" + id;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            // getElementById is the resolution Chromium itself performs.
+            if (!document.getElementById(id)) {
+              missing.push({ attr, id, tag: el.tagName.toLowerCase(), cls: String(el.className.baseVal ?? el.className).slice(0, 40) });
+            }
+          }
+        }
+        // A gradient that resolves but has no stops paints nothing either.
+        const emptyStops = [];
+        for (const g of document.querySelectorAll("linearGradient, radialGradient")) {
+          if (!g.querySelector("stop")) emptyStops.push(g.id || "(no id)");
+        }
+        return { missing, emptyStops, checked: seen.size };
+      });
+      const issues = [];
+      for (const m of res.missing) issues.push(`${m.attr}="url(#${m.id})" on ${m.tag}.${m.cls} has no such element`);
+      for (const g of res.emptyStops) issues.push(`gradient #${g} has no <stop>`);
+      // The plant is the object that made this bug visible; assert it actually
+      // paints ink rather than assuming the reference check is enough.
+      const plantInk = await frame.evaluate(() => {
+        const el = document.querySelector(".object-wrap.plant, .item.object.obj-plant");
+        if (!el) return null;
+        const svg = el.querySelector("svg");
+        if (!svg) return { note: "plant has no svg" };
+        let leaf = 0, whole = 0;
+        for (const p of svg.querySelectorAll("path, ellipse, rect")) {
+          const fill = (p.getAttribute("fill") || "").trim();
+          let bb;
+          try { bb = p.getBBox(); } catch { continue; }
+          const a = bb.width * bb.height;
+          whole += a;
+          // Leaves are the gradient-filled paths. A pot is a flat dark fill.
+          if (fill.startsWith("url(")) leaf += a;
+        }
+        // Report the leaf share of the whole drawing, not an absolute area: C's
+        // plant is 52 scene px wide against B's 72, so an absolute px² floor
+        // fails a perfectly healthy C. A plant that lost its foliage keeps only
+        // the hay-like stems, which is a few percent of the drawing.
+        return { leafArea: Math.round(leaf), wholeArea: Math.round(whole),
+          share: whole ? +(leaf / whole).toFixed(3) : 0 };
+      });
+      if (plantInk && plantInk.share < 0.25) {
+        issues.push(`the plant's gradient-filled leaves are only ${(plantInk.share * 100).toFixed(0)}% of the drawing — it has lost its foliage`);
+      }
+      return {
+        status: issues.length ? "fail" : "pass",
+        detail: issues.length ? issues.join("; ")
+          : `${res.checked} paint references resolve${plantInk?.share ? `, plant foliage ${(plantInk.share * 100).toFixed(0)}% of its drawing` : ""}`,
+        data: { ...res, plantInk },
+      };
+    },
+  },
+  {
     id: "ghost-holds-the-grabbed-art",
     title: "the drag ghost paints under the finger: no jump, no offset silhouette",
     profiles: ["phone", "desktop"],
