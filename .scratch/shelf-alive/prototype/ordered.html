@@ -329,11 +329,38 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.62),transparent 72%);
   pointer-events:none;
 }
-.object-wrap.candle::before{
-  content:"";position:absolute;top:-16px;left:50%;width:70px;height:60px;
-  transform:translateX(-50%);pointer-events:none;
-  background:radial-gradient(ellipse at 50% 55%,rgba(246,196,106,.28),rgba(246,196,106,.08) 38%,transparent 70%);
+/* The candle's own light: a broad, very low-opacity warm wash painted behind
+   the art (z-index -1), the same role as C's `.obj-glow`. It is a sibling span
+   rather than a pseudo-element so it can be added by every slot renderer
+   (standalone object, top, front, back) without duplicating markup paths. It
+   never takes pointer events, so the oversized wash cannot extend the drag
+   target; the drag ghost is a still clone (see .drag-ghost .flame below). */
+.obj-glow{
+  position:absolute;left:50%;bottom:18%;z-index:-1;
+  width:180px;height:218px;transform:translateX(-50%);
+  pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,rgba(255,178,84,.20),rgba(255,150,60,.07) 42%,transparent 70%);
 }
+/* Only the flame group is animated: transform + opacity, both compositor-only,
+   no per-frame JS. The pivot is the flame's base (y 15.7 in the 50x176
+   viewBox = 8.92%), so it bends at the wick instead of wobbling about its
+   middle or the whole candle's bottom. Keyframes are C's, unchanged, so both
+   variants breathe the same way at their own scale. */
+.flame{
+  transform-box:view-box;
+  transform-origin:50% 8.92%;
+  animation:flicker 2.8s ease-in-out infinite;
+}
+@keyframes flicker{
+  0%,100%{transform:scale(1) rotate(0deg);opacity:1}
+  28%{transform:scale(.94,1.04) rotate(-1.2deg);opacity:.94}
+  56%{transform:scale(1.05,.97) rotate(1deg);opacity:1}
+  78%{transform:scale(.97,1.02) rotate(-.6deg);opacity:.96}
+}
+/* The ghost is a static copy of the grabbed candle: stop its flame so a drag
+   does not keep a live animation inside a left/top-repositioned, filtered
+   layer. The live source is faded to .18 during the drag, so nothing is lost. */
+.drag-ghost .flame{animation:none}
 .top-object{
   position:absolute;left:50%;z-index:9;transform:translateX(-50%);
   cursor:grab;touch-action:none;filter:drop-shadow(0 5px 5px rgba(0,0,0,.62));
@@ -580,6 +607,10 @@ body.dragging-book .object-wrap{pointer-events:none!important}
   box-shadow:0 8px 18px rgba(0,0,0,.5);
 }
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (prefers-reduced-motion: reduce){
+  .flame{animation:none}
+}
 
 @media (max-width:640px){
   .masthead{padding:20px 16px 0;flex-direction:column;gap:12px}
@@ -840,12 +871,23 @@ function candleSVG(){
     <ellipse cx="25" cy="18.9" rx="12.2" ry="1.95" fill="#08060c"/>
     <path d="M9 19.6 C12.6 22.5 18.6 23.6 25 23.6 C31.4 23.6 37.4 22.5 41 19.6" stroke="#8b7f9f" stroke-width=".6" fill="none" opacity=".4"/>
     <path d="M11.4 18.4 C14.4 17 18.2 16.6 21.4 17 C23 17.2 23.8 17.8 23.6 18.6 C23.4 19.4 22.2 19.5 20.4 19.5 C16.9 19.5 13.7 19.4 11.4 18.4 Z" fill="#524860" opacity=".85"/>
+    <!-- Light landing in the melt well: two flat, hard-edged pools of wax
+         colour, not a radial haze. The candle was the only object with no warm
+         cast at its own light source, so the flame read as a sticker above it. -->
+    <ellipse cx="25.4" cy="19.1" rx="8.6" ry="1.35" fill="#a5632e" opacity=".20"/>
+    <ellipse cx="25.5" cy="18.7" rx="3.9" ry=".75" fill="#e8b36c" opacity=".20"/>
     <path d="M25.3 17.8 C24.7 16.6 24.9 15.6 25.7 14.8" stroke="#1d1411" stroke-width="1.35" fill="none" stroke-linecap="round"/>
     <circle cx="25.8" cy="14.6" r=".85" fill="#d4803c" opacity=".85"/>
     <ellipse cx="25.7" cy="8.6" rx="7.4" ry="8.8" fill="#f6c46a" opacity=".07"/>
-    <path d="M25.7 0.9 C23.1 5.2 21.6 8.9 21.8 11.7 C22 14.4 23.5 15.7 25.6 15.7 C27.7 15.7 29 14.4 29.2 11.7 C29.4 8.9 28.3 5.2 25.7 0.9 Z" fill="url(#caFlame)"/>
-    <path d="M25.6 6.6 C24.3 9.0 23.8 11.0 24 12.5 C24.2 13.8 24.8 14.4 25.6 14.4 C26.4 14.4 27 13.8 27.2 12.5 C27.4 11.0 26.9 9.0 25.6 6.6 Z" fill="url(#caInner)"/>
-    <path d="M25.6 10.8 C25.1 11.7 25.1 12.8 25.6 13.6 C26.1 12.8 26.1 11.7 25.6 10.8 Z" fill="#fffbe8" opacity=".92"/>
+    <!-- Only the light wobbles. The wax well, wick and pillar stay put, so the
+         body never looks like it is made of jelly. The pivot is the outer
+         flame's own base (viewBox y=15.7 of 176 => 8.92%), not the candle
+         bottom: a wick-rooted sway, checked against the path, not copied. -->
+    <g class="flame">
+      <path d="M25.7 0.9 C23.1 5.2 21.6 8.9 21.8 11.7 C22 14.4 23.5 15.7 25.6 15.7 C27.7 15.7 29 14.4 29.2 11.7 C29.4 8.9 28.3 5.2 25.7 0.9 Z" fill="url(#caFlame)"/>
+      <path d="M25.6 6.6 C24.3 9.0 23.8 11.0 24 12.5 C24.2 13.8 24.8 14.4 25.6 14.4 C26.4 14.4 27 13.8 27.2 12.5 C27.4 11.0 26.9 9.0 25.6 6.6 Z" fill="url(#caInner)"/>
+      <path d="M25.6 10.8 C25.1 11.7 25.1 12.8 25.6 13.6 C26.1 12.8 26.1 11.7 25.6 10.8 Z" fill="#fffbe8" opacity=".92"/>
+    </g>
     <path d="M5.5 37.2 C14 40.1 36 40.1 44.5 37.2" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".15"/>
     <path d="M5.5 41 C14 43.7 36 43.7 44.5 41" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".08"/>
   </svg>`;
@@ -1138,9 +1180,14 @@ function objectHTML(o, extraClass="", style=""){
   const s = objectSize(o);
   return `<div class="object-wrap ${o.kind} ${extraClass}" data-zone="object"
     style="width:${s.w}px;height:${s.h}px;${style}" title="${o.kind}">
-    ${objectSVG(o)}
+    ${glowHTML(o)}${objectSVG(o)}
   </div>`;
 }
+
+/* The candle carries its own light behind the art (see .obj-glow). Emitted by
+   every slot that can hold a candle, so it exists wherever the candle lands.
+   Nothing is added for other kinds, and the span is pointer-events:none. */
+function glowHTML(o){ return o.kind==="candle" ? `<span class="obj-glow"></span>` : ""; }
 
 function topHTML(g){
   if(!g.top) return "";
@@ -1148,7 +1195,7 @@ function topHTML(g){
   const s = objectSize(o);
   const lean = o.kind==="frame" ? " lean" : "";
   return `<div class="top-object${lean}" data-top style="bottom:${stackHeight(g)}px;width:${s.w}px;height:${s.h}px" title="${o.kind} on stack">
-    ${objectSVG(o)}
+    ${glowHTML(o)}${objectSVG(o)}
   </div>`;
 }
 
@@ -1158,7 +1205,7 @@ function frontHTML(g){
   const s = objectSize(o);
   const x = g.front.x == null ? Math.max(2,(groupWidth(g)-s.w)/2) : g.front.x;
   return `<div class="front-object" data-front style="left:${x}px;width:${s.w}px;height:${s.h}px" title="${o.kind} in front">
-    ${objectSVG(o)}
+    ${glowHTML(o)}${objectSVG(o)}
   </div>`;
 }
 
@@ -1168,7 +1215,7 @@ function backHTML(g){
   const s = objectSize(o);
   const x = g.back.x == null ? Math.max(2,(groupWidth(g)-s.w)/2) : g.back.x;
   return `<div class="back-object" data-back style="left:${x}px;width:${s.w}px;height:${s.h}px" title="${objectLabel(o)} behind">
-    ${objectSVG(o)}
+    ${glowHTML(o)}${objectSVG(o)}
   </div>`;
 }
 
