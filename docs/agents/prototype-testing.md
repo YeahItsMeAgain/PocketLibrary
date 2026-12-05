@@ -250,6 +250,32 @@ picked up the car and the stack never moved. A robust check resolves the
 element under the grab point with `elementFromPoint` and steps sideways until it
 is really on the target.
 
+A sixth, from the "only a silhouette" report: **a clone inherits the parent's
+positioning.** The drag ghost is a copy of the live element, and the live
+element is absolutely positioned inside its group, so the copy carried
+`left:49px` (candle) and `bottom:95px` (skull) into a bare fixed div and painted
+outside its own box — up to 49 px right and 95 px up. The ghost looked fine in
+every committed-scene assertion because it is gone by the time the drop is
+inspected. Two consequences for checks:
+
+- Compare **centres**, not bounding boxes. A frame is drawn with a small
+  `rotate()` lean, so its bbox is legitimately ~2 px larger than its box; a
+  bbox-equality check fails a correct ghost.
+- The lift is part of the contract. On a 22–42 luminance case a near-black
+  object held with `filter:none` is invisible except its rim, which is the same
+  user-visible failure as the offset. Assert `filter` is not `none` mid-drag,
+  and keep it a `drop-shadow` — an outline is a rectangle and reads as a stray
+  selection box.
+
+A seventh: **a long press is not a text gesture, but the browser thinks it is.**
+Neither prototype declared `-webkit-touch-callout:none` nor cancelled
+`contextmenu`/`selectstart`, so Android raised Copy / Select all over the shelf.
+Headless Chromium **cannot** raise that callout, so "no selection in the DOM"
+was already true before the fix and proves nothing. Assert the two mechanisms
+instead: the declaration exists in the stylesheet (Chromium drops the property at
+parse time, so it can never be read from computed style or `cssRules`), and a
+dispatched `contextmenu`/`selectstart` comes back `defaultPrevented`.
+
 
 ### Scene invariants
 
