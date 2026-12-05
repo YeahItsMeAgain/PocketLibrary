@@ -268,12 +268,15 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   filter:drop-shadow(0 6px 7px rgba(0,0,0,.5));
 }
 .stack-cover{
-  position:relative;height:5px;margin:0 -1px;border-radius:1px 1px 0 0;
+  position:relative;height:5px;margin:0;border-radius:1px 1px 0 0;
   background:
     linear-gradient(180deg,rgba(240,224,188,.22),transparent 55%),
     linear-gradient(90deg,rgba(0,0,0,.5),transparent 14%,transparent 86%,rgba(0,0,0,.5)),
     linear-gradient(180deg,var(--c1,#3a2a2c),var(--c2,#1a1214));
   box-shadow:inset 0 1px 0 rgba(240,220,180,.28),0 -1px 0 rgba(0,0,0,.5);
+  /* The cover belongs to the top book, so it wears that book's seeded turn. */
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
 }
 .stack-cover::after{
   content:"";position:absolute;top:1px;right:7px;left:7px;height:1px;
@@ -286,8 +289,13 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   background:
     linear-gradient(180deg,rgba(0,0,0,.62) 0%,rgba(255,255,255,.16) 16%,rgba(255,255,255,.03) 46%,rgba(0,0,0,.18) 74%,rgba(0,0,0,.66) 100%),
     linear-gradient(90deg,var(--c2,#2b0e12),var(--c1,#5b2026) 18%,var(--c1,#5b2026) 82%,var(--c2,#2b0e12));
-  box-shadow:0 -1px 0 rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.06),inset 0 1px 0 rgba(255,235,190,.14);
+  /* Each layer is the book's own length (not a shelf-width plank), nudged by
+     margin-left and turned from its own id. The seam shadow is deepened so the
+     layers read as separate physical objects. */
+  box-shadow:0 -2px 3px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.06),inset 0 1px 0 rgba(255,235,190,.14);
   color:var(--ink,#f4e6c4);cursor:grab;touch-action:none;
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
 }
 .band::before{
   content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.7;
@@ -676,7 +684,7 @@ function objectSize(o){
   if(o.kind==="plant") return {w:44,h:100};
   if(o.kind==="candle") return {w:30,h:86};
   if(o.kind==="car") return {w:52,h:26};
-  if(o.kind==="skull") return {w:56,h:50};
+  if(o.kind==="skull") return {w:104,h:160};
   if(o.kind==="frame"){ const s=FRAME_SIZES[o.size]||FRAME_SIZES.medium; return {w:s.w,h:s.h}; }
   return {w:32,h:32};
 }
@@ -726,21 +734,7 @@ function candleSVG(){
 }
 
 function skullSVG(){
-  return `<svg viewBox="0 0 40 38" aria-hidden="true">
-    <ellipse cx="20" cy="16.5" rx="15" ry="14" fill="#2b2531"/>
-    <path d="M7.5 19c-1 7 4 14 12.5 14s13.5-7 12.5-14c-.5 3.5-2 5.5-4 6.5-2 1-4.5 1.5-8.5 1.5s-6.5-.5-8.5-1.5c-2-1-3.5-3-4-6.5z" fill="#221d28"/>
-    <path d="M12 27c0 4 3.4 7 8 7s8-3 8-7v-2H12z" fill="#27212d"/>
-    <ellipse cx="14.2" cy="17.2" rx="4.1" ry="5" fill="#050407"/>
-    <ellipse cx="25.8" cy="17.2" rx="4.1" ry="5" fill="#050407"/>
-    <ellipse cx="14.8" cy="16.4" rx="1.1" ry="1.6" fill="#6d5f70" opacity=".5"/>
-    <ellipse cx="25.2" cy="16.4" rx="1.1" ry="1.6" fill="#6d5f70" opacity=".5"/>
-    <path d="M20 21.5l-2.7 5.2h5.4z" fill="#050407"/>
-    <path d="M13 30v5.2M17 30.6v5.6M21 30.6v5.6M25 30v5.2" stroke="#716471" stroke-width="1"/>
-    <path d="M8 11c1.8-4.6 6-7.2 11.5-7.2" stroke="#d8c9d8" stroke-width="1.3" opacity=".72" fill="none"/>
-    <path d="M28.5 12.5c.8 1.8 1 3.4.8 5" stroke="#b3a1b4" stroke-width="1" opacity=".5" fill="none"/>
-    <path d="M10 8.5c2-2.4 5-3.8 8.5-3.8" stroke="#f0e5d2" stroke-width="1.1" opacity=".62" fill="none"/>
-    <ellipse cx="12.5" cy="11" rx="3.6" ry="2.2" transform="rotate(-24 12.5 11)" fill="#a99ab0" opacity=".28"/>
-  </svg>`;
+  return '<svg viewBox="0 0 104 160" width="104" height="160" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><defs><radialGradient id="skxBisque" cx=".26" cy=".1" r="1.02"><stop offset="0" stop-color="#3d4d5e"/><stop offset=".1" stop-color="#212b37"/><stop offset=".24" stop-color="#111821"/><stop offset=".42" stop-color="#080c12"/><stop offset=".62" stop-color="#04060a"/><stop offset=".82" stop-color="#020305"/><stop offset="1" stop-color="#000"/></radialGradient><radialGradient id="skxSheen" cx=".28" cy=".12" r=".62"><stop offset="0" stop-color="#c4dcee" stop-opacity=".3"/><stop offset=".34" stop-color="#8aa6bd" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxHard" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".34" stop-color="#eef7ff" stop-opacity=".5"/><stop offset="1" stop-color="#bcd4e8" stop-opacity="0"/></radialGradient><linearGradient id="skxRim" x1="0" y1="0" x2=".24" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".14" stop-color="#f8fdff" stop-opacity=".82"/><stop offset=".4" stop-color="#d8e9f7" stop-opacity=".36"/><stop offset=".68" stop-color="#93aec6" stop-opacity=".07"/><stop offset="1" stop-color="#6c849b" stop-opacity="0"/></linearGradient><radialGradient id="skxSocket" cx=".44" cy=".3" r=".94"><stop offset="0" stop-color="#000"/><stop offset=".62" stop-color="#000"/><stop offset=".9" stop-color="#010305"/><stop offset="1" stop-color="#04080d"/></radialGradient><radialGradient id="skxTemporal" cx=".5" cy=".42" r=".56"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset=".5" stop-color="#000" stop-opacity=".46"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxTemporalLift" cx=".5" cy=".46" r=".6"><stop offset="0" stop-color="#243140" stop-opacity=".55"/><stop offset=".55" stop-color="#18222c" stop-opacity=".26"/><stop offset="1" stop-color="#0b1017" stop-opacity="0"/></radialGradient><linearGradient id="skxBridge" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#0a0e13"/><stop offset=".18" stop-color="#161d26"/><stop offset=".5" stop-color="#1f2833"/><stop offset=".82" stop-color="#131a22"/><stop offset="1" stop-color="#070a0e"/></linearGradient><linearGradient id="skxZyg" x1=".02" y1=".1" x2=".5" y2="1"><stop offset="0" stop-color="#f8fdff" stop-opacity=".72"/><stop offset=".3" stop-color="#cfe2f2" stop-opacity=".4"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".12"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxTooth" x1=".3" y1="0" x2=".66" y2="1"><stop offset="0" stop-color="#333d48"/><stop offset=".2" stop-color="#262e37"/><stop offset=".58" stop-color="#1d242b"/><stop offset="1" stop-color="#141a20"/></linearGradient><linearGradient id="skxBite" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8aa1b8" stop-opacity=".02"/><stop offset=".24" stop-color="#c3d7e8" stop-opacity=".34"/><stop offset=".7" stop-color="#8ea8c2" stop-opacity=".14"/><stop offset="1" stop-color="#8aa1b8" stop-opacity=".01"/></linearGradient><linearGradient id="skxChin" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#a9c2d9" stop-opacity=".07"/><stop offset=".45" stop-color="#8ea8c0" stop-opacity=".03"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><radialGradient id="skxBrowGloss" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b9d2e6" stop-opacity=".4"/><stop offset=".42" stop-color="#8ea8c2" stop-opacity=".17"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></radialGradient><linearGradient id="skxJawRim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#dbe9f7" stop-opacity=".3"/><stop offset=".3" stop-color="#a7c0d6" stop-opacity=".17"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".06"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxEdge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".24"/><stop offset=".4" stop-color="#000" stop-opacity=".02"/><stop offset=".76" stop-color="#000" stop-opacity=".36"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></linearGradient><radialGradient id="skxCast" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".86"/><stop offset=".5" stop-color="#000" stop-opacity=".48"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxWarm" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c8794c" stop-opacity=".3"/><stop offset="1" stop-color="#7a3a2a" stop-opacity="0"/></radialGradient><clipPath id="skxClip"><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z"/></clipPath></defs><ellipse cx="52" cy="158.8" rx="29" ry="4.0" fill="url(#skxCast)"/><ellipse cx="52" cy="157.4" rx="13" ry="1.9" fill="#000" opacity=".6"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxBisque)"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxEdge)" opacity=".55"/><g clip-path="url(#skxClip)">  <!-- global volume -->  <ellipse cx="30" cy="24" rx="32" ry="44" fill="url(#skxSheen)"/>  <ellipse cx="2" cy="58" rx="10" ry="48" fill="#000" opacity=".5"/>  <ellipse cx="102" cy="56" rx="11" ry="50" fill="#000" opacity=".58"/>  <!-- ========================= CRANIUM ========================= -->  <!-- broad gloss over the lit flank -->  <ellipse cx="34" cy="22" rx="20" ry="31" transform="rotate(-17 34 22)" fill="url(#skxHard)" opacity=".16"/>  <!-- the hard specular: a wet ceramic highlight, the brightest thing here -->  <path d="M22.6 8.4C27.8 15.8 31.8 25.2 33.4 33.6C30.4 31.6 27.0 25.4 24.8 19.2C23.2 14.4 22.4 10.8 22.6 8.4Z" fill="url(#skxHard)"/>  <ellipse cx="26.8" cy="14.2" rx="2.3" ry="6.8" transform="rotate(-24 26.8 14.2)" fill="#fff" opacity=".95"/>  <ellipse cx="25.6" cy="10.8" rx="1.0" ry="2.6" transform="rotate(-24 25.6 10.8)" fill="#fff"/>  <!-- occipital fall-off on the lit side -->  <ellipse cx="56" cy="3.2" rx="9.5" ry="1.2" fill="#eaf5ff" opacity=".28"/>  <!-- nasal bridge: a narrow vertical plane between the orbits. Without it the whole upper       face between the sockets falls to black and the eyes merge into one mass at 64px. -->  <path d="M48.4 62.0C50.0 60.6 54.0 60.6 55.6 62.0C56.4 68.0 56.2 76.0 55.4 84.0C54.6 88.0 53.6 90.4 52 91.6C50.4 90.4 49.4 88.0 48.6 84.0C47.8 76.0 47.6 68.0 48.4 62.0Z" fill="url(#skxBridge)"/>  <!-- the bridge\'s lit crest, narrow and offset toward the light -->  <path d="M49.6 63.6C50.4 62.8 51.2 62.4 52.0 62.4C51.4 68.4 51.2 76.4 51.4 83.6C51.4 86.4 51.6 88.4 52.0 89.6C50.8 87.6 50.0 84.0 49.8 79.2C49.6 74.0 49.4 68.4 49.6 63.6Z" fill="#a7c0d6" opacity=".15"/>  <!-- temporal hollows: lifted just off black so the cheekbone edge reads against them -->  <ellipse cx="9.6" cy="70" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".5"/>  <ellipse cx="94.4" cy="68" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".42"/>  <!-- temporal hollow: kept shallow, never full-width black -->  <ellipse cx="9.2" cy="70" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".44"/>  <ellipse cx="94.8" cy="68" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".4"/>  <!-- ======================= BROW RIDGE ======================= -->  <!-- the shelf\'s mass: front face, turned away from the light and in shadow -->  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" fill="#151c24"/>  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" transform="translate(104 0) scale(-1 1)" fill="#10161d"/>  <!-- the lit plane is the shelf\'s TOP face. On a front view only the medial part of that       top face tilts toward the light, so the catch is short, off-centre and tapers out —       it never traces the whole arc, which is what made it read as a brow line. -->  <ellipse cx="34.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(-15 34.5 52.4)" fill="url(#skxBrowGloss)"/>  <path d="M40.6 51.0C43.6 51.6 46.0 52.8 47.4 54.4L47.4 56.0C45.8 54.4 43.4 53.3 40.4 52.8Z" fill="#c3d7e8" opacity=".2"/>  <ellipse cx="69.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(15 69.5 52.4)" fill="url(#skxBrowGloss)" opacity=".5"/>  <!-- glabella: soft dark recess splitting the two ridges (no hard seam) -->  <ellipse cx="52" cy="56.8" rx="4.4" ry="6.2" fill="url(#skxTemporal)" opacity=".95"/>  <!-- the shelf\'s underside: the dominant cue. It reaches up under the whole arc so the       ridge becomes a projecting ledge with shadow beneath it, not a stroke. -->  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" fill="#000" opacity=".92"/>  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" transform="translate(104 0) scale(-1 1)" fill="#000" opacity=".82"/>  <!-- ========================= ORBITS ========================= -->  <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  <g transform="translate(104 0) scale(-1 1)">    <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  </g>  <!-- inner corner is deepest -->  <ellipse cx="23.6" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <ellipse cx="80.4" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <!-- tiny catch at the outer-lower rim; nothing rings the socket -->  <path d="M18.2 74.4C20.4 76.6 23.4 77.6 26.2 77.2" stroke="#9fb8cf" stroke-width="1.1" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- the shadowed socket would vanish without its own faint rim catch -->  <path d="M85.8 74.4C83.6 76.6 80.6 77.6 77.8 77.2" stroke="#7f97ae" stroke-width="1.0" fill="none" opacity=".26" stroke-linecap="round"/>  <path d="M75.0 64.8C68.2 64.2 62.6 65.8 59.4 69.0" stroke="#6d839a" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/>  <!-- ======================== CHEEKBONES ======================== -->  <!-- zygomatic: lit plane from the temple, ending hard at the arch.       Both sides get it: the shadow side just gets less of it. -->  <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>  <path d="M5.4 73.4C7.0 80.6 11.2 86.0 16.8 88.2" stroke="#ffffff" stroke-width="1.0" fill="none" opacity=".24" stroke-linecap="round"/>  <g transform="translate(104 0) scale(-1 1)" opacity=".78">    <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>    <path d="M4.8 77.0C6.4 83.0 10.2 87.4 15.2 89.0" stroke="#cfe2f2" stroke-width=".9" fill="none" opacity=".2" stroke-linecap="round"/>  </g>  <!-- cheek + masseter: one broad diagonal fall into shadow, soft, no blobs -->  <ellipse cx="20" cy="110" rx="15" ry="24" fill="url(#skxTemporal)"/>  <ellipse cx="84" cy="111" rx="15" ry="24" fill="url(#skxTemporal)" opacity=".92"/>  <!-- infraorbital plane: a narrow lit shelf under the socket -->  <path d="M26.4 81.4C32.0 82.6 37.6 83.0 42.4 82.4L41.4 85.0C37.0 86.0 31.8 85.4 27.2 83.8Z" fill="#a9c2d8" opacity=".13"/>  <!-- ========================= NASAL ========================= -->  <path d="M52 92.4C48.6 92.5 45.8 94.4 45.0 97.4C44.0 101.2 44.4 106.0 43.4 109.6C42.4 112.6 43.6 114.6 46.2 115.2C48.8 115.8 50.8 114.8 52 114.8C53.2 114.8 55.2 115.8 57.8 115.2C60.4 114.6 61.6 112.6 60.6 109.6C59.6 106.0 60.0 101.2 59.0 97.4C58.2 94.4 55.4 92.5 52 92.4Z" fill="#000"/>  <path d="M52 94.0C49.2 94.2 47.2 95.8 46.6 98.3C45.8 101.6 46.0 105.4 45.2 108.6C44.8 110.6 45.4 112.0 47.0 112.4" stroke="#b6cee2" stroke-width="1.2" fill="none" opacity=".34"/>  <!-- nasal spine -->  <path d="M47.8 115.4C49.0 112.4 50.8 110.8 52 110.4C53.2 110.8 55.0 112.4 56.2 115.4C53.2 116.4 50.8 116.4 47.8 115.4Z" fill="#070b11"/>  <path d="M48.8 115.0C49.8 112.6 51.0 111.4 52 111.0" stroke="#d3e4f3" stroke-width="1.0" fill="none" opacity=".34"/>  <!-- ==================== MAXILLA + DENTAL ARCH ==================== -->  <path d="M31.8 112.8C38.8 118.0 46.0 119.8 52 119.8C58 119.8 65.2 118.0 72.2 112.8C69.4 118.8 61.0 121.8 52 121.8C43 121.8 34.6 118.8 31.8 112.8Z" fill="#7f97ae" opacity=".11"/>  <path d="M29.2 122.2C36.2 115.2 44.0 112.8 52 112.8C60 112.8 67.8 115.2 74.8 122.2C73.4 126.0 71.4 127.8 69.0 128.4C63.6 124.6 59.4 124.2 56.6 126.2C54.4 127.8 53.2 130.0 53.0 132.4C52.4 134.4 50.8 134.4 50.2 132.4C50.0 130.0 48.8 127.8 46.6 126.2C43.8 124.2 39.6 124.6 34.2 128.4C31.8 127.8 29.8 126.0 29.2 122.2Z" fill="#06080d"/>  <!-- teeth: five wide units on a low-contrast ceramic value. The grooves are dark and       thin; tooth-vs-groove contrast is deliberately small so it never reads as a grin. -->  <g fill="url(#skxTooth)">    <path d="M30.9 128.2L38.4 127.6L38.1 130.2L31.2 129.4Z"/>    <path d="M39.3 127.5L47.3 127.3L47.1 132.3L39.4 131.2Z"/>    <path d="M48.2 127.3L56.1 127.3L56.2 134.4L48.3 133.9Z"/>    <path d="M57.0 127.3L64.9 127.5L64.7 132.3L57.1 134.4Z"/>    <path d="M65.9 127.6L73.4 128.2L73.1 129.4L66.0 130.2Z"/>  </g>  <!-- gum line: a dark band closing the top of the arch -->  <path d="M29.6 126.4C36.6 123.0 44.0 122.2 52 122.2C60 122.2 67.4 123.0 74.4 126.4L73.8 128.6C67.0 125.6 59.8 125.0 52 125.0C44.2 125.0 37.0 125.6 30.2 128.6Z" fill="#030508" opacity=".82"/>  <!-- the biting edge: only a shade above the tooth value, never a lit line -->  <path d="M34.0 127.8C39.2 133.2 45.6 134.2 52 134.2C58.4 134.2 64.8 133.2 70.0 127.8" stroke="url(#skxBite)" stroke-width="1.2" fill="none" opacity=".34"/>  <path d="M44.2 133.6C47.6 134.3 56.4 134.3 59.8 133.6" stroke="#c3d7e8" stroke-width=".8" fill="none" opacity=".13"/>  <!-- mouth line -->  <path d="M29.8 130.8C36.4 138.0 44.6 140.6 52 140.6C59.4 140.6 66.6 138.0 73.2 130.8" stroke="#000" stroke-width="4.4" fill="none" opacity=".96"/>  <!-- lower teeth: a single dark band -->  <path d="M35.6 138.8C42.0 141.6 62.0 141.6 68.4 138.8C67.4 143.8 58.4 146.2 52 146.2C45.6 146.2 36.6 143.8 35.6 138.8Z" fill="#040609"/>  <!-- a single blunt chin catch; no second mouth line here -->  <!-- ======================= MANDIBLE ======================= -->  <!-- the mandible carries the same dark ceramic value as the cranium; only its edges catch light -->  <path d="M18.2 104.0C20.0 116.0 25.0 129.0 32.2 139.4C37.0 146.2 43.6 151.4 52 153.4C60.4 151.4 67.0 146.2 71.8 139.4C79.0 129.0 84.0 116.0 85.8 104.0L79.0 100.0C74.4 112.0 69.4 122.0 62.4 129.4C58.4 133.2 55.0 136.0 52 137.4C49.0 136.0 45.6 133.2 41.6 129.4C34.6 122.0 29.6 112.0 25.0 100.0Z" fill="#0d1319"/>  <!-- the mass under the mouth is shadow: a broad, soft wedge falling from the tooth row -->  <path d="M30.0 137.0C36.6 141.6 44.2 143.8 52 143.8C59.8 143.8 67.4 141.6 74.0 137.0C71.0 145.0 63.0 149.6 52 149.6C41.0 149.6 33.0 145.0 30.0 137.0Z" fill="#000" opacity=".5"/>  <!-- a narrow lit rim on the jaw edge only. This is a thin contour catch ~1px wide, not a       filled plate: the mandible mass stays the same value as the cranium. -->  <path d="M20.8 107.0C22.8 118.2 27.4 129.6 34.0 138.8C38.2 144.6 44.4 149.2 50.6 150.8" stroke="url(#skxJawRim)" stroke-width="1.3" fill="none" stroke-linecap="butt" opacity=".62"/>  <path d="M83.2 107.0C81.2 118.2 76.6 129.6 70.0 138.8C65.8 144.6 59.6 149.2 53.4 150.8" stroke="url(#skxJawRim)" stroke-width="1.1" fill="none" stroke-linecap="butt" opacity=".3"/>  <!-- gonion: hard corner of shadow in from the silhouette -->  <path d="M13.8 108.0C14.4 116.4 16.4 124.0 19.8 130.2C22.2 134.4 25.2 137.6 28.8 139.8L25.4 144.6C19.0 141.0 14.0 134.6 11.0 127.0L13.8 108.0Z" fill="#000" opacity=".46"/>  <path d="M90.2 108.0C89.6 116.4 87.6 124.0 84.2 130.2C81.8 134.4 78.8 137.6 75.2 139.8L78.6 144.6C85.0 141.0 90.0 134.6 93.0 127.0L90.2 108.0Z" fill="#000" opacity=".42"/>  <path d="M14.4 109.6C15.0 116.8 16.8 123.8 19.6 129.8" stroke="#eaf6ff" stroke-width="1.4" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- mandible oblique line: the angle the jaw turns on, plus the ramus edge -->  <path d="M17.4 112.0C19.6 124.0 24.4 134.0 31.2 141.4" stroke="#9db6ca" stroke-width="1.3" fill="none" opacity=".3" stroke-linecap="round"/>  <path d="M86.6 112.0C84.4 124.0 79.6 134.0 72.8 141.4" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".2" stroke-linecap="round"/>  <path d="M21.0 108.0C23.4 120.0 28.4 131.0 35.4 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".3"/>  <path d="M83.0 108.0C80.6 120.0 75.6 131.0 68.6 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".32"/>  <!-- chin: the same dark value, separated only by a narrow lit rim along its lower edge -->  <path d="M35.4 143.4C42.6 147.8 61.4 147.8 68.6 143.4C66.6 151.4 59.8 156.2 52 157.6C44.2 156.2 37.4 151.4 35.4 143.4Z" fill="url(#skxChin)"/>  <path d="M38.6 145.2C44.2 149.0 59.8 149.0 65.4 145.2" stroke="#000" stroke-width="2.6" fill="none" opacity=".5"/>  <!-- chin: the same dark value. Only a very thin rim on the lower edge, plus the under-chin       shadow that separates it from the neck. No broad lit panel, no warm skin tone. -->  <path d="M41.0 151.4C45.6 154.4 58.4 154.4 63.0 151.4C61.0 154.6 57.0 156.6 52 157.2C47.0 156.6 43.0 154.6 41.0 151.4Z" fill="#a9c2d9" opacity=".1"/>  <ellipse cx="52" cy="157.6" rx="24" ry="3.4" fill="#000" opacity=".55"/>  <ellipse cx="52" cy="158.4" rx="26" ry="4.2" fill="url(#skxWarm)" opacity=".3"/></g><!-- ======================= SILHOUETTE RIM ======================= --><path d="M52 2.6C45.0 2.8 37.0 5.4 29.2 10.2C21.6 15.0 15.2 21.2 10.8 28.2C7.0 34.6 4.6 41.2 3.2 47.6" stroke="url(#skxRim)" stroke-width="1.8" fill="none" stroke-linecap="round"/><!-- a dim fill-light rim on the shadow flank keeps the silhouette legible at 64x98 --><path d="M96.8 26.2C99.0 33.6 100.4 41.6 100.8 50.0C101.0 57.4 100.2 64.4 98.6 70.8" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".26" stroke-linecap="round"/><path d="M97.4 82.0C99.6 87.6 100.6 92.6 100.0 97.2" stroke="#8ea8c2" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/><path d="M93.4 128.0C90.6 135.8 86.0 142.6 79.6 148.2" stroke="#8ea8c2" stroke-width="1.0" fill="none" opacity=".2" stroke-linecap="round"/><path d="M98.2 32.6C99.4 40.6 99.8 49.0 99.2 56.8" stroke="#c9dff2" stroke-width=".9" fill="none" opacity=".2"/><path d="M96.2 68.0C97.6 76.4 99.8 85.8 100.2 91.8" stroke="#c9dff2" stroke-width=".8" fill="none" opacity=".09"/></svg>';
 }
 
 function carSVG(){
@@ -835,18 +829,81 @@ function initialState(){
     {id:uid(),type:"run",books:["b1","b2","b3","b4","b5","b6"],front:{obj:{kind:"candle"},x:84}},
     {id:uid(),type:"stack",books:["s1","s2","s3"],top:{obj:{kind:"skull"}},front:{obj:{kind:"car"},x:64}},
     {id:uid(),type:"object",object:{kind:"frame",finish:"black",size:"medium",print:"crown"}},
-    {id:uid(),type:"gap",width:24}
+    // The lying pile is a casual pile now, so its bands genuinely overhang: the
+    // group's honest width (see stackPile) is ~12px wider than the longest book.
+    // That room comes out of this trailing decorative gap, so the shelf's total
+    // stays exactly what it was and no neighbour is pushed.
+    {id:uid(),type:"gap",width:12}
   ];
 }
 let state = {groups:initialState()};
 
 function findGroup(id,st){ return (st||state).groups.find(g=>g.id===id) || null; }
 function stackWidth(g){
-  const heights = (g.books||[]).map(id=>BOOKS[id] ? BOOKS[id].h : 220);
-  return Math.round(clamp(heights.length ? Math.max(...heights) : 220, 200, 230));
+  return stackPile(g).width;
 }
 function stackHeight(g){
   return 5 + (g.books||[]).reduce((sum,id)=>sum+(BOOKS[id]?BOOKS[id].w:28),0);
+}
+
+/* ------------------------------------------------ casual pile (B stacks) */
+// A stack is a casual pile, not a tidy tower. Every lying layer is nudged
+// sideways and turned by a hair, seeded from its own book id (FNV-1a → 32
+// bits) so the look is identical on every render and only reseeds when the
+// pile's contents change. The top book — the one the hand placed — gets the
+// biggest turn and the most sideways play; deeper layers settle with less, like
+// a pile under its own weight. Each band is the book's own length, so different
+// spine lengths read as genuinely different layers.
+//
+// Honesty (option (a)): the stack's declared width IS the pile's true visual
+// extent. The bands are laid out from their real turned bounding boxes and the
+// model width is the union of those boxes, so `groupWidth` (the room meter and
+// the 560px capacity/refusal) and the hit rects measure exactly what the eye
+// sees. Nothing is clipped and nothing overhangs the group it belongs to.
+function stackHash(key){
+  let h = 2166136261;
+  for(let i=0;i<key.length;i++){ h ^= key.charCodeAt(i); h = Math.imul(h,16777619); }
+  h ^= h>>>15; h = Math.imul(h,2246822507);
+  h ^= h>>>13; h = Math.imul(h,3266489909);
+  h ^= h>>>16;
+  return (h>>>0)/4294967296;
+}
+const stackBetween = (key,lo,hi)=>lo+stackHash(key)*(hi-lo);
+const stackSgn = key => (stackHash(key)<0.5?-1:1);
+
+// Returns { width, bands: [{ id, len, left, rot }] } where `left` is the band's
+// unrotated left edge inside the stack's own [0, width] box. Bands are centred
+// in the pile, so their pivot (bottom-centre) sits on the stack's centre line
+// and the turned bbox is asymmetric about it.
+function stackPile(g){
+  const ids = g.books || [];
+  const lens = ids.map(id=>BOOKS[id]?BOOKS[id].h:220);
+  const natural = Math.round(clamp(lens.length ? Math.max(...lens) : 220, 200, 230));
+  if(!ids.length) return { width: natural, bands: [] };
+  const n = ids.length;
+  const raw = ids.map((id,i)=>{
+    const b = BOOKS[id] || BOOKS.s1;
+    const isTop = i===n-1;
+    const rot = Math.round((stackSgn(id+":dir") * (isTop ? stackBetween(id+":tilt",1.1,1.9) : stackBetween(id+":tilt",.5,1.25))) * 10) / 10;
+    const dx = stackSgn(id+":side") * (isTop ? stackBetween(id+":proud",4.5,7) : stackBetween(id+":proud",1.2,5));
+    // A length-L, thickness-T band turned by θ about its bottom-centre spans
+    //   [−L/2·cosθ + min(0,T·sinθ),  L/2·cosθ + max(0,T·sinθ)]
+    // about that pivot; the pile centres every band, so the pivot is width/2.
+    const t = rot*Math.PI/180, c = Math.cos(t), sn = Math.sin(t);
+    const minx = -(b.h/2)*c + Math.min(0, b.w*sn);
+    const maxx = (b.h/2)*c + Math.max(0, b.w*sn);
+    return { id, len: b.h, rot, dx, minx, maxx };
+  });
+  // Width large enough that every turned bbox sits inside [0, width]. With the
+  // pivot on width/2 that is width ≥ −2·min(dx+minx) and ≥ 2·max(dx+maxx).
+  const m = Math.min(...raw.map(r=>r.dx + r.minx));
+  const M = Math.max(...raw.map(r=>r.dx + r.maxx));
+  const width = Math.ceil(Math.max(natural, -2*m, 2*M));
+  const bands = raw.map(r=>({
+    id: r.id, len: r.len, rot: r.rot,
+    left: clamp(Math.round((width - r.len)/2 + r.dx), 0, width - r.len),
+  }));
+  return { width, bands };
 }
 function groupWidth(g){
   if(g.type==="gap") return g.width;
@@ -891,10 +948,15 @@ function bookHTML(id){
   </div>`;
 }
 
-function bandHTML(id){
+function bandHTML(id,look){
   const b = BOOKS[id];
+  const l = look || {len:null,left:0,rot:0};
+  // The band is a flex item in a column: its flex-basis IS its thickness, so
+  // that must stay inline (the sheet's 30px is only the fallback). Width and
+  // the lateral margin are what make the layer its own length and place.
+  const geom = l.len == null ? "" : `width:${l.len}px;margin-left:${l.left}px;`;
   return `<div class="band" data-book-id="${id}" data-zone="stack"
-    style="height:${b.w}px;flex:0 0 ${b.w}px;--c1:${b.c1};--c2:${b.c2};--ink:${b.ink};--ink-dim:${b.inkDim||"#dccba4"}"
+    style="${geom}height:${b.w}px;flex:0 0 ${b.w}px;--c1:${b.c1};--c2:${b.c2};--ink:${b.ink};--ink-dim:${b.inkDim||"#dccba4"};--rot:${l.rot||0}deg"
     title="${b.title} — ${b.author}">
     <span class="bt">${b.title}</span><span class="ba">${b.author}</span><span class="bwear"></span>
   </div>`;
@@ -903,9 +965,13 @@ function bandHTML(id){
 function stackHTML(g){
   const topId = g.books[g.books.length-1];
   const top = BOOKS[topId] || BOOKS.s1;
+  const pile = stackPile(g);
+  const cl = pile.bands[pile.bands.length-1] || { rot: 0, left: 0, len: pile.width };
+  // The cover is the top book's own cover: same length, same nudge, same turn.
+  const cover = `width:${cl.len}px;margin-left:${cl.left}px;--c1:${top.c1};--c2:${top.c2};--rot:${cl.rot||0}deg`;
   return `<div class="stack" data-stack style="height:${stackHeight(g)}px">
-    <div class="stack-cover" style="--c1:${top.c1};--c2:${top.c2}"></div>
-    <div class="stack-bands">${g.books.map(bandHTML).join("")}</div>
+    <div class="stack-cover" style="${cover}"></div>
+    <div class="stack-bands">${pile.bands.map(l=>bandHTML(l.id,l)).join("")}</div>
   </div>`;
 }
 
@@ -1252,6 +1318,56 @@ function stackBookAbove(st,targetBookId,bookId){
   return false;
 }
 
+/* Reordering a band inside its own stack.  B's array is bottom-first too:
+   .stack-bands is column-reverse and stackHTML paints the top cover from
+   books[last], so books[0] is the book on the shelf and the last entry is on
+   top.  The dragged band is lifted out of the hit set; its slot among the
+   other bands is chosen by which *seam* the finger is over.  Seams run 0 (the
+   shelf floor) .. n (on top of the pile); a finger in the upper half of a band
+   picks the seam above it, the lower half the seam below it, above the pile is
+   the top seam, below it the floor.  Returned index is into the array with the
+   dragged band removed.  Hovering the band's own footprint returns its own
+   index, so a release back where it was is an honest no-op. */
+function stackReorderPlan(d,x,y){
+  if(d.sourceType!=="stack") return null;
+  const hg = groupAt(d.hitRects,x,y);
+  if(!hg || hg.gid!==d.sourceGid) return null;
+  const src = findGroup(d.sourceGid,d.base);
+  if(!src || src.type!=="stack" || !src.books) return null;
+  // d.base was built with the dragged book already spliced out; its ORIGINAL
+  // bottom-first index is d.itemBookIndex, and n is the original pile length.
+  const p = d.itemBookIndex;
+  if(p==null) return null;
+  // Bands of the original stack (before the book was lifted), top-first on
+  // screen.  Their screen spans, in order, give the seams.
+  const bands = d.origRects.books.filter(b=>b.gid===d.sourceGid);
+  if(bands.length<2) return null;
+  const n = bands.length;
+  const topFirst = [...bands].sort((a,b)=>a.top-b.top);
+  let seamTopFirst = n; // below the pile by default
+  for(let i=0;i<topFirst.length;i++){
+    const bnd = topFirst[i];
+    if(y>=bnd.top && y<=bnd.bottom){
+      seamTopFirst = y < (bnd.top+bnd.bottom)/2 ? i : i+1; // upper half = above
+      break;
+    }
+    if(y < bnd.top){ seamTopFirst = i; break; }
+    seamTopFirst = i+1;
+  }
+  // seamTopFirst counts from the TOP (0 = above the whole pile).  Convert to an
+  // insertion index in the bottom-first array with the dragged book removed.
+  const seamBottom = n - seamTopFirst;          // 0 = floor .. n = top
+  let idx = seamBottom <= p ? seamBottom : seamBottom - 1; // account for lift
+  idx = clamp(idx,0,n-1);
+  return {kind:"stackReorder",gid:src.id,index:idx,home:idx===p,seamTopFirst};
+}
+function stackReorderSeamY(d,seamTopFirst){
+  const bands = [...d.origRects.books.filter(b=>b.gid===d.sourceGid)].sort((a,b)=>a.top-b.top);
+  if(seamTopFirst<=0) return bands.length?bands[0].top:null;
+  if(seamTopFirst>=bands.length) return bands.length?bands[bands.length-1].bottom:null;
+  return bands[seamTopFirst].top;
+}
+
 /* ------------------------------------------------------------ geometry */
 function rectOf(el){
   const r = el.getBoundingClientRect();
@@ -1327,6 +1443,11 @@ function slotFromGuide(d,x){
 }
 function computeBookPlan(d,x,y){
   const R = d.hitRects;
+  // A band dragged over its own stack reorders the pile instead of stacking on
+  // itself (which was a no-op at best, and a mid-pile drop at worst).  Checked
+  // first because a band's own hit rect still sits in the lifted layout.
+  const rp = stackReorderPlan(d,x,y);
+  if(rp) return rp;
   const hb = R.books.find(b=>pointIn(b,x,y));
   if(hb){
     if(hb.zone==="stack") return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
@@ -1434,6 +1555,7 @@ function planKey(p){
   if(!p) return "none";
   if(p.kind==="attach") return `a:${p.targetGid}:${p.slot}`;
   if(p.kind==="above") return `u:${p.targetBookId}`;
+  if(p.kind==="stackReorder") return `sr:${p.gid}:${p.index}`;
   if(p.kind==="bookReorder") return `br:${p.targetGid}:${p.index}`;
   if(p.kind==="newRun") return `nr:${p.index}`;
   return `${p.kind}:${p.index}`;
@@ -1477,16 +1599,26 @@ function vacatedGapPlan(d,plan){
 
   // first → end (or past the end): reserve the vacated slot.
   if(s===0 && plan.index>=n){
-    const gapW = w + 1;                              // book + its inter-book separator
+    // d.base has the dragged book already removed, so committing the drop costs
+    // base + gap + (w + 1) and the reservation can only be as wide as what is
+    // left. Reserving w+1 "for the separator" instead of w was a one-pixel
+    // error that pushed a fitting scene over 560 (521 + 20 + 20 = 561) and
+    // silently dropped back to the row slide — the exact bug this prevents —
+    // on the fullest shelves, which is when it matters most.
+    const base = Math.round(totalWidth(d.base));
+    const maxGap = 560 - base - (w + 1);
     // A gap right before the run merges with it in tidy(); past the 80px cap
-    // the merge would be clamped and fail to cancel the slide exactly. Skip.
+    // the merge would be clamped and fail to cancel the slide exactly.
     const gi = d.base.groups.indexOf(run);
     const prev = gi > 0 ? d.base.groups[gi-1] : null;
-    if(prev && prev.type==="gap" && prev.width + gapW > 80) return plan;
-    // base already has the book removed; adding it back costs w+1, and the gap
-    // reserves another w+1. Only keep the slack if it still fits the shelf.
-    if(Math.round(totalWidth(d.base)) + 2*gapW > 560) return plan;
-    return {...plan, gap:{width:gapW}};
+    const gapCapOk = !(prev && prev.type==="gap" && prev.width + w > 80);
+    if(maxGap >= w && gapCapOk) return {...plan, gap:{width:w}};
+    // No slack to hold the row open, and unlike the mirror case a swap cannot
+    // help: sending the first book to the end necessarily pulls every book
+    // forward by its width. The honest answers are "refuse" or "let the row
+    // slide"; a sliding shelf under the hand is exactly the bug reported, so
+    // refuse with the reason instead.
+    return {...plan, refuse:true, refuseReason:`no room to move it — needs ${w}px free, ${Math.max(0, maxGap)}px spare`};
   }
   return plan;
 }
@@ -1515,14 +1647,30 @@ function applyPlan(st,plan,item){
       st.groups.splice(idx,0,g);
       mark = {type:"group",gid:g.id};
     }
+  } else if(plan.kind==="stackReorder"){
+    // Put the lifted band back at the requested seam.  `index` is already an
+    // index among the other books (the dragged one was spliced out in
+    // buildBase).  The pile's width/height follow the order automatically
+    // because stackWidth/stackHeight are derived from the books.
+    const g = findGroup(plan.gid,st);
+    if(g && g.type==="stack"){
+      g.books.splice(clamp(plan.index,0,g.books.length),0,item.bookId);
+      mark = {type:"book",bookId:item.bookId};
+    } else {
+      const idx = clamp(plan.index||0,0,st.groups.length);
+      st.groups.splice(idx,0,{id:uid(),type:"run",books:[item.bookId],top:null,front:null,back:null});
+      mark = {type:"book",bookId:item.bookId};
+    }
   } else if(plan.kind==="bookReorder"){
     const target = findGroup(plan.targetGid,st);
     if(target && target.type==="run"){
       if(plan.swapEnds){
-        // Put the dragged book in the run's first slot and the book it
-        // displaced into the run's last slot: [b6,b2,b3,b4,b5,b1]. Same
-        // widths in and out, so b2..n-1 keep their exact screen x and the
-        // row stays contiguous without adding room.
+        // Swap the two end books, adding no width: put the dragged book in the
+        // run's first slot and the book it displaced into the last slot
+        // ([b1..b6] -> [b6,b2..b5,b1]). Same widths in and out, so the middle
+        // books keep their exact screen x and the row stays contiguous. This is
+        // the zero-slack answer for last -> front, where the hand did put the
+        // book at the front.
         const displaced = target.books.shift();
         target.books.splice(0,0,item.bookId);
         if(displaced!=null) target.books.push(displaced);
@@ -1605,7 +1753,18 @@ function renderPreview(d,plan){
   const total = totalWidth(candidate);
   d.previewTotal = Math.round(total);
   d.previewKey = planKey(plan);
-  if(total > 560){
+  // A plan may refuse for a reason the width check cannot see (see
+  // vacatedGapPlan: not enough slack to hold the row still).
+  if(plan && plan.refuse){
+    d.refused = true;
+    d.refusal = plan.refuseReason || "no room";
+    drawShelf(d.original.groups);
+    markLifted(d);
+    markRefusedTarget(d,plan);
+    drawShelfCaret(d,plan,true);
+    updateChrome(d.original,true);
+    d.preview = d.original;
+  } else if(total > 560){
     // The drop would run past the shelf. Show the untouched scene (with the
     // lifted item held out of sight) and refuse; never clip a group.
     d.refused = true;
@@ -2151,8 +2310,21 @@ function ensureAboveBadge(){
 }
 function updateAboveBadge(d,plan){
   const b = ensureAboveBadge();
-  if(d.refused || !plan || plan.kind!=="above"){
+  if(d.refused || !plan || (plan.kind!=="above" && plan.kind!=="stackReorder")){
     b.classList.remove("show");
+    return;
+  }
+  if(plan.kind==="stackReorder"){
+    // A horizontal seam line across the source stack at the exact gap the
+    // release will open — the vertical answer to the band preview.
+    const hostEl = $("#shelf .group[data-gid=\"" + d.sourceGid + "\"]");
+    const y = stackReorderSeamY(d, plan.seamTopFirst);
+    if(y==null || !hostEl){ b.classList.remove("show"); return; }
+    b.textContent = plan.home ? "Same level" : "Level " + (plan.index + 1);
+    b.classList.add("show");
+    const w = 150;
+    b.style.left = clamp(rectOf(hostEl).cx - w/2, 8, Math.max(8, window.innerWidth - w - 8)) + "px";
+    b.style.top = clamp(y - 22, 8, Math.max(8, window.innerHeight - 40)) + "px";
     return;
   }
   const base = d.hitRects.books.find(x=>x.id===plan.targetBookId);
@@ -2176,6 +2348,7 @@ function hintText(plan){
     if(plan.slot==="back") return "Behind the group";
     return "In front of the group";
   }
+  if(plan.kind==="stackReorder") return plan.home ? "Same place · drops back unchanged" : "Reorder · drop to change level";
   if(plan.kind==="bookReorder") return "Between books";
   if(plan.kind==="above") return "";
   if(plan.kind==="newRun") return "Place in the row";

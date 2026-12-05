@@ -568,16 +568,20 @@ const B_SCENARIOS = [
         // target, or swaps one out. What it must never do is move EVERY
         // untouched book the same way at once — that is the shelf jumping
         // under the hand. One displaced book (a swap on a full shelf) is the
-        // minimum honest movement, so it is allowed.
+        // minimum honest movement, so it is allowed. A legible refusal that
+        // leaves the whole scene untouched is also acceptable: it is the
+        // other honest way to avoid a row slide on a shelf with no slack.
         const untouched = before.length - 1;
         const allMovedSameWay = shifts.length >= untouched && shifts.length > 0 &&
           (shifts.every((s) => s.dx < 0) || shifts.every((s) => s.dx > 0));
-        const ok = draggedMoved && !allMovedSameWay;
+        const refusedCleanly = !draggedMoved && shifts.length === 0;
+        const ok = (draggedMoved || refusedCleanly) && !allMovedSameWay;
         if (!ok) bad++;
         rows.push({
           drag: c.name, ok,
           from: new Map(before).get(c.id), to: new Map(after).get(c.id),
           shifted: shifts.length,
+          refused: refusedCleanly,
           dir: allMovedSameWay ? (shifts.every((s) => s.dx < 0) ? "LEFT" : "RIGHT") : null,
           maxDx: shifts.length ? Math.max(...shifts.map((s) => Math.abs(s.dx))) : 0,
         });
@@ -588,7 +592,9 @@ const B_SCENARIOS = [
       return {
         status: ok ? "pass" : "fail",
         detail: rows.map((r) => r.ok
-          ? `${r.drag}: ${r.from}->${r.to}, ${r.shifted} shifted (row held still)`
+          ? (r.refused
+            ? `${r.drag}: refused cleanly, scene untouched (no slack to hold the row)`
+            : `${r.drag}: ${r.from}->${r.to}, ${r.shifted} shifted (row held still)`)
           : `${r.drag}: ROW SLIDE ${r.dir} — ${r.shifted} untouched books moved up to ${r.maxDx}px (${r.from}->${r.to})`).join(" · "),
         data: { rows, ...lastData, violations },
       };

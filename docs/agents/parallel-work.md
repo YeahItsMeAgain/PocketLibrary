@@ -108,3 +108,43 @@ worktrees whose branch is already in `master`, and old temp APKs. `--dry-run`
 prints the plan first; branches are kept, debug profiles only (never
 `target/release` in a live checkout), and a worktree with a running process, a
 dirty tree or an unmerged branch is reported and skipped.
+
+## Several agents on one scratch prototype
+
+Throwaway HTML prototypes (`.scratch/*/prototype/*.html`) do not get a worktree
+each. They are single self-contained files served from one static server, and
+the whole point is to look at the *same* page together. That makes them a shared
+file, and a shared file has one rule:
+
+**One agent edits a given prototype file at a time.** Read-modify-write from two
+agents silently corrupts a line; it has already happened once here. If two tasks
+both need `free.html`, serialise them: the second agent designs against a
+standalone copy in `/tmp` (its own lab page with the same markup and background)
+and holds its patch until the first reports done. Tell each agent explicitly
+whether it may touch the file.
+
+Practical rules that worked:
+
+- Give each agent a disjoint surface where possible (`free.html` vs
+  `ordered.html`), and say so in the brief.
+- An agent that must edit a *shared* file re-reads it immediately before each
+  edit, makes small targeted string replacements that must match exactly once,
+  and never rewrites a whole file. An owner applies "design in `/tmp`, patch in
+  one shot" for anything cosmetic like artwork.
+- Do not bump the same cache-buster (`index.html?v=N`) from two agents. The
+  integrator bumps it once, after both land.
+- The test harness is the integrator's, not a worker's: workers read it and run
+  it, they do not edit it to make their change pass.
+
+## Agents that look at screenshots need an image budget
+
+An agent comparing renders can burn a model's whole per-request image limit
+(100) across a long session and then fail outright — a real failure here, not a
+hypothetical. When a task is visual:
+
+- Tell the agent its image budget up front (e.g. "at most 8 screenshots total").
+- Prefer ONE contact sheet (several panels in a single image) over a screenshot
+  per tweak.
+- Ask it to describe what it *sees* feature by feature, not to claim a feature
+  because the markup contains it. A path for a "brow ridge" that is invisible at
+  real size is not a brow ridge.
