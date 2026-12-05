@@ -427,3 +427,9 @@ Found the hard way; check these before concluding the prototype is broken.
 When a scenario and the product disagree, decide which is right and say so in the
 report. Do not tune the prototype to the harness, and do not turn a genuine
 refusal into a pass by loosening the invariant.
+
+## See also
+
+- [shelf-object-art.md](shelf-object-art.md) — how the shelf objects are drawn:
+  the flat-vector house style, why dark objects need measured contrast against a
+  dark case, and why a traced silhouette can look like it has a hole in it.

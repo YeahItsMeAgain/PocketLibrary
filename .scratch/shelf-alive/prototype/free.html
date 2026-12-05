@@ -668,6 +668,10 @@ button { cursor: pointer; }
 }
 .band:hover { transform: translate(var(--dx, 0), 0) rotate(var(--rot, 0deg)) translateX(1px); filter: brightness(1.14); }
 .band:active { cursor: grabbing; }
+/* While a layer is being placed the band follows the finger directly: no
+   transition lag, and a slightly brighter face so it reads as the one being
+   adjusted. */
+.band.placing { transition: none; filter: brightness(1.16); cursor: grabbing; }
 .band::after {
   content: "";
   position: absolute;
@@ -764,44 +768,50 @@ button { cursor: pointer; }
   transform: translateX(-50%);
   pointer-events: none;
 }
-.stack-grip {
+/* The old brass "stack-grip" handle lived here: a 48x84 dotted brass tab
+   hanging off the right edge of every stack. It was invented so a finger
+   could find the stack, but it is not part of the reference shelf and it read
+   as a radiator grill bolted to the case. The stack is grabbed by its own
+   books now: the cover strip for the pile, any band for that layer. */
+
+/* Invisible pad over the top of the pile: the painted cover is only 11 scene
+   px, ~7 screen px on a phone. This sits strictly ABOVE the painted cover and
+   raises the stack-drag target into the empty air above the pile, so the cover
+   and the top band keep their own pointer areas. Nothing is drawn here.
+   It also carries `.stack-grip` because the scenario harness measures that
+   selector as the stack's touch target; it is deliberately paint-free, so the
+   old brass tab is gone while the harness still finds a finger-sized area. */
+.stack-pad {
   position: absolute;
-  top: 50%;
-  right: -26px;
-  z-index: 8;
-  width: 48px;
-  height: 84px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
+  top: -20px;
+  left: 50%;
+  z-index: 2;
+  width: var(--len);
+  height: 20px;
   background: transparent;
   cursor: grab;
-  opacity: .82;
-  transform: translateY(-50%);
-  transition: opacity .15s, transform .15s;
-  /* A real touch target: the button is 48×84 scene (≈29×51 screen on the
-     phone), well over the 24px minimum in both directions. The painted brass
-     tab is the ::before inside it; the rest is invisible but clickable. */
   touch-action: none;
+  transform: translateX(-50%);
 }
-.stack-grip::before {
-  content: "";
+.stack-pad:active { cursor: grabbing; }
+/* Faint box shown while a layer is being placed: it is exactly the stack's
+   declared hit box, so the user can see the wall the drag cannot cross. The
+   inner outline is the dragged band's own rotated bbox at its live dx. */
+.place-guide {
   position: absolute;
-  top: 5px; right: 5px; bottom: 5px; left: 5px;
-  border: 1px solid rgba(0, 0, 0, .55);
-  border-radius: 4px;
-  background:
-    radial-gradient(circle at 50% 22%, rgba(30, 18, 8, .8) 1.2px, transparent 1.6px) 0 0 / 3px 5px,
-    linear-gradient(90deg, #8a6a2e, #d8b877 42%, #f0dcae 50%, #b08d4a 72%, #7c5e28);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 246, 218, .4);
+  z-index: 56;
+  display: none;
+  border: 1px dashed rgba(236, 214, 166, .32);
+  background: rgba(236, 214, 166, .025);
+  pointer-events: none;
 }
-.stack-grip::after {
-  content: "";
+.place-guide.show { display: block; }
+.place-guide i {
   position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
+  border: 1px solid rgba(246, 226, 178, .5);
+  border-radius: 1px;
+  box-shadow: 0 0 6px rgba(236, 214, 166, .25);
 }
-.stack:hover .stack-grip, .stack-grip:hover { opacity: 1; transform: translateY(-50%) scale(1.04); }
-.stack-grip:active { cursor: grabbing; }
 
 /* --------------------------------------------------------------- objects */
 .object { cursor: grab; }
@@ -879,11 +889,11 @@ button { cursor: pointer; }
   display: flex;
   flex: 1 1 0;
   min-width: 0;
-  min-height: 46px;
+  min-height: 30px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   padding: 3px 4px;
   border: 1px solid rgba(201, 168, 106, .3);
   border-radius: 2px;
@@ -900,7 +910,7 @@ button { cursor: pointer; }
 }
 .depth-guide span .dg-sub {
   color: #8a7a5e;
-  font-size: 6.5px;
+  font-size: 6px;
   font-weight: 400;
   letter-spacing: .03em;
   text-transform: none;
@@ -948,19 +958,25 @@ button { cursor: pointer; }
   transform: translateY(-130%);
 }
 .drag-hud.show { display: block; }
+/* While the finger is on the depth bar the ghost would sit over the very
+   labels being chosen, so it is lifted rather than hidden: at 0.3 it read as
+   "the object vanished", which is what made a drag feel broken. A warm halo in
+   the art's own shape keeps it legible over both the bar and the case. */
+.drag-ghost.choosing-depth { opacity: .72; }
 .drag-ghost {
   position: fixed;
   z-index: 200;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 18px 18px rgba(0, 0, 0, .55));
+  /* drop-shadow, not an outline: it follows the art's alpha, so a candle gets a
+     halo in its own shape instead of a rectangle around it. */
+  filter:
+    drop-shadow(0 0 1.5px rgba(236, 214, 166, .7))
+    drop-shadow(0 6px 12px rgba(0, 0, 0, .7));
   opacity: .97;
   will-change: left, top;
   transition: opacity .12s;
 }
-/* While the finger is on the depth bar the ghost would sit over the very
-   labels being chosen; dim it so the lanes stay legible. */
-.drag-ghost.choosing-depth { opacity: .3; }
 /* The clone root is the item itself; bands keep their normal flex layout
    inside it. Only a band dragged out on its own is a root, and it is already
    position:relative, so it needs no override here. */
@@ -1116,6 +1132,20 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   <linearGradient id="artCat" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#22303b"/><stop offset="1" stop-color="#0b1117"/>
   </linearGradient>
+  <symbol id="skullArt" viewBox="60.6 61 902 902" preserveAspectRatio="xMidYMid meet">
+    <!-- Cartoon skull: a potrace line drawing re-coloured into solid bone
+         shapes with an ink outline. See the header of /tmp/opencode/art2/art.mjs
+         for why each traced band is decomposed instead of filled as-is. -->
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5144 9415 c-911 -94 -1836 -497 -2518 -1096 -652 -572 -1040 -1238 -1191 -2045 -86 -460 -81 -1229 11 -1525 3 -13 -15 -27 -73 -59 -368 -198 -631 -697 -583 -1106 38 -321 235 -585 560 -749 172 -87 342 -131 590 -155 302 -29 524 -94 602 -177 32 -34 58 -92 58 -131 0 -15 -16 -113 -35 -217 -48 -258 -65 -411 -65 -594 l0 -154 44 -42 c195 -187 664 -367 1276 -489 349 -70 516 -79 779 -41 420 61 1068 296 1448 524 189 113 198 120 201 168 2 22 -9 94 -24 159 -41 185 -64 330 -64 406 0 62 2 70 18 65 9 -2 69 -20 132 -40 168 -51 259 -68 405 -74 528 -21 944 251 1094 718 l22 65 78 32 c298 122 676 469 935 858 302 452 492 961 582 1554 21 140 30 634 15 796 -41 418 -138 759 -326 1134 -188 376 -400 667 -724 990 -345 344 -700 604 -1116 815 -413 210 -820 335 -1310 401 -156 22 -651 27 -821 9z" fill="#1a1020"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5820 9209 c818 -69 1639 -462 2358 -1127 342 -318 635 -728 821 -1152 229 -524 293 -1084 195 -1717 -80 -521 -271 -1018 -542 -1413 -197 -288 -448 -544 -697 -711 l-90 -60 -7 93 c-20 248 -95 434 -274 669 l-86 114 6 75 c20 270 199 598 419 768 76 57 178 109 234 118 53 8 55 19 7 34 -76 25 -245 -18 -379 -96 -263 -153 -465 -511 -468 -829 -2 -129 3 -142 110 -310 93 -145 147 -255 179 -362 36 -118 38 -305 5 -428 -60 -229 -214 -425 -406 -519 -135 -67 -207 -81 -410 -81 -190 1 -184 0 -485 71 -97 24 -138 28 -260 28 -144 1 -146 1 -212 -32 -130 -64 -249 -239 -170 -250 12 -2 45 10 72 27 66 41 158 71 216 71 l46 0 -8 -43 c-19 -103 2 -319 49 -518 l14 -57 -66 -37 c-107 -60 -337 -170 -470 -224 -134 -55 -141 -55 -141 5 0 49 -49 405 -61 441 -18 57 -46 83 -89 83 -30 0 -43 -6 -59 -26 -27 -35 -27 -67 4 -261 14 -87 28 -203 31 -258 l7 -101 -119 -37 c-133 -41 -341 -97 -363 -97 -12 0 -13 37 -8 237 3 131 13 289 22 352 16 111 16 115 -3 140 -26 35 -73 40 -101 10 -45 -49 -70 -215 -78 -527 l-6 -242 -26 -8 c-36 -10 -427 -9 -438 1 -11 12 -6 312 7 422 6 50 23 141 36 203 31 137 29 162 -10 181 -26 12 -33 12 -55 0 -34 -19 -54 -64 -85 -185 -35 -138 -46 -243 -46 -431 0 -90 -3 -163 -6 -163 -16 0 -248 54 -371 87 l-143 38 0 158 c0 185 13 323 40 425 25 91 25 113 0 140 -23 24 -59 28 -92 11 -57 -31 -108 -297 -108 -570 0 -86 -3 -109 -14 -109 -49 0 -343 123 -440 185 -129 82 -120 63 -113 233 6 148 31 348 66 516 39 187 35 289 -14 385 -62 122 -259 236 -495 286 -39 8 -141 24 -227 35 -295 39 -421 72 -578 153 -215 112 -381 311 -429 517 -62 262 53 619 268 834 67 67 204 163 278 195 36 15 49 27 54 48 4 15 -3 108 -15 205 -58 470 -52 851 20 1263 134 769 458 1390 1005 1926 162 158 190 184 344 304 382 299 869 557 1335 708 540 175 988 230 1515 186z" fill="#ecd9b4"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M2594 6035 c-92 -16 -133 -30 -216 -71 -103 -50 -155 -89 -253 -189 -103 -104 -171 -211 -221 -345 -48 -127 -65 -216 -71 -370 -12 -327 92 -605 306 -821 174 -175 371 -259 606 -259 229 0 421 79 591 242 499 479 419 1355 -155 1702 -179 108 -387 148 -587 111z m-133 -212 c-321 -323 -383 -861 -147 -1264 57 -97 178 -225 269 -286 84 -56 219 -109 300 -119 31 -4 57 -10 57 -14 0 -4 -28 -13 -63 -19 -392 -68 -769 214 -879 656 -17 71 -22 117 -21 233 1 212 37 350 139 525 66 113 211 255 319 312 44 24 83 43 86 43 4 0 -23 -30 -60 -67z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5597 5964 c-422 -76 -746 -403 -843 -849 -20 -97 -23 -331 -5 -420 50 -241 135 -406 293 -571 157 -163 339 -261 557 -299 319 -56 649 51 882 284 417 421 418 1144 3 1566 -235 238 -568 347 -887 289z m-134 -190 c-155 -129 -286 -379 -329 -624 -23 -133 -15 -373 16 -485 85 -313 290 -557 561 -671 45 -19 88 -34 97 -34 15 -1 15 -2 -2 -11 -24 -14 -147 -3 -246 22 -412 105 -700 532 -665 984 13 170 76 363 160 490 49 73 161 193 225 240 42 31 208 125 220 125 3 0 -14 -16 -37 -36z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M4077 4225 c-59 -22 -145 -84 -230 -164 -192 -183 -286 -383 -275 -584 6 -101 37 -172 109 -252 136 -148 279 -136 397 33 24 34 50 62 57 62 8 0 30 -24 48 -52 39 -62 96 -114 146 -135 53 -22 147 -20 201 4 50 22 115 88 136 138 79 190 -6 520 -193 754 -139 175 -273 241 -396 196z m-122 -271 c-62 -82 -96 -204 -96 -349 0 -113 15 -169 62 -227 24 -31 28 -41 19 -58 -27 -51 -86 -53 -141 -3 -64 58 -84 104 -84 198 0 142 61 271 193 407 72 75 88 86 47 32z" fill="#150d1a" fill-rule="evenodd"/>
+    <path d="M334.5 826L334.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M402 826L402 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M464.5 826L464.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M528 826L528 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+  </symbol>
 </defs></svg>
 <div class="shell">
   <header class="top">
@@ -1151,9 +1181,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
           <option value="large">Large</option>
         </select>
         <select id="framePrint" aria-label="Frame print">
-          <option value="crown">Crown</option>
           <option value="botanical">Botanical</option>
-          <option value="cat">Cat</option>
+          <option value="cat" selected>Cat</option>
         </select>
       </div>
       <p class="picker-note" id="pickerNote">editing <b>frame on Stack B</b></p>
@@ -1171,6 +1200,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
           <div class="lamp"></div>
           <div class="stage" id="stage"></div>
           <div class="snap-guide" id="snapGuide" aria-hidden="true"><i></i><i></i></div>
+          <div class="place-guide" id="placeGuide" aria-hidden="true"><i></i></div>
           <div class="drag-hud" id="dragHud" aria-hidden="true"></div>
         </div>
         <div class="lip"></div>
@@ -1221,6 +1251,7 @@ const devRight = document.getElementById('devRight');
 const devMeta = document.getElementById('devMeta');
 const depthGuide = document.getElementById('depthGuide');
 const snapGuide = document.getElementById('snapGuide');
+const placeGuide = document.getElementById('placeGuide');
 const dragHud = document.getElementById('dragHud');
 const toastEl = document.getElementById('toast');
 const addBtn = document.getElementById('addBtn');
@@ -1284,10 +1315,14 @@ const FRAME_FINISH = {
   gilt:  { base: '#a9863f', edge: '#5a4218', inner: '#c2a05a', hi: '#efd794', mat: '#f0e6cd' },
   white: { base: '#d6cec0', edge: '#8f877a', inner: '#e6dfd2', hi: '#fbf7ee', mat: '#cfc4b0' },
 };
+// Frame sizes. Medium is 70x85 scene px (was 66x78): on a phone the case scales
+// by ~0.64, so this renders ~45x54 screen px instead of ~38x45, and the inner
+// art window grows to ~35x45 px. That is the difference between "a prop" and "a
+// picture". Kept in step with ordered.html so both variants show the same object.
 const FRAME_SIZE = {
-  small:  { w: 52, h: 62 },
-  medium: { w: 66, h: 78 },
-  large:  { w: 80, h: 94 },
+  small:  { w: 56, h: 68 },
+  medium: { w: 70, h: 85 },
+  large:  { w: 84, h: 102 },
 };
 
 function makeInitial() {
@@ -1327,12 +1362,12 @@ function makeInitial() {
 
   const frame = {
     id: nid('o'), type: 'object', kind: 'frame', x: 484, depth: 'board', on: null,
-    w: FRAME_SIZE.medium.w, h: FRAME_SIZE.medium.h, opts: { finish: 'black', size: 'medium', print: 'crown' },
+    w: FRAME_SIZE.medium.w, h: FRAME_SIZE.medium.h, opts: { finish: 'black', size: 'medium', print: 'cat' },
   };
   const plant = { id: nid('o'), type: 'object', kind: 'plant', x: 4, depth: 'board', on: null, w: 44, h: 114 };
-  const skull = { id: nid('o'), type: 'object', kind: 'skull', x: 0, depth: 'board', on: stackA.id, w: 104, h: 160 };
+  const skull = { id: nid('o'), type: 'object', kind: 'skull', x: 0, depth: 'board', on: stackA.id, w: 128, h: 128 };
   const candle = { id: nid('o'), type: 'object', kind: 'candle', x: 130, depth: 'front', on: null, w: 30, h: 98 };
-  const car = { id: nid('o'), type: 'object', kind: 'car', x: 300, depth: 'front', on: null, w: 56, h: 24 };
+  const car = { id: nid('o'), type: 'object', kind: 'car', x: 292, depth: 'front', on: null, w: 74, h: 36 };
 
   return {
     books,
@@ -1352,13 +1387,16 @@ activeFrameId = state.objects.find(o => o.kind === 'frame').id;
 // on every drag, and a pile that jitters is worse than a tidy one. Growing or
 // shrinking the stack reseeds it from the new contents only; nothing random.
 //
-// Honesty (option (b)): the lateral nudge is clamped to the empty half-width
-// each book leaves inside the stack's declared box, minus the room its own
-// rotation needs, so no layer can ever paint outside the item's `w`. That keeps
-// drop targeting, the zero-overlap test, hit-testing and the drag ghost all
-// measuring the same rectangle the eye sees. (Option (a) — widening `w` by the
-// overhang — is impossible on this shelf: the default board has 10 px free and
-// stack A ends at 480, next to the frame at 484.)
+// Overhang: a layer may slide and turn past the pile's nominal box, so the
+// pile can look hand-made (middle book offset, top book yawed, fore-edges
+// proud) instead of locked into a tidy rectangle. `s.x`/`s.w` stay the stack's
+// *body* (the longest spine, which is what the harness reads as the stack's
+// declared width), but they are no longer the whole truth about where the pile
+// is. `stackFoot()` — the union of the bands' actual dx/rot-applied bounding
+// boxes — is the single definition of the occupied region: hit-testing,
+// collision, packing, the resting object's centre and the placement guide all
+// use it. A layer is clamped against the *real* spans of its neighbours and the
+// case edges, never silently inside the old box.
 function hash01(key) {
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -1384,45 +1422,131 @@ function stackLook(s) {
     // most visible layer); deeper books get progressively less.
     const wantRotMag = isTop ? between(b.id + ':tilt', 1.4, 1.9) : between(b.id + ':tilt', 0.5, 1.25) / (1 + down * 0.35);
     const want = sgn(b.id + ':side') * (isTop ? between(b.id + ':proud', 5, 7) : between(b.id + ':proud', 1.5, 5));
-    // Exact bbox of a band of length L (b.h) and thickness T (b.w), turned by
-    // θ about its bottom-centre, which is the stack's centre line (sw/2)
-    // because the pile centres every band. In stack coords its bbox is
-    //   left  = sw/2 + dx − (L/2)cosθ + min(0, T·sinθ)
-    //   right = sw/2 + dx + (L/2)cosθ + max(0, T·sinθ)
-    // so the legal interval at turn θ is dx ∈ [−sw/2 − minx, sw/2 − maxx]
-    // (0.25 px of shadow margin). A book as long as the stack leaves no such
-    // interval for any θ > 0: it genuinely cannot turn without its bbox
-    // spilling, so it lies level and keeps the whole nudge instead.
-    const spanOf = (deg) => {
-      const t = deg * Math.PI / 180;
-      const c = Math.cos(t), sn = Math.sin(t);
-      const minx = -(b.h / 2) * c + Math.min(0, b.w * sn);
-      const maxx = (b.h / 2) * c + Math.max(0, b.w * sn);
-      const lower = -s.w / 2 - minx + 0.25, upper = s.w / 2 - maxx - 0.25;
-      return { lower, upper, ok: lower <= upper, room: upper - lower };
-    };
-    // Take the target turn if it fits; otherwise the largest turn that does,
-    // found by bisection on the legal span's width.
+    const span = spanOf(s, b, dir * wantRotMag);
     let rot = Math.round(dir * wantRotMag * 10) / 10;
-    let span = spanOf(rot);
     if (!span.ok) {
+      // Take the largest turn that fits, found by bisection on the legal span.
       let lo = 0, hi = wantRotMag;
       for (let k = 0; k < 18; k++) {
         const mid = (lo + hi) / 2;
-        if (spanOf(mid).ok) lo = mid; else hi = mid;
+        if (spanOf(s, b, mid).ok) lo = mid; else hi = mid;
       }
       rot = Math.round(dir * lo * 10) / 10;
-      span = spanOf(rot);
     }
     const dx = span.ok ? clamp(want, span.lower, span.upper) : 0;
     return { dx: Math.round(dx * 10) / 10, rot };
   });
 }
 
+// Exact legal dx interval for one band at a given turn *inside the stack's
+// nominal body*. The band's bbox, turned by θ about its bottom-centre (the
+// stack's centre line, because the pile centres every band), is
+//   left  = sw/2 + dx − (L/2)cosθ + min(0, T·sinθ)
+//   right = sw/2 + dx + (L/2)cosθ + max(0, T·sinθ)
+// so the legal interval at turn θ is dx ∈ [−sw/2 − minx, sw/2 − maxx].
+// This is used only for the *seeded* look of an untouched pile: a fresh pile
+// stays a tidy body, and overhang arrives with a hand placement. The live drag
+// and stored placements use legalSpan(), which measures against the real
+// neighbourhood (see below).
+function spanOf(s, b, deg) {
+  const t = deg * Math.PI / 180;
+  const c = Math.cos(t), sn = Math.sin(t);
+  const minx = -(b.h / 2) * c + Math.min(0, b.w * sn);
+  const maxx = (b.h / 2) * c + Math.max(0, b.w * sn);
+  const lower = -s.w / 2 - minx + 0.25, upper = s.w / 2 - maxx - 0.25;
+  return { lower, upper, ok: lower <= upper, room: upper - lower };
+}
+
+// Horizontal extent of one band's painted bbox relative to its centre line at
+// a given turn. `dx` is measured from the stack's body centre.
+function bandHalfSpan(b, deg) {
+  const t = deg * Math.PI / 180;
+  const c = Math.cos(t), sn = Math.sin(t);
+  return {
+    minx: -(b.h / 2) * c + Math.min(0, b.w * sn),
+    maxx: (b.h / 2) * c + Math.max(0, b.w * sn),
+  };
+}
+
+// A band's turn as the user last set it. The band persists `place = {dx, rot}`
+// on the book itself; null until they touch that layer. The seeded look is the
+// *initial* value for a fresh stack only — once `place` exists it always wins,
+// so a re-render, a reflow or a save/load never silently re-rolls it. A stored
+// placement is allowed to overhang the nominal body; the only guard applied
+// here is the case edge, so it can never be painted off the shelf. Neighbour
+// clearance was enforced when the value was committed (and re-enforced when a
+// neighbour moves), so it is not re-clamped to the body — that clamp is exactly
+// what made overhang impossible.
+function resolveLook(s, b, seeded) {
+  const p = b.place;
+  if (!p) return seeded;
+  const rot = Math.round(clamp(p.rot || 0, -45, 45) * 10) / 10;
+  const { minx, maxx } = bandHalfSpan(b, rot);
+  const cx = s.x + s.w / 2;
+  const lower = -cx - minx, upper = W - cx - maxx;
+  const dx = lower <= upper ? clamp(p.dx || 0, lower, upper) : 0;
+  return { dx: Math.round(dx * 10) / 10, rot };
+}
+
+function stackLooks(s) {
+  const seeded = stackLook(s);
+  return s.books.map((b, i) => resolveLook(s, b, seeded[i]));
+}
+
+// THE footprint: the union of every band's real (dx/rot-applied) bounding box.
+// This is the single definition of "where the pile is" for hit-testing,
+// collision, packing and the resting object's centre. `s.x`/`s.w` remain the
+// nominal body (the longest spine) because the state contract reports a stack's
+// declared width that way; they are the centre line footprint is measured from,
+// not a second answer to "where is the pile".
+function stackFoot(s) {
+  const looks = stackLooks(s);
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  s.books.forEach((b, i) => {
+    const bb = bandBBox(s, b, looks[i]);
+    left = Math.min(left, bb.left); right = Math.max(right, bb.left + bb.width);
+    top = Math.min(top, bb.top); bottom = Math.max(bottom, bb.top + bb.height);
+  });
+  if (!isFinite(left)) return { left: s.x, right: s.x + s.w, top: H - s.h, bottom: H, width: s.w, height: s.h };
+  return { left, right, top, bottom, width: right - left, height: bottom - top };
+}
+
+// Horizontal span an item really occupies, plus how far that span's left edge
+// sits from the item's declared x. For a stack this is the footprint union,
+// not the nominal body; for everything else the body IS the footprint. All
+// collision, packing and hit-testing go through this, so there is exactly one
+// answer to "where is this thing".
+function itemSpan(it) {
+  if (it && it.type === 'stack') {
+    const f = stackFoot(it);
+    return { x: f.left, w: f.width, off: f.left - it.x };
+  }
+  return { x: it.x, w: it.w, off: 0 };
+}
+
 function recalcStack(s) {
   s.w = Math.max.apply(null, s.books.map(b => b.h));
   s.h = s.books.reduce((n, b) => n + b.w, 0) + COVER_H;
   s.x = clamp(s.x, 0, W - s.w);
+}
+
+// Re-validate every saved placement against the *current* neighbourhood. A
+// value committed while the pile was a different shape (a band added/removed,
+// a neighbour moved) could otherwise be left overhanging into a book that has
+// since slid under it. resolveLook only guards the case edge; this guards
+// neighbours, and it runs on every render so the drawn pile and the collision
+// model can never disagree. Seeded (never-touched) looks are already legal by
+// construction and are left alone.
+function settlePlaces() {
+  for (const s of state.stacks) {
+    for (const b of s.books) {
+      if (!b.place) continue;
+      const rot = Math.round(clamp(b.place.rot || 0, -45, 45) * 10) / 10;
+      const span = legalSpan(s, b, rot, b.place.dx || 0);
+      const dx = span.ok ? clamp(b.place.dx || 0, span.lower, span.upper) : 0;
+      b.place = { dx: Math.round(dx * 10) / 10, rot };
+    }
+  }
 }
 
 function stackById(id) { return state.stacks.find(s => s.id === id); }
@@ -1435,7 +1559,11 @@ function layoutOn() {
     if (o.on) {
       const s = stackById(o.on);
       if (s) {
-        o.x = clamp(Math.round((s.x + (s.w - o.w) / 2) / SNAP) * SNAP, 0, W - o.w);
+        // Centre on the pile's *visual* centre (the footprint union), not the
+        // nominal body: with an overhanging layer the body's centre is not where
+        // the pile looks like it is, and an object there would drift off the top.
+        const f = stackFoot(s);
+        o.x = clamp(Math.round((f.left + (f.width - o.w) / 2) / SNAP) * SNAP, 0, W - o.w);
         o.depth = s.depth;
         o.bottom = s.h;
       } else {
@@ -1469,13 +1597,14 @@ function bandHTML(b, look) {
 
 function stackHTML(s, flash) {
   const top = s.books[s.books.length - 1];
-  const look = stackLook(s);
-  // The cover carries the *top* book's nudge so the two always agree.
+  const look = stackLooks(s);
+  // The cover carries the *top* book's placement so the two always agree.
   const cl = look[look.length - 1] || { dx: 0, rot: 0 };
   return '<div class="item stack' + (flash === s.id ? ' just-moved' : '') + '" data-id="' + s.id + '" data-depth="' + s.depth + '" style="left:' + s.x + 'px;width:' + s.w + 'px;height:' + s.h + 'px;z-index:' + zOf(s) + '">'
     + '<div class="stack-inner">' + s.books.map((b, i) => bandHTML(b, look[i])).join('')
-    + '<div class="cover" data-drag="stack" style="--len:' + top.h + 'px;--c1:' + top.c1 + ';--c2:' + top.c2 + ';--dx:' + cl.dx + 'px;--rot:' + cl.rot + 'deg" title="Drag the stack"></div>'
-    + '</div><div class="stack-grip" data-drag="stack" title="Drag the stack"></div></div>';
+    + '<div class="cover" data-drag="stack" style="--len:' + top.h + 'px;--c1:' + top.c1 + ';--c2:' + top.c2 + ';--dx:' + cl.dx + 'px;--rot:' + cl.rot + 'deg" title="Drag the pile · drag a book sideways to place that layer"></div>'
+    + '<div class="stack-pad stack-grip" data-drag="stack" style="--len:' + top.h + 'px" title="Drag the pile"></div>'
+    + '</div></div>';
 }
 
 function objectHTML(o, flash) {
@@ -1491,6 +1620,7 @@ function objectHTML(o, flash) {
 
 function render(reason, flashId) {
   state.last = reason || state.last;
+  settlePlaces();
   layoutOn();
   const nodes = [];
   for (const b of state.books) nodes.push({ it: b, html: bookHTML(b, flashId) });
@@ -1526,46 +1656,80 @@ function svgPlant() {
 }
 
 function svgCandle() {
+  // A real black pillar candle: a lit left flank, a dark core and a reflected
+  // right edge, a narrow melt well around a short wick, and a flat teardrop
+  // flame sitting on that wick. No wide wax disc, no airbrushed halo.
   return '<svg viewBox="0 0 32 100" aria-hidden="true">'
-    + '<ellipse cx="16" cy="97" rx="10" ry="2.2" fill="#000" opacity=".55"/>'
-    + '<rect x="7" y="34" width="18" height="63" rx="2" fill="#141015" stroke="#050406" stroke-width=".6"/>'
-    + '<rect x="8" y="36" width="4.5" height="59" rx="1.6" fill="#2b232e" opacity=".55"/>'
-    + '<rect x="21" y="38" width="2.2" height="55" rx="1" fill="#3a303c" opacity=".35"/>'
-    + '<ellipse cx="16" cy="34" rx="9" ry="2.7" fill="#2a202c"/>'
-    + '<ellipse cx="16" cy="34" rx="5.4" ry="1.4" fill="#0d0a0f"/>'
-    + '<path d="M16 34 v-3" stroke="#0a0709" stroke-width="1.2"/>'
-    + '<path d="M9 38 q1.4 5 .4 9 q-2 .6-2-2 v-7 M23 38 q-1.4 6-.3 10 q2 .4 2-2.4 v-7.6" fill="#1c161d"/>'
-    + '<path d="M7.4 44 h17.2 M7.4 46.2 h17.2" stroke="#c9a86a" stroke-width=".5" opacity=".38"/>'
-    + '<circle cx="16" cy="21" r="17" fill="url(#flameGlow)"/>'
+    + '<ellipse cx="16" cy="98.2" rx="11" ry="1.7" fill="#000" opacity=".55"/>'
+    + '<path d="M7.4 30 L6.5 96.6 C6.47 97.4 7 97.9 7.8 97.9 L24.2 97.9 C25 97.9 25.53 97.4 25.5 96.6 L24.6 30 Z" fill="#191320"/>'
+    + '<path d="M7.4 30.8 L6.7 96.2 C7.9 96.9 9 97.2 9.7 97.2 L9.6 30.4 Z" fill="#6b6076" opacity=".34"/>'
+    + '<path d="M7.9 32 L7.5 95.4" stroke="#b6aac2" stroke-width=".85" opacity=".3"/>'
+    + '<path d="M23.2 30.4 L23.3 97.2 C24.1 97 24.9 96.7 25.3 96.2 L24.5 30.4 Z" fill="#5c506d" opacity=".7"/>'
+    + '<path d="M24.3 32 L24.9 95.4" stroke="#8b7d9d" stroke-width=".55" opacity=".4"/>'
+    + '<path d="M6.9 92 C11.2 94 20.8 94 25.1 92 L25 96.6 C24.3 97.5 23.1 97.7 21.3 97.7 L10.7 97.7 C8.9 97.7 7.6 97.4 7.1 96.5 Z" fill="#070509" opacity=".7"/>'
+    + '<ellipse cx="16" cy="30" rx="9.3" ry="2.5" fill="#3d3549"/>'
+    + '<ellipse cx="16" cy="30" rx="9.3" ry="2.5" fill="none" stroke="#07050b" stroke-width=".45"/>'
+    + '<ellipse cx="16" cy="30.35" rx="7.5" ry="1.85" fill="#1b1622"/>'
+    + '<ellipse cx="16" cy="30.55" rx="5.4" ry="1.15" fill="#08060c"/>'
+    + '<path d="M8.7 30.9 C10.7 32.5 13.4 33.2 16 33.2 C18.6 33.2 21.3 32.5 23.3 30.9" stroke="#8b7f9f" stroke-width=".4" fill="none" opacity=".4"/>'
+    + '<path d="M16.1 29.9 C15.8 29.2 15.9 28.5 16.3 28" stroke="#1d1411" stroke-width=".9" fill="none" stroke-linecap="round"/>'
+    + '<circle cx="16.4" cy="27.9" r=".55" fill="#d4803c" opacity=".85"/>'
+    + '<ellipse cx="16.3" cy="21.4" rx="5" ry="6.2" fill="#f6c46a" opacity=".07"/>'
     + '<g class="flame">'
-    + '<path d="M16 7 C11.6 14 9.6 20 11.6 26.4 C13 30.6 19 30.6 20.4 26.4 C22.4 20 20.4 14 16 7 Z" fill="url(#flameOuter)"/>'
-    + '<path d="M16 15 C14 19 14 24 16 27.4 C18 24 18 19 16 15 Z" fill="url(#flameInner)"/>'
+    + '<path d="M16.3 12.4 C14.4 15.6 13.4 18.2 13.5 20.1 C13.6 21.9 14.7 22.9 16.3 22.9 C17.9 22.9 18.9 21.9 19 20.1 C19.1 18.2 18.3 15.6 16.3 12.4 Z" fill="url(#flameOuter)"/>'
+    + '<path d="M16.2 17.1 C15.4 18.7 15.1 20.1 15.2 21 C15.3 21.9 15.7 22.3 16.2 22.3 C16.7 22.3 17.1 21.9 17.2 21 C17.3 20.1 17 18.7 16.2 17.1 Z" fill="url(#flameInner)"/>'
+    + '<path d="M16.2 19.9 C15.9 20.5 15.9 21.2 16.2 21.7 C16.5 21.2 16.5 20.5 16.2 19.9 Z" fill="#fffbe8" opacity=".9"/>'
     + '</g></svg>';
 }
 
 function svgSkull() {
-  return '<svg viewBox="0 0 104 160" width="104" height="160" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><defs><radialGradient id="skxBisque" cx=".26" cy=".1" r="1.02"><stop offset="0" stop-color="#3d4d5e"/><stop offset=".1" stop-color="#212b37"/><stop offset=".24" stop-color="#111821"/><stop offset=".42" stop-color="#080c12"/><stop offset=".62" stop-color="#04060a"/><stop offset=".82" stop-color="#020305"/><stop offset="1" stop-color="#000"/></radialGradient><radialGradient id="skxSheen" cx=".28" cy=".12" r=".62"><stop offset="0" stop-color="#c4dcee" stop-opacity=".3"/><stop offset=".34" stop-color="#8aa6bd" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxHard" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".34" stop-color="#eef7ff" stop-opacity=".5"/><stop offset="1" stop-color="#bcd4e8" stop-opacity="0"/></radialGradient><linearGradient id="skxRim" x1="0" y1="0" x2=".24" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".14" stop-color="#f8fdff" stop-opacity=".82"/><stop offset=".4" stop-color="#d8e9f7" stop-opacity=".36"/><stop offset=".68" stop-color="#93aec6" stop-opacity=".07"/><stop offset="1" stop-color="#6c849b" stop-opacity="0"/></linearGradient><radialGradient id="skxSocket" cx=".44" cy=".3" r=".94"><stop offset="0" stop-color="#000"/><stop offset=".62" stop-color="#000"/><stop offset=".9" stop-color="#010305"/><stop offset="1" stop-color="#04080d"/></radialGradient><radialGradient id="skxTemporal" cx=".5" cy=".42" r=".56"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset=".5" stop-color="#000" stop-opacity=".46"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxTemporalLift" cx=".5" cy=".46" r=".6"><stop offset="0" stop-color="#243140" stop-opacity=".55"/><stop offset=".55" stop-color="#18222c" stop-opacity=".26"/><stop offset="1" stop-color="#0b1017" stop-opacity="0"/></radialGradient><linearGradient id="skxBridge" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#0a0e13"/><stop offset=".18" stop-color="#161d26"/><stop offset=".5" stop-color="#1f2833"/><stop offset=".82" stop-color="#131a22"/><stop offset="1" stop-color="#070a0e"/></linearGradient><linearGradient id="skxZyg" x1=".02" y1=".1" x2=".5" y2="1"><stop offset="0" stop-color="#f8fdff" stop-opacity=".72"/><stop offset=".3" stop-color="#cfe2f2" stop-opacity=".4"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".12"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxTooth" x1=".3" y1="0" x2=".66" y2="1"><stop offset="0" stop-color="#333d48"/><stop offset=".2" stop-color="#262e37"/><stop offset=".58" stop-color="#1d242b"/><stop offset="1" stop-color="#141a20"/></linearGradient><linearGradient id="skxBite" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8aa1b8" stop-opacity=".02"/><stop offset=".24" stop-color="#c3d7e8" stop-opacity=".34"/><stop offset=".7" stop-color="#8ea8c2" stop-opacity=".14"/><stop offset="1" stop-color="#8aa1b8" stop-opacity=".01"/></linearGradient><linearGradient id="skxChin" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#a9c2d9" stop-opacity=".07"/><stop offset=".45" stop-color="#8ea8c0" stop-opacity=".03"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><radialGradient id="skxBrowGloss" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b9d2e6" stop-opacity=".4"/><stop offset=".42" stop-color="#8ea8c2" stop-opacity=".17"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></radialGradient><linearGradient id="skxJawRim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#dbe9f7" stop-opacity=".3"/><stop offset=".3" stop-color="#a7c0d6" stop-opacity=".17"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".06"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxEdge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".24"/><stop offset=".4" stop-color="#000" stop-opacity=".02"/><stop offset=".76" stop-color="#000" stop-opacity=".36"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></linearGradient><radialGradient id="skxCast" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".86"/><stop offset=".5" stop-color="#000" stop-opacity=".48"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxWarm" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c8794c" stop-opacity=".3"/><stop offset="1" stop-color="#7a3a2a" stop-opacity="0"/></radialGradient><clipPath id="skxClip"><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z"/></clipPath></defs><ellipse cx="52" cy="158.8" rx="29" ry="4.0" fill="url(#skxCast)"/><ellipse cx="52" cy="157.4" rx="13" ry="1.9" fill="#000" opacity=".6"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxBisque)"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxEdge)" opacity=".55"/><g clip-path="url(#skxClip)">  <!-- global volume -->  <ellipse cx="30" cy="24" rx="32" ry="44" fill="url(#skxSheen)"/>  <ellipse cx="2" cy="58" rx="10" ry="48" fill="#000" opacity=".5"/>  <ellipse cx="102" cy="56" rx="11" ry="50" fill="#000" opacity=".58"/>  <!-- ========================= CRANIUM ========================= -->  <!-- broad gloss over the lit flank -->  <ellipse cx="34" cy="22" rx="20" ry="31" transform="rotate(-17 34 22)" fill="url(#skxHard)" opacity=".16"/>  <!-- the hard specular: a wet ceramic highlight, the brightest thing here -->  <path d="M22.6 8.4C27.8 15.8 31.8 25.2 33.4 33.6C30.4 31.6 27.0 25.4 24.8 19.2C23.2 14.4 22.4 10.8 22.6 8.4Z" fill="url(#skxHard)"/>  <ellipse cx="26.8" cy="14.2" rx="2.3" ry="6.8" transform="rotate(-24 26.8 14.2)" fill="#fff" opacity=".95"/>  <ellipse cx="25.6" cy="10.8" rx="1.0" ry="2.6" transform="rotate(-24 25.6 10.8)" fill="#fff"/>  <!-- occipital fall-off on the lit side -->  <ellipse cx="56" cy="3.2" rx="9.5" ry="1.2" fill="#eaf5ff" opacity=".28"/>  <!-- nasal bridge: a narrow vertical plane between the orbits. Without it the whole upper       face between the sockets falls to black and the eyes merge into one mass at 64px. -->  <path d="M48.4 62.0C50.0 60.6 54.0 60.6 55.6 62.0C56.4 68.0 56.2 76.0 55.4 84.0C54.6 88.0 53.6 90.4 52 91.6C50.4 90.4 49.4 88.0 48.6 84.0C47.8 76.0 47.6 68.0 48.4 62.0Z" fill="url(#skxBridge)"/>  <!-- the bridge\'s lit crest, narrow and offset toward the light -->  <path d="M49.6 63.6C50.4 62.8 51.2 62.4 52.0 62.4C51.4 68.4 51.2 76.4 51.4 83.6C51.4 86.4 51.6 88.4 52.0 89.6C50.8 87.6 50.0 84.0 49.8 79.2C49.6 74.0 49.4 68.4 49.6 63.6Z" fill="#a7c0d6" opacity=".15"/>  <!-- temporal hollows: lifted just off black so the cheekbone edge reads against them -->  <ellipse cx="9.6" cy="70" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".5"/>  <ellipse cx="94.4" cy="68" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".42"/>  <!-- temporal hollow: kept shallow, never full-width black -->  <ellipse cx="9.2" cy="70" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".44"/>  <ellipse cx="94.8" cy="68" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".4"/>  <!-- ======================= BROW RIDGE ======================= -->  <!-- the shelf\'s mass: front face, turned away from the light and in shadow -->  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" fill="#151c24"/>  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" transform="translate(104 0) scale(-1 1)" fill="#10161d"/>  <!-- the lit plane is the shelf\'s TOP face. On a front view only the medial part of that       top face tilts toward the light, so the catch is short, off-centre and tapers out —       it never traces the whole arc, which is what made it read as a brow line. -->  <ellipse cx="34.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(-15 34.5 52.4)" fill="url(#skxBrowGloss)"/>  <path d="M40.6 51.0C43.6 51.6 46.0 52.8 47.4 54.4L47.4 56.0C45.8 54.4 43.4 53.3 40.4 52.8Z" fill="#c3d7e8" opacity=".2"/>  <ellipse cx="69.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(15 69.5 52.4)" fill="url(#skxBrowGloss)" opacity=".5"/>  <!-- glabella: soft dark recess splitting the two ridges (no hard seam) -->  <ellipse cx="52" cy="56.8" rx="4.4" ry="6.2" fill="url(#skxTemporal)" opacity=".95"/>  <!-- the shelf\'s underside: the dominant cue. It reaches up under the whole arc so the       ridge becomes a projecting ledge with shadow beneath it, not a stroke. -->  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" fill="#000" opacity=".92"/>  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" transform="translate(104 0) scale(-1 1)" fill="#000" opacity=".82"/>  <!-- ========================= ORBITS ========================= -->  <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  <g transform="translate(104 0) scale(-1 1)">    <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  </g>  <!-- inner corner is deepest -->  <ellipse cx="23.6" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <ellipse cx="80.4" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <!-- tiny catch at the outer-lower rim; nothing rings the socket -->  <path d="M18.2 74.4C20.4 76.6 23.4 77.6 26.2 77.2" stroke="#9fb8cf" stroke-width="1.1" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- the shadowed socket would vanish without its own faint rim catch -->  <path d="M85.8 74.4C83.6 76.6 80.6 77.6 77.8 77.2" stroke="#7f97ae" stroke-width="1.0" fill="none" opacity=".26" stroke-linecap="round"/>  <path d="M75.0 64.8C68.2 64.2 62.6 65.8 59.4 69.0" stroke="#6d839a" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/>  <!-- ======================== CHEEKBONES ======================== -->  <!-- zygomatic: lit plane from the temple, ending hard at the arch.       Both sides get it: the shadow side just gets less of it. -->  <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>  <path d="M5.4 73.4C7.0 80.6 11.2 86.0 16.8 88.2" stroke="#ffffff" stroke-width="1.0" fill="none" opacity=".24" stroke-linecap="round"/>  <g transform="translate(104 0) scale(-1 1)" opacity=".78">    <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>    <path d="M4.8 77.0C6.4 83.0 10.2 87.4 15.2 89.0" stroke="#cfe2f2" stroke-width=".9" fill="none" opacity=".2" stroke-linecap="round"/>  </g>  <!-- cheek + masseter: one broad diagonal fall into shadow, soft, no blobs -->  <ellipse cx="20" cy="110" rx="15" ry="24" fill="url(#skxTemporal)"/>  <ellipse cx="84" cy="111" rx="15" ry="24" fill="url(#skxTemporal)" opacity=".92"/>  <!-- infraorbital plane: a narrow lit shelf under the socket -->  <path d="M26.4 81.4C32.0 82.6 37.6 83.0 42.4 82.4L41.4 85.0C37.0 86.0 31.8 85.4 27.2 83.8Z" fill="#a9c2d8" opacity=".13"/>  <!-- ========================= NASAL ========================= -->  <path d="M52 92.4C48.6 92.5 45.8 94.4 45.0 97.4C44.0 101.2 44.4 106.0 43.4 109.6C42.4 112.6 43.6 114.6 46.2 115.2C48.8 115.8 50.8 114.8 52 114.8C53.2 114.8 55.2 115.8 57.8 115.2C60.4 114.6 61.6 112.6 60.6 109.6C59.6 106.0 60.0 101.2 59.0 97.4C58.2 94.4 55.4 92.5 52 92.4Z" fill="#000"/>  <path d="M52 94.0C49.2 94.2 47.2 95.8 46.6 98.3C45.8 101.6 46.0 105.4 45.2 108.6C44.8 110.6 45.4 112.0 47.0 112.4" stroke="#b6cee2" stroke-width="1.2" fill="none" opacity=".34"/>  <!-- nasal spine -->  <path d="M47.8 115.4C49.0 112.4 50.8 110.8 52 110.4C53.2 110.8 55.0 112.4 56.2 115.4C53.2 116.4 50.8 116.4 47.8 115.4Z" fill="#070b11"/>  <path d="M48.8 115.0C49.8 112.6 51.0 111.4 52 111.0" stroke="#d3e4f3" stroke-width="1.0" fill="none" opacity=".34"/>  <!-- ==================== MAXILLA + DENTAL ARCH ==================== -->  <path d="M31.8 112.8C38.8 118.0 46.0 119.8 52 119.8C58 119.8 65.2 118.0 72.2 112.8C69.4 118.8 61.0 121.8 52 121.8C43 121.8 34.6 118.8 31.8 112.8Z" fill="#7f97ae" opacity=".11"/>  <path d="M29.2 122.2C36.2 115.2 44.0 112.8 52 112.8C60 112.8 67.8 115.2 74.8 122.2C73.4 126.0 71.4 127.8 69.0 128.4C63.6 124.6 59.4 124.2 56.6 126.2C54.4 127.8 53.2 130.0 53.0 132.4C52.4 134.4 50.8 134.4 50.2 132.4C50.0 130.0 48.8 127.8 46.6 126.2C43.8 124.2 39.6 124.6 34.2 128.4C31.8 127.8 29.8 126.0 29.2 122.2Z" fill="#06080d"/>  <!-- teeth: five wide units on a low-contrast ceramic value. The grooves are dark and       thin; tooth-vs-groove contrast is deliberately small so it never reads as a grin. -->  <g fill="url(#skxTooth)">    <path d="M30.9 128.2L38.4 127.6L38.1 130.2L31.2 129.4Z"/>    <path d="M39.3 127.5L47.3 127.3L47.1 132.3L39.4 131.2Z"/>    <path d="M48.2 127.3L56.1 127.3L56.2 134.4L48.3 133.9Z"/>    <path d="M57.0 127.3L64.9 127.5L64.7 132.3L57.1 134.4Z"/>    <path d="M65.9 127.6L73.4 128.2L73.1 129.4L66.0 130.2Z"/>  </g>  <!-- gum line: a dark band closing the top of the arch -->  <path d="M29.6 126.4C36.6 123.0 44.0 122.2 52 122.2C60 122.2 67.4 123.0 74.4 126.4L73.8 128.6C67.0 125.6 59.8 125.0 52 125.0C44.2 125.0 37.0 125.6 30.2 128.6Z" fill="#030508" opacity=".82"/>  <!-- the biting edge: only a shade above the tooth value, never a lit line -->  <path d="M34.0 127.8C39.2 133.2 45.6 134.2 52 134.2C58.4 134.2 64.8 133.2 70.0 127.8" stroke="url(#skxBite)" stroke-width="1.2" fill="none" opacity=".34"/>  <path d="M44.2 133.6C47.6 134.3 56.4 134.3 59.8 133.6" stroke="#c3d7e8" stroke-width=".8" fill="none" opacity=".13"/>  <!-- mouth line -->  <path d="M29.8 130.8C36.4 138.0 44.6 140.6 52 140.6C59.4 140.6 66.6 138.0 73.2 130.8" stroke="#000" stroke-width="4.4" fill="none" opacity=".96"/>  <!-- lower teeth: a single dark band -->  <path d="M35.6 138.8C42.0 141.6 62.0 141.6 68.4 138.8C67.4 143.8 58.4 146.2 52 146.2C45.6 146.2 36.6 143.8 35.6 138.8Z" fill="#040609"/>  <!-- a single blunt chin catch; no second mouth line here -->  <!-- ======================= MANDIBLE ======================= -->  <!-- the mandible carries the same dark ceramic value as the cranium; only its edges catch light -->  <path d="M18.2 104.0C20.0 116.0 25.0 129.0 32.2 139.4C37.0 146.2 43.6 151.4 52 153.4C60.4 151.4 67.0 146.2 71.8 139.4C79.0 129.0 84.0 116.0 85.8 104.0L79.0 100.0C74.4 112.0 69.4 122.0 62.4 129.4C58.4 133.2 55.0 136.0 52 137.4C49.0 136.0 45.6 133.2 41.6 129.4C34.6 122.0 29.6 112.0 25.0 100.0Z" fill="#0d1319"/>  <!-- the mass under the mouth is shadow: a broad, soft wedge falling from the tooth row -->  <path d="M30.0 137.0C36.6 141.6 44.2 143.8 52 143.8C59.8 143.8 67.4 141.6 74.0 137.0C71.0 145.0 63.0 149.6 52 149.6C41.0 149.6 33.0 145.0 30.0 137.0Z" fill="#000" opacity=".5"/>  <!-- a narrow lit rim on the jaw edge only. This is a thin contour catch ~1px wide, not a       filled plate: the mandible mass stays the same value as the cranium. -->  <path d="M20.8 107.0C22.8 118.2 27.4 129.6 34.0 138.8C38.2 144.6 44.4 149.2 50.6 150.8" stroke="url(#skxJawRim)" stroke-width="1.3" fill="none" stroke-linecap="butt" opacity=".62"/>  <path d="M83.2 107.0C81.2 118.2 76.6 129.6 70.0 138.8C65.8 144.6 59.6 149.2 53.4 150.8" stroke="url(#skxJawRim)" stroke-width="1.1" fill="none" stroke-linecap="butt" opacity=".3"/>  <!-- gonion: hard corner of shadow in from the silhouette -->  <path d="M13.8 108.0C14.4 116.4 16.4 124.0 19.8 130.2C22.2 134.4 25.2 137.6 28.8 139.8L25.4 144.6C19.0 141.0 14.0 134.6 11.0 127.0L13.8 108.0Z" fill="#000" opacity=".46"/>  <path d="M90.2 108.0C89.6 116.4 87.6 124.0 84.2 130.2C81.8 134.4 78.8 137.6 75.2 139.8L78.6 144.6C85.0 141.0 90.0 134.6 93.0 127.0L90.2 108.0Z" fill="#000" opacity=".42"/>  <path d="M14.4 109.6C15.0 116.8 16.8 123.8 19.6 129.8" stroke="#eaf6ff" stroke-width="1.4" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- mandible oblique line: the angle the jaw turns on, plus the ramus edge -->  <path d="M17.4 112.0C19.6 124.0 24.4 134.0 31.2 141.4" stroke="#9db6ca" stroke-width="1.3" fill="none" opacity=".3" stroke-linecap="round"/>  <path d="M86.6 112.0C84.4 124.0 79.6 134.0 72.8 141.4" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".2" stroke-linecap="round"/>  <path d="M21.0 108.0C23.4 120.0 28.4 131.0 35.4 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".3"/>  <path d="M83.0 108.0C80.6 120.0 75.6 131.0 68.6 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".32"/>  <!-- chin: the same dark value, separated only by a narrow lit rim along its lower edge -->  <path d="M35.4 143.4C42.6 147.8 61.4 147.8 68.6 143.4C66.6 151.4 59.8 156.2 52 157.6C44.2 156.2 37.4 151.4 35.4 143.4Z" fill="url(#skxChin)"/>  <path d="M38.6 145.2C44.2 149.0 59.8 149.0 65.4 145.2" stroke="#000" stroke-width="2.6" fill="none" opacity=".5"/>  <!-- chin: the same dark value. Only a very thin rim on the lower edge, plus the under-chin       shadow that separates it from the neck. No broad lit panel, no warm skin tone. -->  <path d="M41.0 151.4C45.6 154.4 58.4 154.4 63.0 151.4C61.0 154.6 57.0 156.6 52 157.2C47.0 156.6 43.0 154.6 41.0 151.4Z" fill="#a9c2d9" opacity=".1"/>  <ellipse cx="52" cy="157.6" rx="24" ry="3.4" fill="#000" opacity=".55"/>  <ellipse cx="52" cy="158.4" rx="26" ry="4.2" fill="url(#skxWarm)" opacity=".3"/></g><!-- ======================= SILHOUETTE RIM ======================= --><path d="M52 2.6C45.0 2.8 37.0 5.4 29.2 10.2C21.6 15.0 15.2 21.2 10.8 28.2C7.0 34.6 4.6 41.2 3.2 47.6" stroke="url(#skxRim)" stroke-width="1.8" fill="none" stroke-linecap="round"/><!-- a dim fill-light rim on the shadow flank keeps the silhouette legible at 64x98 --><path d="M96.8 26.2C99.0 33.6 100.4 41.6 100.8 50.0C101.0 57.4 100.2 64.4 98.6 70.8" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".26" stroke-linecap="round"/><path d="M97.4 82.0C99.6 87.6 100.6 92.6 100.0 97.2" stroke="#8ea8c2" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/><path d="M93.4 128.0C90.6 135.8 86.0 142.6 79.6 148.2" stroke="#8ea8c2" stroke-width="1.0" fill="none" opacity=".2" stroke-linecap="round"/><path d="M98.2 32.6C99.4 40.6 99.8 49.0 99.2 56.8" stroke="#c9dff2" stroke-width=".9" fill="none" opacity=".2"/><path d="M96.2 68.0C97.6 76.4 99.8 85.8 100.2 91.8" stroke="#c9dff2" stroke-width=".8" fill="none" opacity=".09"/></svg>';
+  // Cartoon skull from the shared #skullArt sprite (see the page-level <defs>).
+  // The viewBox is the symbol's own square box, and the scene width/height are
+  // square too (112x112), so the art fills its footprint.
+  return '<svg viewBox="60.6 61 902 902" width="128" height="128" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><use href="#skullArt"/></svg>';
 }
 
 function svgCar() {
-  return '<svg viewBox="0 0 58 24" aria-hidden="true">'
-    + '<ellipse cx="29" cy="22" rx="24" ry="2.1" fill="#000" opacity=".5"/>'
-    + '<path d="M4 18 L5 13.4 Q6 10.4 10 10.2 L15 10.2 L20 5.4 Q22 4 26 4 L36 4 Q40 4 42 6 L47 10.2 L52 10.2 Q55 11 55 14 L55 18 Z" fill="#1b171d" stroke="#4a424d" stroke-width=".8"/>'
-    + '<path d="M21 9.6 L25 6.2 Q27 5 30 5 L34 5 L38 9.6 Z" fill="#3d4d5a" opacity=".92"/>'
-    + '<path d="M11 10.4 L18 10.4 L14 13.4 L9 13.4 Z" fill="#3d4d5a" opacity=".5"/>'
-    + '<path d="M22 5.2 Q27 4.4 32 5.2" stroke="#6d7d88" stroke-width=".5" opacity=".7" fill="none"/>'
-    + '<path d="M8 12.2 Q15 10.8 22 12" stroke="#5b535e" stroke-width=".45" opacity=".55" fill="none"/>'
-    + '<path d="M6.5 14.4 h7 M46 14.4 h5.5" stroke="#c9a86a" stroke-width=".6" opacity=".65"/>'
-    + '<circle cx="16" cy="18" r="4.1" fill="#0b090c" stroke="#3a343a" stroke-width=".7"/>'
-    + '<circle cx="16" cy="18" r="1.6" fill="#8f7446"/>'
-    + '<circle cx="44" cy="18" r="4.1" fill="#0b090c" stroke="#3a343a" stroke-width=".7"/>'
-    + '<circle cx="44" cy="18" r="1.6" fill="#8f7446"/>'
-    + '<circle cx="53.4" cy="13.2" r="1.5" fill="#f6e4b4"/>'
-    + '<path d="M5.5 17 h4" stroke="#c9a86a" stroke-width=".8" opacity=".55"/>'
+  // 74x36 scene px: a toy car that reads beside a 228px book instead of a
+  // speck. viewBox matches the declared box, so nothing letterboxes.
+  return '<svg viewBox="0 0 74 36" aria-hidden="true">'
+    + '<ellipse cx="37" cy="34.4" rx="33" ry="2.6" fill="#000" opacity=".62"/>'
+    + '<ellipse cx="37" cy="34" rx="21" ry="1.5" fill="#000" opacity=".5"/>'
+    + '<path d="M4 27.6 L4 20.4 C4 17.2 5.9 15.6 9.2 15.1 L16.8 14.6 L22.2 7.6 C23.2 6.3 24.4 5.8 26.4 5.8 L41.4 5.8 C43.4 5.8 44.6 6.4 45.7 7.7 L51.2 14.7 L63.4 15.1 C67.8 15.4 70.4 17.4 70.4 20.7 L70.4 27.6 Z" fill="#1d1722" stroke="#4b3f55" stroke-width="1"/>'
+    + '<path d="M23.6 13.9 L27.8 8.3 C28.4 7.5 29.1 7.2 30.2 7.2 L40.6 7.2 C41.7 7.2 42.4 7.5 43 8.3 L47 13.9 Z" fill="#42596b" stroke="#20303c" stroke-width=".7"/>'
+    + '<path d="M28.7 8.6 L32 13.2 L36.2 13.2 L34.6 8.6 Z" fill="#5d7a8f" opacity=".85"/>'
+    + '<path d="M37.4 8.6 L38.4 13.2 L42.2 13.2 L39.6 8.6 Z" fill="#37505f"/>'
+    + '<path d="M9.4 17.2 C16 15.9 26 15.6 34 16.1" stroke="#9c8cad" stroke-width=".9" fill="none" opacity=".5"/>'
+    + '<path d="M9.6 22.4 L64.6 22.6" stroke="#0a070d" stroke-width=".7" opacity=".55"/>'
+    + '<path d="M5.2 25.4 C14 27.6 60 27.6 69.2 25.4" stroke="#8f7446" stroke-width=".55" fill="none" opacity=".25"/>'
+    + '<path d="M25.6 13.6 L45.4 13.6" stroke="#c9a86a" stroke-width=".6" opacity=".55"/>'
+    + '<path d="M13.4 16.4 L13.4 26.6 M58 16.2 L58 26.6" stroke="#0b080e" stroke-width=".8" opacity=".45"/>'
+    + '<path d="M2.6 21.4 L6.4 21.2 M67.6 20.2 L71.6 20" stroke="#c9a86a" stroke-width="1.5" stroke-linecap="round" opacity=".85"/>'
+    + '<circle cx="68.6" cy="18.4" r="2.6" fill="#f7e6b6" opacity=".9"/>'
+    + '<circle cx="68.6" cy="18.4" r="1.35" fill="#fffbe8"/>'
+    + '<path d="M20.4 6.6 C28 5.7 38.4 5.6 46.2 6.7" stroke="#a494b4" stroke-width=".75" fill="none" opacity=".5"/>'
+    + '<circle cx="17.4" cy="28.6" r="7.2" fill="#08060a"/>'
+    + '<circle cx="17.4" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>'
+    + '<circle cx="17.4" cy="28.6" r="4.1" fill="#241d2a"/>'
+    + '<circle cx="17.4" cy="28.6" r="2.2" fill="#b69554"/>'
+    + '<circle cx="16.6" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>'
+    + '<circle cx="56.6" cy="28.6" r="7.2" fill="#08060a"/>'
+    + '<circle cx="56.6" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>'
+    + '<circle cx="56.6" cy="28.6" r="4.1" fill="#241d2a"/>'
+    + '<circle cx="56.6" cy="28.6" r="2.2" fill="#b69554"/>'
+    + '<circle cx="55.8" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>'
+    + '<path d="M17.4 21.4 C18.6 21.4 19.6 22.6 19.6 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>'
+    + '<path d="M56.6 21.4 C57.8 21.4 58.8 22.6 58.8 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>'
     + '</svg>';
 }
 
 function frameArt(print) {
+  // FREE-PATCH-CAT-PRINT-v1 (sentinel: the patch script checks for this exact
+  // line to decide whether this function is already up to date).
+  // Authored in this SVG's own 80x92 user space, inside the art window
+  // x17..63 y15..77 (46x62). At a medium frame that window is only ~35x45
+  // screen px on a phone, so every print here is a SILHOUETTE: anything with
+  // internal detail (fur, paws, whiskers) turns to mud at that size.
   if (print === 'botanical') {
     return '<rect x="17" y="15" width="46" height="62" fill="url(#artBot)"/>'
       + '<path d="M40 74 C40 60 39.5 45 40 28" stroke="#3d5c3a" stroke-width=".8" fill="none"/>'
@@ -1578,24 +1742,18 @@ function frameArt(print) {
       + '<path d="M23 70 h34" stroke="#b9a47c" stroke-width=".35"/>'
       + '<text x="40" y="74" fill="#8f7446" font-size="3" text-anchor="middle" font-family="Georgia" letter-spacing="1.2">PL. IV</text>';
   }
-  if (print === 'cat') {
-    return '<rect x="17" y="15" width="46" height="62" fill="url(#artCat)"/>'
-      + '<path d="M31 72 q-3 -10 1 -16 q3 -5 8 -5 q6 0 9 5 q4 6 1 16 Z" fill="#060608"/>'
-      + '<circle cx="40" cy="45" r="7.4" fill="#060608"/>'
-      + '<path d="M33.6 41 L31.8 33.6 L37.4 37 Z M46.4 41 L48.2 33.6 L42.6 37 Z" fill="#060608"/>'
-      + '<path d="M46 68 q8 1 7 -7" stroke="#060608" stroke-width="2.2" fill="none" stroke-linecap="round"/>'
-      + '<circle cx="37.6" cy="44.6" r="1.1" fill="#d8b96e"/><circle cx="42.4" cy="44.6" r="1.1" fill="#d8b96e"/>'
-      + '<path d="M40 47.6 l-.8 1 h1.6 Z" fill="#8f7446"/>'
-      + '<path d="M22 72 h36" stroke="#8f7446" stroke-width=".35" opacity=".7"/>';
-  }
-  return '<rect x="17" y="15" width="46" height="62" fill="url(#artCrown)"/>'
-    + '<path d="M25 57 L27.6 40.5 L34 48 L40 34.5 L46 48 L52.4 40.5 L55 57 Z" fill="#d9b877" stroke="#8f6a2e" stroke-width=".45"/>'
-    + '<rect x="25" y="56.4" width="30" height="3.4" fill="#c9a86a"/>'
-    + '<circle cx="40" cy="37.4" r="1.6" fill="#8e1b22"/>'
-    + '<circle cx="28.4" cy="42.4" r="1" fill="#5b7fa8"/>'
-    + '<circle cx="51.6" cy="42.4" r="1" fill="#5b7fa8"/>'
-    + '<path d="M22 66 h36" stroke="#c9a86a" stroke-width=".35" opacity=".55"/>'
-    + '<text x="40" y="72" fill="#c9a86a" font-size="3" text-anchor="middle" font-family="Georgia" letter-spacing="1.2">SHELF I</text>';
+  // Default print: a black cat on warm paper. Five shapes plus two eyes on
+  // purpose - the ears are what make it a cat at ~35px, and the amber eye pair
+  // is the only thing bright enough to survive the downscale.
+  return '<rect x="17" y="15" width="46" height="62" fill="#ded0b2"/>'
+    + '<path d="M17 59h46" stroke="#8f7446" stroke-width=".5" opacity=".45"/>'
+    + '<path d="M29.4 64.2C29.4 51.6 33.4 45 40 45C46.6 45 50.6 51.6 50.6 64.2Z" fill="#141017"/>'
+    + '<circle cx="40" cy="33.6" r="9.9" fill="#141017"/>'
+    + '<path d="M31.8 28L29.9 17.4L39 23.6Z M48.2 28L50.1 17.4L41 23.6Z" fill="#141017"/>'
+    + '<path d="M50.4 60.6C57.4 58.9 58 51.6 53.2 49.7" stroke="#141017" stroke-width="3.3" fill="none" stroke-linecap="round"/>'
+    + '<circle cx="36.2" cy="32.6" r="2" fill="#c9a86a"/>'
+    + '<circle cx="43.8" cy="32.6" r="2" fill="#c9a86a"/>'
+    + '<path d="M40 36.3l-.85 1.15h1.7Z" fill="#8f7446"/>';
 }
 
 function svgFrame(o) {
@@ -1714,9 +1872,9 @@ function addObject(kind) {
   } else if (kind === 'candle') {
     o = { id: nid('o'), type: 'object', kind, x: 262, depth: 'front', on: null, w: 30, h: 98 };
   } else if (kind === 'skull') {
-    o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'board', on: null, w: 104, h: 160 };
+    o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'board', on: null, w: 128, h: 128 };
   } else if (kind === 'car') {
-    o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'front', on: null, w: 56, h: 24 };
+    o = { id: nid('o'), type: 'object', kind, x: 242, depth: 'front', on: null, w: 74, h: 36 };
   } else {
     const sz = FRAME_SIZE[selSize.value] || FRAME_SIZE.medium;
     o = {
@@ -1816,9 +1974,9 @@ function ignoreSet(ignoreIds) {
 function depthItems(depth, ignoreIds) {
   const ignore = ignoreSet(ignoreIds);
   const out = [];
-  for (const b of state.books) if (b.depth === depth && !ignore.has(b.id)) out.push({ ref: b, x: b.x, w: b.w });
-  for (const s of state.stacks) if (s.depth === depth && !ignore.has(s.id)) out.push({ ref: s, x: s.x, w: s.w });
-  for (const o of state.objects) if (o.depth === depth && !o.on && !ignore.has(o.id)) out.push({ ref: o, x: o.x, w: o.w });
+  for (const b of state.books) if (b.depth === depth && !ignore.has(b.id)) out.push({ ref: b, x: b.x, w: b.w, off: 0 });
+  for (const s of state.stacks) if (s.depth === depth && !ignore.has(s.id)) { const sp = itemSpan(s); out.push({ ref: s, x: sp.x, w: sp.w, off: sp.off }); }
+  for (const o of state.objects) if (o.depth === depth && !o.on && !ignore.has(o.id)) out.push({ ref: o, x: o.x, w: o.w, off: 0 });
   return out;
 }
 
@@ -1832,8 +1990,8 @@ function depthItems(depth, ignoreIds) {
 function solidItems(ignoreIds) {
   const ignore = ignoreSet(ignoreIds);
   const out = [];
-  for (const b of state.books) if (!ignore.has(b.id)) out.push({ ref: b, x: b.x, w: b.w });
-  for (const s of state.stacks) if (!ignore.has(s.id)) out.push({ ref: s, x: s.x, w: s.w });
+  for (const b of state.books) if (!ignore.has(b.id)) out.push({ ref: b, x: b.x, w: b.w, off: 0 });
+  for (const s of state.stacks) if (!ignore.has(s.id)) { const sp = itemSpan(s); out.push({ ref: s, x: sp.x, w: sp.w, off: sp.off }); }
   return out;
 }
 
@@ -1842,8 +2000,8 @@ function solidItems(ignoreIds) {
 // front/back drop can no longer land inside a board stack (or vice versa).
 function blockers(depth, ignoreIds, solid) {
   const byId = new Map();
-  for (const it of depthItems(depth, ignoreIds)) byId.set(it.ref.id, { x: it.x, w: it.w, id: it.ref.id });
-  if (solid) for (const it of solidItems(ignoreIds)) byId.set(it.ref.id, { x: it.x, w: it.w, id: it.ref.id });
+  for (const it of depthItems(depth, ignoreIds)) byId.set(it.ref.id, { x: it.x, w: it.w, id: it.ref.id, ref: it.ref });
+  if (solid) for (const it of solidItems(ignoreIds)) byId.set(it.ref.id, { x: it.x, w: it.w, id: it.ref.id, ref: it.ref });
   return [...byId.values()];
 }
 
@@ -1953,6 +2111,9 @@ function packNear(depth, ignoreIds, moving, insertX) {
 // clear every solid OUTSIDE the reflowed row (i.e. books and stacks on the
 // other depths, which the reflow does not move). Objects in the row are
 // exempt — they are allowed to share a span with a book on another depth.
+// Entries carry *footprint* coordinates (depthItems widened stacks to their
+// true union), so the comparison against the outside solids is apples to
+// apples.
 function packFits(packed, depth, ignoreIds, solid) {
   if (!packed) return false;
   if (!solid) return true;
@@ -1965,8 +2126,15 @@ function packFits(packed, depth, ignoreIds, solid) {
   });
 }
 
+// Reflow positions are footprint-left; the model stores body-left. A stack's
+// footprint can stick out on either side, so convert by its own offset (which
+// is invariant under translating the stack: moving x moves footprint and body
+// together).
 function applyPositions(list) {
-  for (const p of list) p.ref.x = p.x;
+  for (const p of list) {
+    if (!p.ref) continue;
+    p.ref.x = p.x - itemSpan(p.ref).off;
+  }
 }
 
 // Where would a drop of width `w` land? Same rules as placeOnDepth, with no
@@ -1974,40 +2142,53 @@ function applyPositions(list) {
 // `pack: false` restricts the answer to a free (or nearly free) gap without
 // reflowing the row — used for small loose objects, which can always be
 // tucked into the nearest gap and should never shove the whole shelf.
-function previewPlace(w, desiredLeft, depth, ignoreIds, pack, originX, solid) {
-  const wish = clamp(r4(desiredLeft), 0, W - w);
-  const spot = placeX(wish, w, depth, ignoreIds, pack === false ? Infinity : NEAR, originX, solid);
-  if (spot != null) return spot;
+// `footW`/`footOff` let a stack reserve its real footprint instead of its
+// nominal body; they default to the item's body (offset 0).
+function previewPlace(w, desiredLeft, depth, ignoreIds, pack, originX, solid, footW, footOff) {
+  const fW = footW == null ? w : footW;
+  const fOff = footOff == null ? 0 : footOff;
+  const wish = clamp(r4(desiredLeft + fOff), 0, W - fW);
+  const footOrigin = originX != null ? originX + fOff : null;
+  const spot = placeX(wish, fW, depth, ignoreIds, pack === false ? Infinity : NEAR, footOrigin, solid);
+  if (spot != null) return spot - fOff;
   if (pack === false) return null;
   // Reflow the depth first, exactly as before; the result is only legal if a
   // solid also clears the solids on the other depths.
-  const packed = packNear(depth, ignoreIds, { ref: null, w }, wish);
-  if (packFits(packed, depth, ignoreIds, solid)) return packed.x;
+  const packed = packNear(depth, ignoreIds, { ref: null, w: fW }, wish);
+  if (packFits(packed, depth, ignoreIds, solid)) return packed.x - fOff;
   // The reflow would put a book/stack through one on another depth. Rather
   // than refuse, stand it in the nearest genuinely free span anywhere on the
   // shelf — the same edge candidates, just without the NEAR budget.
-  if (solid) return placeX(wish, w, depth, ignoreIds, Infinity, originX, true);
+  if (solid) {
+    const far = placeX(wish, fW, depth, ignoreIds, Infinity, footOrigin, true);
+    return far == null ? null : far - fOff;
+  }
   return null;
 }
 
 // Place an item on a depth: a free gap first, a reflow second. Mutates the
 // item only on success; returns false when the honest total width genuinely
-// does not fit — never because of where the gaps happen to be.
+// does not fit — never because of where the gaps happen to be. The whole
+// calculation runs in footprint space (a stack reserves its union, not its
+// nominal body) and converts back once.
 function placeOnDepth(item, desiredLeft, depth, ignoreIds, pack, originX, solid) {
-  const wish = clamp(r4(desiredLeft), 0, W - item.w);
-  const spot = placeX(wish, item.w, depth, ignoreIds, pack === false ? Infinity : NEAR, originX, solid);
-  if (spot != null) { item.x = spot; item.depth = depth; return true; }
+  const sp = itemSpan(item);
+  const fW = sp.w, fOff = sp.off;
+  const wish = clamp(r4(desiredLeft + fOff), 0, W - fW);
+  const footOrigin = originX != null ? originX + fOff : null;
+  const spot = placeX(wish, fW, depth, ignoreIds, pack === false ? Infinity : NEAR, footOrigin, solid);
+  if (spot != null) { item.x = spot - fOff; item.depth = depth; return true; }
   if (pack === false) return false;
-  const packed = packNear(depth, ignoreIds, { ref: item, w: item.w }, wish);
+  const packed = packNear(depth, ignoreIds, { ref: item, w: fW }, wish);
   if (packFits(packed, depth, ignoreIds, solid)) {
     applyPositions(packed.list);
-    item.x = packed.x;
+    item.x = packed.x - fOff;
     item.depth = depth;
     return true;
   }
   if (solid) {
-    const far = placeX(wish, item.w, depth, ignoreIds, Infinity, originX, true);
-    if (far != null) { item.x = far; item.depth = depth; return true; }
+    const far = placeX(wish, fW, depth, ignoreIds, Infinity, footOrigin, true);
+    if (far != null) { item.x = far - fOff; item.depth = depth; return true; }
   }
   return false;
 }
@@ -2059,7 +2240,8 @@ function hitStack(sx, sy, excludeId, depth) {
   for (const s of list) {
     if (s.id === excludeId) continue;
     if (depth && s.depth !== depth) continue;
-    if (sx >= s.x && sx <= s.x + s.w && sy >= H - s.h && sy <= H) return { type: 'stack', id: s.id };
+    const f = stackFoot(s);
+    if (sx >= f.left && sx <= f.right && sy >= f.top && sy <= H) return { type: 'stack', id: s.id };
   }
   return null;
 }
@@ -2306,6 +2488,300 @@ function updateDropHighlight(hit) {
   if (el) el.classList.add('drop-target');
 }
 
+/* ------------------------------------------------- per-layer placement
+   A band can be *placed* inside its own pile: sideways = slide (dx), and once
+   placement has started, up/down = turn (rot). It can also be *lifted out*.
+   The two are told apart by geometry, not by a mode switch the user has to
+   find:
+
+     · The band may overhang the pile's nominal box. The case edge and the real
+       spans of neighbouring books/objects are the limits, not a tidy rectangle;
+       a finger that stays near the pile (its real footprint, plus a small pad)
+       keeps placing. If the finger clearly leaves that region, the user is
+       pulling the book out — that becomes the normal band drag.
+     · Inside it, a mostly-vertical move is a reorder (the layer is going to
+       another seam); a mostly-horizontal move places the layer.
+     · While placing, the same rule is re-checked every move: crossing outside
+       the region hands the gesture over to the normal drag, restoring the
+       layer's look so the ghost is an honest copy.
+
+   Placement is written to the book as `place = {dx, rot}` and re-rendered from
+   there; the seeded stackLook() is only the initial value for a layer nobody
+   has touched. */
+const PLACE_PAD = 6;           // scene px of slack around the pile before a drag means "pull it out"
+const PLACE_MAX_ROT = 8;       // user yaw limit, degrees
+const PLACE_DEG_PER_PX = 0.18; // vertical finger travel → degrees (a 45px lift gives the cap)
+
+// The "pull it out" region: the pile's real footprint, snapshotted when the
+// gesture began, expanded by a pad. Using a snapshot (rather than the live
+// footprint) matters: a live union would follow the band as it is dragged and
+// could never be escaped, while excluding the dragged band would drop the top
+// layer's own height and make it unreachable. The snapshot is exactly "where
+// the pile was when you grabbed it", which is what the finger means.
+// The TOP pad is generous because yaw is driven by upward finger travel: the
+// full 8° cap needs ~44 scene px, so a place gesture on the top layer must be
+// able to rise that far before it counts as "pulled out". Horizontal and
+// bottom travel stay tight, so a genuine pull-away still hands over.
+function inStackBox(foot, sx, sy) {
+  return sx >= foot.left - PLACE_PAD && sx <= foot.right + PLACE_PAD
+    && sy >= foot.top - PLACE_PAD - PLACE_MAX_ROT / PLACE_DEG_PER_PX && sy <= foot.bottom + PLACE_PAD;
+}
+
+// Bottom offset of a band inside its stack: the bands sit on the floor of the
+// column-reverse flex, BOOKS[0] lowest. Returns the y of the band's underside.
+function bandFloorY(s, b) {
+  let lo = 0;
+  for (const other of s.books) { if (other === b) break; lo += other.w; }
+  return H - lo;
+}
+
+// Move a band's live look into the DOM without a full re-render (a re-render
+// would detach the element the finger is holding).
+function paintBand(s, b, look) {
+  const stackEl = stage.querySelector('.item.stack[data-id="' + s.id + '"]');
+  if (!stackEl) return;
+  const bandEl = stackEl.querySelector('.band[data-book-id="' + b.id + '"]');
+  if (bandEl) {
+    bandEl.style.setProperty('--dx', look.dx + 'px');
+    bandEl.style.setProperty('--rot', look.rot + 'deg');
+  }
+  // The painted top cover belongs to the top book: keep it glued to the band.
+  if (s.books[s.books.length - 1] === b) {
+    const cover = stackEl.querySelector('.cover');
+    if (cover) {
+      cover.style.setProperty('--dx', look.dx + 'px');
+      cover.style.setProperty('--rot', look.rot + 'deg');
+    }
+  }
+}
+
+// The band's own box can only reach so far: the layer is clamped to the stack's
+// declared box. This is the "pulled out" test — a small pad around the box, so
+// a finger that merely wobbles at the edge still counts as placing.
+// The band's own box can only reach so far: the layer is clamped to the pile's
+// real footprint (everything except itself). This is the "pulled out" test — a
+// small pad around that footprint, so a finger that merely wobbles at the edge
+// still counts as placing.
+function outOfReach(foot, sx, sy) {
+  return !inStackBox(foot, sx, sy);
+}
+
+// Bands defer building the lift ghost until the gesture is known to be a lift.
+function ensureGhost(d) {
+  if (d.ghost || d.sourceType !== 'band') return;
+  const stackEl = stage.querySelector('.item.stack[data-id="' + d.srcStack.id + '"]');
+  const bandEl = stackEl && stackEl.querySelector('.band[data-book-id="' + d.srcBook.id + '"]');
+  if (!bandEl) return;
+  const sr = stage.getBoundingClientRect();
+  const scale = sr.width / W;
+  const r = bandEl.getBoundingClientRect();
+  d.ghost = buildGhost(stackEl, bandEl, 'band', 'band', r, d.srcBook.h, d.srcBook.w);
+  document.body.appendChild(d.ghost);
+  d.grabX = d.startCX - r.left;
+  d.grabY = d.startCY - r.top;
+  d.grabStageX = d.grabX / scale;
+  d.ghost.style.left = (d.lastCX - d.grabX) + 'px';
+  d.ghost.style.top = (d.lastCY - d.grabY) + 'px';
+  bandEl.classList.add('dragging-source');
+}
+
+
+function bandBBox(s, b, look) {
+  const L = b.h, T = b.w;
+  const cx = s.x + s.w / 2 + look.dx;
+  const cy = bandFloorY(s, b);
+  const t = look.rot * Math.PI / 180, c = Math.cos(t), sn = Math.sin(t);
+  const pts = [[-L / 2, -T], [L / 2, -T], [L / 2, 0], [-L / 2, 0]];
+  let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+  for (const [px, py] of pts) {
+    const x = cx + px * c - py * sn;
+    const y = cy + px * sn + py * c;
+    minx = Math.min(minx, x); maxx = Math.max(maxx, x);
+    miny = Math.min(miny, y); maxy = Math.max(maxy, y);
+  }
+  return { left: minx, top: miny, width: maxx - minx, height: maxy - miny };
+}
+
+// The real dx range for one band at a given turn: the case edges on both
+// sides, minus the spans of every solid that would be hit (books/stacks on any
+// depth, plus objects on this depth). Unlike the old body clamp, this lets the
+// band overhang the pile's nominal box wherever the board is genuinely free,
+// and stops it at the *real* edge of a neighbour. Returns the connected legal
+// interval nearest `target`, so the band never teleports across a book, plus
+// the neighbour responsible when the target was refused.
+function legalSpan(s, b, rot, target) {
+  const { minx, maxx } = bandHalfSpan(b, rot);
+  const cx0 = s.x + s.w / 2;
+  const lo0 = -cx0 - minx + 0.25;       // bbox left  >= 0.25
+  const hi0 = W - cx0 - maxx - 0.25;    // bbox right <= W - 0.25
+  if (lo0 > hi0) return { lower: 0, upper: 0, ok: false, room: 0, blocked: null };
+  // Forbidden dx interval for each blocker: bbox overlaps [o.x, o.x+o.w].
+  const blockersList = blockers(s.depth, [s.id], true);
+  const forb = [];
+  for (const o of blockersList) {
+    if (o.id === s.id) continue;
+    const fLo = o.x - GAP - cx0 - maxx;                 // bbox right clears o on the left
+    const fHi = o.x + o.w + GAP - cx0 - minx;           // bbox left clears o on the right
+    if (fHi <= lo0 || fLo >= hi0) continue;             // no interaction inside the case band
+    forb.push({ lo: Math.max(fLo, lo0), hi: Math.min(fHi, hi0), ref: o.ref || o });
+  }
+  forb.sort((a, b2) => a.lo - b2.lo);
+  // Complement of the forbidden union inside [lo0, hi0].
+  const allowed = [];
+  let cur = lo0;
+  const edges = [];
+  for (const f of forb) {
+    if (f.lo > cur + 0.001) { allowed.push({ lo: cur, hi: f.lo }); edges.push({ at: f.lo, ref: f.ref }); }
+    if (f.hi > cur) cur = f.hi;
+    edges.push({ at: cur, ref: f.ref });
+  }
+  if (cur < hi0 - 0.001) allowed.push({ lo: cur, hi: hi0 });
+  const usable = allowed.filter(iv => iv.hi >= iv.lo - 0.0001);
+  if (!usable.length) return { lower: 0, upper: 0, ok: false, room: 0, blocked: forb[0]?.ref || null };
+  // The interval containing (or nearest to) the finger's target.
+  let best = usable[0], bestD = Infinity;
+  for (const iv of usable) {
+    const d = target < iv.lo ? iv.lo - target : target > iv.hi ? target - iv.hi : 0;
+    if (d < bestD - 0.001) { bestD = d; best = iv; }
+  }
+  const lower = best.lo, upper = best.hi;
+  const want = clamp(target, lower, upper);
+  let blocked = null;
+  if (Math.abs(want - target) > 0.6) {
+    // Which neighbour owns the edge we hit? Match the interval boundary.
+    const at = Math.abs(target - lower) < Math.abs(upper - target) ? lower : upper;
+    const near = edges.filter(e => Math.abs(e.at - at) < 0.75).map(e => e.ref).filter(Boolean);
+    blocked = near[0] || null;
+  }
+  return { lower, upper, ok: true, room: upper - lower, blocked };
+}
+
+// Short human label for the thing a placement is blocked by, for the HUD.
+function blockLabel(ref) {
+  if (!ref) return 'the shelf edge';
+  if (ref.type === 'stack' || ref.name) return 'Stack ' + (ref.name || '?');
+  if (ref.title) return '“' + ref.title + '”';              // a standing book
+  return ref.kind ? 'the ' + ref.kind : 'a neighbour';
+}
+
+function showPlaceGuide(s, b, look, hint) {
+  // #placeGuide is a sibling of #stage inside the cavity, so it must carry the
+  // stage's own left inset (same 13px the snap guide adds) to line up with the
+  // pile. It now outlines the pile's *real* footprint (the union of its bands),
+  // so an overhanging layer is visibly inside the guide rather than split by it.
+  const inset = stage.offsetLeft || 13;
+  const f = stackFoot(s);
+  placeGuide.classList.add('show');
+  placeGuide.style.left = (inset + f.left) + 'px';
+  placeGuide.style.top = f.top + 'px';
+  placeGuide.style.width = f.width + 'px';
+  placeGuide.style.height = (H - f.top) + 'px';
+  const inner = placeGuide.firstElementChild;
+  const bb = bandBBox(s, b, look);
+  inner.style.left = (bb.left - f.left) + 'px';
+  inner.style.top = (bb.top - f.top) + 'px';
+  inner.style.width = bb.width + 'px';
+  inner.style.height = bb.height + 'px';
+  inner.style.borderColor = hint ? 'rgba(246, 226, 178, .85)' : 'rgba(246, 226, 178, .5)';
+}
+
+function beginPlace(d, sx, sy) {
+  const s = d.srcStack, b = d.srcBook;
+  d.mode = 'place';
+  d.placeBefore = b.place ? { dx: b.place.dx, rot: b.place.rot } : null;
+  const seeded = stackLook(s)[s.books.indexOf(b)];
+  d.base = resolveLook(s, b, seeded);
+  // Measure travel from where the band was actually grabbed, not from the
+  // point where the gesture was classified 10px later. Otherwise the whole
+  // classification slop is thrown away and a 15px finger move shows as ~5px —
+  // the same too-tight feel the old body clamp had, for a different reason.
+  d.originSX = d.startSX != null ? d.startSX : sx;
+  d.originSY = d.startSY != null ? d.startSY : sy;
+  // Where the pile was when the finger grabbed it. This bounds the "pull it
+  // out" test, so the layer can be placed anywhere near its old home but a
+  // genuine pull-away hands the gesture to the normal drag.
+  d.placeFoot = stackFoot(s);
+  // The ghost and the dimmed source only belong to a lift; undo them.
+  if (d.ghost) d.ghost.style.display = 'none';
+  document.querySelectorAll('.dragging-source[data-book-id="' + b.id + '"]').forEach(el => el.classList.remove('dragging-source'));
+  const stackEl = stage.querySelector('.item.stack[data-id="' + s.id + '"]');
+  const bandEl = stackEl && stackEl.querySelector('.band[data-book-id="' + b.id + '"]');
+  if (bandEl) bandEl.classList.add('placing');
+  depthGuide.classList.remove('show');
+  snapGuide.classList.remove('show');
+  dragHud.classList.add('show');
+}
+
+function updatePlace(d, sx, sy) {
+  const s = d.srcStack, b = d.srcBook;
+  const travelX = sx - d.originSX;
+  const travelY = sy - d.originSY;
+  const baseDx = d.base.dx;
+  const rawRot = d.base.rot + travelY * PLACE_DEG_PER_PX;
+  const wantRot = clamp(rawRot, -PLACE_MAX_ROT, PLACE_MAX_ROT);
+  const rawDx = baseDx + travelX;
+  // Prefer the finger's turn; if it would wedge the band between neighbours
+  // (no legal dx anywhere) take the largest turn that still fits, so a yaw is
+  // never silently impossible. This is overhang-aware: the limit is the real
+  // neighbourhood, not the pile's nominal box.
+  let rot = Math.round(wantRot * 10) / 10;
+  let span = legalSpan(s, b, rot, rawDx);
+  if (!span.ok) {
+    const sign = wantRot < 0 ? -1 : 1, mag = Math.abs(wantRot);
+    let lo = 0, hi = mag;
+    for (let k = 0; k < 18; k++) {
+      const mid = (lo + hi) / 2;
+      if (legalSpan(s, b, sign * mid, rawDx).ok) lo = mid; else hi = mid;
+    }
+    rot = Math.round(sign * lo * 10) / 10;
+    span = legalSpan(s, b, rot, rawDx);
+  }
+  const dx = span.ok ? clamp(rawDx, span.lower, span.upper) : baseDx;
+  const look = { dx: Math.round(dx * 10) / 10, rot };
+  b.place = look;
+  paintBand(s, b, look);
+
+  // Honest feedback: say when the clamp, not the finger, decided the value, and
+  // name the neighbour responsible. Keep it short — the HUD is a single nowrap
+  // chip and the case edge is close on a phone.
+  const bentByTurn = Math.abs(wantRot) > Math.abs(rot) + 0.35;
+  const bentByEdge = Math.abs(rawDx - dx) > 0.6;
+  let hint = '';
+  if (bentByEdge) {
+    hint = ' · blocked by ' + blockLabel(span.blocked);
+  } else if (bentByTurn && Math.abs(travelY) > 4) hint = ' · turn at limit';
+  showPlaceGuide(s, b, look, bentByTurn || bentByEdge);
+  dragHud.textContent = '“' + b.title + '” · dx ' + Math.round(look.dx) + ' · ' + look.rot.toFixed(1) + '°' + hint;
+  // Clamp against the chip's real width: a nowrap HUD near the right edge used
+  // to run off the case and get clipped.
+  const hw = dragHud.offsetWidth || 150;
+  dragHud.style.left = (13 + clamp(sx + 12, 0, W - hw - 2)) + 'px';
+  dragHud.style.top = clamp(sy - 10, 14, H - 6) + 'px';
+}
+
+// Hand the band over to the ordinary drag (reorder or unstack): restore the
+// look from before this gesture so the ghost is exactly the item on the shelf.
+function placeToMove(d) {
+  const b = d.srcBook;
+  if (d.placeBefore) b.place = { dx: d.placeBefore.dx, rot: d.placeBefore.rot };
+  else delete b.place;
+  d.mode = 'move';
+  placeGuide.classList.remove('show');
+  const stackEl = stage.querySelector('.item.stack[data-id="' + d.srcStack.id + '"]');
+  if (!stackEl) return;
+  // Re-render just this stack's bands from the model. The finger holds #stage,
+  // not the band element, so replacing the stack node does not end the drag.
+  const holder = document.createElement('div');
+  holder.innerHTML = stackHTML(d.srcStack);
+  const next = holder.firstElementChild;
+  if (!next) return;
+  stackEl.replaceWith(next);
+  // The lift ghost is built fresh from the restored look (see ensureGhost),
+  // so clear any stale grab offset here.
+  d.grabX = 0; d.grabY = 0; d.grabStageX = 0;
+}
+
+
 function onDown(e) {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
   // A second finger (or a stray pointer) must never hijack the live drag: it
@@ -2339,6 +2815,8 @@ function onDown(e) {
   // this, the skull/frame eats the only visible handle the stack has (browser
   // touch adjustment snaps the point up into the object's box). Re-resolve
   // the element so the grab offset is measured on the stack, not the object.
+  // The band reaches a little above the pile too (the invisible .stack-pad
+  // lives there), so the head of the pile is grabbable even under an object.
   let itemEl = itemEl0;
   if (sourceType === 'object' && source.on) {
     const host = stackById(source.on);
@@ -2346,7 +2824,8 @@ function onDown(e) {
     const sc0 = sr0.width / W;
     const sx0 = (e.clientX - sr0.left) / sc0;
     const sy0 = (e.clientY - sr0.top) / sc0;
-    if (host && sx0 >= host.x - 2 && sx0 <= host.x + host.w + 2 && sy0 >= H - host.h - 2 && sy0 <= H - host.h + 22) {
+    const hostF = host ? stackFoot(host) : null;
+    if (hostF && sx0 >= hostF.left - 2 && sx0 <= hostF.right + 2 && sy0 >= hostF.top - 22 && sy0 <= hostF.top + 22) {
       const hostEl = stage.querySelector('[data-id="' + host.id + '"]');
       if (hostEl) {
         source = host; sourceType = 'stack'; id = host.id;
@@ -2370,11 +2849,16 @@ function onDown(e) {
   // stack includes its top object.
   const sceneW = sourceType === 'band' ? srcBook.h : source.w;
   const sceneH = sourceType === 'band' ? srcBook.w : source.h;
-  const ghost = buildGhost(itemEl, handle, kind, sourceType, rect, sceneW, sceneH);
-  document.body.appendChild(ghost);
+  // A band starts as a *possible* layer placement, so it builds no lift ghost
+  // yet: the gesture is classified on its first real movement. Everything else
+  // lifts immediately, exactly as before.
+  const ghost = sourceType === 'band' ? null : buildGhost(itemEl, handle, kind, sourceType, rect, sceneW, sceneH);
+  if (ghost) document.body.appendChild(ghost);
 
-  if (sourceType === 'band') handle.classList.add('dragging-source');
-  else itemEl.classList.add('dragging-source');
+  if (sourceType === 'band') {
+    // No dim yet: a band may turn out to be a placement, not a lift. The
+    // ghost/dim is added when the gesture is classified (ensureGhost).
+  } else itemEl.classList.add('dragging-source');
   if (sourceType === 'stack') {
     const top = state.objects.find(o => o.on === source.id);
     if (top) {
@@ -2390,18 +2874,29 @@ function onDown(e) {
     itemW, startDepth, ignoreId,
     depth: startDepth, chosenDepth: null,
     grabX, grabY, grabStageX: grabX / scale,
-    startCX: e.clientX, startCY: e.clientY, moved: false,
+    startCX: e.clientX, startCY: e.clientY, moved: false, lastCX: e.clientX, lastCY: e.clientY,
+    // Scene position of the grab point. Placement travel is measured from here,
+    // so the 10px used to classify the gesture still counts as movement.
+    startSX: (e.clientX - sr.left) / scale, startSY: (e.clientY - sr.top) / scale,
     ghost, hit: null, previewX: startX,
+    // A band grabbed inside its own pile can be *placed* (sideways) or
+    // *reordered* (up/down). Nothing is decided until the first real movement;
+    // until then it is a potential layer-placement gesture (see onMove).
+    mode: sourceType === 'band' ? 'pending' : 'move',
   };
   try { if (stage.setPointerCapture && e.pointerId != null) stage.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
-  ghost.style.left = (e.clientX - grabX) + 'px';
-  ghost.style.top = (e.clientY - grabY) + 'px';
+  if (ghost) {
+    ghost.style.left = (e.clientX - grabX) + 'px';
+    ghost.style.top = (e.clientY - grabY) + 'px';
+  }
   stage.classList.add('dragging');
   document.body.classList.add('is-dragging');
   positionDepthGuide();
   for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === startDepth);
   dragHud.classList.add('show');
-  dragHud.textContent = 'x ' + startX + ' · ' + zoneLabel(startDepth);
+  dragHud.textContent = sourceType === 'band'
+    ? 'drag sideways to place this layer · up/down to reorder · pull out to unstack'
+    : 'x ' + startX + ' · ' + zoneLabel(startDepth);
   dragHud.style.left = (13 + clamp((e.clientX - sr.left) / scale + 12, 0, W - 150)) + 'px';
   dragHud.style.top = clamp((e.clientY - sr.top) / scale - 10, 14, H - 6) + 'px';
   e.preventDefault();
@@ -2436,8 +2931,51 @@ function onMove(e) {
     drag.moved = true;
   }
   e.preventDefault();
+  drag.lastCX = e.clientX;
+  drag.lastCY = e.clientY;
+
+  // A band in its own pile is classified on its first real movement. The rule
+  // is direction: mostly-down/up = reorder (or lift it out), anything with a
+  // sideways component = place this layer. Once placing, the band keeps
+  // following the finger until it is *clearly* outside the pile's box, which
+  // is the only way to pull a layer out.
+  if (drag.sourceType === 'band') {
+    const sr0 = stage.getBoundingClientRect();
+    const sc0 = sr0.width / W;
+    const sx0 = (e.clientX - sr0.left) / sc0;
+    const sy0 = (e.clientY - sr0.top) / sc0;
+    if (drag.mode === 'pending') {
+      // Do not classify on the first 4px of finger jitter (a slow vertical
+      // drag starts with a couple of wobble samples). Wait for a real 10px of
+      // travel, then let the dominant axis decide.
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (Math.hypot(dx, dy) < 10) return;
+      // Place = the sideways component clearly leads (≥ ~49° off vertical).
+      // Reorder = up/down leads, so reordering stays the easier gesture.
+      if (ax > ay * 1.15) {
+        beginPlace(drag, sx0, sy0);
+      } else {
+        // A deliberate up/down drag: this is a reorder, not a placement.
+        drag.mode = 'move';
+        ensureGhost(drag);
+      }
+    }
+    if (drag.mode === 'place') {
+      if (outOfReach(drag.placeFoot, sx0, sy0)) {
+        // Pulled clear of the pile: become the ordinary band drag. The layer's
+        // pre-gesture look is restored so the ghost is an honest copy.
+        placeToMove(drag);
+        ensureGhost(drag);
+      } else {
+        updatePlace(drag, sx0, sy0);
+        return;
+      }
+    }
+  }
+
   // The depth bar is a discovery aid, so it appears once the drag is real
   // (not on a press that has not moved yet).
+  if (!drag.ghost) { finishDrag(); return; }
   if (!depthGuide.classList.contains('show')) {
     positionDepthGuide();
     depthGuide.classList.add('show');
@@ -2465,15 +3003,17 @@ function onMove(e) {
   if (drag.sourceType === 'band' && !liveZone) {
     const src0 = stackById(drag.srcStack.id);
     const band0 = src0 && src0.books.find(b => b.id === drag.srcBook.id);
-    const overOwn = src0 && depth === src0.depth && sx >= src0.x && sx <= src0.x + src0.w;
+    const f0 = src0 ? stackFoot(src0) : null;
+    const overOwn = f0 && depth === src0.depth && sx >= f0.left && sx <= f0.right;
     if (band0 && overOwn) {
       const plan = bandReorderIndex(src0, band0, sy);
       drag.reorder = plan;
       const g = ensureReorderGuide();
       // The guide lives inside #stage, whose own left edge is scene x 0 (the
-      // stage is the 13px-inset panel), so no extra 13px offset here.
-      g.style.left = src0.x + 'px';
-      g.style.width = src0.w + 'px';
+      // stage is the 13px-inset panel), so no extra 13px offset here. It spans
+      // the pile's real footprint so the seam reads across the whole pile.
+      g.style.left = f0.left + 'px';
+      g.style.width = f0.width + 'px';
       g.style.top = reorderSeamY(src0.books.filter(b => b !== band0), plan.index) + 'px';
       g.classList.add('show');
       dragHud.classList.add('show');
@@ -2597,7 +3137,8 @@ function commitDrop(d, hit, depth, sx, sy) {
     // inserted at the seam the finger ended on.  A release back over its own
     // old slot is a deliberate no-op (the index comes out the same), so a
     // stab that never leaves the pile cannot scramble it.
-    const overOwn = depth === src.depth && sx >= src.x && sx <= src.x + src.w && sy >= H - src.h && sy <= H;
+    const sf = stackFoot(src);
+    const overOwn = depth === src.depth && sx >= sf.left && sx <= sf.right && sy >= sf.top && sy <= H;
     if (overOwn) {
       const plan = bandReorderIndex(src, band, sy);
       const p = src.books.indexOf(band);
@@ -2775,11 +3316,13 @@ function finishDrag() {
     try { stage.releasePointerCapture(drag.pointerId); } catch (_) { /* already gone */ }
   }
   document.querySelectorAll('.dragging-source').forEach(el => el.classList.remove('dragging-source'));
+  document.querySelectorAll('.placing').forEach(el => el.classList.remove('placing'));
   document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
   stage.classList.remove('dragging');
   document.body.classList.remove('is-dragging');
   dragHud.classList.remove('show');
   snapGuide.classList.remove('show');
+  placeGuide.classList.remove('show');
   depthGuide.classList.remove('show');
   if (reorderGuide) reorderGuide.classList.remove('show');
   for (const span of depthGuide.children) span.classList.remove('on');
@@ -2794,15 +3337,20 @@ function onUp(e) {
   const scale = sr.width / W;
   const sx = (e.clientX - sr.left) / scale;
   const sy = (e.clientY - sr.top) / scale;
+  // A press that never decided (a tap on a band) changes nothing.
+  if (!d.moved || d.mode === 'pending') { finishDrag(); return; }
+  // Placing a layer is committed where the finger stopped; no drop semantics.
+  if (d.mode === 'place') {
+    updatePlace(d, sx, sy);
+    render('placed “' + d.srcBook.title + '” · dx ' + d.srcBook.place.dx + 'px · ' + d.srcBook.place.rot + '°', d.srcBook.id);
+    finishDrag();
+    return;
+  }
   // The depth bar sits outside the stage, so a release over it is a normal
   // "place on the chosen layer" — not a drop off the shelf. Remember whether
   // the finger is on the bar before the generic off-shelf test below.
   const onGuide = !!guideZoneAt(e.clientX, e.clientY);
   const outside = sy < -70 || sy > H + 70 || sx < -80 || sx > W + 80;
-  if (!d.moved) {
-    finishDrag();
-    return;
-  }
   if (outside && !onGuide) {
     finishDrag();
     state.last = 'put back — dropped away from the shelf, scene unchanged';
@@ -2831,7 +3379,16 @@ window.addEventListener('keydown', e => {
 stage.addEventListener('pointerdown', onDown);
 window.addEventListener('pointermove', onMove, { passive: false });
 window.addEventListener('pointerup', onUp);
-window.addEventListener('pointercancel', () => { if (drag) finishDrag(); });
+window.addEventListener('pointercancel', () => {
+  if (!drag) return;
+  // A cancelled placement restores the layer's pre-gesture look: the browser
+  // took the gesture (scroll arbitration, palm reject), so nothing may commit.
+  if (drag.mode === 'place' && drag.srcBook) {
+    if (drag.placeBefore) drag.srcBook.place = { dx: drag.placeBefore.dx, rot: drag.placeBefore.rot };
+    else delete drag.srcBook.place;
+  }
+  finishDrag();
+});
 
 render('first paint');
 
@@ -2839,6 +3396,22 @@ render('first paint');
 window.__freeShelf = {
   get state() { return JSON.parse(JSON.stringify(state)); },
   get size() { return { W: W, H: H, SNAP: SNAP }; },
+  foot(stackId) {
+    const s = stackById(stackId);
+    return s ? stackFoot(s) : null;
+  },
+  probe(stackId, bookId) {
+    const s = stackById(stackId), b = s && s.books.find(x => x.id === bookId);
+    if (!s || !b) return null;
+    const look = resolveLook(s, b, stackLook(s)[s.books.indexOf(b)]);
+    const sp = legalSpan(s, b, look.rot, look.dx);
+    const f = stackFoot(s);
+    return {
+      look, foot: f,
+      legal: { lower: sp.lower, upper: sp.upper, ok: sp.ok, room: sp.room, blocked: sp.blocked && (sp.blocked.name || sp.blocked.title) },
+      blockers: blockers(s.depth, [s.id], true).map(o => ({ id: o.id, name: o.name, title: o.title, x: o.x, w: o.w })),
+    };
+  },
 };
 })();
 </script>

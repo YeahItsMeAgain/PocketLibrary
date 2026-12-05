@@ -454,11 +454,13 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 
 /* --------------------------------------------------------------- drag */
 /* The exact drop preview: the shelf is rendered with the moved thing already
-   in its destination, so what you see is the order you get. */
+   in its destination, so what you see is the order you get.
+   It used to also draw a dashed outline, which on a tall thin object read as a
+   stray dotted rectangle floating beside the shelf. The position change plus
+   the ghost is the preview; the outline added noise, so only the *target* of
+   an attach gets a mark (see .attach-target). */
 .preview-move{
   opacity:.46!important;
-  outline:1px dashed rgba(236,214,166,.85);
-  outline-offset:-1px;
   pointer-events:none!important;
   filter:saturate(.7) brightness(1.05);
 }
@@ -467,7 +469,11 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
   outline-offset:0!important;
   box-shadow:0 0 16px rgba(236,214,166,.5),inset 0 0 18px rgba(236,214,166,.18)!important;
 }
-.attach-target{outline:1px solid rgba(236,214,166,.38);outline-offset:-1px}
+.attach-target{
+  outline:1px solid rgba(236,214,166,.55);
+  outline-offset:-1px;
+  box-shadow:inset 0 0 18px rgba(236,214,166,.10);
+}
 .preview-lifted{opacity:.18!important;pointer-events:none!important}
 /* On-shelf insertion line: drawn over the untouched row while dragging. */
 .shelf-caret{
@@ -484,13 +490,21 @@ select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
 .shelf-caret.refused::before{border-top-color:#d96b66}
 .shelf-caret.refused::after{border-bottom-color:#d96b66}
 .drag-ghost{
-  position:fixed;z-index:9999;pointer-events:none;opacity:.95;
-  transform:translate(-50%,-58%) rotate(-2deg);
-  filter:drop-shadow(0 15px 20px rgba(0,0,0,.7));
+  position:fixed;z-index:9999;pointer-events:none;opacity:1;
+  /* No translate here: the ghost is placed so the grabbed point stays under the
+     finger (see startDrag's grabDX/grabDY). A fixed translate(-50%,-58%) plus a
+     rotate made the object jump sideways and tilt the moment a drag began. */
+  /* The lift is two drop-shadows, not an outline/box-shadow: those are
+     rectangles, and a rectangle around a candle or a skull reads as a stray
+     selection box. drop-shadow follows the art's own alpha, so a dark object
+     gets a halo in its own shape. */
+  filter:
+    drop-shadow(0 0 1.5px rgba(236,214,166,.75))
+    drop-shadow(0 6px 12px rgba(0,0,0,.75));
   will-change:left,top;
 }
 body.is-dragging .case{filter:none}
-body.is-dragging .drag-ghost{filter:none;transform:translate(-50%,-58%)}
+body.is-dragging .drag-ghost{filter:none}
 .drag-ghost>*{pointer-events:none}
 .ghost-pill{
   padding:6px 10px;border:1px solid rgba(201,168,106,.55);border-radius:2px;
@@ -507,32 +521,32 @@ body.is-dragging .drag-ghost{filter:none;transform:translate(-50%,-58%)}
 }
 .depth-guide{
   position:fixed;left:0;top:0;z-index:10002;display:none;pointer-events:none;
-  padding:7px 8px 8px;border:1px solid rgba(201,168,106,.5);border-radius:3px;
-  background:linear-gradient(180deg,rgba(40,25,46,.98),rgba(14,8,18,.98));
-  box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(236,214,166,.12);
+  padding:4px;border:1px solid rgba(201,168,106,.55);border-radius:3px;
+  background:linear-gradient(180deg,rgba(44,27,52,.99),rgba(14,8,18,.99));
+  box-shadow:0 10px 24px rgba(0,0,0,.7),inset 0 1px 0 rgba(236,214,166,.14);
 }
 .depth-guide.show{display:block}
 .dg-kicker{
-  display:block;margin:0 1px 5px;color:#a89270;font-family:var(--sans);
-  font-size:7px;letter-spacing:.2em;text-transform:uppercase;text-align:center;
+  display:block;margin:0 1px 3px;color:#a89270;font-family:var(--sans);
+  font-size:6.5px;letter-spacing:.18em;text-transform:uppercase;text-align:center;
 }
-.dg-row{display:flex;gap:4px}
+.dg-row{display:flex;gap:3px}
+/* One compact row, no kicker: the only free strip is ~43px between the tray and
+   the case, and a taller control fell back to floating over the tray. */
 .dg-zone{
-  position:relative;flex:1 1 0;min-width:0;min-height:38px;padding:3px 4px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;
-  border:1px solid rgba(201,168,106,.3);
-  border-radius:2px;background:rgba(22,13,28,.9);color:#cbb891;
+  position:relative;flex:1 1 0;min-width:0;height:24px;padding:0 7px;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid rgba(201,168,106,.35);
+  border-radius:2px;background:rgba(22,13,28,.92);color:#cbb891;
   font-family:var(--sans);font-size:9px;letter-spacing:.09em;text-transform:uppercase;
-  white-space:nowrap;line-height:1.15;
+  white-space:nowrap;line-height:1;
 }
 .dg-zone.on{
   border-color:#ecd6a6;color:#1c1220;
   background:linear-gradient(180deg,#efdca9,#c9a86a);
-  box-shadow:0 0 10px rgba(236,214,166,.35);
+  box-shadow:0 0 10px rgba(236,214,166,.4);
 }
-.dg-zone.off{opacity:.32;text-decoration:line-through}
-.dg-zone .dg-sub{display:block;font-size:6px;letter-spacing:.06em;opacity:.7;margin-top:1px;text-transform:none}
-.dg-zone.off .dg-sub{text-decoration:none}
+.dg-zone.off{opacity:.28;text-decoration:line-through}
 .above-badge{
   position:fixed;z-index:10002;display:none;pointer-events:none;
   padding:3px 7px;border:1px solid rgba(236,214,166,.6);border-radius:2px;
@@ -568,6 +582,57 @@ body.dragging-book .object-wrap{pointer-events:none!important}
 </style>
 </head>
 <body>
+<!-- The shelf skull is traced from the user's own reference:
+     svgwaves.io/cutfiles/skull_svg_cute_cartoon_skull_with_round_eyes_and_small_teeth_2.svg
+     Its source is black line art, so it is re-coloured into solid bone shapes
+     with an ink outline (see the comment inside the symbol). Kept as a <symbol>
+     so the outline is parsed once at load instead of being rebuilt into a string
+     on every render frame.
+
+     NOTHING inside this block needs a clipPath or a gradient on purpose: a
+     clipPath declared inside a <symbol> does not resolve for a <use> instance,
+     which silently rendered this sprite at 0 px once already. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <symbol id="skullArt" viewBox="60.6 61 902 902" preserveAspectRatio="xMidYMid meet">
+    <!-- Cartoon skull: a potrace line drawing re-coloured into solid bone
+         shapes with an ink outline. See the header of /tmp/opencode/art2/art.mjs
+         for why each traced band is decomposed instead of filled as-is. -->
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5144 9415 c-911 -94 -1836 -497 -2518 -1096 -652 -572 -1040 -1238 -1191 -2045 -86 -460 -81 -1229 11 -1525 3 -13 -15 -27 -73 -59 -368 -198 -631 -697 -583 -1106 38 -321 235 -585 560 -749 172 -87 342 -131 590 -155 302 -29 524 -94 602 -177 32 -34 58 -92 58 -131 0 -15 -16 -113 -35 -217 -48 -258 -65 -411 -65 -594 l0 -154 44 -42 c195 -187 664 -367 1276 -489 349 -70 516 -79 779 -41 420 61 1068 296 1448 524 189 113 198 120 201 168 2 22 -9 94 -24 159 -41 185 -64 330 -64 406 0 62 2 70 18 65 9 -2 69 -20 132 -40 168 -51 259 -68 405 -74 528 -21 944 251 1094 718 l22 65 78 32 c298 122 676 469 935 858 302 452 492 961 582 1554 21 140 30 634 15 796 -41 418 -138 759 -326 1134 -188 376 -400 667 -724 990 -345 344 -700 604 -1116 815 -413 210 -820 335 -1310 401 -156 22 -651 27 -821 9z" fill="#1a1020"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5820 9209 c818 -69 1639 -462 2358 -1127 342 -318 635 -728 821 -1152 229 -524 293 -1084 195 -1717 -80 -521 -271 -1018 -542 -1413 -197 -288 -448 -544 -697 -711 l-90 -60 -7 93 c-20 248 -95 434 -274 669 l-86 114 6 75 c20 270 199 598 419 768 76 57 178 109 234 118 53 8 55 19 7 34 -76 25 -245 -18 -379 -96 -263 -153 -465 -511 -468 -829 -2 -129 3 -142 110 -310 93 -145 147 -255 179 -362 36 -118 38 -305 5 -428 -60 -229 -214 -425 -406 -519 -135 -67 -207 -81 -410 -81 -190 1 -184 0 -485 71 -97 24 -138 28 -260 28 -144 1 -146 1 -212 -32 -130 -64 -249 -239 -170 -250 12 -2 45 10 72 27 66 41 158 71 216 71 l46 0 -8 -43 c-19 -103 2 -319 49 -518 l14 -57 -66 -37 c-107 -60 -337 -170 -470 -224 -134 -55 -141 -55 -141 5 0 49 -49 405 -61 441 -18 57 -46 83 -89 83 -30 0 -43 -6 -59 -26 -27 -35 -27 -67 4 -261 14 -87 28 -203 31 -258 l7 -101 -119 -37 c-133 -41 -341 -97 -363 -97 -12 0 -13 37 -8 237 3 131 13 289 22 352 16 111 16 115 -3 140 -26 35 -73 40 -101 10 -45 -49 -70 -215 -78 -527 l-6 -242 -26 -8 c-36 -10 -427 -9 -438 1 -11 12 -6 312 7 422 6 50 23 141 36 203 31 137 29 162 -10 181 -26 12 -33 12 -55 0 -34 -19 -54 -64 -85 -185 -35 -138 -46 -243 -46 -431 0 -90 -3 -163 -6 -163 -16 0 -248 54 -371 87 l-143 38 0 158 c0 185 13 323 40 425 25 91 25 113 0 140 -23 24 -59 28 -92 11 -57 -31 -108 -297 -108 -570 0 -86 -3 -109 -14 -109 -49 0 -343 123 -440 185 -129 82 -120 63 -113 233 6 148 31 348 66 516 39 187 35 289 -14 385 -62 122 -259 236 -495 286 -39 8 -141 24 -227 35 -295 39 -421 72 -578 153 -215 112 -381 311 -429 517 -62 262 53 619 268 834 67 67 204 163 278 195 36 15 49 27 54 48 4 15 -3 108 -15 205 -58 470 -52 851 20 1263 134 769 458 1390 1005 1926 162 158 190 184 344 304 382 299 869 557 1335 708 540 175 988 230 1515 186z" fill="#ecd9b4"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M2594 6035 c-92 -16 -133 -30 -216 -71 -103 -50 -155 -89 -253 -189 -103 -104 -171 -211 -221 -345 -48 -127 -65 -216 -71 -370 -12 -327 92 -605 306 -821 174 -175 371 -259 606 -259 229 0 421 79 591 242 499 479 419 1355 -155 1702 -179 108 -387 148 -587 111z m-133 -212 c-321 -323 -383 -861 -147 -1264 57 -97 178 -225 269 -286 84 -56 219 -109 300 -119 31 -4 57 -10 57 -14 0 -4 -28 -13 -63 -19 -392 -68 -769 214 -879 656 -17 71 -22 117 -21 233 1 212 37 350 139 525 66 113 211 255 319 312 44 24 83 43 86 43 4 0 -23 -30 -60 -67z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5597 5964 c-422 -76 -746 -403 -843 -849 -20 -97 -23 -331 -5 -420 50 -241 135 -406 293 -571 157 -163 339 -261 557 -299 319 -56 649 51 882 284 417 421 418 1144 3 1566 -235 238 -568 347 -887 289z m-134 -190 c-155 -129 -286 -379 -329 -624 -23 -133 -15 -373 16 -485 85 -313 290 -557 561 -671 45 -19 88 -34 97 -34 15 -1 15 -2 -2 -11 -24 -14 -147 -3 -246 22 -412 105 -700 532 -665 984 13 170 76 363 160 490 49 73 161 193 225 240 42 31 208 125 220 125 3 0 -14 -16 -37 -36z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M4077 4225 c-59 -22 -145 -84 -230 -164 -192 -183 -286 -383 -275 -584 6 -101 37 -172 109 -252 136 -148 279 -136 397 33 24 34 50 62 57 62 8 0 30 -24 48 -52 39 -62 96 -114 146 -135 53 -22 147 -20 201 4 50 22 115 88 136 138 79 190 -6 520 -193 754 -139 175 -273 241 -396 196z m-122 -271 c-62 -82 -96 -204 -96 -349 0 -113 15 -169 62 -227 24 -31 28 -41 19 -58 -27 -51 -86 -53 -141 -3 -64 58 -84 104 -84 198 0 142 61 271 193 407 72 75 88 86 47 32z" fill="#150d1a" fill-rule="evenodd"/>
+    <path d="M334.5 826L334.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M402 826L402 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M464.5 826L464.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M528 826L528 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+  </symbol>
+
+  <!-- Plant / candle gradients live here at page level, as they always have. -->
+  <linearGradient id="plLeaf" x1="0.15" y1="1" x2="0.7" y2="0">
+    <stop offset="0" stop-color="#12291a"/><stop offset=".5" stop-color="#2a5735"/>
+    <stop offset="1" stop-color="#4a7c4c"/>
+  </linearGradient>
+  <linearGradient id="plLeafHi" x1="0.1" y1="1" x2="0.6" y2="0">
+    <stop offset="0" stop-color="#1d4227"/><stop offset=".55" stop-color="#3f7346"/>
+    <stop offset="1" stop-color="#6b9c66"/>
+  </linearGradient>
+  <linearGradient id="caWax" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#2b2533"/><stop offset=".18" stop-color="#1b1621"/>
+    <stop offset=".62" stop-color="#100c15"/><stop offset="1" stop-color="#060409"/>
+  </linearGradient>
+  <linearGradient id="caFlame" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#e86a18"/><stop offset=".55" stop-color="#ffab3d"/>
+    <stop offset="1" stop-color="#ffe39a"/>
+  </linearGradient>
+  <linearGradient id="caInner" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#fff8d8"/>
+  </linearGradient>
+  <linearGradient id="caBody" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2e2738"/><stop offset=".42" stop-color="#211c2a"/>
+    <stop offset="1" stop-color="#141019"/>
+  </linearGradient>
+</defs></svg>
 <div class="page">
   <header class="masthead">
     <div>
@@ -605,9 +670,8 @@ body.dragging-book .object-wrap{pointer-events:none!important}
           <option value="large">large</option>
         </select>
         <select id="framePrint" aria-label="Frame print">
-          <option value="crown" selected>crown</option>
+          <option value="cat" selected>cat</option>
           <option value="botanical">botanical</option>
-          <option value="cat">cat</option>
         </select>
         <button class="chip chip-add" id="addFrame" type="button">Add frame</button>
       </div>
@@ -672,7 +736,19 @@ const BOOKS = {
   s6:{title:"Found",author:"Harlan Coben",w:28,h:210,c1:"#4c2842",c2:"#261326",ink:"#f0dfbd",inkDim:"#d5c19c"}
 };
 
-const FRAME_SIZES = {small:{w:44,h:54},medium:{w:54,h:66},large:{w:64,h:78}};
+// Frame sizes. The frame is the one object that has to read as a *picture*
+// rather than a prop, so medium is 70x85 scene px (was 54x66): at the phone's
+// 0.642 case scale that is 45x55 screen px instead of 36x43, and its inner art
+// window grows from ~24x32 to ~31x40 screen px. The aspect follows the frame
+// SVG's own 64:78 (0.821 vs 0.824) so it never letterboxes.
+//
+// Why 70 and not more: the three real groups (plant 72, run 180, stack 224 =
+// 476) plus three gaps at the 4px clamp minimum (12) leave 560-488 = 72 as the
+// hard ceiling, and at 72 the shelf sits at exactly 560/560. Measured, that
+// zero-slack state breaks b-stack-band-reorder (the band drag needs a couple of
+// px of room to plan a reorder and refuses instead), so medium stops at 70 and
+// the shelf keeps 2px of working slack at 558/560.
+const FRAME_SIZES = {small:{w:56,h:68},medium:{w:70,h:85},large:{w:84,h:102}};
 const FRAME_FINISH = {
   oak:{frame:"#8a6238",edge:"#5e3f22",light:"#b98a55",mat:"#e7d7b6"},
   black:{frame:"#1c181c",edge:"#080608",light:"#4b3d4e",mat:"#e8dcc2"},
@@ -681,10 +757,13 @@ const FRAME_FINISH = {
 };
 
 function objectSize(o){
-  if(o.kind==="plant") return {w:44,h:100};
-  if(o.kind==="candle") return {w:30,h:86};
-  if(o.kind==="car") return {w:52,h:26};
-  if(o.kind==="skull") return {w:104,h:160};
+  // Measured off the user's shelf photo: a standing book is 495 photo px for
+  // 228 scene px. Plant 93% of a book -> 212 scene px incl. pot; candle BODY
+  // 69% -> 157 scene px, and the 176 box is body + flame above it.
+  if(o.kind==="plant") return {w:72,h:212};
+  if(o.kind==="candle") return {w:50,h:176};
+  if(o.kind==="car") return {w:74,h:36};
+  if(o.kind==="skull") return {w:128,h:128};
   if(o.kind==="frame"){ const s=FRAME_SIZES[o.size]||FRAME_SIZES.medium; return {w:s.w,h:s.h}; }
   return {w:32,h:32};
 }
@@ -695,67 +774,114 @@ function objectLabel(o){
 
 /* ------------------------------------------------------------ artwork */
 function plantSVG(){
-  return `<svg viewBox="0 0 44 92" aria-hidden="true">
-    <path d="M22 68C21 55 20 44 16 31" stroke="#37533a" stroke-width="1.5" fill="none"/>
-    <path d="M22 68C23 54 25 43 29 30" stroke="#37533a" stroke-width="1.5" fill="none"/>
-    <path d="M22 67C22 53 22 41 22 24" stroke="#3d5c40" stroke-width="1.4" fill="none"/>
-    <path d="M16 34C8 31 5 24 6 17c8 1 12 7 13 14z" fill="#2f4b33"/>
-    <path d="M15 43C7 41 3 35 3 28c8 0 13 5 15 12z" fill="#3a5c3c"/>
-    <path d="M28 32C35 28 39 21 38 14c-8 2-12 8-13 15z" fill="#345237"/>
-    <path d="M29 43C37 40 41 34 41 27c-8 1-12 7-14 13z" fill="#2a472f"/>
-    <path d="M22 24C18 17 19 10 24 5c5 5 6 12 2 19z" fill="#456b47"/>
-    <path d="M22 26C26 18 30 15 36 15c-2 7-7 11-14 12z" fill="#3c5f3e"/>
-    <path d="M20 51C13 49 9 44 9 38c8 0 12 5 13 11z" fill="#29452e" opacity=".9"/>
-    <path d="M26 53C33 51 37 46 37 40c-8 0-12 5-13 11z" fill="#335137" opacity=".9"/>
-    <path d="M10 66h24l-3 23c0 1-1 2-2 2H15c-1 0-2-1-2-2z" fill="#151117"/>
-    <path d="M10 66h24l-.5 4H10.5z" fill="#2a2029"/>
-    <rect x="8.5" y="62.5" width="27" height="5" rx="1" fill="#221a23" stroke="#8f7446" stroke-opacity=".45" stroke-width=".7"/>
-    <path d="M14 70l1.8 17" stroke="#3c2d3c" stroke-width="1" opacity=".8"/>
-    <path d="M30 70l-1.2 16" stroke="#08060a" stroke-width="1.4" opacity=".7"/>
-  </svg>`;
+  // 72x212: 93% of a standing book's height including the pot, like the photo.
+  // The geometry is authored in 62 units and stretched to fill the 72-wide box.
+  return `<svg viewBox="0 0 72 212" aria-hidden="true"><g transform="scale(1.1613,1)">
+    <path d="M9 145h44l-1.4 7H10.4z" fill="#241c26" stroke="#8f7446" stroke-opacity=".35" stroke-width=".6"/>
+    <path d="M12 151h38l-3.4 53c-.2 4.4-2.6 7-6.4 7H21.8c-3.8 0-6.2-2.6-6.4-7z" fill="#141017"/>
+    <path d="M12 151h38l-.5 5.4H12.5z" fill="#2b212c"/>
+    <path d="M12.6 152c-1.2 15-1 32 1.6 49" stroke="#3f3040" stroke-width="1.1" opacity=".5" fill="none"/>
+    <path d="M49.4 153c1.2 15 1 31-1.4 47" stroke="#070509" stroke-width="1.8" opacity=".75" fill="none"/>
+    <path d="M13 206h36" stroke="#000" stroke-width="2" opacity=".5"/>
+    <ellipse cx="31" cy="149" rx="17" ry="3.2" fill="#090608"/>
+    <path d="M31 149C29 116 27 92 23 58M31 149C33 114 34 90 35 68M31 149C30 122 32 100 39 84M30 149C27 124 23 108 18 94" stroke="#1b3a23" stroke-width="1.6" fill="none"/>
+    <path d="M30 126C20 121 11 108 7 92C18 96 26 105 31 118Z" fill="url(#plLeaf)"/>
+    <path d="M29 108C16 103 6 88 5 70C18 78 26 92 30 102Z" fill="url(#plLeafHi)"/>
+    <path d="M27 88C14 80 8 63 10 45C22 54 27 68 28 80Z" fill="url(#plLeaf)"/>
+    <path d="M27 66C16 55 13 37 18 20C28 31 30 47 29 60Z" fill="url(#plLeafHi)"/>
+    <path d="M31 50C29 32 32 16 39 4C46 18 44 36 36 50Z" fill="url(#plLeaf)"/>
+    <path d="M36 64C45 47 54 36 62 31C62 47 52 61 40 71Z" fill="url(#plLeafHi)"/>
+    <path d="M38 88C48 74 56 66 62 63C59 78 50 90 40 97Z" fill="url(#plLeaf)"/>
+    <path d="M38 112C46 101 54 95 61 93C57 106 49 115 39 121Z" fill="url(#plLeafHi)"/>
+    <path d="M38 133C44 126 50 123 56 122C52 131 46 137 38 140Z" fill="url(#plLeaf)"/>
+    <path d="M22 100C27 91 32 85 37 82" stroke="#7fa477" stroke-width=".45" opacity=".45" fill="none"/>
+    <path d="M15 72C22 67 26 61 29 55" stroke="#7fa477" stroke-width=".45" opacity=".4" fill="none"/>
+    <path d="M35 20C35 33 34 44 32 55" stroke="#93b78b" stroke-width=".45" opacity=".45" fill="none"/>
+    <path d="M46 43C53 48 58 56 60 64" stroke="#93b78b" stroke-width=".45" opacity=".4" fill="none"/>
+    <path d="M44 74C50 79 55 86 57 93" stroke="#93b78b" stroke-width=".4" opacity=".35" fill="none"/>
+    <path d="M37 145h13" stroke="#8f7446" stroke-width=".6" opacity=".4"/>
+  </g></svg>`;
 }
 
 function candleSVG(){
-  return `<svg viewBox="0 0 28 78" aria-hidden="true">
-    <rect x="5" y="25" width="18" height="48" rx="2" fill="#1d1721"/>
-    <rect x="5" y="25" width="18" height="48" rx="2" fill="none" stroke="#6b5870" stroke-width=".9" stroke-opacity=".75"/>
-    <path d="M8.5 27v43" stroke="#4b3d50" stroke-width="1.4" opacity=".8"/>
-    <path d="M19.5 28v41" stroke="#0a070c" stroke-width="1.3" opacity=".85"/>
-    <rect x="5.5" y="24" width="17" height="2.6" rx="1" fill="#3d2e41" stroke="#8f7446" stroke-opacity=".55" stroke-width=".6"/>
-    <ellipse cx="14" cy="24.6" rx="9" ry="3.3" fill="#2a202e"/>
-    <ellipse cx="14" cy="24.2" rx="5.5" ry="1.9" fill="#443347"/>
-    <ellipse cx="14" cy="24" rx="2.7" ry="1" fill="#5a4658" opacity=".9"/>
-    <rect x="13.4" y="18.8" width="1.2" height="5.6" rx=".6" fill="#2a1b13"/>
-    <path d="M14 4.2c4.7 6.7 6 10.2 .2 16.4-6-6.2-4.9-9.7-.2-16.4z" fill="#f5c96e"/>
-    <path d="M14 8.6c2.6 3.9 3.2 6.2 .1 10.1-3.2-3.9-2.6-6.2-.1-10.1z" fill="#fff2c6"/>
-    <ellipse cx="14" cy="15" rx="1.3" ry="2.4" fill="#fffbe8" opacity=".95"/>
-    <path d="M5 31h2M21 31h2" stroke="#8f7446" stroke-width=".6" opacity=".45"/>
+  // 50x176: the black pillar body is 157 of it — 69% of a 228px standing
+  // book — with the flame above. The body is a cylinder, not a slab: a lit
+  // left flank, a dark core, and a reflected right edge. The top is a narrow
+  // melt well: a thin rim the width of the pillar around a dark cavity, with
+  // a short wick standing in it so the flame is physically attached.
+  return `<svg viewBox="0 0 50 176" aria-hidden="true">
+    <path d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z" fill="url(#caWax)"/>
+    <path d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z" fill="none" stroke="#050407" stroke-width=".9"/>
+    <path d="M5.4 19 L4.4 172.4 C6.8 173.5 8.8 173.9 10 173.9 L9.8 18.6 Z" fill="#6b6076" opacity=".36"/>
+    <path d="M6.7 20.6 L5.9 170.8" stroke="#b6aac2" stroke-width="1.2" opacity=".3"/>
+    <path d="M41.9 18.6 L42.1 173.9 C43.7 173.6 45 173 45.6 172.2 L44.4 18.6 Z" fill="#5c506d" opacity=".7"/>
+    <path d="M44 20.8 L45.1 170.4" stroke="#8b7d9d" stroke-width=".8" opacity=".4"/>
+    <path d="M4.8 166 C13 169.4 37 169.4 45.2 166 L45 173.1 C43.8 174.6 41.8 175 38.8 175 L11.2 175 C8.2 175 6 174.4 5 172.9 Z" fill="#070509" opacity=".72"/>
+    <ellipse cx="25" cy="27" rx="16.5" ry="7.6" fill="#3c2533" opacity=".22"/>
+    <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="#3d3549"/>
+    <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="none" stroke="#07050b" stroke-width=".7"/>
+    <ellipse cx="25" cy="18.5" rx="16.6" ry="3.05" fill="#1b1622"/>
+    <ellipse cx="25" cy="18.9" rx="12.2" ry="1.95" fill="#08060c"/>
+    <path d="M9 19.6 C12.6 22.5 18.6 23.6 25 23.6 C31.4 23.6 37.4 22.5 41 19.6" stroke="#8b7f9f" stroke-width=".6" fill="none" opacity=".4"/>
+    <path d="M11.4 18.4 C14.4 17 18.2 16.6 21.4 17 C23 17.2 23.8 17.8 23.6 18.6 C23.4 19.4 22.2 19.5 20.4 19.5 C16.9 19.5 13.7 19.4 11.4 18.4 Z" fill="#524860" opacity=".85"/>
+    <path d="M25.3 17.8 C24.7 16.6 24.9 15.6 25.7 14.8" stroke="#1d1411" stroke-width="1.35" fill="none" stroke-linecap="round"/>
+    <circle cx="25.8" cy="14.6" r=".85" fill="#d4803c" opacity=".85"/>
+    <ellipse cx="25.7" cy="8.6" rx="7.4" ry="8.8" fill="#f6c46a" opacity=".07"/>
+    <path d="M25.7 0.9 C23.1 5.2 21.6 8.9 21.8 11.7 C22 14.4 23.5 15.7 25.6 15.7 C27.7 15.7 29 14.4 29.2 11.7 C29.4 8.9 28.3 5.2 25.7 0.9 Z" fill="url(#caFlame)"/>
+    <path d="M25.6 6.6 C24.3 9.0 23.8 11.0 24 12.5 C24.2 13.8 24.8 14.4 25.6 14.4 C26.4 14.4 27 13.8 27.2 12.5 C27.4 11.0 26.9 9.0 25.6 6.6 Z" fill="url(#caInner)"/>
+    <path d="M25.6 10.8 C25.1 11.7 25.1 12.8 25.6 13.6 C26.1 12.8 26.1 11.7 25.6 10.8 Z" fill="#fffbe8" opacity=".92"/>
+    <path d="M5.5 37.2 C14 40.1 36 40.1 44.5 37.2" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".15"/>
+    <path d="M5.5 41 C14 43.7 36 43.7 44.5 41" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".08"/>
   </svg>`;
 }
 
 function skullSVG(){
-  return '<svg viewBox="0 0 104 160" width="104" height="160" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><defs><radialGradient id="skxBisque" cx=".26" cy=".1" r="1.02"><stop offset="0" stop-color="#3d4d5e"/><stop offset=".1" stop-color="#212b37"/><stop offset=".24" stop-color="#111821"/><stop offset=".42" stop-color="#080c12"/><stop offset=".62" stop-color="#04060a"/><stop offset=".82" stop-color="#020305"/><stop offset="1" stop-color="#000"/></radialGradient><radialGradient id="skxSheen" cx=".28" cy=".12" r=".62"><stop offset="0" stop-color="#c4dcee" stop-opacity=".3"/><stop offset=".34" stop-color="#8aa6bd" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxHard" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".34" stop-color="#eef7ff" stop-opacity=".5"/><stop offset="1" stop-color="#bcd4e8" stop-opacity="0"/></radialGradient><linearGradient id="skxRim" x1="0" y1="0" x2=".24" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".14" stop-color="#f8fdff" stop-opacity=".82"/><stop offset=".4" stop-color="#d8e9f7" stop-opacity=".36"/><stop offset=".68" stop-color="#93aec6" stop-opacity=".07"/><stop offset="1" stop-color="#6c849b" stop-opacity="0"/></linearGradient><radialGradient id="skxSocket" cx=".44" cy=".3" r=".94"><stop offset="0" stop-color="#000"/><stop offset=".62" stop-color="#000"/><stop offset=".9" stop-color="#010305"/><stop offset="1" stop-color="#04080d"/></radialGradient><radialGradient id="skxTemporal" cx=".5" cy=".42" r=".56"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset=".5" stop-color="#000" stop-opacity=".46"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxTemporalLift" cx=".5" cy=".46" r=".6"><stop offset="0" stop-color="#243140" stop-opacity=".55"/><stop offset=".55" stop-color="#18222c" stop-opacity=".26"/><stop offset="1" stop-color="#0b1017" stop-opacity="0"/></radialGradient><linearGradient id="skxBridge" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#0a0e13"/><stop offset=".18" stop-color="#161d26"/><stop offset=".5" stop-color="#1f2833"/><stop offset=".82" stop-color="#131a22"/><stop offset="1" stop-color="#070a0e"/></linearGradient><linearGradient id="skxZyg" x1=".02" y1=".1" x2=".5" y2="1"><stop offset="0" stop-color="#f8fdff" stop-opacity=".72"/><stop offset=".3" stop-color="#cfe2f2" stop-opacity=".4"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".12"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxTooth" x1=".3" y1="0" x2=".66" y2="1"><stop offset="0" stop-color="#333d48"/><stop offset=".2" stop-color="#262e37"/><stop offset=".58" stop-color="#1d242b"/><stop offset="1" stop-color="#141a20"/></linearGradient><linearGradient id="skxBite" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8aa1b8" stop-opacity=".02"/><stop offset=".24" stop-color="#c3d7e8" stop-opacity=".34"/><stop offset=".7" stop-color="#8ea8c2" stop-opacity=".14"/><stop offset="1" stop-color="#8aa1b8" stop-opacity=".01"/></linearGradient><linearGradient id="skxChin" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#a9c2d9" stop-opacity=".07"/><stop offset=".45" stop-color="#8ea8c0" stop-opacity=".03"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><radialGradient id="skxBrowGloss" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b9d2e6" stop-opacity=".4"/><stop offset=".42" stop-color="#8ea8c2" stop-opacity=".17"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></radialGradient><linearGradient id="skxJawRim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#dbe9f7" stop-opacity=".3"/><stop offset=".3" stop-color="#a7c0d6" stop-opacity=".17"/><stop offset=".72" stop-color="#8ea8c2" stop-opacity=".06"/><stop offset="1" stop-color="#6d839a" stop-opacity="0"/></linearGradient><linearGradient id="skxEdge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".24"/><stop offset=".4" stop-color="#000" stop-opacity=".02"/><stop offset=".76" stop-color="#000" stop-opacity=".36"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></linearGradient><radialGradient id="skxCast" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".86"/><stop offset=".5" stop-color="#000" stop-opacity=".48"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="skxWarm" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c8794c" stop-opacity=".3"/><stop offset="1" stop-color="#7a3a2a" stop-opacity="0"/></radialGradient><clipPath id="skxClip"><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z"/></clipPath></defs><ellipse cx="52" cy="158.8" rx="29" ry="4.0" fill="url(#skxCast)"/><ellipse cx="52" cy="157.4" rx="13" ry="1.9" fill="#000" opacity=".6"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxBisque)"/><path d="M52 2.4C54.67 2.40 57.43 2.27 60 2.4C62.57 2.53 65.00 2.67 67.4 3.2C69.80 3.73 72.20 4.60 74.4 5.6C76.60 6.60 78.63 7.80 80.6 9.2C82.57 10.60 84.47 12.27 86.2 14C87.93 15.73 89.57 17.60 91 19.6C92.43 21.60 93.67 23.77 94.8 26C95.93 28.23 97.00 30.60 97.8 33C98.60 35.40 99.20 37.93 99.6 40.4C100.00 42.87 100.23 45.37 100.2 47.8C100.17 50.23 99.87 52.63 99.4 55C98.93 57.37 98.00 59.73 97.4 62C96.80 64.27 96.10 66.47 95.8 68.6C95.50 70.73 95.30 72.77 95.6 74.8C95.90 76.83 96.80 78.83 97.6 80.8C98.40 82.77 99.67 84.77 100.4 86.6C101.13 88.43 101.93 90.13 102 91.8C102.07 93.47 101.33 95.07 100.8 96.6C100.27 98.13 99.40 99.50 98.8 101C98.20 102.50 97.57 104.03 97.2 105.6C96.83 107.17 96.67 108.73 96.6 110.4C96.53 112.07 96.97 113.83 96.8 115.6C96.63 117.37 96.27 119.17 95.6 121C94.93 122.83 93.97 124.77 92.8 126.6C91.63 128.43 90.20 130.20 88.6 132C87.00 133.80 85.13 135.67 83.2 137.4C81.27 139.13 79.10 140.73 77 142.4C74.90 144.07 72.67 145.87 70.6 147.4C68.53 148.93 66.57 150.27 64.6 151.6C62.63 152.93 60.90 154.50 58.8 155.4C56.70 156.30 54.27 157.00 52 157C49.73 157.00 47.30 156.30 45.2 155.4C43.10 154.50 41.37 152.93 39.400000000000006 151.6C37.43 150.27 35.47 148.93 33.400000000000006 147.4C31.33 145.87 29.10 144.07 27 142.4C24.90 140.73 22.73 139.13 20.799999999999997 137.4C18.87 135.67 17.00 133.80 15.400000000000006 132C13.80 130.20 12.37 128.43 11.200000000000003 126.6C10.03 124.77 9.07 122.83 8.400000000000006 121C7.73 119.17 7.37 117.37 7.200000000000003 115.6C7.03 113.83 7.47 112.07 7.400000000000006 110.4C7.33 108.73 7.17 107.17 6.799999999999997 105.6C6.43 104.03 5.80 102.50 5.200000000000003 101C4.60 99.50 3.73 98.13 3.200000000000003 96.6C2.67 95.07 1.93 93.47 2 91.8C2.07 90.13 2.87 88.43 3.5999999999999943 86.6C4.33 84.77 5.60 82.77 6.400000000000006 80.8C7.20 78.83 8.10 76.83 8.400000000000006 74.8C8.70 72.77 8.50 70.73 8.200000000000003 68.6C7.90 66.47 7.20 64.27 6.599999999999994 62C6.00 59.73 5.07 57.37 4.599999999999994 55C4.13 52.63 3.83 50.23 3.799999999999997 47.8C3.77 45.37 4.00 42.87 4.400000000000006 40.4C4.80 37.93 5.40 35.40 6.200000000000003 33C7.00 30.60 8.07 28.23 9.200000000000003 26C10.33 23.77 11.57 21.60 13 19.6C14.43 17.60 16.07 15.73 17.799999999999997 14C19.53 12.27 21.43 10.60 23.400000000000006 9.2C25.37 7.80 27.40 6.60 29.599999999999994 5.6C31.80 4.60 34.20 3.73 36.599999999999994 3.2C39.00 2.67 41.43 2.53 44 2.4C46.57 2.27 49.33 2.40 52 2.4Z" fill="url(#skxEdge)" opacity=".55"/><g clip-path="url(#skxClip)">  <!-- global volume -->  <ellipse cx="30" cy="24" rx="32" ry="44" fill="url(#skxSheen)"/>  <ellipse cx="2" cy="58" rx="10" ry="48" fill="#000" opacity=".5"/>  <ellipse cx="102" cy="56" rx="11" ry="50" fill="#000" opacity=".58"/>  <!-- ========================= CRANIUM ========================= -->  <!-- broad gloss over the lit flank -->  <ellipse cx="34" cy="22" rx="20" ry="31" transform="rotate(-17 34 22)" fill="url(#skxHard)" opacity=".16"/>  <!-- the hard specular: a wet ceramic highlight, the brightest thing here -->  <path d="M22.6 8.4C27.8 15.8 31.8 25.2 33.4 33.6C30.4 31.6 27.0 25.4 24.8 19.2C23.2 14.4 22.4 10.8 22.6 8.4Z" fill="url(#skxHard)"/>  <ellipse cx="26.8" cy="14.2" rx="2.3" ry="6.8" transform="rotate(-24 26.8 14.2)" fill="#fff" opacity=".95"/>  <ellipse cx="25.6" cy="10.8" rx="1.0" ry="2.6" transform="rotate(-24 25.6 10.8)" fill="#fff"/>  <!-- occipital fall-off on the lit side -->  <ellipse cx="56" cy="3.2" rx="9.5" ry="1.2" fill="#eaf5ff" opacity=".28"/>  <!-- nasal bridge: a narrow vertical plane between the orbits. Without it the whole upper       face between the sockets falls to black and the eyes merge into one mass at 64px. -->  <path d="M48.4 62.0C50.0 60.6 54.0 60.6 55.6 62.0C56.4 68.0 56.2 76.0 55.4 84.0C54.6 88.0 53.6 90.4 52 91.6C50.4 90.4 49.4 88.0 48.6 84.0C47.8 76.0 47.6 68.0 48.4 62.0Z" fill="url(#skxBridge)"/>  <!-- the bridge\'s lit crest, narrow and offset toward the light -->  <path d="M49.6 63.6C50.4 62.8 51.2 62.4 52.0 62.4C51.4 68.4 51.2 76.4 51.4 83.6C51.4 86.4 51.6 88.4 52.0 89.6C50.8 87.6 50.0 84.0 49.8 79.2C49.6 74.0 49.4 68.4 49.6 63.6Z" fill="#a7c0d6" opacity=".15"/>  <!-- temporal hollows: lifted just off black so the cheekbone edge reads against them -->  <ellipse cx="9.6" cy="70" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".5"/>  <ellipse cx="94.4" cy="68" rx="7.0" ry="14.0" fill="url(#skxTemporalLift)" opacity=".42"/>  <!-- temporal hollow: kept shallow, never full-width black -->  <ellipse cx="9.2" cy="70" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".44"/>  <ellipse cx="94.8" cy="68" rx="6.2" ry="14.5" fill="url(#skxTemporal)" opacity=".4"/>  <!-- ======================= BROW RIDGE ======================= -->  <!-- the shelf\'s mass: front face, turned away from the light and in shadow -->  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" fill="#151c24"/>  <path d="M47.6 50.2C40.8 46.6 33.2 46.4 25.8 49.6C18.4 52.8 13.2 58.0 10.4 64.2L12.4 70.8C15.8 62.8 21.6 57.4 28.6 55.2C35.4 53.2 42.6 54.0 47.4 57.6L47.6 50.2Z" transform="translate(104 0) scale(-1 1)" fill="#10161d"/>  <!-- the lit plane is the shelf\'s TOP face. On a front view only the medial part of that       top face tilts toward the light, so the catch is short, off-centre and tapers out —       it never traces the whole arc, which is what made it read as a brow line. -->  <ellipse cx="34.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(-15 34.5 52.4)" fill="url(#skxBrowGloss)"/>  <path d="M40.6 51.0C43.6 51.6 46.0 52.8 47.4 54.4L47.4 56.0C45.8 54.4 43.4 53.3 40.4 52.8Z" fill="#c3d7e8" opacity=".2"/>  <ellipse cx="69.5" cy="52.4" rx="10.5" ry="3.1" transform="rotate(15 69.5 52.4)" fill="url(#skxBrowGloss)" opacity=".5"/>  <!-- glabella: soft dark recess splitting the two ridges (no hard seam) -->  <ellipse cx="52" cy="56.8" rx="4.4" ry="6.2" fill="url(#skxTemporal)" opacity=".95"/>  <!-- the shelf\'s underside: the dominant cue. It reaches up under the whole arc so the       ridge becomes a projecting ledge with shadow beneath it, not a stroke. -->  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" fill="#000" opacity=".92"/>  <path d="M11.0 72.6C13.6 64.6 19.4 58.8 27.4 56.4C34.8 54.2 42.4 55.2 47.6 59.0L47.6 61.4C42.8 58.0 36.4 57.0 29.8 58.8C22.8 60.8 17.6 65.6 15.2 72.2L13.6 75.4Z" transform="translate(104 0) scale(-1 1)" fill="#000" opacity=".82"/>  <!-- ========================= ORBITS ========================= -->  <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  <g transform="translate(104 0) scale(-1 1)">    <path d="M46.6 68.6C45.4 65.0 40.6 63.2 33.4 63.4C26.8 63.6 21.2 65.2 18.4 67.6C16.8 69.2 16.8 71.8 18.8 74.0C21.8 77.0 27.4 78.6 33.4 78.2C39.4 77.8 44.0 75.4 45.8 72.0C46.4 70.8 46.8 69.6 46.6 68.6Z" fill="url(#skxSocket)"/>  </g>  <!-- inner corner is deepest -->  <ellipse cx="23.6" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <ellipse cx="80.4" cy="67.4" rx="6.0" ry="4.6" fill="#000"/>  <!-- tiny catch at the outer-lower rim; nothing rings the socket -->  <path d="M18.2 74.4C20.4 76.6 23.4 77.6 26.2 77.2" stroke="#9fb8cf" stroke-width="1.1" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- the shadowed socket would vanish without its own faint rim catch -->  <path d="M85.8 74.4C83.6 76.6 80.6 77.6 77.8 77.2" stroke="#7f97ae" stroke-width="1.0" fill="none" opacity=".26" stroke-linecap="round"/>  <path d="M75.0 64.8C68.2 64.2 62.6 65.8 59.4 69.0" stroke="#6d839a" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/>  <!-- ======================== CHEEKBONES ======================== -->  <!-- zygomatic: lit plane from the temple, ending hard at the arch.       Both sides get it: the shadow side just gets less of it. -->  <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>  <path d="M5.4 73.4C7.0 80.6 11.2 86.0 16.8 88.2" stroke="#ffffff" stroke-width="1.0" fill="none" opacity=".24" stroke-linecap="round"/>  <g transform="translate(104 0) scale(-1 1)" opacity=".78">    <path d="M4.6 70.8C5.6 79.8 10.2 87.0 16.6 89.8C21.2 91.8 25.8 91.0 29.2 88.2L32.0 93.6C26.2 98.4 18.8 97.2 13.0 92.0C7.2 87.0 4.0 80.0 3.2 71.2Z" fill="url(#skxZyg)"/>    <path d="M4.8 77.0C6.4 83.0 10.2 87.4 15.2 89.0" stroke="#cfe2f2" stroke-width=".9" fill="none" opacity=".2" stroke-linecap="round"/>  </g>  <!-- cheek + masseter: one broad diagonal fall into shadow, soft, no blobs -->  <ellipse cx="20" cy="110" rx="15" ry="24" fill="url(#skxTemporal)"/>  <ellipse cx="84" cy="111" rx="15" ry="24" fill="url(#skxTemporal)" opacity=".92"/>  <!-- infraorbital plane: a narrow lit shelf under the socket -->  <path d="M26.4 81.4C32.0 82.6 37.6 83.0 42.4 82.4L41.4 85.0C37.0 86.0 31.8 85.4 27.2 83.8Z" fill="#a9c2d8" opacity=".13"/>  <!-- ========================= NASAL ========================= -->  <path d="M52 92.4C48.6 92.5 45.8 94.4 45.0 97.4C44.0 101.2 44.4 106.0 43.4 109.6C42.4 112.6 43.6 114.6 46.2 115.2C48.8 115.8 50.8 114.8 52 114.8C53.2 114.8 55.2 115.8 57.8 115.2C60.4 114.6 61.6 112.6 60.6 109.6C59.6 106.0 60.0 101.2 59.0 97.4C58.2 94.4 55.4 92.5 52 92.4Z" fill="#000"/>  <path d="M52 94.0C49.2 94.2 47.2 95.8 46.6 98.3C45.8 101.6 46.0 105.4 45.2 108.6C44.8 110.6 45.4 112.0 47.0 112.4" stroke="#b6cee2" stroke-width="1.2" fill="none" opacity=".34"/>  <!-- nasal spine -->  <path d="M47.8 115.4C49.0 112.4 50.8 110.8 52 110.4C53.2 110.8 55.0 112.4 56.2 115.4C53.2 116.4 50.8 116.4 47.8 115.4Z" fill="#070b11"/>  <path d="M48.8 115.0C49.8 112.6 51.0 111.4 52 111.0" stroke="#d3e4f3" stroke-width="1.0" fill="none" opacity=".34"/>  <!-- ==================== MAXILLA + DENTAL ARCH ==================== -->  <path d="M31.8 112.8C38.8 118.0 46.0 119.8 52 119.8C58 119.8 65.2 118.0 72.2 112.8C69.4 118.8 61.0 121.8 52 121.8C43 121.8 34.6 118.8 31.8 112.8Z" fill="#7f97ae" opacity=".11"/>  <path d="M29.2 122.2C36.2 115.2 44.0 112.8 52 112.8C60 112.8 67.8 115.2 74.8 122.2C73.4 126.0 71.4 127.8 69.0 128.4C63.6 124.6 59.4 124.2 56.6 126.2C54.4 127.8 53.2 130.0 53.0 132.4C52.4 134.4 50.8 134.4 50.2 132.4C50.0 130.0 48.8 127.8 46.6 126.2C43.8 124.2 39.6 124.6 34.2 128.4C31.8 127.8 29.8 126.0 29.2 122.2Z" fill="#06080d"/>  <!-- teeth: five wide units on a low-contrast ceramic value. The grooves are dark and       thin; tooth-vs-groove contrast is deliberately small so it never reads as a grin. -->  <g fill="url(#skxTooth)">    <path d="M30.9 128.2L38.4 127.6L38.1 130.2L31.2 129.4Z"/>    <path d="M39.3 127.5L47.3 127.3L47.1 132.3L39.4 131.2Z"/>    <path d="M48.2 127.3L56.1 127.3L56.2 134.4L48.3 133.9Z"/>    <path d="M57.0 127.3L64.9 127.5L64.7 132.3L57.1 134.4Z"/>    <path d="M65.9 127.6L73.4 128.2L73.1 129.4L66.0 130.2Z"/>  </g>  <!-- gum line: a dark band closing the top of the arch -->  <path d="M29.6 126.4C36.6 123.0 44.0 122.2 52 122.2C60 122.2 67.4 123.0 74.4 126.4L73.8 128.6C67.0 125.6 59.8 125.0 52 125.0C44.2 125.0 37.0 125.6 30.2 128.6Z" fill="#030508" opacity=".82"/>  <!-- the biting edge: only a shade above the tooth value, never a lit line -->  <path d="M34.0 127.8C39.2 133.2 45.6 134.2 52 134.2C58.4 134.2 64.8 133.2 70.0 127.8" stroke="url(#skxBite)" stroke-width="1.2" fill="none" opacity=".34"/>  <path d="M44.2 133.6C47.6 134.3 56.4 134.3 59.8 133.6" stroke="#c3d7e8" stroke-width=".8" fill="none" opacity=".13"/>  <!-- mouth line -->  <path d="M29.8 130.8C36.4 138.0 44.6 140.6 52 140.6C59.4 140.6 66.6 138.0 73.2 130.8" stroke="#000" stroke-width="4.4" fill="none" opacity=".96"/>  <!-- lower teeth: a single dark band -->  <path d="M35.6 138.8C42.0 141.6 62.0 141.6 68.4 138.8C67.4 143.8 58.4 146.2 52 146.2C45.6 146.2 36.6 143.8 35.6 138.8Z" fill="#040609"/>  <!-- a single blunt chin catch; no second mouth line here -->  <!-- ======================= MANDIBLE ======================= -->  <!-- the mandible carries the same dark ceramic value as the cranium; only its edges catch light -->  <path d="M18.2 104.0C20.0 116.0 25.0 129.0 32.2 139.4C37.0 146.2 43.6 151.4 52 153.4C60.4 151.4 67.0 146.2 71.8 139.4C79.0 129.0 84.0 116.0 85.8 104.0L79.0 100.0C74.4 112.0 69.4 122.0 62.4 129.4C58.4 133.2 55.0 136.0 52 137.4C49.0 136.0 45.6 133.2 41.6 129.4C34.6 122.0 29.6 112.0 25.0 100.0Z" fill="#0d1319"/>  <!-- the mass under the mouth is shadow: a broad, soft wedge falling from the tooth row -->  <path d="M30.0 137.0C36.6 141.6 44.2 143.8 52 143.8C59.8 143.8 67.4 141.6 74.0 137.0C71.0 145.0 63.0 149.6 52 149.6C41.0 149.6 33.0 145.0 30.0 137.0Z" fill="#000" opacity=".5"/>  <!-- a narrow lit rim on the jaw edge only. This is a thin contour catch ~1px wide, not a       filled plate: the mandible mass stays the same value as the cranium. -->  <path d="M20.8 107.0C22.8 118.2 27.4 129.6 34.0 138.8C38.2 144.6 44.4 149.2 50.6 150.8" stroke="url(#skxJawRim)" stroke-width="1.3" fill="none" stroke-linecap="butt" opacity=".62"/>  <path d="M83.2 107.0C81.2 118.2 76.6 129.6 70.0 138.8C65.8 144.6 59.6 149.2 53.4 150.8" stroke="url(#skxJawRim)" stroke-width="1.1" fill="none" stroke-linecap="butt" opacity=".3"/>  <!-- gonion: hard corner of shadow in from the silhouette -->  <path d="M13.8 108.0C14.4 116.4 16.4 124.0 19.8 130.2C22.2 134.4 25.2 137.6 28.8 139.8L25.4 144.6C19.0 141.0 14.0 134.6 11.0 127.0L13.8 108.0Z" fill="#000" opacity=".46"/>  <path d="M90.2 108.0C89.6 116.4 87.6 124.0 84.2 130.2C81.8 134.4 78.8 137.6 75.2 139.8L78.6 144.6C85.0 141.0 90.0 134.6 93.0 127.0L90.2 108.0Z" fill="#000" opacity=".42"/>  <path d="M14.4 109.6C15.0 116.8 16.8 123.8 19.6 129.8" stroke="#eaf6ff" stroke-width="1.4" fill="none" opacity=".22" stroke-linecap="round"/>  <!-- mandible oblique line: the angle the jaw turns on, plus the ramus edge -->  <path d="M17.4 112.0C19.6 124.0 24.4 134.0 31.2 141.4" stroke="#9db6ca" stroke-width="1.3" fill="none" opacity=".3" stroke-linecap="round"/>  <path d="M86.6 112.0C84.4 124.0 79.6 134.0 72.8 141.4" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".2" stroke-linecap="round"/>  <path d="M21.0 108.0C23.4 120.0 28.4 131.0 35.4 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".3"/>  <path d="M83.0 108.0C80.6 120.0 75.6 131.0 68.6 139.4" stroke="#000" stroke-width="2.4" fill="none" opacity=".32"/>  <!-- chin: the same dark value, separated only by a narrow lit rim along its lower edge -->  <path d="M35.4 143.4C42.6 147.8 61.4 147.8 68.6 143.4C66.6 151.4 59.8 156.2 52 157.6C44.2 156.2 37.4 151.4 35.4 143.4Z" fill="url(#skxChin)"/>  <path d="M38.6 145.2C44.2 149.0 59.8 149.0 65.4 145.2" stroke="#000" stroke-width="2.6" fill="none" opacity=".5"/>  <!-- chin: the same dark value. Only a very thin rim on the lower edge, plus the under-chin       shadow that separates it from the neck. No broad lit panel, no warm skin tone. -->  <path d="M41.0 151.4C45.6 154.4 58.4 154.4 63.0 151.4C61.0 154.6 57.0 156.6 52 157.2C47.0 156.6 43.0 154.6 41.0 151.4Z" fill="#a9c2d9" opacity=".1"/>  <ellipse cx="52" cy="157.6" rx="24" ry="3.4" fill="#000" opacity=".55"/>  <ellipse cx="52" cy="158.4" rx="26" ry="4.2" fill="url(#skxWarm)" opacity=".3"/></g><!-- ======================= SILHOUETTE RIM ======================= --><path d="M52 2.6C45.0 2.8 37.0 5.4 29.2 10.2C21.6 15.0 15.2 21.2 10.8 28.2C7.0 34.6 4.6 41.2 3.2 47.6" stroke="url(#skxRim)" stroke-width="1.8" fill="none" stroke-linecap="round"/><!-- a dim fill-light rim on the shadow flank keeps the silhouette legible at 64x98 --><path d="M96.8 26.2C99.0 33.6 100.4 41.6 100.8 50.0C101.0 57.4 100.2 64.4 98.6 70.8" stroke="#8ea8c2" stroke-width="1.1" fill="none" opacity=".26" stroke-linecap="round"/><path d="M97.4 82.0C99.6 87.6 100.6 92.6 100.0 97.2" stroke="#8ea8c2" stroke-width=".9" fill="none" opacity=".16" stroke-linecap="round"/><path d="M93.4 128.0C90.6 135.8 86.0 142.6 79.6 148.2" stroke="#8ea8c2" stroke-width="1.0" fill="none" opacity=".2" stroke-linecap="round"/><path d="M98.2 32.6C99.4 40.6 99.8 49.0 99.2 56.8" stroke="#c9dff2" stroke-width=".9" fill="none" opacity=".2"/><path d="M96.2 68.0C97.6 76.4 99.8 85.8 100.2 91.8" stroke="#c9dff2" stroke-width=".8" fill="none" opacity=".09"/></svg>';
+  // Cartoon skull (see #skullArt). viewBox matches the symbol's own square
+  // box, and the object box in objectSize() is square too (112x112), so the
+  // art fills its footprint instead of letterboxing inside a portrait box.
+  return '<svg viewBox="60.6 61 902 902" aria-hidden="true"><use href="#skullArt"/></svg>';
 }
 
 function carSVG(){
-  return `<svg viewBox="0 0 50 26" aria-hidden="true">
-    <ellipse cx="25" cy="23" rx="20" ry="2.1" fill="#000" opacity=".6"/>
-    <path d="M3.5 18.8c0-3.2 2.2-5.4 6.4-6.3l5.3-5.3h14.4l6 6.1c4.8 1 7.1 3.3 7.1 6.3v2.1H3.5z" fill="#1d1722" stroke="#5a4961" stroke-width=".8"/>
-    <path d="M16.2 8.2h8.2v5.7H12.9z" fill="#372c3e"/>
-    <path d="M25.5 8.2h3.6l4.4 5.3h-8z" fill="#2d2433"/>
-    <path d="M7.2 17.4c.8-2.1 2.8-3.4 5.7-4" stroke="#8b7292" stroke-width="1" fill="none" opacity=".65"/>
-    <path d="M32.2 9.7l4.1 4.1" stroke="#9a7fa2" stroke-width=".8" opacity=".55"/>
-    <path d="M40.5 16.3h3.1" stroke="#e6c77e" stroke-width="1.4" stroke-linecap="round"/>
-    <path d="M4 18.5h4.2" stroke="#8f7446" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>
-    <circle cx="14" cy="19.6" r="4.4" fill="#09060b" stroke="#6b5870" stroke-width="1"/>
-    <circle cx="36" cy="19.6" r="4.4" fill="#09060b" stroke="#6b5870" stroke-width="1"/>
-    <circle cx="14" cy="19.6" r="1.5" fill="#b69554"/>
-    <circle cx="36" cy="19.6" r="1.5" fill="#b69554"/>
-    <path d="M18 22.2h14" stroke="#8f7446" stroke-width=".7" opacity=".55"/>
+  // 74x36 scene px — a toy car that reads beside a 228px book rather than a
+  // speck. viewBox matches the declared box exactly, so nothing letterboxes.
+  return `<svg viewBox="0 0 74 36" aria-hidden="true">
+    <ellipse cx="37" cy="34.4" rx="33" ry="2.6" fill="#000" opacity=".62"/>
+    <ellipse cx="37" cy="34" rx="21" ry="1.5" fill="#000" opacity=".5"/>
+    <path d="M4 27.6 L4 20.4 C4 17.2 5.9 15.6 9.2 15.1 L16.8 14.6 L22.2 7.6 C23.2 6.3 24.4 5.8 26.4 5.8 L41.4 5.8 C43.4 5.8 44.6 6.4 45.7 7.7 L51.2 14.7 L63.4 15.1 C67.8 15.4 70.4 17.4 70.4 20.7 L70.4 27.6 Z" fill="url(#caBody)" stroke="#4b3f55" stroke-width="1"/>
+    <path d="M23.6 13.9 L27.8 8.3 C28.4 7.5 29.1 7.2 30.2 7.2 L40.6 7.2 C41.7 7.2 42.4 7.5 43 8.3 L47 13.9 Z" fill="#42596b" stroke="#20303c" stroke-width=".7"/>
+    <path d="M28.7 8.6 L32 13.2 L36.2 13.2 L34.6 8.6 Z" fill="#5d7a8f" opacity=".85"/>
+    <path d="M37.4 8.6 L38.4 13.2 L42.2 13.2 L39.6 8.6 Z" fill="#37505f"/>
+    <path d="M9.4 17.2 C16 15.9 26 15.6 34 16.1" stroke="#9c8cad" stroke-width=".9" fill="none" opacity=".5"/>
+    <path d="M9.6 22.4 L64.6 22.6" stroke="#0a070d" stroke-width=".7" opacity=".55"/>
+    <path d="M5.2 25.4 C14 27.6 60 27.6 69.2 25.4" stroke="#8f7446" stroke-width=".55" fill="none" opacity=".25"/>
+    <path d="M25.6 13.6 L45.4 13.6" stroke="#c9a86a" stroke-width=".6" opacity=".55"/>
+    <path d="M13.4 16.4 L13.4 26.6 M58 16.2 L58 26.6" stroke="#0b080e" stroke-width=".8" opacity=".45"/>
+    <path d="M2.6 21.4 L6.4 21.2 M67.6 20.2 L71.6 20" stroke="#c9a86a" stroke-width="1.5" stroke-linecap="round" opacity=".85"/>
+    <circle cx="68.6" cy="18.4" r="2.6" fill="#f7e6b6" opacity=".9"/>
+    <circle cx="68.6" cy="18.4" r="1.35" fill="#fffbe8"/>
+    <path d="M20.4 6.6 C28 5.7 38.4 5.6 46.2 6.7" stroke="#a494b4" stroke-width=".75" fill="none" opacity=".5"/>
+    <circle cx="17.4" cy="28.6" r="7.2" fill="#08060a"/>
+    <circle cx="17.4" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>
+    <circle cx="17.4" cy="28.6" r="4.1" fill="#241d2a"/>
+    <circle cx="17.4" cy="28.6" r="2.2" fill="#b69554"/>
+    <circle cx="16.6" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>
+    <circle cx="56.6" cy="28.6" r="7.2" fill="#08060a"/>
+    <circle cx="56.6" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>
+    <circle cx="56.6" cy="28.6" r="4.1" fill="#241d2a"/>
+    <circle cx="56.6" cy="28.6" r="2.2" fill="#b69554"/>
+    <circle cx="55.8" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>
+    <path d="M17.4 21.4 C18.6 21.4 19.6 22.6 19.6 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>
+    <path d="M56.6 21.4 C57.8 21.4 58.8 22.6 58.8 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>
   </svg>`;
 }
 
 function frameArt(print){
+  // Frame art is authored in this SVG's own 64x78 user space, inside the art
+  // window x10..54 y10..68 (44x58). At a medium frame (74x91 scene px, ~47x58
+  // screen px on a phone) that window is only ~33x43 screen px, so every print
+  // here is built as a SILHOUETTE. Anything with internal detail - fur, paws,
+  // whiskers - turns to mud at that size.
   if(print==="botanical"){
     return `<rect x="10" y="10" width="44" height="58" fill="#1e2620"/>
       <path d="M32 62C31 50 33 39 30 17" stroke="#7f9b72" stroke-width="1.2" fill="none"/>
@@ -766,24 +892,18 @@ function frameArt(print){
       <ellipse cx="31" cy="20" rx="4.6" ry="2.6" transform="rotate(-8 31 20)" fill="#6f8c64"/>
       <circle cx="31" cy="58" r="1.4" fill="#c9a86a" opacity=".7"/>`;
   }
-  if(print==="cat"){
-    return `<rect x="10" y="10" width="44" height="58" fill="#1b171f"/>
-      <circle cx="32" cy="32" r="14" fill="#e3d5b8"/>
-      <circle cx="38" cy="25" r="10" fill="#1b171f"/>
-      <path d="M23 49c0-6 4-10 9-10s9 4 9 10v10H23z" fill="#121017"/>
-      <path d="M27 40l-2-7 6 3M37 40l2-7-6 3" fill="#121017"/>
-      <path d="M24 56c-4 1-6 4-5 8" stroke="#121017" stroke-width="3" fill="none" stroke-linecap="round"/>
-      <circle cx="29.5" cy="42.5" r=".9" fill="#c9a86a"/>
-      <circle cx="35.5" cy="42.5" r=".9" fill="#c9a86a"/>
-      <path d="M29 52h6" stroke="#c9a86a" stroke-width=".8" opacity=".6"/>`;
-  }
-  return `<rect x="10" y="10" width="44" height="58" fill="#241a20"/>
-    <path d="M17 44L20 29l7 8 5-12 5 12 7-8 3 15z" fill="#c9a86a"/>
-    <rect x="18" y="46" width="28" height="3.2" fill="#c9a86a" opacity=".85"/>
-    <circle cx="20" cy="28" r="1.5" fill="#ecd6a6"/>
-    <circle cx="32" cy="24" r="1.5" fill="#ecd6a6"/>
-    <circle cx="44" cy="28" r="1.5" fill="#ecd6a6"/>
-    <path d="M23 53h18M26 57h12" stroke="#c9a86a" stroke-width=".8" opacity=".45"/>`;
+  // Default print: a black cat on warm paper. Five shapes plus two eyes on
+  // purpose - the ears are what make it a cat at 30px, and a single amber eye
+  // pair is the only thing bright enough to survive the downscale.
+  return `<rect x="10" y="10" width="44" height="58" fill="#ded0b2"/>
+    <path d="M10 52.5h44" stroke="#8f7446" stroke-width=".5" opacity=".45"/>
+    <path d="M21.8 57.6C21.8 46 25.6 40 32 40C38.4 40 42.2 46 42.2 57.6Z" fill="#141017"/>
+    <circle cx="32" cy="29.8" r="9.4" fill="#141017"/>
+    <path d="M24.2 24.4L22.4 14.6L31 20.4Z M39.8 24.4L41.6 14.6L33 20.4Z" fill="#141017"/>
+    <path d="M42 54.4C48.8 52.8 49.4 45.8 45 44" stroke="#141017" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <circle cx="28.4" cy="28.9" r="1.9" fill="#c9a86a"/>
+    <circle cx="35.6" cy="28.9" r="1.9" fill="#c9a86a"/>
+    <path d="M32 32.4l-.8 1.1h1.6Z" fill="#8f7446"/>`;
 }
 
 function frameSVG(o){
@@ -814,7 +934,7 @@ function trayIcon(kind){
   if(kind==="candle") return `<svg viewBox="0 0 20 20"><rect x="7" y="7" width="6" height="10" rx="1" fill="#241d29" stroke="#5b4b5f" stroke-width=".6"/><path d="M10 2c2 3 2 4 0 6-2-2-2-3 0-6z" fill="#e8bd68"/><rect x="9.6" y="7" width=".8" height="2" fill="#2a1b13"/></svg>`;
   if(kind==="skull") return `<svg viewBox="0 0 20 20"><ellipse cx="10" cy="8.5" rx="6.5" ry="6" fill="#cfc3aa"/><path d="M5 11c0 4 2 6 5 6s5-2 5-6" fill="#c0b399"/><ellipse cx="7.5" cy="8" rx="1.8" ry="2.2" fill="#171018"/><ellipse cx="12.5" cy="8" rx="1.8" ry="2.2" fill="#171018"/><path d="M9 14v2M11 14v2" stroke="#8d8371" stroke-width=".7"/></svg>`;
   if(kind==="car") return `<svg viewBox="0 0 20 20"><path d="M2 13c0-2 1-3 3-3.5L7 6h6l2 3.5c2 .5 3 1.5 3 3.5v1H2z" fill="#241d29" stroke="#5b4b5f" stroke-width=".6"/><circle cx="6" cy="14" r="2" fill="#0a070c" stroke="#8f7446" stroke-width=".6"/><circle cx="14" cy="14" r="2" fill="#0a070c" stroke="#8f7446" stroke-width=".6"/></svg>`;
-  return `<svg viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="15" fill="none" stroke="#c9a86a" stroke-width="1.2"/><rect x="6" y="5.5" width="8" height="9" fill="#3b2a3d"/><path d="M8 11l1.4-3 1.6 2 1.5-2 1.5 3z" fill="#c9a86a"/></svg>`;
+  return `<svg viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="15" fill="none" stroke="#c9a86a" stroke-width="1.2"/><rect x="6" y="5.5" width="8" height="9" fill="#ded0b2"/><path d="M8.2 13.2c0-2.2.9-3.2 1.8-3.2s1.8 1 1.8 3.2z" fill="#141017"/><circle cx="10" cy="9.1" r="1.7" fill="#141017"/><path d="M8.7 8L8.3 6.1L9.7 7Z M11.3 8L11.7 6.1L10.3 7Z" fill="#141017"/></svg>`;
 }
 
 /* --------------------------------------------------------------- state */
@@ -823,17 +943,27 @@ const uid = () => "g" + (++seq);
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 function initialState(){
   return [
-    {id:uid(),type:"gap",width:5},
+    // The three decorative gaps are 4/4/4: the clamp minimum, down from 5/10/12.
+    // That is where the frame's extra 16px of width comes from (medium is 70
+    // wide now, not 54). Gaps only decorate, so this is the cheapest place to
+    // buy room: no real neighbour is pushed and the shelf lands at 558/560,
+    // which keeps the 2px of slack b-stack-band-reorder needs.
+    {id:uid(),type:"gap",width:4},
     {id:uid(),type:"object",object:{kind:"plant"}},
-    {id:uid(),type:"gap",width:10},
-    {id:uid(),type:"run",books:["b1","b2","b3","b4","b5","b6"],front:{obj:{kind:"candle"},x:84}},
+    {id:uid(),type:"gap",width:4},
+    // The candle is now a real pillar (69% of a book, see objectSize), so it
+    // genuinely covers the spines behind it. It stands in front of b3, whose
+    // centre is the one no harness gesture needs to grab through it.
+    {id:uid(),type:"run",books:["b1","b2","b3","b4","b5","b6"],front:{obj:{kind:"candle"},x:49}},
     {id:uid(),type:"stack",books:["s1","s2","s3"],top:{obj:{kind:"skull"}},front:{obj:{kind:"car"},x:64}},
-    {id:uid(),type:"object",object:{kind:"frame",finish:"black",size:"medium",print:"crown"}},
+    // Cat is the default print: the user asked for the crown to go, and the cat
+    // is what replaced it.
+    {id:uid(),type:"object",object:{kind:"frame",finish:"black",size:"medium",print:"cat"}},
     // The lying pile is a casual pile now, so its bands genuinely overhang: the
     // group's honest width (see stackPile) is ~12px wider than the longest book.
     // That room comes out of this trailing decorative gap, so the shelf's total
-    // stays exactly what it was and no neighbour is pushed.
-    {id:uid(),type:"gap",width:12}
+    // stays inside 560 and no neighbour is pushed.
+    {id:uid(),type:"gap",width:4}
   ];
 }
 let state = {groups:initialState()};
@@ -1717,8 +1847,14 @@ function markPreview(mark,plan){
     if(el) el.classList.add("preview-move");
   }
   if(plan && plan.kind==="attach"){
+    // Mark the slot the object will actually live in, not the whole group.
+    // Outlining the entire group drew a box around every book on the shelf,
+    // which read as a stray dashed rectangle rather than "it goes here".
     const target = shelfEl.querySelector(`.group[data-gid="${plan.targetGid}"]`);
-    if(target) target.classList.add("attach-target");
+    if(target){
+      const slot = plan.slot==="top" ? null : target.querySelector(`[data-${plan.slot}]`);
+      (slot || target).classList.add("attach-target");
+    }
   }
   if(plan && plan.kind==="above"){
     const t = shelfEl.querySelector(`[data-book-id="${plan.targetBookId}"]`);
@@ -1939,6 +2075,11 @@ function startDrag(e,d){
     ? (d.sourceEl.querySelector('[data-zone="object"]') || d.sourceEl)
     : (d.sourceEl || d.el);
   d.sourceRect = rectOf(src);
+  // Keep the grabbed point under the finger for the whole drag. Without this
+  // the ghost is pinned by its own centre and the object visibly jumps
+  // sideways the moment you touch it.
+  d.grabDX = e.clientX - d.sourceRect.left;
+  d.grabDY = e.clientY - d.sourceRect.top;
   d.ghostEl = (d.kind==="group" && !d.isObject) ? null : src.cloneNode(true);
   d.shelfRect = $("#shelf").getBoundingClientRect();
   d.cavityRect = $("#cavity").getBoundingClientRect();
@@ -2009,8 +2150,9 @@ function makeGhost(d){
       g.appendChild(c);
     }
   }
-  g.style.left = d.x + "px";
-  g.style.top = d.y + "px";
+  // Place by the grab offset so the point you touched stays under your finger.
+  g.style.left = (d.x - (d.grabDX || 0)) + "px";
+  g.style.top = (d.y - (d.grabDY || 0)) + "px";
   document.body.appendChild(g);
   return g;
 }
@@ -2128,8 +2270,8 @@ function onPointerMove(e){
     activateDrag();
   }
   if(drag.ghost){
-    drag.ghost.style.left = drag.x + "px";
-    drag.ghost.style.top = drag.y + "px";
+    drag.ghost.style.left = (drag.x - (drag.grabDX || 0)) + "px";
+    drag.ghost.style.top = (drag.y - (drag.grabDY || 0)) + "px";
   }
   scheduleFeedback();
 }
@@ -2239,10 +2381,10 @@ function ensureDepthGuide(){
   return g;
 }
 function guideHTML(){
-  return `<span class="dg-kicker">Where does it go?</span><div class="dg-row">
-    <span class="dg-zone" data-slot="back">Behind<span class="dg-sub">no added width</span></span>
-    <span class="dg-zone" data-slot="front">In front<span class="dg-sub">no added width</span></span>
-    <span class="dg-zone" data-slot="top">On top<span class="dg-sub">stacks only</span></span>
+  return `<div class="dg-row">
+    <span class="dg-zone" data-slot="back">Behind</span>
+    <span class="dg-zone" data-slot="front">In front</span>
+    <span class="dg-zone" data-slot="top">On top</span>
   </div>`;
 }
 function updateDepthGuide(d,plan){
@@ -2363,7 +2505,18 @@ function setHint(text,x,y){
   h.style.display = "block";
 }
 function updateHint(d,plan,x,y){
-  setHint(d && d.refused ? (d.refusal || "No room — move a book first") : hintText(plan),x,y);
+  if(d && d.refused){
+    setHint(d.refusal || "No room — move a book first",x,y);
+    return;
+  }
+  // While the depth control is up it already names the choice ("In front"
+  // highlighted), so repeating it as a floating label was the same words twice
+  // on screen at once. Show the label only when there is no control.
+  if(plan && plan.kind==="attach" && !d?.refused && d?.guideRect){
+    setHint("",x,y);
+    return;
+  }
+  setHint(hintText(plan),x,y);
 }
 function hideFeedback(){
   setHint("");
@@ -2393,7 +2546,7 @@ function showToast(msg){
 
 function addObject(kind,opts={}){
   const obj = kind==="frame"
-    ? {kind,finish:opts.finish||"black",size:opts.size||"medium",print:opts.print||"crown"}
+    ? {kind,finish:opts.finish||"black",size:opts.size||"medium",print:opts.print||"cat"}
     : {kind};
   const w = objectWidth(obj);
   const used = Math.round(totalWidth());
