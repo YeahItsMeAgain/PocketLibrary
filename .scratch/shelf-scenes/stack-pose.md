@@ -37,6 +37,9 @@ Measured at the phone scale the shelf actually renders at (390 viewport, case
 - **the depth shift shows as 0.00 css px**;
 - **the cover has zero area.**
 
+That last line is the verdict, and no amount of yaw recovers it. A turn at φ = 0
+buys a sliver of fore-edge, not a cover.
+
 The cover is the subject of the first photo. At φ = 0 it cannot be drawn at
 all — not with a smarter drag, and not with a bigger offset. B and C both fake it
 with a flat strip (5 px in B, 11 px in C) and neither is a surface.
@@ -44,30 +47,39 @@ with a flat strip (5 px in B, 11 px in C) and neither is a surface.
 ## What a pitch would cost
 
 Visible cover on a stack, and the top edge a pitch adds to **every standing book
-in the library**, both in css px at ×0.62:
+in the library** — these are the same number, `depth · sin φ`, because a cover
+and a page-block are the same surface seen from the same camera:
 
-| Pitch | Stack's cover | Standing-book top edge | Board top face | Reads as |
-|---|---|---|---|---|
-| 0° | 0.0 | 0.0 | 0.0 | today |
-| 4° | 9.1 | 6.5 | 3.1 | cover still unreadable |
-| 6° | 13.6 | 9.7 | 4.7 | cover readable, case barely changes |
-| **8°** | **18.1** | **12.9** | **6.2** | **cover readable; tops ≈ 9% of a book's height** |
-| 10° | 22.6 | 16.1 | 7.8 | cover clear, tops noticeable |
-| 15° | 33.7 | 24.1 | 11.6 | cover dominant, case redrawn |
-| 22° | 48.8 | 34.8 | 16.7 | cover dominant, case redrawn |
+| Pitch | Stack's cover | Standing-book top edge | Reads as |
+|---|---|---|---|
+| 0° | 0.0 | 0.0 | today |
+| 6° | 13.6 | 9.7 | cover still a smear |
+| 8° | 18.1 | 12.9 | cover starts to read |
+| 15° | 33.7 | 24.1 | cover clear; tops noticeable |
+| 22° | 48.8 | 34.8 | a real pile, but the case has changed |
+| 24° | 53.0 | 37.8 | **what the photos look like** |
 
-8° is the smallest pitch where the cover is a readable surface. It is also
-where the cost lands on the whole product: every standing spine gains a ~13 px
-top edge and the board needs a real top face. That is a change to the case, the
-spine art, and the hit-testing — not a stack feature.
+All in css px at ×0.62 (390 viewport).
+
+**An earlier draft called 8° the sweet spot, and that was wrong — it was chosen
+from too small a pitch range.** 8° is merely the *smallest* pitch at which a
+cover begins to read; the pile still looks like a stack of slabs. The user's own
+verdict on the four panels was *"none of them are tilted enough"*, and they were
+right: the photos show roughly 20–25° of pitch, where the cover is a surface
+with real area and the stair-step of turns is legible.
+
+The honest range is therefore **≈20–25°**, and at that pitch every standing spine
+in the library gains a ~35–38 px top edge. That is not a rounding error on the
+case; it is a different drawing of it.
 
 ## Why this is a decision, not a task
 
 There are three coherent answers and they lead to different products:
 
-1. **Give the whole case an 8° pitch.** Stacks can then be genuinely posed, and
-   every standing book is drawn from slightly above. Honest and consistent; the
-   largest change, and it re-decides the case ADR by implication.
+1. **Give the whole case a ~22° pitch.** Stacks can then be genuinely posed, and
+   every standing book is drawn from above. Honest and consistent; the largest
+   change, and it re-decides the case ADR by implication. At 22° the uprights
+   gain ~35 px of page-block top, which is the price of admission.
 2. **Keep φ = 0 and model stack pose in the plane only.** Yaw + slide are
    expressible; depth and cover are not. A pile can be staggered side to side and
    turned, but it will always look like overlapping bands — which is what B and C
@@ -96,8 +108,14 @@ neighbours — the prototype makes that obvious.
 
 ## Reproducing the measurement
 
-`prototype/stack-pose/index.html` draws the four cases with an orthographic
-camera, and every number above is computed in the page from the same constants:
+Two pages, both orthographic and both computing their own numbers:
+
+- `prototype/stack-pose/index.html` — the four fixed cases (A–D), for the
+  argument.
+- `prototype/stack-pose/turnup.html` — **the interactive one**: drag yaw, drift
+  and pitch and watch the standing row pay for it in the same frame. This is the
+  page to look at if you are deciding a pitch, because it lets you go further
+  than any fixed panel.
 
 ```bash
 python3 -m http.server 8788 --directory .scratch/shelf-scenes/prototype/stack-pose
@@ -110,3 +128,13 @@ Two things are worth checking rather than trusting:
   different, and an early draft wrongly drew both from the photo's numbers;
 - the standing-book figure is a book's **depth (150 px)**, not its spine width.
   Using the spine width understates the cost by a factor of five.
+- **the cover and the standing top edge are the same number**, `depth · sin φ`.
+  They are the same surface seen by the same camera, so a pitch cannot buy one
+  without paying the other. Any draft that quotes different figures for them is
+  wrong.
+- the projection's z sign matters: `screenY = -(y·cos φ) + (z·sin φ)` puts a
+  nearer point lower. Flipping it turns the board's top face inside out and the
+  slab reads as two disconnected boards.
+- a yawed band's face is a slanted parallelogram, so horizontal text can never
+  fit inside it; the label must rotate onto the band's axis (and be clipped, as a
+  backstop) or it bleeds across the neighbouring book.

@@ -73,8 +73,8 @@ camera did. At the shelf's current straight-on camera:
 
 The foot-placement prototype below is yaw-and-slide, so it is unaffected by
 this. But **stacks (Layer 3) cannot be specified until the camera is decided**:
-an 8° pitch would expose a readable 18 px cover and cost every standing book a
-13 px top edge. `stack-pose.md` lays out the three coherent answers with measured
+a ~22° pitch exposes a real cover and costs every standing book a ~35 px top
+edge. `stack-pose.md` lays out the three coherent answers with measured
 costs. Do not pitch the stack alone; a pile lit by a camera the shelf does not
 share reads as visibly wrong, and the prototype shows it.
 
@@ -197,8 +197,8 @@ The largest piece and the least certain: it changes `capacity` from "slots" to
 **It also cannot be specified until the camera is decided.** The user's photos
 show that a pile's hand-placed look lives in its top cover and its depth shift,
 and both are invisible at φ = 0. See `stack-pose.md` for the three answers and
-their measured cost (8° pitch = a readable 18 px cover, and 13 px of top edge on
-every standing book). Do not pitch the stack alone.
+their measured cost (a ~22° pitch gives a real cover and puts ~35 px of top edge
+on every standing book). Do not pitch the stack alone.
 
 - A stack is an ordered list of books lying flat, occupying the row as one
   width. A stack's height is limited by the shelf head.

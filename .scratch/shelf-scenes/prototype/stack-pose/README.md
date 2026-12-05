@@ -1,38 +1,48 @@
 # Stack-pose prototype (source of the artifact)
 
-`index.html` is the standalone page behind the Kettu artifact
-"Stack pose — what your photo needs". Throwaway page, kept as a primary source.
+Two pages, both orthographic, both computing their own numbers from the same
+constants. Kept as primary sources; throwaway pages, not merged into the app.
 
 ```bash
-python3 -m http.server 8788 --directory .scratch/shelf-scenes/prototype/stack-pose
+python3 -m http.server 8833 --directory .scratch/shelf-scenes/prototype/stack-pose
 ```
 
-## What it shows
-
-The same three books (The Whisper Man, The Collector, Going Postal) in the
-pose from the user's photo, drawn four ways with the camera as the only
-variable. Orthographic projection: world is `x` right, `y` up, `z` toward the
-viewer, and `φ` is the camera's pitch above the board.
-
-- **A** — what B and C draw today: φ = 0, a 5 px (B) / 11 px (C) "cover" strip,
-  the prototypes' own seeded pose (0–5 px, 0.5–1.9°).
-- **B** — the photo's pose at the same φ = 0: 8° turn, 31 px slide, 18 px proud.
-  Only the turn survives, as a 12.6 css px end sliver.
-- **C** — the pile alone pitched 22°, shelf left flat. Deliberately
-  inconsistent, to show why that is not a shortcut.
-- **D** — one camera for the whole case at 22°, to show the bill.
+- **`index.html` — "Turn it up".** The artifact's front page. Three dials (yaw,
+  drift, pitch) over one scene. The standing books share the camera, so the cost
+  of any pitch lands in the same frame. Presets: *Your photo*, *Flat (today)*,
+  *Too far*.
+- **`panels.html` — the four fixed cases (A–D).** The original argument: flat,
+  photo-pose-flat, stack-only pitched, whole-case pitched.
 
 ## The finding
 
-Stack misalignment is yaw + x + depth, and at φ = 0 depth contributes exactly
-zero and the cover has zero area. It is a **camera** decision before it is an
-interaction one. `../../stack-pose.md` has the numbers and the three options.
+Stack misalignment is yaw + x + depth. At φ = 0 the cover has zero area and a
+depth shift moves zero pixels, so the pile in the user's photo cannot be drawn at
+all. It is a **camera** decision before an interaction one.
+
+At ≈22–25° the pile reads like the photos, and every standing spine in the
+library gains a ~35–38 px top edge — the same number, because a cover and a
+page-block are the same surface. `../../stack-pose.md` has the numbers and the
+three options.
 
 ## Traps to keep
 
+- **Cover visible and standing top edge are the same number**, `depth · sin φ`.
+  A draft that quotes them differently is wrong.
 - **A standing book's top edge is its depth (150 px), not its spine width.**
-  Using the spine width understates the cost by ~5×.
-- Panels A and B use **different** poses. An early draft drew both from the
-  photo's numbers and made A look like the prototypes were already staggered.
-- `Math.cos(phi)` with phi in degrees renders the whole scene upside down and
-  looks plausibly like "a low shelf" — convert to radians at the projection.
+  Using the spine understates the cost by ~5×.
+- **8° is not "the sweet spot".** It is the smallest pitch where a cover starts
+  to read; the pile still looks like slabs. The user's verdict on the four panels
+  was "none of them are tilted enough", and the photos show 20–25°. An earlier
+  version of the doc over-claimed 8° from too narrow a range.
+- **The projection's z sign**: `screenY = -(y·cos φ) + (z·sin φ)`. Flipping it
+  renders the board's top face inside out, so the slab reads as two disconnected
+  boards — which looks plausible enough to miss.
+- **A yawed band's face is a slanted parallelogram**, so horizontal text can
+  never fit inside it. Rotate the label onto the band's long axis and clip it as
+  a backstop, or it bleeds across the neighbour.
+- **A shelf board is deeper than a book** (216 vs 150), or the books' front faces
+  stick out past the board's edge.
+- The text is clipped in *untransformed* space: `g[clip-path] > g[transform]`.
+  Putting clip-path on the rotated group rotates the clip too, and the label gets
+  cut diagonally.

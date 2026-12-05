@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stack pose — what your photo needs</title>
+<title>Stack pose — turn it up</title>
 <style>
 :root{
-  --brass:#c9a86a; --brass-dim:#8f7446; --cream:#d9cbb2;
+  --brass:#c9a86a; --brass-bright:#ecd6a6; --brass-dim:#8f7446; --cream:#d9cbb2;
   --display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,"Hoefler Text",Georgia,"Noto Serif",serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
@@ -17,25 +17,63 @@ body{
     radial-gradient(ellipse 78% 54% at 50% 0%, rgba(126,82,124,.20), transparent 62%),
     linear-gradient(180deg,#140c18 0%,#0d0711 62%,#08040a 100%);
   color:var(--cream);font-family:var(--display);-webkit-font-smoothing:antialiased;
-  padding:22px 20px 44px;
+  padding:20px 18px 40px;
 }
-header{max-width:1120px;margin:0 auto 18px}
+header{max-width:1060px;margin:0 auto 12px}
 .eyebrow{font-family:var(--sans);font-size:9px;letter-spacing:.26em;text-transform:uppercase;color:var(--brass-dim)}
-h1{margin:6px 0 8px;font-size:26px;font-weight:500;letter-spacing:.01em;color:#eadcc0}
+h1{margin:5px 0 7px;font-size:25px;font-weight:500;color:#eadcc0}
 h1 em{font-style:italic;color:var(--brass)}
-.note{max-width:800px;margin:0;font-family:var(--sans);font-size:11.5px;line-height:1.7;color:#a2917a}
+.note{max-width:790px;margin:0;font-family:var(--sans);font-size:11.5px;line-height:1.65;color:#a2917a}
 .note b{color:#d8c39a;font-weight:500}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:1120px;margin:0 auto}
-@media (max-width:820px){.grid{grid-template-columns:1fr}}
-.panel{position:relative;border:1px solid rgba(201,168,106,.18);border-radius:3px;background:linear-gradient(180deg,rgba(26,16,32,.86),rgba(12,7,16,.9));box-shadow:inset 0 1px 0 rgba(236,214,166,.05);display:flex;flex-direction:column}
-.panel .head{display:flex;align-items:baseline;gap:8px;padding:9px 12px 7px;border-bottom:1px solid rgba(201,168,106,.12)}
-.panel .tag{font-family:var(--sans);font-size:8px;letter-spacing:.18em;text-transform:uppercase;color:var(--brass)}
-.panel .verdict{margin-left:auto;font-family:var(--sans);font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.v-bad{color:#d97a72}.v-ok{color:#9fbf87}.v-mid{color:#d9b46a}
-.panel svg{display:block;width:100%;height:auto;background:radial-gradient(ellipse 80% 70% at 50% 28%,rgba(70,44,78,.34),transparent 70%)}
-.panel .foot{padding:9px 12px 10px;margin-top:auto;font-family:var(--sans);font-size:10.5px;line-height:1.6;color:#93826a}
-.panel .foot b{color:#cbb891;font-weight:500;font-variant-numeric:tabular-nums}
-.legend{max-width:1120px;margin:18px auto 0;padding:12px 14px;border-left:2px solid rgba(201,168,106,.4);font-family:var(--sans);font-size:11.5px;line-height:1.75;color:#a2917a}
+
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 262px;gap:16px;max-width:1060px;margin:12px auto 0;align-items:start}
+@media (max-width:860px){.wrap{grid-template-columns:1fr}}
+
+.stage{
+  position:relative;border:1px solid rgba(201,168,106,.20);border-radius:3px;overflow:hidden;
+  background:
+    radial-gradient(ellipse 80% 72% at 50% 26%,rgba(70,44,78,.36),transparent 72%),
+    linear-gradient(180deg,#120a16,#08040a);
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.06);
+}
+.stage svg{display:block;width:100%;height:auto}
+
+.panel{border:1px solid rgba(201,168,106,.18);border-radius:3px;background:linear-gradient(180deg,rgba(26,16,32,.86),rgba(12,7,16,.9));padding:11px 13px 13px}
+.panel h2{margin:0 0 10px;font-family:var(--sans);font-size:8px;letter-spacing:.22em;text-transform:uppercase;color:var(--brass);font-weight:600}
+.ctl{margin-bottom:13px}
+.ctl:last-child{margin-bottom:0}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--sans);font-size:10px;color:#b8a68c;margin-bottom:4px;letter-spacing:.02em}
+.ctl label b{color:var(--brass-bright);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:grab;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-moz-range-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);
+  box-shadow:0 1px 3px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,245,220,.5)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);box-shadow:0 1px 3px rgba(0,0,0,.7)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.chip{font-family:var(--sans);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 8px;border:1px solid rgba(201,168,106,.28);border-radius:2px;
+  background:rgba(201,168,106,.05);color:#c2b096;cursor:pointer;transition:.13s}
+.chip:hover{background:rgba(201,168,106,.14);color:#e6d3ae}
+.chip.on{background:rgba(201,168,106,.22);border-color:rgba(236,214,166,.6);color:#f2e2c0}
+
+.readout{font-family:var(--sans);font-size:10px;line-height:1.7;color:#93826a}
+.readout div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid rgba(201,168,106,.07)}
+.readout div:last-child{border-bottom:0}
+.readout .k{color:#a2917a}
+.readout .v{color:#d8c39a;font-variant-numeric:tabular-nums;font-weight:500}
+.readout .v.bad{color:#d97a72}
+.readout .v.ok{color:#9fbf87}
+
+.verdict{margin-top:11px;padding:8px 10px;border-left:2px solid rgba(217,122,114,.6);
+  background:rgba(217,122,114,.06);font-family:var(--sans);font-size:10.5px;line-height:1.6;color:#c9a89f}
+.verdict.good{border-left-color:rgba(159,191,135,.6);background:rgba(159,191,135,.06);color:#b3c9a4}
+.verdict b{color:#e8d7ab;font-weight:500}
+
+.legend{max-width:1060px;margin:14px auto 0;padding:11px 14px;border-left:2px solid rgba(201,168,106,.4);
+  font-family:var(--sans);font-size:11px;line-height:1.7;color:#a2917a}
 .legend b{color:#d8c39a;font-weight:500}
 .legend code{font-family:ui-monospace,monospace;font-size:10.5px;color:#c9a86a}
 </style>
@@ -43,274 +81,282 @@ h1 em{font-style:italic;color:var(--brass)}
 <body>
 <header>
   <div class="eyebrow">Shelf study · stack pose</div>
-  <h1>What your photo needs <em>—</em> and what a flat shelf can draw</h1>
-  <p class="note">Your two photos are the <b>same stack, same placement</b>, shot from different heights.
-  Reading them together proves the point: a lying book's misalignment is a
-  <b>camera</b> problem before it is an interaction problem. Below, the same three
-  books in the same pose, drawn with the camera as the only variable.
-  <b>φ</b> is how far above the board the eye sits. At φ&nbsp;=&nbsp;0 there is no top face at all —
-  and no amount of turning can bring one back.</p>
+  <h1>Turn it up <em>—</em> the two dials that make a pile</h1>
+  <p class="note">Your photo's stack is <b>yaw</b> (each book turned on the shelf) and <b>pitch</b>
+  (the eye above the board). Drag both past what I first showed you. The standing books share
+  the camera, so the cost lands in the same frame — that trade is the whole decision.
+  <a href="panels.html" style="color:#c9a86a;text-decoration:none;border-bottom:1px solid rgba(201,168,106,.4)">The four fixed panels &rarr;</a></p>
 </header>
 
-<div class="grid" id="grid"></div>
+<div class="wrap">
+  <div class="stage"><svg id="scene" viewBox="0 0 470 330" role="img" aria-label="A stacked pile seen from a tunable camera"></svg></div>
 
-<div class="legend" id="legend"></div>
+  <div class="panel">
+    <h2>The pile</h2>
+    <div class="ctl">
+      <label>Yaw — turn each book <b id="lbYaw">19°</b></label>
+      <input type="range" id="yaw" min="0" max="46" step="1" value="19">
+    </div>
+    <div class="ctl">
+      <label>Drift — slide each book <b id="lbDrift">30 px</b></label>
+      <input type="range" id="drift" min="0" max="64" step="1" value="30">
+    </div>
+
+    <h2>The camera</h2>
+    <div class="ctl">
+      <label>Pitch — eye above board <b id="lbPitch">24°</b></label>
+      <input type="range" id="pitch" min="0" max="52" step="1" value="24">
+    </div>
+    <div class="chips">
+      <button class="chip" data-set="photo">Your photo</button>
+      <button class="chip" data-set="bald">Flat (today)</button>
+      <button class="chip" data-set="max">Too far</button>
+    </div>
+
+    <h2 style="margin-top:15px">What it costs</h2>
+    <div class="readout" id="readout"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+</div>
+
+<div class="legend">
+  <b>Why both dials are needed.</b> Yaw alone gives the stair-step of covers; pitch alone gives
+  one cover seen edge-on. A cover's visible height is <code>depth · sin(pitch)</code> — it uses
+  the book's <em>depth</em>, not its length. The standing books use the same formula, so any
+  pitch that makes the pile read puts an identical strip of top edge on every upright spine.
+</div>
 
 <script>
-const D2R = Math.PI / 180, R = d => d * D2R;
-const VW = 430, VH = 226, GROUND = 190, K = 0.62, BOARD_D = 72;
+const D2R = Math.PI/180, K = 0.62, OX = 0;
+const FLOOR = 0;        // y origin; the auto-fit re-centres everything
 
-/* Orthographic camera pitched phi above the board.
-   world: x right, y up, z toward viewer. screen: x right, y down. */
-const proj = (p, phi) => ({
-  x: p.x * K,
-  y: -(p.y * K) * Math.cos(R(phi)) + (p.z * K) * Math.sin(R(phi)),
-});
-const yawed = (p, th) => {
-  const c = Math.cos(R(th)), s = Math.sin(R(th));
-  return { x: p.x * c + p.z * s, y: p.y, z: -p.x * s + p.z * c };
-};
-const poly = (list, phi, ox) => list
-  .map(p => { const q = proj(p, phi); return `${(q.x + ox).toFixed(2)},${(GROUND + q.y).toFixed(2)}`; })
-  .join(" ");
+/* ---------- a box, and what the camera sees of it ---------- */
+const CORNERS = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+const FACES = { front:[4,5,6,7], back:[1,0,3,2], left:[0,4,7,3], right:[5,1,2,6], top:[3,7,6,2], bottom:[0,1,5,4] };
+const NORMALS = { front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0], bottom:[0,-1,0] };
 
-/* Bottom-first, as the model stores it. Scene px.
-   Spine and cover are DIFFERENT colours on a real hardback — the photo shows
-   Going Postal with a teal spine and a navy cover. A stack's top face is the
-   cover, which is the one place the shelf could use the art the app already has. */
+function corners(b){
+  const th = (b.yaw||0)*D2R, c = Math.cos(th), s = Math.sin(th);
+  const hx=b.w/2, hy=b.h/2, hz=b.d/2;
+  return CORNERS.map(([sx,sy,sz]) => {
+    const x = sx*hx, y = sy*hy, z = sz*hz;
+    return { x: x*c + z*s + b.x, y: y + b.y, z: -x*s + z*c + b.z };
+  });
+}
+function yawNormal(n, yaw){
+  const th = yaw*D2R, c = Math.cos(th), s = Math.sin(th);
+  return { x: n[0]*c + n[2]*s, y: n[1], z: -n[0]*s + n[2]*c };
+}
+/* Orthographic, camera pitched phi above the board looking down and away.
+     screenY = -(y·cosφ) + (z·sinφ)     a nearer point (bigger z) sits LOWER
+     depth   =  (y·sinφ) + (z·cosφ)     bigger = nearer, for sorting          */
+function project(p, phi){
+  const c = Math.cos(phi*D2R), s = Math.sin(phi*D2R);
+  return { x: p.x, y: -(p.y*c) + (p.z*s), z: (p.y*s) + (p.z*c) };
+}
+
+/* ---------- the shelf ---------- */
 const PILE = [
-  { title:"The Whisper Man", author:"ALEX NORTH", L:218, T:28, D:150,
-    dx:0, dz:0, turn:1.4,
-    sp:["#23364f","#0c1420"], cover:"#2c4a68", pages:"#a9a08c", ink:"#e6dcc2", dim:"#9fb0c6" },
-  { title:"The Collector",   author:"JOHN FOWLES",  L:214, T:28, D:148,
-    dx:13, dz:6, turn:-1.7,
-    sp:["#96302c","#3a0f0c"], cover:"#b8483c", pages:"#b8ae98", ink:"#f6e3c4", dim:"#d9b08a" },
-  { title:"Going Postal",    author:"TERRY PRATCHETT", L:210, T:34, D:146,
-    dx:31, dz:18, turn:8,
-    sp:["#2f8496","#0d3038"], cover:"#1e2a4e", pages:"#c2b8a0", ink:"#f5e7c4", dim:"#bcd8dd" },
+  { title:"The Whisper Man", author:"ALEX NORTH",      w:218, h:28, d:150,
+    sp:["#2b4a6b","#0b1522"], cover:"#2f4f6e", ink:"#e6dcc2", dim:"#9fb0c6", f:0.55 },
+  { title:"The Collector",   author:"JOHN FOWLES",     w:214, h:28, d:148,
+    sp:["#9c3440","#3a0d14"], cover:"#b8483c", ink:"#f6e3c4", dim:"#d9b08a", f:0.78 },
+  { title:"Going Postal",    author:"TERRY PRATCHETT", w:210, h:34, d:146,
+    sp:["#2f8496","#0c2d35"], cover:"#213050", ink:"#f5e7c4", dim:"#bcd8dd", f:1.0 },
 ];
 const STANDING = [
-  { W:30, H:196, c:["#5b2026","#2b0e12"] },
-  { W:34, H:188, c:["#2c2b31","#141318"] },
-  { W:29, H:204, c:["#2d4131","#152319"] },
-  { W:31, H:192, c:["#4c2842","#261326"] },
-  { W:28, H:200, c:["#4d3426","#28180f"] },
-  { W:33, H:190, c:["#20333f","#0f1c25"] },
+  { w:30, h:196, d:150, c:"#5b2026" }, { w:34, h:188, d:152, c:"#2c2b31" },
+  { w:29, h:204, d:148, c:"#2d4131" },
+  { w:31, h:192, d:154, c:"#4c2842" }, { w:28, h:200, d:150, c:"#4d3426" },
+  { w:33, h:190, d:146, c:"#20333f" },
 ];
 
-function layerGeom(b, y0){
-  const th = b.turn, y1 = y0 + b.T, hL = b.L/2, hD = b.D/2;
-  const P = (x, y, z) => {
-    const r = yawed({ x, y, z }, th);
-    return { x: r.x + b.dx, y: r.y, z: r.z + b.dz };
-  };
-  // A positive turn swings the -x end toward the viewer, so that end face is
-  // the one that becomes visible (and it is D*sin(turn) wide on screen).
-  const endX = th >= 0 ? -hL : hL;
-  return {
-    top:   [P(-hL,y1,-hD), P(hL,y1,-hD), P(hL,y1,hD), P(-hL,y1,hD)],
-    front: [P(-hL,y0, hD), P(hL,y0, hD), P(hL,y1,hD), P(-hL,y1,hD)],
-    end:   [P(endX,y0,-hD), P(endX,y0,hD), P(endX,y1,hD), P(endX,y1,-hD)],
-    // where the spine text sits
-    c:     P(0, (y0 + y1) / 2, hD + 0.5),
-  };
-}
+function draw(state){
+  const { yaw, drift, phi } = state;
+  const items = [];   // { depth, svg }
+  let clipId = 0;
+  const clips = [];
+  const eye = { x:0, y:Math.sin(phi*D2R), z:Math.cos(phi*D2R) };
 
-// The prototypes' own seeded pose, measured from ordered.html / free.html:
-// dx 0-5px, roll 0.5-1.9deg, no depth shift at all.
-const SEEDED = [
-  { dx:0, dz:0, turn:0.9 },
-  { dx:3, dz:0, turn:-1.4 },
-  { dx:5, dz:0, turn:1.8 },
-];
+  function place(b, colors, label){
+    const cs = corners(b).map(p => project(p, phi));
+    const visible = [];
+    for (const [name, idx] of Object.entries(FACES)){
+      if (b.hide && b.hide.includes(name)) continue;
+      const n = yawNormal(NORMALS[name], b.yaw||0);
+      if (n.x*eye.x + n.y*eye.y + n.z*eye.z <= 0.0001) continue;
+      visible.push({ name, idx, depth: idx.reduce((s,i)=>s+cs[i].z,0)/idx.length });
+    }
+    visible.sort((a,b2)=>a.depth-b2.depth);
 
-function drawPile(phi, ox, uid, opts){
-  const out = [];
+    for (const f of visible){
+      const pts = f.idx.map(i=>`${cs[i].x.toFixed(2)},${cs[i].y.toFixed(2)}`).join(" ");
+      items.push({ depth: f.depth, svg:
+        `<polygon points="${pts}" fill="${colors[f.name]||"#222"}" stroke="rgba(0,0,0,.42)" stroke-width=".55"/>` });
+    }
+
+    // Lettering follows the band. A yawed book's front face is a slanted
+    // parallelogram, so horizontal text can never fit inside it: the label must
+    // be rotated onto the band's long axis and sized by its true (perpendicular)
+    // height, then clipped to the face as a backstop.
+    if (label){
+      const front = visible.find(f=>f.name === "front");
+      if (front){
+        const a = cs[front.idx[0]], b2 = cs[front.idx[1]];   // the long bottom edge
+        const c2 = cs[front.idx[2]], d2 = cs[front.idx[3]];  // the long top edge
+        const angle = Math.atan2(b2.y - a.y, b2.x - a.x) * 180/Math.PI;
+
+        // true perpendicular height of the parallelogram = area / longEdge
+        const longEdge = Math.hypot(b2.x-a.x, b2.y-a.y) || 1;
+        const tri = (p,q,r) => Math.abs((q.x-p.x)*(r.y-p.y) - (r.x-p.x)*(q.y-p.y))/2;
+        const area = tri(a,b2,c2) + tri(a,c2,d2);
+        const faceH = area / longEdge;
+
+        const cx = (a.x+b2.x+c2.x+d2.x)/4;
+        const cy = (a.y+b2.y+c2.y+d2.y)/4;
+
+        const withAuthor = faceH >= 26;
+        let ft = faceH * (withAuthor ? 0.42 : 0.54);
+        const fa = ft * 0.54;
+        // shrink to fit the band's length (a rough serif advance is 0.52em)
+        const maxW = longEdge * 0.92;
+        const need = label.title.length * 0.52 * ft;
+        if (need > maxW) ft = Math.max(5, ft * (maxW / need));
+
+        const blockH = ft*0.86 + (withAuthor ? fa*1.62 : 0);
+        const top = -blockH/2;
+
+        // clip in the UNTRANSFORMED space: outer g clips, inner g rotates.
+        const id = "clip" + (clipId++);
+        clips.push(`<clipPath id="${id}"><polygon points="${[a,b2,c2,d2].map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ")}"/></clipPath>`);
+
+        let svg = `<g clip-path="url(#${id})"><g transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${angle.toFixed(2)})">`;
+        if (faceH > 8){
+          svg += `<text x="0" y="${(top+ft*0.82).toFixed(2)}" text-anchor="middle"
+            font-family="Georgia,serif" font-size="${ft.toFixed(1)}" font-weight="600"
+            fill="${label.ink}" opacity=".95">${label.title}</text>`;
+        }
+        if (withAuthor){
+          svg += `<text x="0" y="${(top+ft*0.82+fa*1.62).toFixed(2)}" text-anchor="middle"
+            font-family="ui-sans-serif,system-ui" font-size="${fa.toFixed(1)}" letter-spacing="1.1"
+            fill="${label.dim}" opacity=".72">${label.author}</text>`;
+        }
+        svg += `</g></g>`;
+        items.push({ depth: front.depth + 0.02, svg });
+      }
+    }
+  }
+
+  /* board: deeper than a book so the books sit on it, not in front of it */
+  place({ x:0, y:-8, z:0, w:430, h:16, d:216, yaw:0 },
+        { top:"#4f3758", front:"#2a1832", left:"#241531", right:"#241531", bottom:"#180d20" });
+
+  /* standing row: same camera, so the pitch's cost is visible */
+  for (const s of [
+    { b:STANDING[0], x:-208 }, { b:STANDING[1], x:-174 }, { b:STANDING[2], x:-137 },
+    { b:STANDING[3], x: 137 }, { b:STANDING[4], x: 172 }, { b:STANDING[5], x: 206 },
+  ]){
+    place({ x:s.x, y:s.b.h/2, z:0, w:s.b.w, h:s.b.h, d:s.b.d, yaw:0 },
+          { top:"#b9ae96", front:s.b.c, back:"#120c16", left:"#150e1a", right:"#150e1a" });
+  }
+
+  /* the pile, bottom-first; deeper books turn and drift less */
   let y = 0;
-  const pose = opts.pose || PILE;
-  const layers = PILE.map((b, i) => {
-    const l = { b: Object.assign({}, b, pose[i]), y0:y }; y += b.T; return l;
+  for (const p of PILE){
+    const t = (p.f - 0.55) / 0.45;
+    place({ x: drift*t*0.72, y: y + p.h/2, z: drift*t*0.34,
+            w:p.w, h:p.h, d:p.d, yaw: yaw*p.f },
+          { top:p.cover, front:p.sp[0], back:p.sp[1], left:p.sp[1], right:p.sp[1], bottom:p.sp[1] },
+          { title:p.title, author:p.author, ink:p.ink, dim:p.dim });
+    y += p.h;
+  }
+
+  items.sort((a,b)=>a.depth-b.depth);
+
+  const svg = document.getElementById("scene");
+  svg.innerHTML = `<defs>${clips.join("")}</defs>${items.map(i=>i.svg).join("")}`;
+
+  /* auto-fit: measure what was drawn and set the viewBox around it */
+  const g = svg.querySelector("g");
+  let box = null;
+  try { box = svg.getBBox(); } catch(e){ box = null; }
+  if (box && box.width > 1 && box.height > 1){
+    const pad = 14;
+    svg.setAttribute("viewBox",
+      `${(box.x-pad).toFixed(1)} ${(box.y-pad).toFixed(1)} ${(box.width+pad*2).toFixed(1)} ${(box.height+pad*2).toFixed(1)}`);
+  }
+  return { phi, yaw, drift };
+}
+
+/* ---------- readout ---------- */
+function readout(state){
+  const { phi, yaw } = state;
+  const top = PILE[2];
+  const coverCss = top.d * Math.sin(phi*D2R) * K;
+  const standCss = 150 * Math.sin(phi*D2R) * K;
+  const foot = top.w*Math.cos(yaw*D2R) + top.d*Math.sin(yaw*D2R);
+  const grew = (foot/top.w - 1)*100;
+
+  document.getElementById("readout").innerHTML = [
+    ["cover visible", `${coverCss.toFixed(1)} css px`, coverCss>=16?"ok":(coverCss>=8?"":"bad")],
+    ["standing top edge", `${standCss.toFixed(1)} css px`, standCss<=18?"ok":(standCss<=30?"":"bad")],
+    ["pile footprint", `+${grew.toFixed(0)}% wide`, grew<=14?"ok":(grew<=24?"":"bad")],
+    ["a book at phone size", `${(top.w*K).toFixed(0)} px wide`, ""],
+  ].map(([k,v,c])=>`<div><span class="k">${k}</span><span class="v ${c}">${v}</span></div>`).join("");
+
+  const v = document.getElementById("verdict");
+  if (coverCss < 8){
+    v.className = "verdict";
+    v.innerHTML = `<b>No pile.</b> The cover is ${coverCss.toFixed(1)}px — a line, not a
+      surface. This is what the shelf draws today.`;
+  } else if (standCss > 30){
+    v.className = "verdict";
+    v.innerHTML = `<b>Every book is a box now.</b> The pile reads, but each upright spine
+      gains ${standCss.toFixed(0)}px of top edge. That is a different shelf.`;
+  } else {
+    v.className = "verdict good";
+    v.innerHTML = `<b>This reads.</b> ${coverCss.toFixed(0)}px of cover and
+      ${standCss.toFixed(0)}px on the uprights — visible, but not a redraw.`;
+  }
+  return { coverCss, standCss, grew };
+}
+
+/* ---------- wiring ---------- */
+function current(){
+  return {
+    yaw: +document.getElementById("yaw").value,
+    drift: +document.getElementById("drift").value,
+    phi: +document.getElementById("pitch").value,
+  };
+}
+function update(){
+  const s = current();
+  document.getElementById("lbYaw").textContent = s.yaw + "°";
+  document.getElementById("lbDrift").textContent = s.drift + " px";
+  document.getElementById("lbPitch").textContent = s.phi + "°";
+  draw(s);
+  const r = readout(s);
+  document.querySelectorAll(".chip").forEach(el=>{
+    const set = el.dataset.set;
+    const on = (set==="bald" && s.phi===0 && s.yaw===0) ||
+               (set==="photo" && s.yaw===19 && s.drift===30 && s.phi===24) ||
+               (set==="max" && s.yaw===34 && s.drift===52 && s.phi===40);
+    el.classList.toggle("on", on);
   });
-
-  const sh = proj({ x:0, y:0, z:0 }, phi);
-  out.push(`<ellipse cx="${ox}" cy="${(GROUND + sh.y + 3).toFixed(1)}"
-    rx="${(PILE[0].L*K*0.45).toFixed(1)}" ry="${(6 + 9*Math.sin(R(phi))).toFixed(1)}"
-    fill="rgba(0,0,0,.5)"/>`);
-
-  // draw from the bottom up: a lower layer's top face is partly hidden by the
-  // book above it, which is exactly what the photo shows
-  for (const { b, y0 } of layers){
-    const g = layerGeom(b, y0);
-    if (phi > 0.6){
-      out.push(`<polygon points="${poly(g.top, phi, ox)}" fill="${b.cover}"/>`);
-      out.push(`<polygon points="${poly(g.top, phi, ox)}" fill="none" stroke="rgba(236,214,166,.20)" stroke-width=".8"/>`);
-    }
-    out.push(`<polygon points="${poly(g.end, phi, ox)}" fill="${b.pages}"/>`);
-    out.push(`<polygon points="${poly(g.end, phi, ox)}" fill="none" stroke="rgba(0,0,0,.45)" stroke-width=".7"/>`);
-    out.push(`<polygon points="${poly(g.front, phi, ox)}" fill="url(#sp-${uid}-${b.title.replace(/\W/g,'')})"/>`);
-    out.push(`<polygon points="${poly(g.front, phi, ox)}" fill="none" stroke="rgba(0,0,0,.55)" stroke-width=".7"/>`);
-    const topA = proj(g.front[3], phi), topB = proj(g.front[2], phi);
-    out.push(`<line x1="${(topA.x + ox).toFixed(1)}" y1="${(GROUND + topA.y).toFixed(1)}"
-      x2="${(topB.x + ox).toFixed(1)}" y2="${(GROUND + topB.y).toFixed(1)}"
-      stroke="rgba(236,214,166,.24)" stroke-width="1"/>`);
-
-    const faceH = b.T * Math.cos(R(phi)) * K;
-    const fs = Math.max(5.5, Math.min(9.2, faceH * 0.46));
-    const cc = proj(g.c, phi);
-    out.push(`<text x="${(cc.x + ox).toFixed(1)}" y="${(GROUND + cc.y + fs*0.22).toFixed(1)}"
-      text-anchor="middle" font-family="Georgia,serif" font-size="${fs.toFixed(1)}" font-weight="600"
-      fill="${b.ink}" opacity=".95">${b.title}</text>`);
-    if (opts.sliver){
-      const a = proj(g.front[3], 0), c2 = proj(g.front[2], 0);
-      const x0 = a.x + ox, x1 = c2.x + ox, y = GROUND + a.y;
-      out.push(`<polygon points="${x0.toFixed(1)},${(y-5).toFixed(1)} ${x1.toFixed(1)},${(y-5).toFixed(1)} ${x1.toFixed(1)},${y.toFixed(1)} ${x0.toFixed(1)},${y.toFixed(1)}"
-        fill="${b.cover}" stroke="rgba(236,214,166,.16)" stroke-width=".6"/>`);
-    }
-    if (faceH > 26){
-      out.push(`<text x="${(cc.x + ox).toFixed(1)}" y="${(GROUND + cc.y + fs*1.4).toFixed(1)}"
-        text-anchor="middle" font-family="ui-sans-serif,system-ui" font-size="${(fs*0.5).toFixed(1)}"
-        letter-spacing="1.2" fill="${b.dim}" opacity=".75">${b.author}</text>`);
-    }
-  }
-  return out.join("");
+  return { ...s, ...r };
 }
-
-function drawStanding(phi, ox){   // phi is that book's OWN camera
-  const row = [
-    { b:STANDING[0], x:-148 }, { b:STANDING[1], x:-115 }, { b:STANDING[2], x:-80 },
-    { b:STANDING[3], x:  80 }, { b:STANDING[4], x: 113 }, { b:STANDING[5], x: 148 },
-  ];
-  const out = [];
-  for (const { b, x } of row){
-    const hW = b.W/2, hD = 150/2;
-    const front = [{x:x-hW,y:0,z:hD},{x:x+hW,y:0,z:hD},{x:x+hW,y:b.H,z:hD},{x:x-hW,y:b.H,z:hD}];
-    if (phi > 0.6){
-      const top = [{x:x-hW,y:b.H,z:-hD},{x:x+hW,y:b.H,z:-hD},{x:x+hW,y:b.H,z:hD},{x:x-hW,y:b.H,z:hD}];
-      out.push(`<polygon points="${poly(top, phi, ox)}" fill="url(#pageBlock)"/>`);
-      out.push(`<polygon points="${poly(top, phi, ox)}" fill="none" stroke="rgba(236,214,166,.16)" stroke-width=".7"/>`);
-    }
-    out.push(`<polygon points="${poly(front, phi, ox)}" fill="${b.c[0]}"/>`);
-    out.push(`<polygon points="${poly(front, phi, ox)}" fill="url(#spineShade)"/>`);
-    out.push(`<polygon points="${poly(front, phi, ox)}" fill="none" stroke="rgba(0,0,0,.55)" stroke-width=".7"/>`);
-  }
-  return out.join("");
-}
-
-function drawBoard(phi, ox){
-  const out = [];
-  if (phi > 0.6){
-    const top = [{x:-190,y:0,z:BOARD_D},{x:190,y:0,z:BOARD_D},{x:190,y:0,z:-BOARD_D},{x:-190,y:0,z:-BOARD_D}];
-    out.push(`<polygon points="${poly(top, phi, ox)}" fill="url(#boardTop)"/>`);
-    out.push(`<polygon points="${poly(top, phi, ox)}" fill="none" stroke="rgba(236,214,166,.26)" stroke-width=".8"/>`);
-  }
-  const face = [{x:-190,y:0,z:BOARD_D},{x:190,y:0,z:BOARD_D},{x:190,y:-14,z:BOARD_D},{x:-190,y:-14,z:BOARD_D}];
-  out.push(`<polygon points="${poly(face, phi, ox)}" fill="url(#boardFace)"/>`);
-  out.push(`<polygon points="${poly(face, phi, ox)}" fill="none" stroke="rgba(0,0,0,.6)" stroke-width=".7"/>`);
-  return out.join("");
-}
-
-/* measured facts, so the copy cannot drift from the drawing */
-const yawLoss = (L, deg) => L * (1 - Math.cos(R(deg)));
-const depthOnScreen = (d, phi) => d * Math.sin(R(phi));
-const topFace = (t, phi) => t * Math.sin(R(phi)) * K;
-
-const F = {
-  yaw8: yawLoss(210, 8),                 // length lost to the turn
-  end8: depthOnScreen(146, 8) * K,       // the END sliver a turn exposes at phi=0
-  depthAt0: depthOnScreen(18, 0),        // a depth shift at phi=0
-  cover22: depthOnScreen(210, 22) * K,   // the pile's cover, seen at 22 deg
-  stand22: depthOnScreen(150, 22) * K,   // a standing book's TOP EDGE: depth, not width
-  board22: depthOnScreen(BOARD_D, 22) * K,
-};
-
-const PANELS = [
-  { key:"a", tag:"A · what B and C draw today", verdict:"flat", v:"v-bad",
-    phi:0, sliver:true, standing:false, pose:SEEDED,
-    foot:`φ = 0°. Three bands, a <b>5&nbsp;px</b> "cover" strip in B
-      (<b>11&nbsp;px</b> in C), a seeded <b>0.5–1.9°</b> roll. There is no top face,
-      so the turn you see in the photo has nowhere to show itself.` },
-  { key:"b", tag:"B · your photo's pose, still at φ = 0", verdict:"half survives", v:"v-mid",
-    phi:0, sliver:false, standing:false,
-    foot:`The pile carries the real pose — turned <b>8°</b>, shifted <b>31&nbsp;px</b>,
-      <b>18&nbsp;px</b> proud. At φ = 0 the turn still shows, but only as a
-      <b>${F.end8.toFixed(0)}&nbsp;px</b> sliver of fore-edge at one end; the depth
-      shift shows as <b>${F.depthAt0.toFixed(1)}&nbsp;px</b>. The cover — the thing your
-      photo is actually about — is gone.` },
-  { key:"c", tag:"C · pile pitched, shelf left flat", verdict:"reads, lies", v:"v-mid",
-    phi:22, sliver:false, standing:true, stacksOnly:true,
-    foot:`The pile alone is seen from above, so the cover appears —
-      <b>${F.cover22.toFixed(0)}&nbsp;px</b> of it. But it is lit and shaped by a
-      camera the rest of the shelf does not share. Every standing book near it is
-      inconsistent.` },
-  { key:"d", tag:"D · one camera for the whole case", verdict:"honest, costly", v:"v-ok",
-    phi:22, sliver:false, standing:true,
-    foot:`Everything agrees, so the pile is believable. The bill is the whole
-      library: every standing book now shows a <b>${F.stand22.toFixed(0)}&nbsp;px</b>
-      strip of top edge, and the board needs <b>${F.board22.toFixed(0)}&nbsp;px</b> of
-      visible depth. That is a redraw of the case, not a feature.` },
-];
-
-function panelHTML(p){
-  const uid = p.key;
-  const defs = PILE.map(b => {
-    const id = `sp-${uid}-${b.title.replace(/\W/g,'')}`;
-    return `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${b.sp[0]}"/><stop offset="1" stop-color="${b.sp[1]}"/></linearGradient>`;
-  }).join("");
-
-  // C is the inconsistent one on purpose: the shelf keeps its straight-on
-  // camera while the pile is projected from above.
-  const shelfPhi = p.stacksOnly ? 0 : p.phi;
-  const body = [
-    drawBoard(shelfPhi, 215),
-    p.standing ? drawStanding(shelfPhi, 215) : "",
-    drawPile(p.phi, 215, uid, { sliver:p.sliver }),
-  ].join("");
-
-  return `<div class="panel">
-    <div class="head"><span class="tag">${p.tag}</span>
-      <span class="verdict ${p.v}">${p.verdict}</span></div>
-    <svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="${p.tag}">
-      <defs>
-        ${defs}
-        <linearGradient id="pageBlock" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#c9bda6"/><stop offset="1" stop-color="#8d8474"/>
-        </linearGradient>
-        <linearGradient id="spineShade" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="rgba(0,0,0,.5)"/><stop offset=".16" stop-color="rgba(0,0,0,0)"/>
-          <stop offset=".84" stop-color="rgba(0,0,0,0)"/><stop offset="1" stop-color="rgba(0,0,0,.5)"/>
-        </linearGradient>
-        <linearGradient id="boardTop" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#4f3758"/><stop offset="1" stop-color="#3d2846"/>
-        </linearGradient>
-        <linearGradient id="boardFace" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#3d2846"/><stop offset=".5" stop-color="#2a1832"/><stop offset="1" stop-color="#180d20"/>
-        </linearGradient>
-      </defs>
-      ${body}
-    </svg>
-    <div class="foot">${p.foot}</div>
-  </div>`;
-}
-
-document.getElementById("grid").innerHTML = PANELS.map(panelHTML).join("");
-
-document.getElementById("legend").innerHTML = `
-  <b>Why the two photos settle it.</b> In the first you are above the stack and can
-  read each cover; in the second you are almost level and see three spines. The
-  books did not move. Only the camera did. So the misalignment you want is
-  <b>three things at once</b> — a turn in the shelf's plane (yaw), a shift along the
-  shelf (x), and a shift toward the room (depth) — and the straight-on camera the
-  shelf uses today keeps only one and a half of them:
-  <br><br>
-  · <b>yaw</b> survives, but degrades to a <b>${F.end8.toFixed(0)}&nbsp;px</b> end sliver —
-  <code>D · sin θ</code>, not the cover;<br>
-  · <b>x</b> survives fully — it is already in the shelf's plane;<br>
-  · <b>depth</b> vanishes exactly — <code>d · sin φ = 0</code> at φ = 0.<br><br>
-  The cover, and with it the stacked, hand-placed look of your photo, needs
-  <code>φ &gt; 0</code>. That is <b>a camera decision before it is an interaction
-  decision</b> — and the spine-foot prototype answers a different question, so it
-  cannot be extended into this by adding another drag handler.`;
+document.querySelectorAll("input[type=range]").forEach(el=>el.addEventListener("input", update));
+document.querySelectorAll(".chip").forEach(el=>{
+  el.addEventListener("click", ()=>{
+    const y=document.getElementById("yaw"), d=document.getElementById("drift"), p=document.getElementById("pitch");
+    if (el.dataset.set==="photo"){ y.value=19; d.value=30; p.value=24; }
+    if (el.dataset.set==="bald"){  y.value=0;  d.value=0;  p.value=0;  }
+    if (el.dataset.set==="max"){   y.value=34; d.value=52; p.value=40; }
+    update();
+  });
+});
+window.__update = update;
+update();
 </script>
 </body>
 </html>
