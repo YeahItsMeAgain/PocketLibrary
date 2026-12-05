@@ -5,7 +5,7 @@
 //! seam the shell codes against. Run it on request:
 //!
 //! ```text
-//! ALIGN_MODELS_DIR=/tmp/opencode/align-models \
+//! ALIGN_MODELS_DIR=/path/to/align-models \
 //! ALIGN_BENCH_AUDIO=/path/to/narration.mp3 \
 //! ALIGN_BENCH_TEXT=/path/to/sentences.txt \
 //! cargo test --release -p pocketlibrary-spine --lib -- --ignored align_bench --nocapture

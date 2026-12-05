@@ -114,10 +114,6 @@ test("a paired Book offers a filled Continue reading and an outlined Listen", as
   const box = await page.getByTestId("detail-actions").boundingBox();
   expect(box).not.toBeNull();
   expect(box!.y + box!.height).toBeLessThan(844);
-  await page.screenshot({
-    path: "/tmp/opencode/pocketlibrary-flip-390x844.png",
-    fullPage: false,
-  });
 });
 
 test("an audio-only Book still offers Listen as its one action", async ({
