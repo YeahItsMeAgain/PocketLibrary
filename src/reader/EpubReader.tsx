@@ -1008,6 +1008,22 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     [book.id, drawAnnotation, selectionDraft],
   );
 
+  /**
+   * Copy the quoted selection. The system menu is suppressed for the reader, so
+   * this is the only way to keep book text; the live selection may already be
+   * gone when the popover is showing, so it copies the quote it was built from.
+   */
+  const copySelection = useCallback(async () => {
+    const quote = selectionDraft?.quote;
+    if (!quote) return;
+    try {
+      await navigator.clipboard.writeText(quote);
+      setAnnotationNotice("Copied.");
+    } catch {
+      setAnnotationNotice("That text could not be copied.");
+    }
+  }, [selectionDraft]);
+
   const startNote = useCallback(async () => {
     const draft = selectionDraft;
     const view = viewRef.current;
@@ -1291,6 +1307,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           top={selectionDraft.top}
           colours={ANNOTATION_COLOURS}
           onHighlight={(colour) => void createHighlight(colour)}
+          onCopy={() => void copySelection()}
           onNote={() => void startNote()}
         />
       ) : null}

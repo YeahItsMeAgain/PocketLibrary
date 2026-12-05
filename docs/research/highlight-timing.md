@@ -387,3 +387,55 @@ a mean.
 - `AudioTimestamp` — <https://developer.android.com/reference/android/media/AudioTimestamp>
 - `UtteranceProgressListener#onRangeStart` — <https://developer.android.com/reference/android/speech/tts/UtteranceProgressListener>
 - Amazon Fire TV AV synchronization — <https://developer.amazon.com/docs/fire-tv/audio-video-synchronization.html>
+
+## 9. Suppressing the native text-selection menu (item 4 in the reader)
+
+Not about timing, but it lives beside it because it is the same "who owns the
+text overlay" question, and the answer is short and verified.
+
+Android's WebView starts the Copy / Select all / Share toolbar itself, on top of
+any popover the page draws. Chain, verified in AOSP and Chromium `main`:
+
+`SelectionPopupControllerImpl.showActionModeOrClearOnFailure()` →
+`View.startActionMode(cb, TYPE_FLOATING)` → `ViewGroup` → `DecorView` →
+`Window.getCallback().onWindowStartingActionMode(cb, type)`.
+
+Three facts decide the design:
+
+- Returning **`null`** makes Chromium call `clearSelection()`. The selection —
+  and with it the app's own highlight popover — dies.
+- Returning a **non-null** mode keeps the selection and Blink's drag handles,
+  because `DecorView` only builds the floating toolbar when the callback returns
+  null. Nothing is drawn, and there is no one-frame flash.
+- The mode must report **`TYPE_FLOATING`**; a `TYPE_PRIMARY` answer is filed in a
+  different slot and tears down the app's action bar.
+
+So `MainActivity` overrides `onWindowStartingActionMode(callback, type)` and
+returns `NoSelectionToolbar`, a no-op floating `ActionMode`. `ActionMode.setType`
+and `Activity.onWindowStartingActionMode(cb, type)` are **public** SDK API
+(checked with `javap` against `android-36/android.jar`), and `WryActivity`
+exposes `open fun onWebViewCreate(webView)`. Both files live in
+`scripts/android-patches/overlay/`, which `apply.py` copies wholesale; the
+generated tree is never edited by hand.
+
+`WebSettings.setDisabledActionModeMenuItems` cannot do this: it only exposes
+SHARE, WEB_SEARCH and PROCESS_TEXT — Copy and Select all stay. CSS
+`-webkit-touch-callout: none` is iOS-only. Page-side
+`getSelection().removeAllRanges()` works but flashes the menu and loses the drag
+handles, so it is a fallback only.
+
+Text fields keep the native menu: the activity exempts
+`WebView.HitTestResult.EDIT_TEXT_TYPE`, so the note box and the search field
+still copy and paste. Because the reader's own popover is now the only menu, it
+carries a **Copy** button.
+
+Prior art agrees: Readium overrides `startActionMode` on its own WebView subclass
+(its public `selectionActionModeCallback` config), compose-rich-editor PR #634 and
+two long-lived Stack Overflow answers override the window callback and return a
+no-op mode precisely to avoid the flash. We take the window-callback variant
+because Wry generates `RustWebView` by JNI class name, so it cannot be subclassed
+without duplicating a generated file.
+
+Unverified on hardware: OEM WebView divergence and whether `getHitTestResult()`
+is fresh when the callback runs. If it is stale the effect is only that the
+native menu appears — the pre-change behaviour — never a lost selection.

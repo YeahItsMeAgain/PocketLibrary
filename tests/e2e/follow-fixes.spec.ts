@@ -560,3 +560,58 @@ test("3c. the on-page stepper moves through the hits", async ({ page }) => {
   await page.getByTestId("reader-search-close").click();
   await expect(stepper).toHaveCount(0);
 });
+
+test("4. the selection popover can copy, since the system menu is gone", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          (window as unknown as { __copied?: string }).__copied = text;
+        },
+      },
+    });
+  });
+  await boot(page, { mode: "scrolled" });
+  await page.getByTestId("spine").first().click();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await openReader(page);
+
+  // Select a phrase in the book the way a long-press drag does.
+  const selected = await page.evaluate(() => {
+    const view = document.querySelector("foliate-view") as any;
+    for (const { doc } of view?.renderer?.getContents() ?? []) {
+      const cp = Array.from(doc.querySelectorAll("p")).find((p) =>
+        (p.textContent ?? "").includes("The lamp was lit before the rain began."),
+      );
+      if (!cp) continue;
+      const needle = "before the rain";
+      const walker = doc.createTreeWalker(cp, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode() as Text | null;
+      while (node && !(node.data ?? "").includes(needle)) {
+        node = walker.nextNode() as Text | null;
+      }
+      if (!node) return false;
+      const at = node.data.indexOf(needle);
+      const range = doc.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + needle.length);
+      const selection = doc.defaultView.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      doc.dispatchEvent(new Event("selectionchange"));
+      return true;
+    }
+    return false;
+  });
+  expect(selected).toBe(true);
+
+  const popover = page.getByTestId("reader-selection-popover");
+  await expect(popover).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("reader-copy-selection").click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied))
+    .toContain("before the rain");
+});

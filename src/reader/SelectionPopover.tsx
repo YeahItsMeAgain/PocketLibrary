@@ -1,14 +1,13 @@
 /**
- * The app's own popover for a text selection: pick a highlight colour, or
+ * The app's own popover for a text selection: copy, pick a highlight colour, or
  * start a note.
  *
- * Android shows its own Copy / Select all / Share menu over any selection in a
- * WebView, and it lands on top of this one. Both cannot win, and this one is the
- * one that does something a reader of this app wants, so the page suppresses the
- * system menu while a selection is being turned into a highlight (see
- * `suppressSystemSelectionMenu`). The system menu is not hidden for good: it is
- * restored the moment this popover closes, so selecting text to copy still
- * works wherever no draft exists.
+ * Android's own Copy / Select all / Share menu is suppressed for the reader:
+ * `NoSelectionToolbar` on the Kotlin side swaps WebView's floating action mode
+ * for a no-op one, which keeps the selection and its drag handles. This popover
+ * is therefore the only menu, which is why it carries Copy — selecting book text
+ * to keep still has to work. Text fields (the note box, the search field) are
+ * exempted there by WebView's own hit test and keep the native menu.
  */
 /** One of the reader's highlight colours, as `annotations.ts` defines them. */
 export interface HighlightColour {
@@ -22,6 +21,7 @@ export interface SelectionPopoverProps {
   top: number;
   colours: readonly HighlightColour[];
   onHighlight: (colour: string) => void;
+  onCopy: () => void;
   onNote: () => void;
 }
 
@@ -32,6 +32,7 @@ export function SelectionPopover({
   top,
   colours,
   onHighlight,
+  onCopy,
   onNote,
 }: SelectionPopoverProps) {
   return (
@@ -59,6 +60,14 @@ export function SelectionPopover({
             onClick={() => onHighlight(entry.colour)}
           />
         ))}
+        <button
+          type="button"
+          className="reader-note-action"
+          data-testid="reader-copy-selection"
+          onClick={onCopy}
+        >
+          Copy
+        </button>
         <button
           type="button"
           className="reader-note-action"
