@@ -1,0 +1,76 @@
+# 03: Stacks — books lying flat, and objects on top
+
+**Status:** ready-for-agent
+**Blocked by:** 02
+
+## What to build
+
+Books lying flat in a pile, occupying the row as one width, with objects allowed
+to rest on top. This is the largest piece and it changes what `capacity` means.
+
+## The shape (from prototype B)
+
+- A stack is an ordered list of books lying flat. Prototype B stores it
+  **bottom-first**: `books[0]` is the book on the shelf, `books[last]` is the top
+  book, and the top book's cover is the surface an object rests on. Its DOM is
+  `column-reverse`, which is a long-standing source of index bugs — read the
+  warning in `docs/agents/prototype-testing.md` before writing any index code.
+- A stack's **width** is its widest book's *length* (~204–220 scene px for the
+  books in the scene), not a single spine. **This is the point that broke the
+  prototype's planner**: a stack is roughly 7× a standing book's width, so
+  forming one on a nearly-full shelf must be shown as a refusal rather than
+  silently overflowing.
+- A stack's **height** is the sum of the lying books' widths plus the cover; it
+  stops at the shelf head and never auto-stacks.
+- A band dragged out of a pile becomes a standing book again, or its own run.
+- Dragging a band sideways *inside* its pile places it (overhang allowed against
+  real neighbours); dragging it up/down reorders it. One lean per pile, and the
+  overhang may cross the pile's nominal box only into genuinely free board.
+
+## The data-model question (must be answered first, not worked around)
+
+The real app models a book's place as `books.slot_index` with
+`UNIQUE(shelf_id, slot_index)` and a `shelves.capacity` count of slots. A stack is
+not a slot, and its width is not a slot count.
+
+Decide and record, before writing code:
+
+- Does `capacity` become a width budget (sum of spine widths) instead of a slot
+  count? If so, what happens to existing rows at 100% capacity?
+- How is a stack represented: a new table, or an ordering key on `books`
+  (e.g. `stack_id` + `stack_index` with `slot_index` meaning the stack's slot)?
+- What is the migration for an existing library? A stack must not silently
+  reorder or evict books.
+
+Write the decision into this ticket under a `## Decision` heading with the
+migration spelled out. Do not start implementation until it is there.
+
+## Constraints
+
+- No book is ever auto-stacked. A stack only exists because the reader made it.
+- Forming a stack on a full shelf refuses with a reason; it never overflows the
+  row or squeezes a stack.
+- `on-top` objects become available only in this ticket; ticket 02 must have left
+  it disabled.
+- A stack's top surface is what an object rests on: the object's drawn chin must
+  touch that surface at every zoom. The prototype's skull floated ~11.8 scene px
+  until the sprite's viewBox was matched to its ink bbox — check the object's
+  painted bottom, not its declared box.
+
+## Verification
+
+- Unit: stack width/height from contents; index conversion round-trips
+  (`bottom-first` in both directions) — the prototype shipped a one-directional
+  test that passed while the mirror was broken.
+- E2E: form a stack from two adjacent books; assert the row's total width shrank
+  by less than the two spines combined (it grew) and that the result either fits
+  or refuses with a reason.
+- E2E: an object's painted bottom is within 1.5px of the stack's top face at both
+  phone and desktop scale.
+- E2E: drag a band out and back; the pile order is preserved.
+
+## Notes
+
+The prototype's reorder bug — a 24px nudge silently stacking a book — was caused
+by a stack plan firing on a horizontal drag. Anything that forms a stack must
+require a deliberate gesture, and a sideways drag must never do it.
