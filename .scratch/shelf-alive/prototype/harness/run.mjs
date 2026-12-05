@@ -433,7 +433,17 @@ const B_SCENARIOS = [
         const items = await target.items(frame, ctx.geom);
         const src = items.find((x) => x.kind === "book" && x.id === srcId);
         const dst = items.find((x) => x.kind === "book" && x.id === dstId);
-        const r = await bDrag(ctx, { x: src.view.cx, y: src.view.cy }, { x: dst.view.cx, y: dst.view.cy }, slowDrag, { rng: rngFor(2), durationMs: 550 });
+        // Aim at the target's HEAD, not its centre. Centre-to-centre is a pure
+        // HORIZONTAL drag, which must reorder rather than stack: stacking is a
+        // lift-and-lay-on, and "above" now requires a deliberate vertical
+        // gesture (see computeBookPlan). This scenario is about whether a
+        // book-on-book drop is refused for width reasons, so it has to perform
+        // the stack gesture, not a sideways shove that happens to end on a spine.
+        // Measured: with this aim all five pairs still plan "above" and still
+        // refuse (totals 739,728,727,747,740 vs 560).
+        const r = await bDrag(ctx, { x: src.view.cx, y: src.view.cy },
+          { x: dst.view.cx, y: dst.view.top + dst.view.height * 0.22 },
+          slowDrag, { rng: rngFor(2), durationMs: 550 });
         out.push({
           pair: `${srcId}→${dstId}`,
           plan: r.debugAtRelease?.plan?.kind,

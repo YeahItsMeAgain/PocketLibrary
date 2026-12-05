@@ -1647,6 +1647,61 @@ function slotFromGuide(d,x){
   }
   return best;
 }
+/* Stacking is a deliberate vertical gesture, not a sideways one.  An `above`
+   plan replaces the target standing book with a lying pile whose width is the
+   book's LENGTH (~220-241), so a sweep along the row took the default scene's
+   558 to 737-742 and refused: every time the finger crossed the MIDDLE of a
+   spine the hint alternated between "Between books" (honest reorder) and
+   "needs 740 / room 560 — over by 180".  Nothing in the gesture had asked for
+   a pile — the finger was at the same height as the row the whole time.
+   Requiring a real lift keeps the capability — drop ONTO a book or a pile —
+   while an ordinary sideways drag stays an insertion.
+
+   The signal is the PEAK lift since the press, not the current dy: a human
+   "pick it up and lay it on" raises the book well above the row and then brings
+   it back down onto the target's head, so at release |dy| can be small again.
+   Peak is monotonic for the gesture, so the plan does not flicker between
+   "reorder" and "above" while the hand descends. */
+const ABOVE_LIFT = 24;      // scene px of lift that means "put it on top"
+function aboveIntent(d){
+  // y and d.startY are client px; the model is in scene px.
+  const lift = (d.startY||0) - Math.min(d.peakY != null ? d.peakY : d.y, d.y);
+  return lift >= ABOVE_LIFT * (d.scale || 1);
+}
+/* A lift over a run is still "onto the row": the book under the finger is the
+   pile it would join.  Picking it by x means a lifted finger anywhere over the
+   row (including just above the spines) has one predictable answer instead of
+   depending on whether it happens to be inside a spine's box. */
+function bookAtX(books,x){
+  let best = null, bd = Infinity;
+  for(const b of books){
+    const dd = x < b.left ? b.left-x : x > b.right ? x-b.right : 0;
+    if(dd < bd){ bd = dd; best = b; }
+  }
+  return best;
+}
+/* A run book dragged sideways off the end of its row but NOT lifted onto a
+   pile still belongs to that row.  Sending it to the source run's end that
+   faces the finger keeps the row intact instead of quietly turning one run
+   into two (a 24px nudge of b6 used to send it into Stack A and the row
+   re-packed: "everything jumped left").  `slack` is how far past the run's own
+   edge still counts as "still on the row"; a deliberate pull across the shelf
+   (past that) keeps the old "become your own group" answer. */
+function homeRunPlan(d,x,slack=0){
+  if(d.sourceType!=="run" || !d.sourceGroupId) return null;
+  const run = d.base.groups.find(g=>g.id===d.sourceGroupId);
+  const rg = d.hitRects.groups.find(g=>g.gid===d.sourceGroupId);
+  if(!run || !rg || run.type!=="run") return null;
+  if(x < rg.left - slack || x > rg.right + slack) return null;
+  return {kind:"bookReorder",targetGid:d.sourceGroupId,index:x >= rg.cx ? run.books.length : 0};
+}
+function runSlack(d){
+  const run = d.base.groups.find(g=>g.id===d.sourceGroupId);
+  if(!run || !run.books) return 0;
+  let w = 0;
+  for(const id of run.books) w = Math.max(w, BOOKS[id] ? BOOKS[id].w : 28);
+  return w;
+}
 function computeBookPlan(d,x,y){
   const R = d.hitRects;
   // A band dragged over its own stack reorders the pile instead of stacking on
@@ -1654,17 +1709,41 @@ function computeBookPlan(d,x,y){
   // first because a band's own hit rect still sits in the lifted layout.
   const rp = stackReorderPlan(d,x,y);
   if(rp) return rp;
+  const lifted = aboveIntent(d);
   const hb = R.books.find(b=>pointIn(b,x,y));
+  if(hb && hb.zone==="stack"){
+    // A lying book IS a pile: the only sensible horizontal answer here is the
+    // pile under the finger.  A book that is ALREADY a band (the user is
+    // dragging an unstacked layer) has no "row" to stay in, so it may stack
+    // here horizontally.  A standing book that merely grazes the neighbouring
+    // stack stays in its own row (see homeRunPlan) instead of silently
+    // becoming a band — that was Defect 2.
+    if(lifted || d.sourceType==="stack") return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+  }
   if(hb){
-    if(hb.zone==="stack") return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    // A seam is an insertion, lifted or not: the edges stay legible answers.
     const edge = Math.min(14,Math.max(5,hb.width*0.3));
     if(x < hb.left + edge) return {kind:"bookReorder",targetGid:hb.gid,index:hb.index};
     if(x > hb.right - edge) return {kind:"bookReorder",targetGid:hb.gid,index:hb.index+1};
-    return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    if(lifted) return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    // Sideways within the row: the seam nearest the finger, so the plan moves
+    // monotonically through the run instead of flipping to a pile in every
+    // spine's middle.
+    return {kind:"bookReorder",targetGid:hb.gid,index:x <= hb.cx ? hb.index : hb.index+1};
   }
   const hg = groupAt(R,x,y);
+  // A lifted finger is usually ABOVE the shelf art by the time it is over the
+  // destination, so `groupAt` can miss the group it is pointing at.  Resolve a
+  // deliberate lift by the group whose x-span the finger is over, ignoring y:
+  // the hand has already said "put it on this thing" by lifting.
+  const liftedGroup = lifted ? groupUnderX(R,x) : null;
   if(hg && hg.type==="run"){
     const bs = R.books.filter(b=>b.gid===hg.gid);
+    if(lifted){
+      const b = bookAtX(bs,x);
+      if(b) return {kind:"above",targetBookId:b.id,index:insertionIndexGroups(R,x)};
+    }
     let idx = 0;
     for(const b of bs){ if(x > b.cx) idx++; }
     return {kind:"bookReorder",targetGid:hg.gid,index:idx};
@@ -1672,9 +1751,35 @@ function computeBookPlan(d,x,y){
   if(hg && hg.type==="stack"){
     const g = findGroup(hg.gid,d.base);
     const top = g && g.books[g.books.length-1];
+    // The pile's bounding box reaches up through the skull into empty air.  A
+    // finger there is not on the pile unless the hand has actually lifted onto
+    // it; otherwise a run book stays in its row (see homeRunPlan).
+    if(top && lifted) return {kind:"above",targetBookId:top,index:insertionIndexGroups(R,x)};
+    return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+  }
+  if(liftedGroup && liftedGroup.type==="run"){
+    const b = bookAtX(R.books.filter(b=>b.gid===liftedGroup.gid),x);
+    if(b) return {kind:"above",targetBookId:b.id,index:insertionIndexGroups(R,x)};
+  }
+  if(liftedGroup && liftedGroup.type==="stack"){
+    const g = findGroup(liftedGroup.gid,d.base);
+    const top = g && g.books[g.books.length-1];
     if(top) return {kind:"above",targetBookId:top,index:insertionIndexGroups(R,x)};
   }
-  return {kind:"newRun",index:insertionIndexGroups(R,x)};
+  // A short sideways nudge into the plant/gap at the row's end is still the
+  // row; a long pull past it becomes its own group (the old answer).
+  return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+}
+/* The group whose horizontal span contains x (nearest if between two), so a
+   lifted finger that is above the shelf still names a destination. */
+function groupUnderX(R,x){
+  let best = null, bd = Infinity;
+  for(const g of R.groups){
+    if(g.type==="gap" || g.type==="object") continue;
+    const dd = x < g.left ? g.left-x : x > g.right ? x-g.right : 0;
+    if(dd < bd){ bd = dd; best = g; }
+  }
+  return best;
 }
 function computeGroupPlan(d,x,y){
   const R = d.hitRects;
@@ -2146,6 +2251,7 @@ function startDrag(e,d){
   d.pointerId = e.pointerId;
   d.startX = e.clientX; d.startY = e.clientY;
   d.x = e.clientX; d.y = e.clientY;
+  d.peakY = e.clientY;   // the highest the finger has been since the press
   d.active = false;
   const src = (d.kind==="group" && d.isObject && d.sourceEl)
     ? (d.sourceEl.querySelector('[data-zone="object"]') || d.sourceEl)
@@ -2350,6 +2456,7 @@ function onPointerMove(e){
   if(!drag) return;
   if(e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
   drag.x = e.clientX; drag.y = e.clientY;
+  if(drag.peakY == null || e.clientY < drag.peakY) drag.peakY = e.clientY;
   drag.clientX = e.clientX;
   if(!drag.active){
     if(dragTravel(drag) < ACTIVATE_SCENE_PX * (drag.scale || 1)) return;
