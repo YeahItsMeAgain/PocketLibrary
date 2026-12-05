@@ -19,30 +19,58 @@ copied.
   own board position rather than silently replacing it.
 - Objects on the board take real width. Objects in front take none.
 
-## The defects to fix (measured, do not copy B)
+## The defects to fix (measured on the prototype, do not copy B)
 
-The prototype's depth control is "still not perfect and a bit hard to use". The
-prototype agent measured the specifics; read
-`/tmp/opencode/fix1205/w-lean/REPORT.md` and transcribe the numbers here before
-starting. The known shapes of the problem:
+The prototype's depth control is "still not perfect and a bit hard to use". These
+are the measurements, taken at 390 viewport on `ordered.html` by dragging the
+candle (a front object on a 6-book run):
 
-- The control appears **away from the finger**, so the reader has to travel to it
-  while still holding the object.
-- The control **floats over the books it is describing**, so the thing it is
-  choosing between is covered by the thing doing the choosing.
-- A finger that is **over a book** is not over the control, so the target changes
-  under the hand at the moment it matters.
+**1. The control is far from the finger.** The control sits in the strip above
+the case; the grabbed candle is inside it. Travel from the grab point to the
+nearest edge of each option:
+
+| Option | Box | Travel from grab |
+|---|---|---|
+| Behind | 76.7 × 24 at 13,298 | **127.7 px** |
+| In front | 76.7 × 24 at 93,298 | **127.4 px** |
+| On top | 76.7 × 24 at 172,298 | **147.4 px** |
+
+A quarter of the phone's width, held one-handed, over a control 24px tall. The
+options are also only **76.7 × 24** — under the 44px minimum on one axis.
+
+**2. The choice can be silently ignored.** "On top" renders with
+`text-decoration: line-through` and `.off{opacity:.28}` when the anchor is a run
+rather than a stack — but the reader can still travel to it and tap. Measured: a
+full drag to the disabled "On top" option leaves the plan at
+`attach/front`, and the drop commits **front** with no toast, no hint, and no
+explanation. The reader's last deliberate action did nothing and said nothing.
+The control was `147px` away, so this is a long trip to a dead end.
+
+**3. The target group can change while travelling.** While the finger is over
+the shelf the plan looks only at what is under it (`targetGid g104, run`). The
+control's keep-alive corridor keeps the *chosen group* alive, but not the choice:
+the plan's `x` moved from `24` at the grab to `75` at the control, so the
+object's eventual horizontal position is decided at the far end of the trip
+rather than where it was picked up.
+
+What is already right and must be kept: no option's box overlaps a book (measured
+0 overlaps across all three), and choosing an enabled option commits what it says
+("Behind" → `back=true`, front cleared).
 
 Requirements for the replacement:
 
-- Reachable without the finger leaving the case: the choose-depth affordance must
-  be within the travel the hand already has while holding the object.
+- Reachable without the finger leaving the case: every option within the travel
+  the hand already has while holding the object. Treat ~60px as the budget, not
+  127px.
+- Each option's touch target at least 44 × 44 px at phone scale.
+- **Never offer an option that cannot be honoured.** If `on-top` needs a stack and
+  the anchor is a run, do not draw a struck-through dead option to travel to;
+  either omit it or show why inline, once, where the reader already is.
 - It must never cover the anchor it is describing. If it must overlay the shelf,
   show the target some other way (its outline, a reserved strip) rather than
   covering it.
-- Each option's touch target is at least 44×44 px at phone scale.
-- The preview and the drop must agree: if the control says "in front", the drop
-  is in front.
+- The preview and the drop must agree, including the horizontal position: what
+  the reader saw at pickup should not be re-decided by a trip to a control.
 
 ## Constraints
 
