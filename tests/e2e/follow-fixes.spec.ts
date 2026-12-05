@@ -74,6 +74,12 @@ function map(): AlignmentArtifact {
 }
 
 async function boot(page: Page, options: { mode?: "paginated" | "scrolled" } = {}) {
+  // Follow is gated in 0.2.0; these tests exist to check the code that is
+  // gated, so they opt back in through the one documented hook.
+  await page.addInitScript(() => {
+    (window as unknown as { __POCKETLIBRARY_FOLLOW__?: boolean })
+      .__POCKETLIBRARY_FOLLOW__ = true;
+  });
   await page.addInitScript(
     ({ book, alignment, narration, mode }) => {
       (

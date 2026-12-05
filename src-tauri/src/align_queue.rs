@@ -34,7 +34,7 @@ use crate::align_service::AlignService;
 use crate::audio::{PlaybackBridge, PlaybackStatus};
 
 use emitter::queue_facts;
-use worker::{now_ms, run_worker};
+use worker::{ALIGNMENT_SHIPPED, now_ms, run_worker};
 
 pub const QUEUE_EVENT: &str = "align://queue";
 pub const PROGRESS_EVENT: &str = "align://progress";
@@ -931,6 +931,9 @@ impl AlignQueue {
     }
 
     pub fn kick(&self) {
+        if !ALIGNMENT_SHIPPED {
+            return;
+        }
         if self.worker_running.swap(true, Ordering::SeqCst) {
             return;
         }

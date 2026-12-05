@@ -44,12 +44,12 @@ import {
   followAfterScroll,
   followAfterTap,
   followAvailability,
-  followExplanation,
   sentenceAt,
 } from "./follow";
 import { ListenBar } from "./ListenBar";
 import { sentenceFromPoint, sentenceIsOnScreen } from "./followDom";
 import { useFollowWithinSentence } from "./followWithinChase";
+import { followActive, followAttributes, followLine } from "./followRelease";
 import { SearchPanel } from "./SearchPanel";
 import { SearchStepper } from "./SearchStepper";
 import { AnnotationPopover, SelectionPopover } from "./SelectionPopover";
@@ -471,10 +471,13 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     }, Math.max(0, remaining));
   }, []);
 
+  // 0.2.0 holds Follow back; the chase stays mounted so a test can drive it.
+  const followOn = followActive(followEnabled);
+
   useFollowChase({
     ready,
     available: availability.state === "ready",
-    enabled: followEnabled,
+    enabled: followOn,
     followNow: () => followEnabledRef.current,
     sentence: spoken,
     currentSentence: () => spokenRef.current,
@@ -505,7 +508,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   useFollowWithinSentence({
     ready,
     available: availability.state === "ready",
-    enabled: followEnabled,
+    enabled: followOn,
     sentence: spoken,
     positionMs,
     view: () => viewRef.current,
@@ -1211,7 +1214,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const shownProgress = frozenReadout?.progress ?? progress;
   const shownPercent = frozenReadout?.percent ?? percent;
   const shownMeta = frozenReadout?.meta ?? deskMeta;
-  const followMessage = followExplanation(availability, followEnabled);
+  const followMessage = followLine(availability, followEnabled);
 
   const toggleFollow = useCallback(() => {
     if (availabilityRef.current.state !== "ready") return;
@@ -1240,10 +1243,8 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       data-mode={settings.mode}
       data-desk={sheet ? "open" : "closed"}
       data-flow={paginated ? "reflow" : "overlay"}
-      data-align={availability.state}
-      data-follow={followEnabled ? "on" : "off"}
+      {...followAttributes(availability.state, followOn, spoken?.text ?? null)}
       data-narrated={narration ? "on" : "off"}
-      data-spoken={spoken?.text ?? ""}
       aria-label={`Reading ${book.title}`}
       style={
         {

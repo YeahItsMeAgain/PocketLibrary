@@ -38,6 +38,7 @@ import {
 import { SpineActivityChip } from "./library/SpineActivityChip";
 import { AlignActivityProvider } from "./library/alignActivity";
 import { AlignActivityChip } from "./library/AlignActivityChip";
+import { alignmentShipped } from "./reader/shipped";
 import {
   PlaybackProvider,
   usePlayback,
@@ -827,7 +828,7 @@ function AppShell() {
       {!drawerOpen ? (
         <>
           <SpineActivityChip />
-          <AlignActivityChip />
+          {alignmentShipped() ? <AlignActivityChip /> : null}
         </>
       ) : null}
 

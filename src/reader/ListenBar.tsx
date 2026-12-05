@@ -5,14 +5,15 @@
  * the text never scrolls under it and its width is unchanged. The centre
  * names the chapter the voice is in while this Book's audio is loaded, and
  * the page's chapter otherwise. The Follow pill writes the same per-Book
- * preference as the listening room; the quiet line below it never becomes a
- * card over the prose.
+ * preference as the listening room, and is absent in a release that does not
+ * ship Follow; the quiet line below it never becomes a card over the prose.
  */
 import { useMemo } from "react";
 
 import type { AlignmentArtifact, Narration } from "../platform";
 import { chapterLabel } from "../player/format";
 import { chapterAt, type FollowAvailability } from "./follow";
+import { followShipped } from "./shipped";
 
 interface ListenBarProps {
   bookTitle: string;
@@ -80,33 +81,35 @@ export function ListenBar({
         >
           {chapter}
         </span>
-        <button
-          type="button"
-          className="reader-listen-follow"
-          data-testid="reader-follow-toggle"
-          data-on={followReady && followEnabled ? "on" : "off"}
-          data-ready={followReady ? "true" : "false"}
-          aria-pressed={followReady ? followEnabled : false}
-          aria-label={
-            followReady
-              ? `Follow ${followEnabled ? "on" : "off"}`
-              : `Follow unavailable: ${
-                  followMessage ?? followNotice ?? "alignment is not ready"
-                }`
-          }
-          title={
-            followReady
-              ? `Follow is ${followEnabled ? "on" : "off"}`
-              : (followMessage ??
-                followNotice ??
-                "Follow is waiting for alignment")
-          }
-          disabled={!followReady}
-          onClick={onToggleFollow}
-        >
-          <span className="reader-listen-follow-dot" aria-hidden="true" />
-          Follow
-        </button>
+        {followShipped() ? (
+          <button
+            type="button"
+            className="reader-listen-follow"
+            data-testid="reader-follow-toggle"
+            data-on={followReady && followEnabled ? "on" : "off"}
+            data-ready={followReady ? "true" : "false"}
+            aria-pressed={followReady ? followEnabled : false}
+            aria-label={
+              followReady
+                ? `Follow ${followEnabled ? "on" : "off"}`
+                : `Follow unavailable: ${
+                    followMessage ?? followNotice ?? "alignment is not ready"
+                  }`
+            }
+            title={
+              followReady
+                ? `Follow is ${followEnabled ? "on" : "off"}`
+                : (followMessage ??
+                  followNotice ??
+                  "Follow is waiting for alignment")
+            }
+            disabled={!followReady}
+            onClick={onToggleFollow}
+          >
+            <span className="reader-listen-follow-dot" aria-hidden="true" />
+            Follow
+          </button>
+        ) : null}
       </header>
 
       {notice ? (

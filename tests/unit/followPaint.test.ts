@@ -91,3 +91,21 @@ describe("the page's claim about what is being spoken", () => {
     assert.equal(state.painted, false);
   });
 });
+
+describe("a release that holds Follow back", () => {
+  test("the shipped build has it off, and no test hook turns it on", async () => {
+    const { followShipped } = await import("../../src/reader/shipped.ts");
+    for (const value of [undefined, false]) {
+      (globalThis as unknown as { window?: unknown }).window = {
+        __POCKETLIBRARY_FOLLOW__: value,
+      };
+      assert.equal(followShipped(), false, `a ${value} hook must not enable it`);
+    }
+    // The documented opt-in is the only way, and only a test run sets it.
+    (globalThis as unknown as { window: unknown }).window = {
+      __POCKETLIBRARY_FOLLOW__: true,
+    };
+    assert.equal(followShipped(), true);
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+});

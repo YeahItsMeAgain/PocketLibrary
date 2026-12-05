@@ -477,7 +477,13 @@ export function saveFollowPreference(
   }
 }
 
-/** Follow is on by default only once the map is usable. */
+/**
+ * Follow is on by default only once the map is usable.
+ *
+ * Pure: a rule about the map and the listener's stored choice. Whether the
+ * *release* ships Follow is a separate question, answered in
+ * `followRelease.ts`, which keeps the chase testable as though it shipped.
+ */
 export function initialFollowEnabled(
   availability: FollowAvailability,
   stored: boolean | null,
