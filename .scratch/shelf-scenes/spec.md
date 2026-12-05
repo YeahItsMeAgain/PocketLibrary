@@ -59,7 +59,51 @@ The row is still an ordered list. You just stop being forced upright and flush.
 
 ## What the prototypes established
 
-Measured on the prototypes, not assumed:
+### The room a pose drag actually has is the verdict on it
+
+The misalignment prototype (`misalign.html`) tried the "steal C's directness"
+idea on a packed row and measured the seam each book sits in, at 390 viewport
+(scale 0.6607):
+
+| Preset | Room on each side of a middle book |
+|---|---|
+| Flush | **10.6 css px** |
+| Scatter | **8.1 css px** |
+| Hand-placed (authored seams 10–30) | 3.9 – 25.2 css px |
+
+A packed row leaves a book about **10 px to move** before it touches a
+neighbour. So free foot placement is not a new degree of freedom on a full
+shelf — it is a ~10 px nudge. The prototype also found the honest consequence:
+a drag clamps against the neighbours' *painted* boxes, so a middle book in a
+flush row moves ±15 scene px and the gesture feels strongest exactly where the
+seams were already wide.
+
+This does not kill the idea, but it changes what ticket 01 is for:
+
+- It is a **hand-placed nudge**, not free composition. The row remains packed;
+  the reader gets to break the machining, not to arrange a canvas.
+- To get real travel the reader must first make room — which in B means moving
+  a book to another shelf, or widening a gap. That is a deliberate act, and the
+  drag should refuse (with a reason) rather than squeeze.
+- The lean's `footOut` and the foot offset **compete for the same space**. A book
+  that leans has already spent its seam; it cannot also be nudged.
+
+### The 4° wedge is invisible, and the shipped app uses 4°
+
+The prototype measured the reserved strip under a leaning book at phone scale:
+
+| Angle | `footOut` (228px book) | Strip on screen | Reads as |
+|---|---|---|---|
+| 4° | 16 scene px | **10.6 css px** | a slightly wider gap |
+| 8° | 32 scene px | **21.1 css px** | required space |
+
+At 4° the strip is too narrow to read as anything but a gap. **The shipped
+`leanDegrees` is `4 + ((id * 7) % 5)`**, so roughly a fifth of leaning books in
+the real app lean at 4° and their honest wedge looks like a spacing bug.
+
+Either raise the minimum angle so the smallest lean still communicates, or stop
+drawing the wedge and accept that a 4° lean is a pose with no reserved space. Do
+not leave a 10.6 px dotted rule that reads as neither.
 
 - **A rigid spine that leans must push its foot out** by `height × sin(angle)`.
   At 8° a 228 px book moves its foot ~32 px. A naive per-book lean therefore

@@ -10,6 +10,11 @@ deliberately misalign the row. This is the "directness" stolen from variant C:
 the thing you touch goes where you put it — but it changes the book's **pose**,
 never its **index**.
 
+**Read the spec section "The room a pose drag actually has" before starting.**
+On a packed row a middle book has about **10 css px** of seam, so this is a
+nudge, not free composition. Build it to be honest about that: the clamp is the
+feature, not an obstacle.
+
 Add to the book row:
 
 - `foot_offset`: an optional signed value in scene px, stored per book, default
@@ -19,10 +24,18 @@ Add to the book row:
   it does today. The split must be forgiving: the prototype's split gesture is
   precedent (`ordered.html`, band placement).
 - Clamp the offset so the book cannot leave the shelf and cannot cross its
-  immediate neighbour by more than a hair (the lean already reserves
-  `footOut`; `foot_offset` composes with it, they are not the same number).
+  immediate neighbour's **painted** box (a rotated neighbour's bounding box, not
+  its layout box — the prototype found this the hard way).
+- `foot_offset` and the lean's `footOut` share the same space. A book that leans
+  has already spent its seam: either it cannot also be nudged, or the offset
+  applies to the un-leaned foot position and the lean is re-planned after. Pick
+  one, state it, and make the preview match.
 - Refuse honestly when an offset does not fit, with a reason, rather than
-  squeezing the book.
+  squeezing the book. A middle book in a flush row legitimately has ~±15 scene px
+  of travel; do not fake more by letting it overlap.
+- If the reader wants more travel than the seam allows, the honest answer is
+  "move a book or widen a gap", and the UI should say so rather than silently
+  stopping.
 
 ## Constraints
 
