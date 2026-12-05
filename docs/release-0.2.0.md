@@ -62,4 +62,5 @@ the Book's title is the most useful thing to include.
 ## Numbers
 
 - Version 0.2.0 (versionCode 2000000), Android 8.0+, arm64-v8a
-- APK: `PocketLibrary-0.2.0.apk`
+- APK: `PocketLibrary-0.2.0.apk` · 148,393,180 bytes
+- SHA-256 `df70119020f9cb5f2bda595d37b8c6a49fd77172bacd30b8d27cea6e3a194874`
