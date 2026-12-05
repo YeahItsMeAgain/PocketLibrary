@@ -237,6 +237,19 @@ insertion computed against DOM order lands in the middle. Each reorder check
 asserts the state array directly, in both directions, because a one-directional
 test passes happily while the mirror is broken.
 
+*(Correction, after the reorder checks were themselves wrong: the stack array is
+**bottom-first** — index 0 is the lowest band, `books[length-1]` is the top book,
+which is what draws the cover. The original checks assumed the opposite and
+asserted `o[0] === o[o.length-1]`, i.e. first equals last, which can never hold
+after a real reorder, so they failed a working feature. Read the code that
+consumes the array before writing an assertion about its direction.)*
+
+A fifth: **make sure the gesture grabs the thing you think it grabs.** B's top
+band has a toy car standing in front of it, so a drag from the band's centre
+picked up the car and the stack never moved. A robust check resolves the
+element under the grab point with `elementFromPoint` and steps sideways until it
+is really on the target.
+
 
 ### Scene invariants
 

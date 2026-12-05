@@ -606,8 +606,11 @@ const B_SCENARIOS = [
     profiles: ["phone", "desktop"],
     evidence: true,
     async run(ctx) {
-      // B reorders but at the wrong index: bottom -> top produced
-      // [s1>s3>s2] instead of [s3>s1>s2], i.e. it landed in the middle.
+      // Same corrections as the C version: the state array is BOTTOM-first
+      // (index 0 lowest, last entry the top book — the cover is drawn from
+      // books[length-1]), and the old predicate o[0] === o[length-1] could
+      // never hold after a real reorder. B also needs an off-centre grab
+      // because the front toy car covers the top band's centre.
       const { target, frame, geom } = ctx;
       const order = async () => {
         const s = await target.readState(frame);
@@ -618,36 +621,47 @@ const B_SCENARIOS = [
       const rows = [];
       let bad = 0;
       for (const c of [
-        { name: "bottom -> top", expect: (o) => o.length >= 2 && o[0] === o[o.length - 1] },
-        { name: "top -> bottom", expect: (o) => o.length >= 2 && o[o.length - 1] === o[0] },
+        { name: "bottom -> top", movingIdx: 0, expect: (o, id) => o[o.length - 1] === id },
+        { name: "top -> bottom", movingIdx: -1, expect: (o, id) => o[0] === id },
       ]) {
         await prepare(ctx);
         const items = await target.items(frame, geom);
         const bands = items.filter((i) => i.kind === "band");
         const before = await order();
         if (bands.length < 2 || before.length < 2) { rows.push({ drag: c.name, skipped: true }); continue; }
-        const movingId = c.name.startsWith("bottom") ? before[before.length - 1] : before[0];
-        const anchorId = c.name.startsWith("bottom") ? before[0] : before[before.length - 1];
+        const movingId = c.movingIdx === 0 ? before[0] : before[before.length - 1];
         const a = bands.find((x) => x.id === movingId);
-        const b = bands.find((x) => x.id === anchorId);
-        if (!a || !b) { rows.push({ drag: c.name, skipped: true }); continue; }
-        const to = c.name.startsWith("bottom")
-          ? { x: b.view.cx, y: b.view.top + 2 }
-          : { x: b.view.cx, y: b.view.bottom - 2 };
-        await slowDrag(ctx.input, { x: a.view.cx, y: a.view.cy }, to,
-          { rng: rngFor(c.name.startsWith("bottom") ? 211 : 212), durationMs: 800 });
+        if (!a) { rows.push({ drag: c.name, skipped: true }); continue; }
+        const tops = bands.map((b) => b.view.top);
+        const bots = bands.map((b) => b.view.bottom);
+        const to = c.movingIdx === 0
+          ? { x: a.view.cx, y: Math.min(...tops) + 2 }
+          : { x: a.view.cx, y: Math.max(...bots) - 2 };
+        let grab = { x: a.view.cx, y: a.view.cy };
+        for (const frac of [0.5, 0.25, 0.75, 0.12, 0.88]) {
+          const cand = { x: a.view.left + a.view.width * frac, y: a.view.cy };
+          const hit = await frame.evaluate(([x, y]) => {
+            const e = document.elementFromPoint(x, y);
+            const band = e && e.closest && e.closest(".band");
+            return band ? band.dataset.bookId || null : null;
+          }, [cand.x, cand.y]);
+          if (hit === movingId) { grab = cand; break; }
+        }
+        await slowDrag(ctx.input, grab, to,
+          { rng: rngFor(c.movingIdx === 0 ? 211 : 212), durationMs: 800 });
         await target.settle();
         const after = await order();
         const reordered = JSON.stringify(before) !== JSON.stringify(after);
-        const ok = reordered && c.expect(after) && after.length === before.length;
+        const landed = c.expect(after, movingId);
+        const ok = reordered && landed && after.length === before.length;
         if (!ok) bad++;
-        rows.push({ drag: c.name, before, after, reordered, ok });
+        rows.push({ drag: c.name, moving: movingId, before, after, reordered, landed, ok });
       }
       await snap(ctx.page, "b-band-reorder");
       return {
         status: bad ? "fail" : "pass",
         detail: rows.map((r) => r.skipped ? `${r.drag}: skipped`
-          : `${r.drag}: ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
+          : `${r.drag} (${r.moving}): ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
         data: { rows },
       };
     },
@@ -1004,10 +1018,15 @@ const C_SCENARIOS = [
     evidence: true,
     async run(ctx) {
       // "I can't reorganize the stack." Releasing a band on its own stack used
-      // to mean "return it unchanged", so the order could never change; and the
-      // one variant that did reorder dropped it at the wrong index because it
-      // used the wrong end of the list. The order string here is the state's
-      // own array (index 0 = top book), not DOM order.
+      // to mean "return it unchanged", so the order could never change.
+      //
+      // The state array is BOTTOM-FIRST: index 0 is the lowest band and the
+      // last entry is the top book (stackHTML draws the cover from
+      // books[length-1], and .stack-inner is column-reverse). An earlier
+      // version of this check assumed the opposite and asserted
+      // o[0] === o[o.length-1] — first equals last, which is impossible after
+      // any real reorder — so it failed a working feature. Verified against
+      // live geometry: index 0 has the largest y.
       const { target, frame, geom } = ctx;
       const order = async () => {
         const s = await target.readState(frame);
@@ -1017,8 +1036,10 @@ const C_SCENARIOS = [
       const rows = [];
       let bad = 0;
       const cases = [
-        { name: "bottom -> top", from: "bottom", to: "top", expect: (o) => o.length >= 2 && o[0] === o[o.length - 1] },
-        { name: "top -> bottom", from: "top", to: "bottom", expect: (o) => o.length >= 2 && o[o.length - 1] === o[0] },
+        // Drag the bottom band to the top of the pile: it must end LAST.
+        { name: "bottom -> top", movingIdx: 0, expect: (o, id) => o[o.length - 1] === id },
+        // Drag the top band to the bottom: it must end FIRST.
+        { name: "top -> bottom", movingIdx: -1, expect: (o, id) => o[0] === id },
       ];
       for (const c of cases) {
         await prepare(ctx);
@@ -1026,28 +1047,44 @@ const C_SCENARIOS = [
         const bands = items.filter((i) => i.kind === "band");
         if (bands.length < 2) { rows.push({ drag: c.name, skipped: "stack has <2 bands" }); continue; }
         const before = await order();
-        const a = bands.find((b) => b.id === before[c.from === "bottom" ? before.length - 1 : 0]);
-        const b = bands.find((x) => x.id === before[c.to === "bottom" ? before.length - 1 : 0]);
-        if (!a || !b) { rows.push({ drag: c.name, skipped: "band elements not found" }); continue; }
-        const to = c.to === "top"
-          ? { x: b.view.cx, y: b.view.top + 2 }
-          : { x: b.view.cx, y: b.view.bottom - 2 };
-        await slowDrag(ctx.input, { x: a.view.cx, y: a.view.cy }, to,
-          { rng: rngFor(c.from === "bottom" ? 201 : 202), durationMs: 800 });
+        const movingId = c.movingIdx === 0 ? before[0] : before[before.length - 1];
+        const a = bands.find((b) => b.id === movingId);
+        if (!a) { rows.push({ drag: c.name, skipped: "moving band not found" }); continue; }
+        // Aim at the far end of the pile, in SCREEN space from the live rects.
+        const tops = bands.map((b) => b.view.top);
+        const bots = bands.map((b) => b.view.bottom);
+        const to = c.movingIdx === 0
+          ? { x: a.view.cx, y: Math.min(...tops) + 2 }      // above the topmost band
+          : { x: a.view.cx, y: Math.max(...bots) - 2 };     // below the lowest band
+        // Grab at a point that is not covered by an object in front (B's toy
+        // car sits over the top band's centre). Step across the band until
+        // elementFromPoint resolves to this band.
+        let grab = { x: a.view.cx, y: a.view.cy };
+        for (const frac of [0.5, 0.25, 0.75, 0.12, 0.88]) {
+          const cand = { x: a.view.left + a.view.width * frac, y: a.view.cy };
+          const hit = await frame.evaluate(([x, y]) => {
+            const e = document.elementFromPoint(x, y);
+            const band = e && e.closest && e.closest(".band");
+            return band ? band.dataset.bookId || null : null;
+          }, [cand.x, cand.y]);
+          if (hit === movingId) { grab = cand; break; }
+        }
+        await slowDrag(ctx.input, grab, to,
+          { rng: rngFor(c.movingIdx === 0 ? 201 : 202), durationMs: 800 });
         await target.settle();
         const after = await order();
         const reordered = JSON.stringify(before) !== JSON.stringify(after);
-        const movedEnd = c.expect(after);
-        const ok = reordered && movedEnd && after.length === before.length;
+        const landed = c.expect(after, movingId);
+        const ok = reordered && landed && after.length === before.length;
         if (!ok) bad++;
-        rows.push({ drag: c.name, before, after, reordered, movedEnd, ok });
+        rows.push({ drag: c.name, moving: movingId, before, after, reordered, landed, ok });
       }
       await snap(ctx.page, "c-band-reorder");
       const failing = rows.filter((r) => r.ok === false);
       return {
         status: failing.length ? "fail" : "pass",
         detail: rows.map((r) => r.skipped ? `${r.drag}: skipped (${r.skipped})`
-          : `${r.drag}: ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
+          : `${r.drag} (${r.moving}): ${r.before.join(">")} -> ${r.after.join(">")}${r.ok ? "" : " (WRONG ORDER)"}`).join(" · "),
         data: { rows },
       };
     },
