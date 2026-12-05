@@ -2,11 +2,11 @@
 
 [![Check](https://github.com/YeahItsMeAgain/PocketLibrary/actions/workflows/check.yml/badge.svg?branch=master)](https://github.com/YeahItsMeAgain/PocketLibrary/actions/workflows/check.yml)
 
-An Android-only reading room for the EPUBs and PDFs you already own. Point it at
-a folder, arrange the books on manual shelves, and read them in place. No
-account, sync service, store or telemetry.
+An Android-only reading room for the EPUBs, PDFs and audiobooks you already own.
+Point it at a folder, arrange the books on manual shelves, and read or listen in
+place. No account, sync service, store or telemetry.
 
-**Latest release 0.1.31** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
+**Latest release 0.2.0** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
 
 ## Features
 
@@ -16,6 +16,9 @@ account, sync service, store or telemetry.
   labels and unread/reading/finished cues. Filters dim books without moving them.
 - **Reader.** EPUB with highlights, notes, bookmarks and position resume; PDF
   with fit-width, pinch zoom, outline and page jump.
+- **Audiobooks.** Pair a recording with its EPUB: one shared position between
+  reading and listening, chapters, speed, a sleep timer, and a player that keeps
+  going with the screen off. Search and download recordings from the app.
 - **Acquisition.** Libgen and Memory of the World search with a two-at-a-time
   download queue, progress, cancel, retry and mirror failover.
 - **Backup.** Versioned metadata archive with merge-by-default restore and an
@@ -54,7 +57,7 @@ Download the signed APK from
 sideload it:
 
 ```bash
-adb install -r PocketLibrary-0.1.31.apk
+adb install -r PocketLibrary-0.2.0.apk
 ```
 
 The release is signed with `CN=PocketLibrary`. Installing over an earlier release
@@ -62,8 +65,8 @@ with the same key keeps the database, folder grant and settings. On first launch
 choose a normal subfolder such as `Documents/PocketLibrary`; Android will not
 grant the storage root or `Download`.
 
-APK: `PocketLibrary-0.1.31.apk` · 68,331,149 bytes · SHA-256
-`8811d96e74b613a135e7a38d52424d58c352c169871bd1723f01731713d8fe98`.
+APK: `PocketLibrary-0.2.0.apk` · 147,499,728 bytes · SHA-256
+`c9c3ff16abf83064ff4354b174efe7f73fdb1694c6c1f1f529ab5a38482e8b04`.
 
 ## Development
 
