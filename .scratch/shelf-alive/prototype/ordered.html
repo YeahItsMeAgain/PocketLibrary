@@ -1439,45 +1439,56 @@ function planKey(p){
   return `${p.kind}:${p.index}`;
 }
 
-/* The vacated-slot rule. Lifting the FIRST book out of a run and dropping it
-   past the run's far end used to close the source slot, sliding every other
-   book one book-width toward it — "the whole shelf jumps left". A real shelf
-   does not do that: the space you took the book out of stays empty and only
-   the dragged book lands at the other end. So reserve that slot as a real gap
-   (room is real width) and the untouched books keep their exact screen x,
-   because the gap (book width + its 1px separator) pushes the run start by
-   exactly the distance the remaining books would otherwise lose.
+/* End-to-end rotations of a run. Both used to slide the whole run one way —
+   the "everything moves" surprise — because the source slot closed and the
+   row re-packed. Two mechanisms fix the two directions without inventing room:
 
-   Scoped narrowly to that one rotation. A middle insertion already has books
-   moving in opposite directions (those left of the source hold, those in
-   between close up), so it needs no gap and gaps never accumulate from
-   ordinary drags. The mirror (last -> front) is not fixable this way: there
-   is no empty space to the left of the run, so placing a book there genuinely
-   pushes the row right — conservation of room, not a layout bug.
+   first → end: reserve the vacated slot as a real gap (book width + its 1px
+     separator) immediately before the run. The gap holds the run's start, so
+     every remaining book keeps its screen x and the dragged book lands past
+     the end. Scoped to this one rotation: a middle insertion already has
+     neighbours moving in opposite directions, so it closes normally and gaps
+     never accumulate from ordinary drags. If the slack would overflow 560 or
+     would merge past the 80px gap cap, fall back to a normal close.
 
-   If reserving the slack would overflow the shelf, or would have to merge
-   into a neighbour gap past the 80px cap, fall back to the normal close: a
-   slide is better than a refused move that otherwise fits. */
+   last → front: there is no room to the left of the run (the plant and its
+     gaps fill it), and the shelf has no 30px to add, so a true insert-before
+     is geometrically impossible. Instead SWAP the two end books: the dragged
+     last book takes the first slot and the old first book takes the last
+     slot. Same width in, same width out, so b2..n-1 keep their exact x and
+     the total is unchanged — the row stays contiguous and legal. It also
+     matches what the hand did: "take this end book, put it over there, the
+     other end book ends up where it was". */
 function vacatedGapPlan(d,plan){
   if(!plan || plan.kind!=="bookReorder") return plan;
   if(d.kind!=="book" || d.sourceType!=="run") return plan;
   if(plan.targetGid!==d.sourceGroupId) return plan;
   const run = d.base && d.base.groups.find(g=>g.id===d.sourceGroupId);
   if(!run || run.type!=="run" || !run.books.length) return plan;
-  if(d.itemBookIndex!==0) return plan;              // only the first book
   const n = run.books.length;                        // dragged book already removed
-  if(plan.index<n) return plan;                      // only when dropped past the end
+  const s = d.itemBookIndex;                         // its original index in the run
   const w = BOOKS[d.bookId] ? BOOKS[d.bookId].w : 28;
-  const gapW = w + 1;                                // book + its inter-book separator
-  // A gap right before the run merges with it in tidy(); past the 80px cap the
-  // merge would be clamped and fail to cancel the slide exactly. Skip then.
-  const gi = d.base.groups.indexOf(run);
-  const prev = gi > 0 ? d.base.groups[gi-1] : null;
-  if(prev && prev.type==="gap" && prev.width + gapW > 80) return plan;
-  // base already has the book removed; adding it back costs w+1, and the gap
-  // reserves another w+1. Only keep the slack if it still fits the shelf.
-  if(Math.round(totalWidth(d.base)) + 2*gapW > 560) return plan;
-  return {...plan, gap:{width:gapW}};
+  if(n < 1) return plan;                             // radio: a lone book has nowhere to go
+
+  // last → front (or past the front): swap the two ends.
+  if(s===n && plan.index<=0){
+    return {...plan, swapEnds:true};
+  }
+
+  // first → end (or past the end): reserve the vacated slot.
+  if(s===0 && plan.index>=n){
+    const gapW = w + 1;                              // book + its inter-book separator
+    // A gap right before the run merges with it in tidy(); past the 80px cap
+    // the merge would be clamped and fail to cancel the slide exactly. Skip.
+    const gi = d.base.groups.indexOf(run);
+    const prev = gi > 0 ? d.base.groups[gi-1] : null;
+    if(prev && prev.type==="gap" && prev.width + gapW > 80) return plan;
+    // base already has the book removed; adding it back costs w+1, and the gap
+    // reserves another w+1. Only keep the slack if it still fits the shelf.
+    if(Math.round(totalWidth(d.base)) + 2*gapW > 560) return plan;
+    return {...plan, gap:{width:gapW}};
+  }
+  return plan;
 }
 
 function applyPlan(st,plan,item){
@@ -1507,6 +1518,18 @@ function applyPlan(st,plan,item){
   } else if(plan.kind==="bookReorder"){
     const target = findGroup(plan.targetGid,st);
     if(target && target.type==="run"){
+      if(plan.swapEnds){
+        // Put the dragged book in the run's first slot and the book it
+        // displaced into the run's last slot: [b6,b2,b3,b4,b5,b1]. Same
+        // widths in and out, so b2..n-1 keep their exact screen x and the
+        // row stays contiguous without adding room.
+        const displaced = target.books.shift();
+        target.books.splice(0,0,item.bookId);
+        if(displaced!=null) target.books.push(displaced);
+        mark = {type:"book",bookId:item.bookId};
+        tidy(st);
+        return mark;
+      }
       // Reserve the vacated slot before the run so the books that stayed keep
       // their screen x (see vacatedGapPlan). tidy() merges it with a neighbour
       // gap; the run's absolute start still lands one book-width to the right.

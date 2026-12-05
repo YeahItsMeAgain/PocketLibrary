@@ -163,6 +163,7 @@ every scenario and every fuzz drag. The full per-scenario list is in
 | Row stability | `b-reorder-does-not-shift-row` | Moving one book must not yank the whole row into the vacated slot |
 | Ghost fidelity | `c-stack-ghost-is-faithful` | The mid-drag clone is a true copy: same part sizes and offsets, bands not collapsed |
 | Depth intent | `c-sideways-never-hides` | An ordinary sideways drag never sends an item behind the row |
+| Object proportion | `c-objects-read-at-scale` | Shelf objects are drawn near their real size relative to a book, and the art fills its declared box |
 
 ### The checks that came from real bugs
 
@@ -181,10 +182,20 @@ looked, not just what it asserted:
 - **Depth intent** — `c-depth-envelope` asked whether a gesture *can* change
   depth, not whether an innocent one *shouldn't*. A plain sideways drag is now
   an explicit negative case.
+- **Object proportion** — every invariant asked whether an item was *legal*
+  (inside the shelf, not overlapping). A skull at a fifth of a book's height is
+  perfectly legal, so it passed. Proportion is checked against a real reference
+  (a standing book in the same scene) and the art must fill its declared box
+  rather than letterbox inside it.
 
 The general rule: **assert the absence of a side effect, not only the presence
 of the intended one.** "It moved where I dropped it" is compatible with "and the
 whole shelf jumped."
+
+A second rule, from the same round of bugs: **check the thing against its
+reference, not against itself.** A size invariant that only says "it fits" will
+happily bless a trinket; it has to say "it is the right size compared to a
+book".
 
 
 ### Scene invariants

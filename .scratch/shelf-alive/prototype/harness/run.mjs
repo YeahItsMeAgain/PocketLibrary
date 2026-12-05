@@ -529,44 +529,68 @@ const B_SCENARIOS = [
   },
   {
     id: "b-reorder-does-not-shift-row",
-    title: "moving one book must not shift every other book left (the 'everything moves' bug)",
+    title: "moving one book must not slide the whole row, in either direction",
     profiles: ["phone", "desktop"],
     evidence: true,
     async run(ctx) {
+      // Both ends of the run, because a one-directional check let the mirror
+      // case through: moving the LAST book to the front slid all five others
+      // right by 20px — the same complaint, just the other way.
       const { target, frame, geom } = ctx;
-      const items = await target.items(frame, geom);
-      const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
-      const b6 = items.find((i) => i.kind === "book" && i.id === "b6");
       const lefts = async () => frame.evaluate(() =>
         [...document.querySelectorAll("#shelf .book")].map((e) => [e.dataset.bookId, Math.round(e.getBoundingClientRect().left)]));
-      const before = await lefts();
-      const beforeState = await target.readState(frame);
-      // Move b1 to the right edge of the run (inside b6, not onto the stack).
-      await slowDrag(ctx.input, { x: b1.view.cx, y: b1.view.cy },
-        { x: b6.view.right - 2, y: b6.view.cy }, { rng: rngFor(21), durationMs: 700 });
-      await target.settle();
-      const after = await lefts();
-      const afterState = await target.readState(frame);
-      const { violations } = await finish(ctx, this);
-      const shifts = inv.bReorderDisplacement(before, after, "b1");
-      const draggedMoved = new Map(before).get("b1") !== new Map(after).get("b1");
-      // The complaint is "everything moves to the left". A row slide has a
-      // distinct signature: EVERY untouched book shifts, and all in the same
-      // direction. Inserting in the middle (some shift right, some left) is
-      // inherent to an ordered model and is fine; yanking the whole row into
-      // the vacated slot is not. Keeping a gap where the book was lifted
-      // leaves the untouched books where the user put them.
-      const untouched = before.length - 1;
-      const allMovedSameWay = shifts.length >= untouched && shifts.length > 0 &&
-        (shifts.every((s) => s.dx < 0) || shifts.every((s) => s.dx > 0));
-      const ok = draggedMoved && !allMovedSameWay && violations.length === 0;
+      const cases = [
+        { name: "first book to the end", id: "b1", anchor: "b6", side: "right" },
+        { name: "last book to the front", id: "b6", anchor: "b1", side: "left" },
+      ];
+      const rows = [];
+      let bad = 0;
+      const violations = [];
+      let lastData = null;
+      for (const c of cases) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const moved = items.find((i) => i.kind === "book" && i.id === c.id);
+        const anchor = items.find((i) => i.kind === "book" && i.id === c.anchor);
+        const to = c.side === "right"
+          ? { x: anchor.view.right - 2, y: anchor.view.cy }
+          : { x: anchor.view.left + 2, y: anchor.view.cy };
+        const before = await lefts();
+        await slowDrag(ctx.input, { x: moved.view.cx, y: moved.view.cy }, to,
+          { rng: rngFor(c.side === "right" ? 21 : 51), durationMs: 700 });
+        await target.settle();
+        const after = await lefts();
+        const f = await finish(ctx, this);
+        violations.push(...f.violations);
+        const shifts = inv.bReorderDisplacement(before, after, c.id);
+        const draggedMoved = new Map(before).get(c.id) !== new Map(after).get(c.id);
+        // In an ordered row a move shifts only the books between source and
+        // target, or swaps one out. What it must never do is move EVERY
+        // untouched book the same way at once — that is the shelf jumping
+        // under the hand. One displaced book (a swap on a full shelf) is the
+        // minimum honest movement, so it is allowed.
+        const untouched = before.length - 1;
+        const allMovedSameWay = shifts.length >= untouched && shifts.length > 0 &&
+          (shifts.every((s) => s.dx < 0) || shifts.every((s) => s.dx > 0));
+        const ok = draggedMoved && !allMovedSameWay;
+        if (!ok) bad++;
+        rows.push({
+          drag: c.name, ok,
+          from: new Map(before).get(c.id), to: new Map(after).get(c.id),
+          shifted: shifts.length,
+          dir: allMovedSameWay ? (shifts.every((s) => s.dx < 0) ? "LEFT" : "RIGHT") : null,
+          maxDx: shifts.length ? Math.max(...shifts.map((s) => Math.abs(s.dx))) : 0,
+        });
+        lastData = { before, after, shifts, allMovedSameWay };
+      }
       await snap(ctx.page, "b-reorder-shift");
+      const ok = bad === 0 && violations.length === 0;
       return {
         status: ok ? "pass" : "fail",
-        detail: allMovedSameWay
-          ? `ROW SLIDE: all ${shifts.length} untouched books shifted ${shifts.every((s) => s.dx < 0) ? "LEFT" : "RIGHT"} by up to ${Math.max(...shifts.map((s) => Math.abs(s.dx)))}px when b1 moved ${new Map(before).get("b1")}->${new Map(after).get("b1")} — the shelf jumped under the hand`
-          : `b1 ${new Map(before).get("b1")}->${new Map(after).get("b1")}; untouched books shifted: ${shifts.length}/${untouched}${shifts.length ? " " + shifts.map((s) => `${s.id}${s.dx >= 0 ? "+" : ""}${s.dx}`).join(" ") : " (row held still)"}`,
-        data: { before, after, shifts, allMovedSameWay, violations },
+        detail: rows.map((r) => r.ok
+          ? `${r.drag}: ${r.from}->${r.to}, ${r.shifted} shifted (row held still)`
+          : `${r.drag}: ROW SLIDE ${r.dir} — ${r.shifted} untouched books moved up to ${r.maxDx}px (${r.from}->${r.to})`).join(" · "),
+        data: { rows, ...lastData, violations },
       };
     },
   },
@@ -1055,6 +1079,74 @@ const C_SCENARIOS = [
         status: bad ? "fail" : "pass",
         detail: rows.map((r) => `${r.zone}: ${r.hud} -> ${r.depth}`).join(" · "),
         data: { rows },
+      };
+    },
+  },
+  {
+    id: "c-objects-read-at-scale",
+    title: "shelf objects are drawn at a believable size, not letterboxed into a tiny box",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // The skull shipped at 44x40 scene px next to a 220px standing book — a
+      // fifth of a book's height — and its SVG (viewBox 46x40,
+      // preserveAspectRatio) was letterboxed inside even that. Nothing checked
+      // proportion: the invariants only asked whether the box was inside the
+      // shelf and non-overlapping, both true for a trinket.
+      const { target, frame, geom } = ctx;
+      const before = await target.readState(frame);
+      const scale = geom.scale;
+      const m = await frame.evaluate(() => {
+        const rect = (el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height }; };
+        const objEl = (sel) => document.querySelector(sel);
+        const out = {};
+        const skull = objEl(".obj-skull");
+        if (skull) {
+          const svg = skull.querySelector("svg");
+          const ir = rect(skull);
+          const sr = svg ? rect(svg) : null;
+          out.skull = {
+            itemW: ir.w, itemH: ir.h,
+            svgW: sr?.w ?? null, svgH: sr?.h ?? null,
+            inlineW: skull.style.width, inlineH: skull.style.height,
+          };
+        }
+        // A standing book in the same scene gives the reference height.
+        const book = objEl("#stage .item.book");
+        if (book) out.bookH = rect(book).h;
+        const stack = objEl("#stage .item.stack");
+        if (stack) out.stackH = rect(stack).h;
+        return out;
+      });
+      const bookH = m.bookH ?? 0;
+      const skullH = m.skull?.itemH ?? 0;
+      // Reference: the real object is nearly as tall as a standing paperback.
+      const ratio = bookH ? skullH / bookH : null;
+      const issues = [];
+      if (m.skull) {
+        if (ratio != null && ratio < 0.55) {
+          issues.push(`skull is ${(ratio * 100).toFixed(0)}% of a standing book (${Math.round(skullH / scale)}x${Math.round(m.skull.itemW / scale)} scene px vs book ${Math.round(bookH / scale)}px) — reads as a trinket`);
+        }
+        // The art must fill its declared box, not letterbox inside it.
+        if (m.skull.svgW != null) {
+          const fill = m.skull.svgW / m.skull.itemW;
+          if (fill < 0.92) issues.push(`skull art fills only ${(fill * 100).toFixed(0)}% of its box width (letterboxed)`);
+        }
+        if (m.skull.inlineW && m.skull.inlineH) {
+          const declaredRatio = parseFloat(m.skull.inlineW) / parseFloat(m.skull.inlineH);
+          const drawnRatio = m.skull.itemW / m.skull.itemH;
+          if (Math.abs(declaredRatio - drawnRatio) > 0.15) {
+            issues.push(`declared ${m.skull.inlineW}x${m.skull.inlineH} but drawn ${m.skull.itemW.toFixed(0)}x${m.skull.itemH.toFixed(0)}`);
+          }
+        }
+      }
+      await snap(ctx.page, "c-objects-scale");
+      return {
+        status: issues.length ? "fail" : (m.skull ? "pass" : "info"),
+        detail: !m.skull ? "no skull in the scene"
+          : issues.length ? issues.join("; ")
+            : `skull ${Math.round(skullH / scale)} scene px tall = ${(ratio * 100).toFixed(0)}% of a standing book, art fills its box`,
+        data: { measured: m, ratio, issues, scale, groups: before.groups?.length ?? null },
       };
     },
   },
