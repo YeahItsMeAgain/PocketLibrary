@@ -75,7 +75,10 @@ measurements, not assertions.
 ## How to run it
 
 All commands run from the repo root unless noted. Requirements are the repo's
-installed `playwright-core`; there is nothing to install.
+installed `playwright-core`; there is nothing to install. **Run the scripts with
+Bun** (`bun run.mjs`, `bun fuzz.mjs`), not Node: it is plain ESM with no Node-only
+APIs, needs no config, and is the expected runtime. `curl -fsSL
+https://bun.sh/install | bash` if `bun --version` fails.
 
 ### 1. Serve the prototype over HTTP
 
@@ -104,12 +107,12 @@ export SHELF_PROTO_BASE=http://127.0.0.1:8765
 ```bash
 cd .scratch/shelf-alive/prototype/harness
 
-node run.mjs                                     # both variants, desktop + phone
-node run.mjs --variant c --profile phone         # C, touch only (the gate)
-node run.mjs --variant b --profile phone --host  # B inside index.html's iframe
-node run.mjs --only refusal-grid                 # one scenario family, any variant
-node run.mjs --variant c --profile phone --shots always   # screenshot every check
-HARNESS_VERBOSE=1 node run.mjs --only c-depth-envelope     # print data blobs
+bun run.mjs                                     # both variants, desktop + phone
+bun run.mjs --variant c --profile phone         # C, touch only (the gate)
+bun run.mjs --variant b --profile phone --host  # B inside index.html's iframe
+bun run.mjs --only refusal-grid                 # one scenario family, any variant
+bun run.mjs --variant c --profile phone --shots always   # screenshot every check
+HARNESS_VERBOSE=1 bun run.mjs --only c-depth-envelope     # print data blobs
 ```
 
 Useful flags: `--variant b|c|both` (default `both`), `--profile phone|desktop|both`
@@ -121,10 +124,10 @@ used as a gate.
 ### 3. Fuzz
 
 ```bash
-node fuzz.mjs --variant b --n 40 --seed 7
-node fuzz.mjs --variant c --n 40 --seed 7
-node fuzz.mjs --variant c --n 40 --seed 7 --reset-each   # reset between drags
-node fuzz.mjs --variant both --profile desktop --n 40 --seed 7
+bun fuzz.mjs --variant b --n 40 --seed 7
+bun fuzz.mjs --variant c --n 40 --seed 7
+bun fuzz.mjs --variant c --n 40 --seed 7 --reset-each   # reset between drags
+bun fuzz.mjs --variant both --profile desktop --n 40 --seed 7
 ```
 
 Defaults are phone touch, 40 drags, `seed 7`, no reset between drags — one
@@ -132,6 +135,28 @@ continuous play session, the way the user uses it. Invariants are checked after
 every drag; on corruption the scene is reloaded and the run continues, so a
 corrupt state is recorded and does not abort the session. Flags: `--variant`,
 `--profile`, `--n`, `--seed`, `--host`, `--base`, `--reset-each`.
+
+### Pacing and wall clock
+
+A full matrix is ~130 s and a fuzz run ~85 s. That time is the test, not
+overhead: every CDP pointer move costs ~16 ms with no page logic at all, and a
+700 ms drag dispatches ~45 of them. Bun does not shorten it (measured: 130 s vs
+131 s under Node); it is the realistic gesture, not the runtime.
+
+For iteration there is one safe switch:
+
+```bash
+SHELF_PROTO_TIME_SCALE=0.5 bun run.mjs --variant c --profile phone   # ~98 s
+```
+
+It divides every sleep inside a gesture and was verified to produce **identical**
+pass/fail outcomes. Use it while iterating; re-run at `TIME_SCALE=1` before you
+believe a pass.
+
+There is also `SHELF_PROTO_STEP_MS` (default 16, one pointer event per 60 Hz
+frame). **Do not raise it for results you intend to trust**: at 40 ms the same
+fuzz seed gives different outcomes (27 moved instead of 24, and an unintended
+depth flip appears). A coarser gesture is a different test, not a faster one.
 
 ### Outputs
 

@@ -1150,6 +1150,69 @@ const C_SCENARIOS = [
       };
     },
   },
+  {
+    id: "c-solid-never-inside-a-stack",
+    title: "a standing book cannot be placed inside a stack's footprint, on any layer",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // "It allows me to put books in front of other books that are stacked."
+      // Releasing a book on the FRONT lane put it at x=456 — inside the stack
+      // at [260,480] — so it rendered as a book standing through the stack.
+      // Depth labels are decoration: every book and stack still stands on the
+      // board, so their footprints may never intersect, whatever the layer.
+      const { target, frame, geom } = ctx;
+      const overlapsAnywhere = () => frame.evaluate(() => {
+        const s = window.__freeShelf.state;
+        const solids = [
+          ...s.books.map((b) => ({ ...b, t: "book" })),
+          ...s.stacks.map((x) => ({ ...x, t: "stack" })),
+        ];
+        const out = [];
+        for (let i = 0; i < solids.length; i++) {
+          for (let j = i + 1; j < solids.length; j++) {
+            const A = solids[i], B = solids[j];
+            if (A.x < B.x + B.w && A.x + A.w > B.x) {
+              out.push(`${A.t}:${A.id} [${A.x},${A.x + A.w}] ${A.depth} overlaps ${B.t}:${B.id} [${B.x},${B.x + B.w}] ${B.depth}`);
+            }
+          }
+        }
+        return out;
+      });
+      const rows = [];
+      let bad = 0;
+      // Drop a book on each depth lane and check the resulting scene.
+      for (const zone of ["front", "back", "board"]) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+        let hud = null;
+        await dragThenTarget(ctx.input, { x: b3.view.cx, y: b3.view.cy }, async () =>
+          frame.evaluate((z) => {
+            const l = document.querySelector(`#depthGuide [data-zone="${z}"]`);
+            if (!l) return null;
+            const r = l.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }, zone), {
+          rng: rngFor(zone === "front" ? 112 : zone === "back" ? 113 : 114), durationMs: 650,
+          onBeforeUp: async () => { hud = await frame.evaluate(() => document.querySelector("#dragHud")?.textContent?.trim()); },
+        });
+        await target.settle();
+        const after = await target.readState(frame);
+        const overlap = (await overlapsAnywhere());
+        rows.push({ zone, hud, last: after.last, overlaps: overlap, ok: overlap.length === 0 });
+      }
+      await snap(ctx.page, "c-solid-overlap");
+      const failures = rows.filter((r) => r.overlaps.length);
+      return {
+        status: failures.length ? "fail" : "pass",
+        detail: failures.length
+          ? failures.map((f) => `${f.zone}: ${f.overlaps.join(" | ")}`).join(" · ")
+          : rows.map((r) => `${r.zone}: no overlap`).join(" · "),
+        data: { rows },
+      };
+    },
+  },
 ];
 
 /* ------------------------------------------------------------ host modes */

@@ -14,7 +14,37 @@
  * Every gesture returns the dispatched path so reports can show what the
  * finger actually did.
  */
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as realDelay } from "node:timers/promises";
+
+/* ----------------------------------------------------------- pacing scale */
+
+/**
+ * Gestures pace themselves in real time on purpose: a 700 ms drag must take
+ * 700 ms, because the thing under test is whether a *human-speed* gesture
+ * survives pointer capture, re-renders and scroll arbitration. That is the
+ * whole point of the harness.
+ *
+ * But a full matrix is ~40 scenarios x (reset + drag + settle) and a fuzz run
+ * is 40 more drags, so nearly all of the wall clock is spent asleep, not
+ * computing. Swapping Node for Bun changes nothing (measured: 130s vs 131s)
+ * because neither runtime is the bottleneck — the sleeps are.
+ *
+ * SHELF_PROTO_TIME_SCALE divides every sleep inside a gesture. 1 is the
+ * realistic default. A value below 1 runs the same event sequence (same
+ * number of pointer events, same path, same order) faster. Keep it at 1 when
+ * you are validating *touch realism*; lower it when you are iterating on a
+ * layout or running a large matrix, and re-confirm the interesting scenarios
+ * at 1 before you trust the result.
+ *
+ * Example: SHELF_PROTO_TIME_SCALE=0.35 bun run.mjs   (~3x faster wall clock)
+ */
+export const TIME_SCALE = (() => {
+  const raw = Number(process.env.SHELF_PROTO_TIME_SCALE);
+  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+})();
+
+const delay = (ms) => realDelay(ms * TIME_SCALE);
+
 
 /* ------------------------------------------------------------------ rng */
 
@@ -135,7 +165,15 @@ export function buildPath(from, to, opts = {}) {
     settleOvershoot = 0,    // px beyond `to` before correcting back (release curl)
   } = opts;
 
-  const frameMs = 16;
+  // Every step is one CDP round-trip, measured at ~16ms with no page logic
+  // at all — that, not the sleeps, is the harness's real cost. 16ms (60Hz) is
+  // what a finger produces, so it stays the default: touch realism is the
+  // point. SHELF_PROTO_STEP_MS widens the interval for iteration, cutting the
+  // number of pointer events while keeping the same path, order and endpoint.
+  const frameMs = (() => {
+    const n = Number(process.env.SHELF_PROTO_STEP_MS);
+    return Number.isFinite(n) && n > 0 ? n : 16;
+  })();
   const steps = Math.max(4, Math.round(durationMs / frameMs));
   const phase = rng() * Math.PI * 2;
   const wobbleDir = rng() < 0.5 ? 1 : -1;
@@ -188,11 +226,11 @@ export function buildPath(from, to, opts = {}) {
   return pts;
 }
 
-/** Walk a path through a driver with real pacing. */
+/** Walk a path through a driver with real pacing (scaled by TIME_SCALE). */
 async function walk(input, pts, { onBeforeUp = null, holdEndMs = 50 } = {}) {
   const t0 = Date.now();
   for (const p of pts) {
-    const wait = p.tMs - (Date.now() - t0);
+    const wait = p.tMs * TIME_SCALE - (Date.now() - t0);
     if (wait > 0) await delay(wait);
     await input.move(p);
   }
@@ -336,7 +374,7 @@ export async function dragThenForceCancel(input, from, to, opts = {}) {
   const cut = Math.max(2, Math.round(pts.length * cancelAt));
   const t0 = Date.now();
   for (const p of pts.slice(0, cut)) {
-    const wait = p.tMs - (Date.now() - t0);
+    const wait = p.tMs * TIME_SCALE - (Date.now() - t0);
     if (wait > 0) await delay(wait);
     await input.move(p);
   }

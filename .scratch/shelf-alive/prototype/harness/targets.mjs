@@ -9,7 +9,13 @@
  * The case is CSS-transform-scaled at narrow widths; `geometry()` measures the
  * live rect + scale, and every conversion here applies it.
  */
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as realDelay } from "node:timers/promises";
+import { TIME_SCALE } from "./gestures.mjs";
+
+/* Settle waits are animation time, not realism time, but they scale with the
+ * same switch: a faster run should not spend 350ms waiting for a 260ms
+ * animation to finish on every scenario. */
+const delay = (ms) => realDelay(ms * TIME_SCALE);
 
 export const BASE_URL = process.env.SHELF_PROTO_BASE || "http://192.168.31.221:8765";
 

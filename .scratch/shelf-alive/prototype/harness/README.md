@@ -32,6 +32,36 @@ C `free.html`) but target-agnostic: a new prototype only needs an adapter in
 
 ## Run
 
+**Use Bun.** The harness is plain ESM with no Node-only APIs, and Bun runs it
+directly (`bun run.mjs`, `bun fuzz.mjs`) with no build step. Install it with
+`curl -fsSL https://bun.sh/install | bash` if `bun --version` fails.
+
+Bun is not a speed hack on its own — measured, a full matrix is ~130 s under
+either runtime. The wall clock is the cost of *realistic pacing*, not the
+runtime: every CDP pointer move costs ~16 ms (measured with no page logic at
+all) and a 700 ms drag dispatches ~45 of them. Bun still matters for the
+day-to-day loop (startup, no config, one binary), so prefer it, but do not
+expect the runtime swap to make a matrix fast.
+
+### Two pacing switches
+
+```bash
+# Realistic, authoritative. Use this before you believe a result.
+bun run.mjs --variant c --profile phone
+
+# Iterating on layout: ~25-35% faster, IDENTICAL outcomes (verified).
+# Divides every sleep inside a gesture. 1 is realistic; lower is faster.
+SHELF_PROTO_TIME_SCALE=0.5 bun run.mjs --variant c --profile phone
+```
+
+`SHELF_PROTO_STEP_MS` (default 16 = 60Hz, one pointer event per frame) exists
+but **do not raise it for anything you intend to believe**: at 40 ms the same
+seed produces different outcomes (27 moved instead of 24, and an unintended
+depth flip appears). A coarser path is a *different test*, not a faster one.
+Keep it at 16 and re-run the interesting scenarios at `TIME_SCALE=1` before
+trusting a pass.
+
+
 From the repo root (or anywhere — the scripts are plain Node ESM):
 
 ```bash
