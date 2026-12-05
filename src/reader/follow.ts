@@ -124,8 +124,8 @@ export function alignedAt(
   // audio end. The kept sentences may not reach the very end (a low-confidence
   // tail), and refusing to follow there is what made a finished window say
   // "Follow is off until narration aligns" for its last minute; hold the last
-  // sentence instead. The lead is not held: before the first matched sentence
-  // the map genuinely does not know the words.
+  // sentence instead. The lead is not held as *text*: `sentenceAt` returns null
+  // before the first sentence, so a short lead only keeps Follow's status calm.
   const first = chapter.sentences[0].startMs;
   return (
     positionMs >= first - 1_000 &&
@@ -328,7 +328,21 @@ export function followExplanation(
   }
 }
 
-/** The sentence being spoken, or null when the map has no completed chapter. */
+/**
+ * The sentence being spoken, or null when the voice is not inside one.
+ *
+ * A sentence is lit when it *begins*, never before. The map's `startMs` is the
+ * first frame of the sentence's own voice (measured against the acoustic
+ * decode: median 0 ms, never more than 20 ms early), so returning a later
+ * sentence here would light text the narrator has not reached. That is what
+ * made Follow read ahead: every window's first sentence used to be returned
+ * for any position before it — up to the window lead, and 12.7 s at the book's
+ * opening — so the page sat on words still in the future.
+ *
+ * A sentence that has started is held through the pauses and the tail, since
+ * being late is only late. Before the next sentence begins, the previous one
+ * stays lit rather than the next one jumping the gun.
+ */
 export function sentenceAt(
   artifact: AlignmentArtifact | null | undefined,
   positionMs: number,
@@ -336,12 +350,6 @@ export function sentenceAt(
   if (!artifact) return null;
   const chapter = chapterAt(artifact, positionMs);
   if (!chapter || chapter.sentences.length === 0) return null;
-  const first = chapter.sentences[0];
-  const last = chapter.sentences[chapter.sentences.length - 1];
-  // Inside a window, hold the nearest sentence across the lead, the pauses
-  // between sentences and the tail. The window is the confident unit; a gap of
-  // a few seconds is not evidence that the page should stop moving.
-  if (positionMs < first.startMs) return first;
   let fallback: SentenceAlignment | null = null;
   for (const sentence of chapter.sentences) {
     if (sentence.startMs <= positionMs && positionMs < sentence.endMs) {
@@ -349,12 +357,32 @@ export function sentenceAt(
     }
     if (sentence.startMs <= positionMs) fallback = sentence;
   }
-  if (fallback) return fallback;
-  // Past the last sentence but inside the window: hold it. A complete map keeps
-  // the old behaviour through a chapter's trailing silence.
-  return positionMs < chapter.startMs + Math.max(1, chapter.durationMs)
-    ? last
-    : null;
+  // Before the chapter's first sentence: no words of this map are being
+  // spoken yet. Return null, so the page lights nothing rather than the
+  // sentence that has not begun.
+  return fallback;
+}
+
+/**
+ * The sentence nearest the voice, for choosing a page to *open*, not to light.
+ *
+ * Opening the reader during a pause before a map's first words still has to
+ * land on those words; only the highlight must wait for a sentence to begin.
+ * Null only when the Position is outside every mapped chapter.
+ */
+export function nearestSentenceAt(
+  artifact: AlignmentArtifact | null | undefined,
+  positionMs: number,
+): SentenceAlignment | null {
+  const spoken = sentenceAt(artifact, positionMs);
+  if (spoken || !artifact) return spoken;
+  const chapter = chapterAt(artifact, positionMs);
+  if (!chapter || chapter.sentences.length === 0) return null;
+  const first = chapter.sentences[0];
+  const last = chapter.sentences[chapter.sentences.length - 1];
+  if (positionMs <= first.startMs) return first;
+  if (positionMs >= last.endMs) return last;
+  return first;
 }
 
 /** Normalise prose for matching a click against the map's sentence text. */

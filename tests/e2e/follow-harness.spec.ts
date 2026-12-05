@@ -56,6 +56,7 @@ test.skip(!EPUB || !artifact, "set RPO_EPUB and RPO_MAP (node scripts/follow-har
 
 /** The map's own record for a sentence, by its opening words. */
 function mapSentence(text: string): (typeof sentences)[number] | null {
+  if (!text.trim()) return null;
   const needle = text.slice(0, 40);
   return sentences.find((sentence) => sentence.text.startsWith(needle)) ?? null;
 }
@@ -452,4 +453,36 @@ test("symptom 6: the paint must never name a sentence the voice has not reached"
     `\n=== symptom 6: paint ahead of the reported voice ===\n` +
       `cases ahead: ${rows.length}/40, worst ${worstAhead} ms\n${rows.slice(0, 12).join("\n")}`,
   );
+});
+
+test("symptom 8: nothing is lit before its sentence begins", async ({ page }) => {
+  test.setTimeout(300_000);
+  await boot(page);
+  // Open at the very start: the map's first words are at 12.7 s, so the page
+  // must wait for them rather than lighting the sentence on open.
+  await openReader(page, 0);
+  const rows: string[] = [];
+  let early = 0;
+  let lit = 0;
+  for (let ms = 0; ms <= 20_000; ms += 500) {
+    if (ms > 0) await advance(page, 500);
+    await page.waitForTimeout(80);
+    const now = await position(page);
+    const state = await probe(page);
+    const painted = mapSentence(state.painted);
+    if (!painted) continue;
+    lit += 1;
+    const lead = painted.startMs - now;
+    if (lead > 0) {
+      early += 1;
+      rows.push(
+        `${Math.round(now / 1000)}s painted ${Math.round(painted.startMs / 1000)}s => ${lead} ms EARLY`,
+      );
+    }
+  }
+  console.log(
+    `\n=== symptom 8: text lit before its sentence begins ===\n` +
+      `samples lit ${lit}, early ${early}\n${rows.slice(0, 12).join("\n")}`,
+  );
+  expect(early).toBe(0);
 });

@@ -31,6 +31,7 @@ import {
   saveFollowPreference,
   sentenceAt,
   sentenceAtOffset,
+  nearestSentenceAt,
 } from "../../src/reader/follow.ts";
 
 const SENTENCES: SentenceAlignment[] = [
@@ -386,6 +387,99 @@ describe("the sentence under a position or a tap", () => {
     assert.equal(sentenceAt(artifact(), 4_000)?.startMs, 4_000);
     assert.equal(sentenceAt(artifact(), 20_000), null);
     assert.equal(sentenceAt(null, 0), null);
+  });
+
+  test("a sentence is lit when it begins, never before", () => {
+    // The book's first words are at 12.7 s; before that the voice is silence,
+    // and the page must light nothing rather than the sentence to come.
+    const opening = artifact({
+      chapters: [
+        {
+          index: 0,
+          title: "Opening",
+          startMs: 0,
+          durationMs: 60_000,
+          confidence: 0.9,
+          sentences: [
+            {
+              text: "Everyone my age remembers.",
+              startMs: 12_730,
+              endMs: 20_000,
+              confidence: 0.9,
+            },
+          ],
+        },
+      ],
+    });
+    for (const before of [0, 1_000, 12_729]) {
+      assert.equal(sentenceAt(opening, before), null, `at ${before} ms`);
+    }
+    assert.equal(sentenceAt(opening, 12_730)?.startMs, 12_730);
+
+    // The same holds at every window: the lead is not lit either.
+    const window = windowed();
+    assert.equal(sentenceAt(window, 603_999), null);
+    assert.equal(sentenceAt(window, 604_000)?.startMs, 604_000);
+
+    // A started sentence is still held across the pause before the next one.
+    const paused = artifact({
+      chapters: [
+        {
+          index: 0,
+          title: "Pause",
+          startMs: 0,
+          durationMs: 60_000,
+          confidence: 0.9,
+          sentences: [
+            {
+              text: "The lamp was lit.",
+              startMs: 1_000,
+              endMs: 3_000,
+              confidence: 0.9,
+            },
+            {
+              text: "Then the rain came.",
+              startMs: 9_000,
+              endMs: 12_000,
+              confidence: 0.9,
+            },
+          ],
+        },
+      ],
+    });
+    // 3–9 s is silence; the spoken sentence holds, the next does not jump in.
+    assert.equal(sentenceAt(paused, 6_000)?.text, "The lamp was lit.");
+    assert.equal(sentenceAt(paused, 8_999)?.text, "The lamp was lit.");
+    assert.equal(sentenceAt(paused, 9_000)?.text, "Then the rain came.");
+  });
+
+  test("opening the reader before the first words still lands on them", () => {
+    const opening = artifact({
+      chapters: [
+        {
+          index: 0,
+          title: "Opening",
+          startMs: 0,
+          durationMs: 60_000,
+          confidence: 0.9,
+          sentences: [
+            {
+              text: "Everyone my age remembers.",
+              startMs: 12_730,
+              endMs: 20_000,
+              confidence: 0.9,
+            },
+          ],
+        },
+      ],
+    });
+    // Nothing is spoken at 2 s, so nothing is lit…
+    assert.equal(sentenceAt(opening, 2_000), null);
+    // …but opening the page there chooses the words about to be said.
+    assert.equal(nearestSentenceAt(opening, 2_000)?.startMs, 12_730);
+    // While speaking, the two agree.
+    assert.equal(nearestSentenceAt(opening, 15_000)?.startMs, 12_730);
+    assert.equal(nearestSentenceAt(null, 2_000), null);
   });
 
   test("a tap in a paragraph maps to the sentence under the caret", () => {

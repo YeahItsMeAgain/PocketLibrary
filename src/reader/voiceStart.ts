@@ -8,7 +8,7 @@
  * shared-fraction seek is gone.
  */
 import { platform, type AlignmentArtifact, type PlaybackState } from "../platform";
-import { sentenceAt } from "./follow";
+import { nearestSentenceAt } from "./follow";
 import { findSentenceCfi } from "./followDom";
 import type { FoliateView } from "./foliate";
 import { voiceAnchorMs } from "./voiceAnchor";
@@ -22,7 +22,7 @@ export async function resolveVoiceStart(
   if (positionMs < 0) return null;
   const map =
     artifact ?? (await platform.alignArtifact(bookId).catch(() => null));
-  const sentence = sentenceAt(map, positionMs);
+  const sentence = nearestSentenceAt(map, positionMs);
   if (!sentence) return null;
   return findSentenceCfi(view, sentence.text, {
     section: sentence.section,
