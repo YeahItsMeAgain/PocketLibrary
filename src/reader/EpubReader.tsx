@@ -48,7 +48,7 @@ import {
   sentenceAt,
 } from "./follow";
 import { ListenBar } from "./ListenBar";
-import { sentenceFromPoint } from "./followDom";
+import { sentenceFromPoint, sentenceIsOnScreen } from "./followDom";
 import {
   followDirection,
   followStep,
@@ -592,6 +592,12 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       ) {
         return;
       }
+      // Our own jump's scroll can arrive far later than any fixed guard on a
+      // phone: a slow reflow or a suspended WebView delays it. It is not the
+      // listener taking the page back — the page is still on the sentence we
+      // painted. Only a scroll that carried the page off that sentence is a
+      // takeover, which is what "off: scrolled" must mean.
+      if (sentenceIsOnScreen(view, followCfiRef.current)) return;
       const enabled = followAfterScroll();
       rememberFollow(enabled);
       noteFollow("info", "off: scrolled");

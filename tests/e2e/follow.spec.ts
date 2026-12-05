@@ -1170,3 +1170,68 @@ test("an overlapping next window lights the sentence the old tail lacks", async 
     .toContain("Outside, the street shone");
   await expect.poll(() => currentSection(page)).toBe(0);
 });
+
+test("a delayed scroll from Follow's own jump does not switch it off", async ({
+  page,
+}) => {
+  // A phone log showed "on: toggled" and, two seconds later, "off: scrolled":
+  // Follow's own jump reached the container after the guard window, which read
+  // as the listener taking the page back. The page was still on the sentence
+  // Follow painted, so it was not a takeover.
+  await boot(page, { alignment: ALIGNMENT });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+  await expect(reader).toHaveAttribute("data-follow", "on", {
+    timeout: 20_000,
+  });
+
+  // Wait out the guard, then replay a late scroll that does not move the page.
+  await page.waitForTimeout(900);
+  await page.evaluate(() => {
+    const view = document.querySelector("foliate-view") as
+      | (HTMLElement & { renderer?: HTMLElement })
+      | null;
+    view?.renderer?.dispatchEvent(new Event("scroll"));
+  });
+  await page.waitForTimeout(400);
+  expect(await reader.getAttribute("data-follow")).toBe("on");
+  await expect
+    .poll(() => followLog(page))
+    .not.toEqual(
+      expect.arrayContaining([expect.stringContaining("off: scrolled")]),
+    );
+
+  // The voice still moves the page after that scroll.
+  await advance(page, 5_000);
+  await expect
+    .poll(() => reader.getAttribute("data-spoken"))
+    .toContain("It stood at the corner");
+});
+
+test("a scroll that leaves the painted sentence still stops Follow", async ({
+  page,
+}) => {
+  // The other side of the same rule: a real takeover moves the page off the
+  // sentence, and Follow must still stop for it.
+  await boot(page, { alignment: ALIGNMENT, mode: "scrolled" });
+  await startListening(page);
+  await openReader(page);
+  const reader = page.getByTestId("reader");
+  await expect(reader).toHaveAttribute("data-follow", "on", {
+    timeout: 20_000,
+  });
+  await page.waitForTimeout(900);
+
+  let direction = 1;
+  await expect
+    .poll(async () => {
+      await scrollReader(page, 2_000 * direction);
+      direction = -direction;
+      return reader.getAttribute("data-follow");
+    })
+    .toBe("off");
+  await expect(page.getByTestId("reader-follow-note")).toContainText(
+    "Tap a sentence",
+  );
+});

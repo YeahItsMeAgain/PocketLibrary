@@ -152,6 +152,49 @@ async function searchForSentence(
   return first?.cfi ?? null;
 }
 
+/**
+ * Whether the page is still showing the sentence Follow painted.
+ *
+ * A jump's own container scroll can arrive long after it started: a slow
+ * reflow, a layout change or a suspended WebView delays it past any fixed
+ * guard window, and it then looks exactly like the listener taking the page
+ * back. It is not: our jump left the page on the sentence, so a scroll that
+ * still has that sentence on screen is ours. Only a scroll that moved the page
+ * away from the sentence is a takeover.
+ */
+export function sentenceIsOnScreen(
+  view: FoliateView,
+  cfi: string | null | undefined,
+): boolean {
+  if (!cfi) return false;
+  let range: Range | null = null;
+  try {
+    const resolved = view.resolveCFI(cfi);
+    const doc = view.renderer
+      ?.getContents()
+      .find((content) => content.index === resolved.index)?.doc;
+    if (!doc) return false;
+    range = resolved.anchor(doc) as Range | null;
+  } catch {
+    return false;
+  }
+  if (!range) return false;
+  const rect = range.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) return false;
+  const frame = range.startContainer.ownerDocument?.defaultView?.frameElement;
+  const frameRect =
+    frame instanceof Element ? frame.getBoundingClientRect() : { left: 0, top: 0 };
+  const left = frameRect.left + rect.left;
+  const top = frameRect.top + rect.top;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  // The rendered page can be wider than the viewport (foliate lays out margin
+  // columns); text outside the visible column is off screen for the listener.
+  return (
+    left + rect.width > 0 && left < width && top + rect.height > 0 && top < height
+  );
+}
+
 function caretAt(
   doc: Document,
   x: number,

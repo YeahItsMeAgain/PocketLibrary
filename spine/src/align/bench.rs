@@ -649,6 +649,78 @@ fn align_quality() -> Result<()> {
     Ok(())
 }
 
+/// What the voice actually says, word by word, with times: the greedy path.
+///
+/// The forced alignment is the map under test. This prints the model's own
+/// best path over the same audio, so a sentence the map places at 34 s can be
+/// checked against the frame where those words are actually emitted. Greedy
+/// CTC timing is coarse, but a disagreement of a whole sentence is far larger
+/// than its error.
+///
+/// `ALIGN_BENCH_START_MS` and `ALIGN_BENCH_SECONDS` bound the span.
+#[test]
+#[ignore = "host measure; needs ALIGN_MODELS_DIR and real audio"]
+fn align_voice_times() -> Result<()> {
+    let (model, vocab) = model_paths()?;
+    let audio_path = std::env::var("ALIGN_BENCH_AUDIO")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| anyhow::anyhow!("set ALIGN_BENCH_AUDIO"))?;
+    let start_ms = env_i64("ALIGN_BENCH_START_MS", 0);
+    let seconds = env_i64("ALIGN_BENCH_SECONDS", 60);
+    let threads = env_i64("ALIGN_BENCH_THREADS_DEFAULT", 3) as usize;
+
+    let decoded = decode(&audio_path, start_ms, seconds * 1000)?;
+    let audio = decoded.clip.at_16k();
+    let mut aligner = CtcAligner::new(&model, &vocab, threads)?;
+    let (log_probs, frames, classes) = aligner.encode(&audio.samples, &mut || false)?;
+    let frame_seconds = audio.duration_s() / frames.max(1) as f32;
+    let blank = aligner.blank as usize;
+    let labels = aligner.labels();
+
+    println!(
+        "\n== greedy words from audio {start_ms} ms, {:.1} s ==",
+        audio.duration_s()
+    );
+    let mut word = String::new();
+    let mut word_at = 0.0f32;
+    let mut previous = usize::MAX;
+    let flush = |word: &mut String, at: f32, absolute: f32| {
+        if !word.is_empty() {
+            println!("{:>8.2}  {}", absolute + at, word);
+            word.clear();
+        }
+    };
+    for frame in 0..frames {
+        let row = &log_probs[frame * classes..(frame + 1) * classes];
+        let mut best = 0usize;
+        for (index, value) in row.iter().enumerate() {
+            if *value > row[best] {
+                best = index;
+            }
+        }
+        if best == blank || best == previous {
+            previous = best;
+            continue;
+        }
+        previous = best;
+        let time = frame as f32 * frame_seconds;
+        match labels.get(best) {
+            Some(character) if character.is_whitespace() || *character == '|' => {
+                flush(&mut word, word_at, start_ms as f32 / 1000.0);
+            }
+            Some(character) if character.is_ascii_alphanumeric() || *character == '\'' => {
+                if word.is_empty() {
+                    word_at = time;
+                }
+                word.push(*character);
+            }
+            _ => {}
+        }
+    }
+    flush(&mut word, word_at, start_ms as f32 / 1000.0);
+    Ok(())
+}
+
 /// Does starting the text at the probe's located sentence rescue the window?
 ///
 /// The proportional estimate starts a window at the fraction where the audio
