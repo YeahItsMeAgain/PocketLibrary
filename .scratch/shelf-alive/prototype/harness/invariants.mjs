@@ -179,6 +179,73 @@ export function cClassify(beforeSnap, afterSnap, drag, { toast, last, probeSumma
   return out;
 }
 
+/* --------------------------------------------------- micro-move (all UIs) */
+
+/**
+ * A press that barely moves must be a no-op. This is the check that was
+ * missing when "pressing on the candle moved it aside": every scenario used a
+ * real (≥100px) drag, so a 3px wobble committing a new offset was invisible to
+ * the harness — the gesture never got classified because it always "moved".
+ *
+ * `before`/`after` are any snapshots with deep-equal semantics worth checking;
+ * `snapshotFn` returns the thing that must not change.
+ */
+export function microMoveClean(beforeState, afterState) {
+  const a = JSON.stringify(beforeState);
+  const b = JSON.stringify(afterState);
+  if (a === b) return { clean: true, detail: "state identical" };
+  return { clean: false, detail: "state changed on a sub-threshold press" };
+}
+
+/**
+ * C: the drag ghost must be a true visual copy of what was on the shelf.
+ * The "chopped top book" was a clone whose bands rendered at scene size
+ * (220x32) inside a screen-sized ghost (134px wide), collapsed on top of each
+ * other. Geometry checks never looked at the ghost; screenshots of the final
+ * state never showed it either, because it only exists mid-drag.
+ *
+ * Each element is {band widths/heights/offsets} read from the live item and
+ * from the clone. Ratios must match within a couple of px.
+ */
+export function ghostMatchesSource(src, clone) {
+  const issues = [];
+  if (!src || !clone) return { ok: false, issues: ["missing source or clone"] };
+  if (src.length !== clone.length) {
+    issues.push(`clone has ${clone.length} parts, source has ${src.length}`);
+  }
+  const n = Math.min(src.length, clone.length);
+  for (let i = 0; i < n; i++) {
+    const s = src[i], c = clone[i];
+    // Widths/heights must match in SCREEN px (the clone lives outside the
+    // scaled stage). Allow 2px for rounding at a 0.61 phone scale.
+    if (Math.abs(s.rectW - c.rectW) > 2) issues.push(`part ${i} width ${c.rectW} vs source ${s.rectW}`);
+    if (Math.abs(s.rectH - c.rectH) > 2) issues.push(`part ${i} height ${c.rectH} vs source ${s.rectH}`);
+    // Bands must not collapse onto each other: consecutive offsets differ.
+    if (i > 0 && Math.abs(c.offTop - clone[i - 1].offTop) < 2) {
+      issues.push(`part ${i} overlaps the previous part (offsets ${clone[i - 1].offTop}, ${c.offTop})`);
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+/**
+ * B: dropping one book must not shift every other book.
+ * "Moved a book left to right and everything moved to the left": the dragged
+ * book was tracked, but the harness never compared the *other* books' screen
+ * positions before/after. `others` = [[id, leftPx], ...].
+ */
+export function bReorderDisplacement(before, after, draggedId) {
+  const a = new Map(after);
+  const shifts = [];
+  for (const [id, left] of before) {
+    if (id === draggedId) continue;
+    const now = a.get(id);
+    if (now == null) continue;
+    if (Math.abs(now - left) > 2) shifts.push({ id, from: left, to: now, dx: now - left });
+  }
+  return shifts;
+}
+
 /* --------------------------------------------------------- B: ordered */
 
 export function bInsideShelf(snap, geom) {

@@ -1419,6 +1419,8 @@ function computePlan(d,x,y){
   if(plan && plan.index!=null && plan.kind!=="bookReorder"){
     plan = {...plan, index: baseIndexForHit(d,plan.index)};
   }
+  // End-to-end book rotation: keep the vacated slot so the row does not slide.
+  if(plan && d.kind==="book") plan = vacatedGapPlan(d,plan);
   return plan;
 }
 function baseIndexForHit(d,idx){
@@ -1435,6 +1437,47 @@ function planKey(p){
   if(p.kind==="bookReorder") return `br:${p.targetGid}:${p.index}`;
   if(p.kind==="newRun") return `nr:${p.index}`;
   return `${p.kind}:${p.index}`;
+}
+
+/* The vacated-slot rule. Lifting the FIRST book out of a run and dropping it
+   past the run's far end used to close the source slot, sliding every other
+   book one book-width toward it — "the whole shelf jumps left". A real shelf
+   does not do that: the space you took the book out of stays empty and only
+   the dragged book lands at the other end. So reserve that slot as a real gap
+   (room is real width) and the untouched books keep their exact screen x,
+   because the gap (book width + its 1px separator) pushes the run start by
+   exactly the distance the remaining books would otherwise lose.
+
+   Scoped narrowly to that one rotation. A middle insertion already has books
+   moving in opposite directions (those left of the source hold, those in
+   between close up), so it needs no gap and gaps never accumulate from
+   ordinary drags. The mirror (last -> front) is not fixable this way: there
+   is no empty space to the left of the run, so placing a book there genuinely
+   pushes the row right — conservation of room, not a layout bug.
+
+   If reserving the slack would overflow the shelf, or would have to merge
+   into a neighbour gap past the 80px cap, fall back to the normal close: a
+   slide is better than a refused move that otherwise fits. */
+function vacatedGapPlan(d,plan){
+  if(!plan || plan.kind!=="bookReorder") return plan;
+  if(d.kind!=="book" || d.sourceType!=="run") return plan;
+  if(plan.targetGid!==d.sourceGroupId) return plan;
+  const run = d.base && d.base.groups.find(g=>g.id===d.sourceGroupId);
+  if(!run || run.type!=="run" || !run.books.length) return plan;
+  if(d.itemBookIndex!==0) return plan;              // only the first book
+  const n = run.books.length;                        // dragged book already removed
+  if(plan.index<n) return plan;                      // only when dropped past the end
+  const w = BOOKS[d.bookId] ? BOOKS[d.bookId].w : 28;
+  const gapW = w + 1;                                // book + its inter-book separator
+  // A gap right before the run merges with it in tidy(); past the 80px cap the
+  // merge would be clamped and fail to cancel the slide exactly. Skip then.
+  const gi = d.base.groups.indexOf(run);
+  const prev = gi > 0 ? d.base.groups[gi-1] : null;
+  if(prev && prev.type==="gap" && prev.width + gapW > 80) return plan;
+  // base already has the book removed; adding it back costs w+1, and the gap
+  // reserves another w+1. Only keep the slack if it still fits the shelf.
+  if(Math.round(totalWidth(d.base)) + 2*gapW > 560) return plan;
+  return {...plan, gap:{width:gapW}};
 }
 
 function applyPlan(st,plan,item){
@@ -1464,6 +1507,13 @@ function applyPlan(st,plan,item){
   } else if(plan.kind==="bookReorder"){
     const target = findGroup(plan.targetGid,st);
     if(target && target.type==="run"){
+      // Reserve the vacated slot before the run so the books that stayed keep
+      // their screen x (see vacatedGapPlan). tidy() merges it with a neighbour
+      // gap; the run's absolute start still lands one book-width to the right.
+      if(plan.gap){
+        const gi = st.groups.indexOf(target);
+        if(gi>=0) st.groups.splice(gi,0,{id:uid(),type:"gap",width:plan.gap.width});
+      }
       target.books.splice(clamp(plan.index,0,target.books.length),0,item.bookId);
       mark = {type:"book",bookId:item.bookId};
     } else {
@@ -1868,14 +1918,31 @@ function activateDrag(){
   }
 }
 
+/* A press is not a drag. The scene is authored in 560px units and the case is
+   CSS-scaled on a phone (~0.64), so a threshold in look-screen px is a
+   different physical distance at every zoom. 14 scene px is about 9 screen px
+   at phone scale — platform touch-slop territory — and measured above the
+   ~11 scene px a 3x4 press-and-jitter reaches, so a press never commits. */
+const ACTIVATE_SCENE_PX = 14;
+
+/* A front/back attachment only slides along its group, i.e. its stored state
+   is a horizontal x; a vertical finger roll must not re-place it. The reported
+   "candle slides on touch" gesture was 3px right / 14px up — mostly vertical,
+   yet it moved x from +84 to +89. For these two slots the meaningful travel is
+   horizontal, so gate activation on |dx| alone. */
+function dragTravel(d){
+  const dx = d.x - d.startX, dy = d.y - d.startY;
+  if(d.kind==="front" || d.kind==="back") return Math.abs(dx);
+  return Math.hypot(dx,dy);
+}
+
 function onPointerMove(e){
   if(!drag) return;
   if(e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
   drag.x = e.clientX; drag.y = e.clientY;
   drag.clientX = e.clientX;
   if(!drag.active){
-    const dx = drag.x - drag.startX, dy = drag.y - drag.startY;
-    if(Math.hypot(dx,dy) < 5) return;
+    if(dragTravel(drag) < ACTIVATE_SCENE_PX * (drag.scale || 1)) return;
     activateDrag();
   }
   if(drag.ghost){

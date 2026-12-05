@@ -811,45 +811,80 @@ button { cursor: pointer; }
 }
 
 /* ---------------------------------------------------------- drag overlays */
+/* The depth control: three big, labelled lanes in a bar pinned under the case
+   while dragging. It replaces the old 54 scene-px left strip, which was a
+   ~33 screen-px target on a phone and only ever yielded 'back' on a natural
+   sideways drag. Each lane is ~118x46 screen px on the phone — comfortably
+   finger-sized — and says what it does. It sits OUTSIDE the stage, so a plain
+   sideways drag on the shelf can never reach it and can never change depth. */
 .depth-guide {
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 17px;
-  z-index: 70;
+  position: fixed;
+  left: 50%;
+  z-index: 120;
   display: flex;
-  width: 38px;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid rgba(201, 168, 106, .34);
-  border-radius: 2px;
-  background: rgba(10, 6, 14, .82);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: stretch;
+  width: min(360px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid rgba(201, 168, 106, .5);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(40, 25, 46, .98), rgba(14, 8, 18, .98));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(236, 214, 166, .12);
   opacity: 0;
   pointer-events: none;
-  transform: translateX(-6px);
+  transform: translate(-50%, 6px);
   transition: opacity .16s, transform .16s;
 }
-.stage.dragging .depth-guide { opacity: 1; transform: none; }
-.depth-guide span {
+.depth-guide.show { opacity: 1; transform: translate(-50%, 0); }
+.depth-guide .dg-label {
+  flex: 1 1 100%;
+  margin: 0 1px 2px;
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: .18em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.depth-guide span[data-zone] {
   display: flex;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-bottom: 1px solid rgba(201, 168, 106, .16);
-  color: #7d6c51;
+  gap: 3px;
+  padding: 3px 4px;
+  border: 1px solid rgba(201, 168, 106, .3);
+  border-radius: 2px;
+  color: #cbb891;
+  background: rgba(22, 13, 28, .9);
   font-family: var(--mono);
-  font-size: 6.5px;
+  font-size: 10px;
+  font-weight: 700;
   letter-spacing: .08em;
+  line-height: 1.1;
+  text-align: center;
   text-transform: uppercase;
-  writing-mode: vertical-rl;
-  transition: color .12s, background .12s;
+  transition: color .12s, background .12s, border-color .12s;
 }
-.depth-guide span:last-child { border-bottom: 0; }
-.depth-guide span.on { color: #f0dca8; background: rgba(201, 168, 106, .14); }
-.depth-guide span:nth-child(1) { flex: .9; }
-.depth-guide span:nth-child(2) { flex: 1.5; }
-.depth-guide span:nth-child(3) { flex: .7; }
+.depth-guide span .dg-sub {
+  color: #8a7a5e;
+  font-size: 6.5px;
+  font-weight: 400;
+  letter-spacing: .03em;
+  text-transform: none;
+}
+.depth-guide span[data-zone].on {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  box-shadow: 0 0 10px rgba(236, 214, 166, .3);
+}
+.depth-guide span[data-zone].on .dg-sub { color: #4a3717; }
 .snap-guide {
   position: absolute;
   top: 0; bottom: 0;
@@ -894,9 +929,15 @@ button { cursor: pointer; }
   filter: drop-shadow(0 18px 18px rgba(0, 0, 0, .55));
   opacity: .97;
   will-change: left, top;
+  transition: opacity .12s;
 }
-.drag-ghost .item, .drag-ghost .band { position: absolute; }
-.drag-ghost .item { bottom: auto; }
+/* While the finger is on the depth bar the ghost would sit over the very
+   labels being chosen; dim it so the lanes stay legible. */
+.drag-ghost.choosing-depth { opacity: .3; }
+/* The clone root is the item itself; bands keep their normal flex layout
+   inside it. Only a band dragged out on its own is a root, and it is already
+   position:relative, so it needs no override here. */
+.drag-ghost > * { position: absolute; }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 
 /* ================================================================== dev */
@@ -1053,7 +1094,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   <header class="top">
     <div class="variant">
       <h1><span class="vnum">C</span> — Free</h1>
-      <p>Drag sideways to place · the <b>left edge</b> strip sets the layer: <b>up</b> behind, <b>down</b> in front.</p>
+      <p>Drag sideways to place · drag <b>up</b> to the “Send it…” bar to choose a layer: behind, board or front</p>
     </div>
     <div class="toolbar">
       <div class="tools-row">
@@ -1102,11 +1143,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
           <div class="pil pil-r"></div>
           <div class="lamp"></div>
           <div class="stage" id="stage"></div>
-          <div class="depth-guide" id="depthGuide" aria-hidden="true">
-            <span data-zone="back">Back</span>
-            <span data-zone="board">Board</span>
-            <span data-zone="front">Front</span>
-          </div>
           <div class="snap-guide" id="snapGuide" aria-hidden="true"><i></i><i></i></div>
           <div class="drag-hud" id="dragHud" aria-hidden="true"></div>
         </div>
@@ -1118,9 +1154,15 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
         <div class="plinth"></div>
       </div>
     </div>
+    <div class="depth-guide" id="depthGuide" aria-hidden="true">
+      <span class="dg-label">Send it…</span>
+      <span data-zone="back">Behind<span class="dg-sub">tuck into the back row</span></span>
+      <span data-zone="board">Board<span class="dg-sub">stand it on the shelf</span></span>
+      <span data-zone="front">Front<span class="dg-sub">in front of the row</span></span>
+    </div>
   </div>
 
-  <p class="help">Drag a book across a book to stack it <span>·</span> drag a band out to unstack <span>·</span> drag down to bring it forward</p>
+  <p class="help">Drag a book across a book to stack it <span>·</span> drag a band out to unstack <span>·</span> drag up to the <b>Send it…</b> bar to choose a layer</p>
 
   <details class="dev" id="dev" open>
     <summary>
@@ -1827,38 +1869,38 @@ function restoreState(snap) {
   state = snap;
 }
 
-// The depth guide is the only way to change a layer: drag the item into the
-// narrow strip on the left and choose a zone. Distance alone never flips depth,
-// so a short flick can never hide an object behind the row.
-const GUIDE = { left: 0, width: 54, top: 10, bottom: 10 };
-function guideZone(sx, sy) {
-  if (sx < GUIDE.left || sx > GUIDE.left + GUIDE.width) return null;
-  if (sy < GUIDE.top || sy > H - GUIDE.bottom) return null;
-  const innerH = H - GUIDE.top - GUIDE.bottom;
-  const backH = innerH * (0.9 / 3.1);
-  const boardH = innerH * (1.5 / 3.1);
-  if (sy < GUIDE.top + backH) return 'back';
-  if (sy < GUIDE.top + backH + boardH) return 'board';
-  return 'front';
+// Depth is chosen on the labelled bar pinned under the case while dragging
+// (see #depthGuide). It replaces the old 54 scene-px left strip, which was a
+// ~33 screen-px target on a phone and only ever yielded 'back' on a natural
+// sideways drag.
+//
+// Rules that make it safe and obvious:
+//   * The bar lives outside the stage, so a plain sideways drag on the shelf
+//     can never reach it. Depth is unchanged unless the finger goes to the bar.
+//   * A lane latches the moment the finger is over it; it stays latched while
+//     the finger moves back onto the shelf to fine-tune x. Choosing another
+//     lane later simply re-latches.
+//   * Releasing over the bar keeps the last lane; releasing anywhere on the
+//     shelf places the item at the HUD's promised x on that lane's depth.
+// The bar is a fixed overlay: hit-test against its live rect, in viewport px.
+function guideZoneAt(clientX, clientY) {
+  const r = depthGuide.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return null;
+  const lanes = [...depthGuide.querySelectorAll('[data-zone]')];
+  for (const lane of lanes) {
+    const lr = lane.getBoundingClientRect();
+    if (clientX >= lr.left && clientX <= lr.right && clientY >= lr.top && clientY <= lr.bottom) {
+      return lane.dataset.zone;
+    }
+  }
+  return null;
 }
 
-function dragDepth(sy, sx, d) {
-  const zone = guideZone(sx, sy);
-  if (!zone) {
-    // Leaving the strip cancels any pending guide gesture.
-    d.guideEntry = null;
-    return d.startDepth;
-  }
-  // Remember where the finger first entered the strip, then require a real
-  // vertical commitment *inside* it. Using the entry point rather than the
-  // drag start means "drag left into the strip, then down" works, while a
-  // diagonal that merely flies across the strip on its way elsewhere does not
-  // silently change the layer.
-  if (!d.guideEntry) d.guideEntry = { sx, sy };
-  const dy = sy - d.guideEntry.sy;
-  const dx = sx - d.guideEntry.sx;
-  if (Math.abs(dy) < 20 || Math.abs(dy) < Math.abs(dx) * 0.8) return d.startDepth;
-  return zone;
+function dragDepth(clientX, clientY, d) {
+  const zone = guideZoneAt(clientX, clientY);
+  if (zone) d.chosenDepth = zone;
+  return d.chosenDepth || d.startDepth;
 }
 
 function hitStack(sx, sy, excludeId, depth) {
@@ -1987,21 +2029,42 @@ function selectFrame(id) {
   }
 }
 
-function buildGhost(itemEl, handle, kind, sourceType, rect) {
+// The floating ghost is a *visual promise*: it must look exactly like the item
+// that was on the shelf. The source is authored in scene units and scaled by
+// the case transform. The whole ghost therefore lives inside ONE container that
+// carries that scale with `transform-origin: 0 0`: the item clone and the
+// object resting on a stack are both laid out in scene units inside it. Mixing
+// screen-px offsets with a scaled clone (the old bug) put the skull at the
+// wrong place and let bands render at their 220px scene size inside a 134px
+// screen box.
+function buildGhost(itemEl, handle, kind, sourceType, rect, sceneW, sceneH) {
+  const scale = sceneW > 0 ? rect.width / sceneW : 1;
   const ghost = document.createElement('div');
   ghost.className = 'drag-ghost';
-  ghost.style.width = rect.width + 'px';
-  ghost.style.height = rect.height + 'px';
+  ghost.style.width = (sceneW * scale) + 'px';
+  ghost.style.height = (sceneH * scale) + 'px';
+  // Scene-space shell: everything appended here is authored in the same units
+  // as the real shelf, then scaled once, as a whole.
+  const scene = document.createElement('div');
+  scene.className = 'drag-ghost-scene';
+  scene.style.position = 'absolute';
+  scene.style.left = '0px';
+  scene.style.top = '0px';
+  scene.style.width = sceneW + 'px';
+  scene.style.height = sceneH + 'px';
+  scene.style.transformOrigin = '0 0';
+  scene.style.transform = 'scale(' + scale + ')';
   const clone = (kind === 'band' ? handle : itemEl).cloneNode(true);
   clone.classList.remove('selected', 'just-moved', 'drop-target');
   clone.style.position = 'absolute';
   clone.style.left = '0px';
   clone.style.top = '0px';
   clone.style.bottom = 'auto';
-  clone.style.width = rect.width + 'px';
-  clone.style.height = rect.height + 'px';
+  clone.style.width = sceneW + 'px';
+  clone.style.height = sceneH + 'px';
+  clone.style.transform = 'none';
   clone.style.zIndex = '1';
-  ghost.appendChild(clone);
+  scene.appendChild(clone);
   if (sourceType === 'stack') {
     const top = state.objects.find(o => o.on === itemEl.dataset.id);
     if (top) {
@@ -2011,15 +2074,19 @@ function buildGhost(itemEl, handle, kind, sourceType, rect) {
         const oc = el.cloneNode(true);
         oc.classList.remove('selected', 'just-moved', 'drop-target');
         oc.style.position = 'absolute';
-        oc.style.left = (or.left - rect.left) + 'px';
-        oc.style.top = (or.top - rect.top) + 'px';
+        // Object offsets are screen-px deltas between two live rects; divide by
+        // the same scale so they are scene px inside the scaled shell.
+        oc.style.left = ((or.left - rect.left) / scale) + 'px';
+        oc.style.top = ((or.top - rect.top) / scale) + 'px';
         oc.style.bottom = 'auto';
-        oc.style.width = or.width + 'px';
-        oc.style.height = or.height + 'px';
-        ghost.appendChild(oc);
+        oc.style.width = top.w + 'px';
+        oc.style.height = top.h + 'px';
+        oc.style.transform = 'none';
+        scene.appendChild(oc);
       }
     }
   }
+  ghost.appendChild(scene);
   return ghost;
 }
 
@@ -2087,12 +2154,14 @@ function onDown(e) {
   const grabX = e.clientX - rect.left;
   const grabY = e.clientY - rect.top;
   const itemW = sourceType === 'band' ? srcBook.h : source.w;
-  const startSY = (e.clientY - sr.top) / scale;
-  const startSX = (e.clientX - sr.left) / scale;
   const ignoreId = sourceType === 'band' ? srcStack.id : source.id;
   const startDepth = sourceType === 'band' ? srcStack.depth : source.depth;
   const startX = sourceType === 'band' ? srcStack.x : source.x;
-  const ghost = buildGhost(itemEl, handle, kind, sourceType, rect);
+  // Scene size of the ghost: a band dragged out is the wide lying band, a
+  // stack includes its top object.
+  const sceneW = sourceType === 'band' ? srcBook.h : source.w;
+  const sceneH = sourceType === 'band' ? srcBook.w : source.h;
+  const ghost = buildGhost(itemEl, handle, kind, sourceType, rect, sceneW, sceneH);
   document.body.appendChild(ghost);
 
   if (sourceType === 'band') handle.classList.add('dragging-source');
@@ -2109,7 +2178,8 @@ function onDown(e) {
     sourceType, sourceId: id, source, srcStack, srcBook,
     bookId: srcBook ? srcBook.id : null,
     pointerId: e.pointerId,
-    itemW, startSY, startSX, startDepth, ignoreId, depth: startDepth, guideEntry: null,
+    itemW, startDepth, ignoreId,
+    depth: startDepth, chosenDepth: null,
     grabX, grabY, grabStageX: grabX / scale,
     startCX: e.clientX, startCY: e.clientY, moved: false,
     ghost, hit: null, previewX: startX,
@@ -2119,12 +2189,22 @@ function onDown(e) {
   ghost.style.top = (e.clientY - grabY) + 'px';
   stage.classList.add('dragging');
   document.body.classList.add('is-dragging');
+  positionDepthGuide();
   for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === startDepth);
   dragHud.classList.add('show');
-  dragHud.textContent = 'x ' + startX + ' · ' + startDepth.toUpperCase();
+  dragHud.textContent = 'x ' + startX + ' · ' + zoneLabel(startDepth);
   dragHud.style.left = (13 + clamp((e.clientX - sr.left) / scale + 12, 0, W - 150)) + 'px';
   dragHud.style.top = clamp((e.clientY - sr.top) / scale - 10, 14, H - 6) + 'px';
   e.preventDefault();
+}
+
+// Pin the depth bar just below the case, clear of the finger's grab area and
+// fully on screen at phone width.
+function positionDepthGuide() {
+  const r = caseFit.getBoundingClientRect();
+  const vh = window.innerHeight;
+  const top = clamp(r.bottom + 10, 8, vh - 70);
+  depthGuide.style.top = top + 'px';
 }
 
 function zoneLabel(depth) {
@@ -2147,14 +2227,24 @@ function onMove(e) {
     drag.moved = true;
   }
   e.preventDefault();
+  // The depth bar is a discovery aid, so it appears once the drag is real
+  // (not on a press that has not moved yet).
+  if (!depthGuide.classList.contains('show')) {
+    positionDepthGuide();
+    depthGuide.classList.add('show');
+  }
   drag.ghost.style.left = (e.clientX - drag.grabX) + 'px';
   drag.ghost.style.top = (e.clientY - drag.grabY) + 'px';
   const sr = stage.getBoundingClientRect();
   const scale = sr.width / W;
   const sx = (e.clientX - sr.left) / scale;
   const sy = (e.clientY - sr.top) / scale;
-  const depth = dragDepth(sy, sx, drag);
+  const depth = dragDepth(e.clientX, e.clientY, drag);
   drag.depth = depth;
+  // Which lane the bar would pick right now (only while the finger is on it),
+  // so the highlight reflects the actual choice and does not lie.
+  const liveZone = guideZoneAt(e.clientX, e.clientY);
+  if (drag.ghost) drag.ghost.classList.toggle('choosing-depth', !!liveZone);
   const hit = hitTest(sx, sy, drag);
   drag.hit = hit;
   updateDropHighlight(hit);
@@ -2174,9 +2264,16 @@ function onMove(e) {
     snapGuide.style.width = landW + 'px';
   }
   let label;
-  if (drag.sourceType === 'stack') {
-    label = px == null ? 'stack needs room' : 'Stack ' + drag.source.name + ' → x ' + px;
-  } else if (hit) {
+  // The HUD always promises the resulting placement: the x it will land at
+  // and the depth label, including while the finger is up on the bar choosing
+  // a lane (the lane highlight alone is not a promise the harness can read).
+  if (liveZone) {
+    label = px == null
+      ? 'x — · ' + zoneLabel(liveZone) + ' · needs ' + landW + 'px'
+      : 'x ' + Math.round(px) + ' · ' + zoneLabel(liveZone);
+  } else if (drag.sourceType === 'stack') {
+    label = px == null ? 'stack needs room' : 'Stack ' + drag.source.name + ' → x ' + px + ' · ' + zoneLabel(depth);
+  } else if (hit && !drag.chosenDepth) {
     if (hit.type === 'stack') {
       const s = stackById(hit.id);
       label = s ? '→ onto Stack ' + s.name : '→ onto stack';
@@ -2196,6 +2293,10 @@ function onMove(e) {
   dragHud.style.left = (13 + clamp(sx + 12, 0, W - 150)) + 'px';
   dragHud.style.top = clamp(sy - 10, 14, H - 6) + 'px';
   for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === depth);
+  // While the finger is on the bar, light the lane it is actually over.
+  if (liveZone) {
+    for (const span of depthGuide.children) span.classList.toggle('on', span.dataset.zone === liveZone);
+  }
 }
 
 function commitDrop(d, hit, depth, sx, sy) {
@@ -2220,6 +2321,7 @@ function commitDrop(d, hit, depth, sx, sy) {
         return;
       }
     }
+    let stackedOn = null;
     if (hit && hit.type === 'book') {
       const target = bookById(hit.id);
       if (target && target.id !== b.id) {
@@ -2234,13 +2336,12 @@ function commitDrop(d, hit, depth, sx, sy) {
           toast('Stacked on “' + target.title + '”');
           return;
         }
-        state.last = 'no room to stack on “' + target.title + '” — placed “' + b.title + '” beside it';
+        stackedOn = target;
       }
     }
     if (placeOnDepth(b, dropLeft(d, sx), depth, [b.id], undefined, d.source.x)) {
-      const beside = /^no room to stack/.test(state.last);
       render('moved “' + b.title + '” → x ' + b.x + ' · ' + depth, b.id);
-      if (beside) toast('No room to stack — stood “' + b.title + '” beside “' + target.title + '”');
+      if (stackedOn) toast('No room to stack — stood “' + b.title + '” beside “' + stackedOn.title + '”');
       return;
     }
     state.last = 'no room — “' + b.title + '” stayed at x ' + b.x;
@@ -2406,6 +2507,7 @@ function finishDrag() {
   document.body.classList.remove('is-dragging');
   dragHud.classList.remove('show');
   snapGuide.classList.remove('show');
+  depthGuide.classList.remove('show');
   for (const span of depthGuide.children) span.classList.remove('on');
   drag = null;
 }
@@ -2418,21 +2520,25 @@ function onUp(e) {
   const scale = sr.width / W;
   const sx = (e.clientX - sr.left) / scale;
   const sy = (e.clientY - sr.top) / scale;
+  // The depth bar sits outside the stage, so a release over it is a normal
+  // "place on the chosen layer" — not a drop off the shelf. Remember whether
+  // the finger is on the bar before the generic off-shelf test below.
+  const onGuide = !!guideZoneAt(e.clientX, e.clientY);
   const outside = sy < -70 || sy > H + 70 || sx < -80 || sx > W + 80;
   if (!d.moved) {
     finishDrag();
     return;
   }
-  if (outside) {
+  if (outside && !onGuide) {
     finishDrag();
     state.last = 'put back — dropped away from the shelf, scene unchanged';
     updateDev();
     toast('Put it back on the shelf');
     return;
   }
-  const depth = dragDepth(sy, sx, d);
+  const depth = dragDepth(e.clientX, e.clientY, d);
   d.depth = depth;
-  const hit = hitTest(sx, sy, d);
+  const hit = onGuide ? null : hitTest(sx, sy, d);
   // A band is released as a standing book, so its own drop footprint is the
   // spine width, not the wide lying band the preview showed.
   commitDrop(d, hit, depth, sx, sy);

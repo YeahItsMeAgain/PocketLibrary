@@ -21,7 +21,7 @@ import { openTarget, remeasure, sceneToView, hitInfoAt } from "./targets.mjs";
 import {
   touchDriver, mouseDriver, slowDrag, fastFling, dragWithPause,
   dragChangeDirection, longPressThenDrag, twoFingerScrollAttempt,
-  dragThenForceCancel, tap, makeRng,
+  dragThenForceCancel, tap, makeRng, dragThenTarget,
 } from "./gestures.mjs";
 import * as inv from "./invariants.mjs";
 
@@ -480,9 +480,97 @@ const B_SCENARIOS = [
       };
     },
   },
+  {
+    id: "b-micro-press-no-op",
+    title: "pressing an item without dragging must not move it (the candle bug)",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // A 3px wobble used to commit a new attachment offset (candle +84 -> +89)
+      // because the harness only ever performed real drags.
+      const { target, frame, geom } = ctx;
+      const rows = [];
+      let bad = 0;
+      for (const pick of [
+        { kind: "front", match: /candle/i, name: "candle (front obj)" },
+        { kind: "book", match: /^b3$/, id: true, name: "book b3" },
+        { kind: "object", match: /frame/i, name: "frame object" },
+      ]) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const it = items.find((i) =>
+          i.kind === pick.kind && (pick.id ? i.id === "b3" : pick.match.test(i.label)));
+        if (!it) { rows.push({ item: pick.name, skipped: "not found" }); continue; }
+        const before = await target.readState(frame);
+        const beforeDev = before.devText;
+        // Press and move only 3x4 screen px, then release.
+        await slowDrag(ctx.input, { x: it.view.cx, y: it.view.cy },
+          { x: it.view.cx + 3, y: it.view.cy - 4 }, { rng: rngFor(2), durationMs: 250 });
+        await target.settle();
+        const after = await target.readState(frame);
+        const check = inv.microMoveClean(
+          { seq: before.seq, dev: beforeDev, meter: before.meter },
+          { seq: after.seq, dev: after.devText, meter: after.meter },
+        );
+        if (!check.clean) bad++;
+        rows.push({
+          item: pick.name,
+          changed: !check.clean,
+          detail: check.clean ? "unchanged" : "state changed without a drag",
+        });
+      }
+      await snap(ctx.page, "b-micro-press");
+      return {
+        status: bad ? "fail" : "pass",
+        detail: rows.map((r) => `${r.item}: ${r.detail ?? r.skipped}`).join(" · "),
+        data: { rows },
+      };
+    },
+  },
+  {
+    id: "b-reorder-does-not-shift-row",
+    title: "moving one book must not shift every other book left (the 'everything moves' bug)",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const b1 = items.find((i) => i.kind === "book" && i.id === "b1");
+      const b6 = items.find((i) => i.kind === "book" && i.id === "b6");
+      const lefts = async () => frame.evaluate(() =>
+        [...document.querySelectorAll("#shelf .book")].map((e) => [e.dataset.bookId, Math.round(e.getBoundingClientRect().left)]));
+      const before = await lefts();
+      const beforeState = await target.readState(frame);
+      // Move b1 to the right edge of the run (inside b6, not onto the stack).
+      await slowDrag(ctx.input, { x: b1.view.cx, y: b1.view.cy },
+        { x: b6.view.right - 2, y: b6.view.cy }, { rng: rngFor(21), durationMs: 700 });
+      await target.settle();
+      const after = await lefts();
+      const afterState = await target.readState(frame);
+      const { violations } = await finish(ctx, this);
+      const shifts = inv.bReorderDisplacement(before, after, "b1");
+      const draggedMoved = new Map(before).get("b1") !== new Map(after).get("b1");
+      // The complaint is "everything moves to the left". A row slide has a
+      // distinct signature: EVERY untouched book shifts, and all in the same
+      // direction. Inserting in the middle (some shift right, some left) is
+      // inherent to an ordered model and is fine; yanking the whole row into
+      // the vacated slot is not. Keeping a gap where the book was lifted
+      // leaves the untouched books where the user put them.
+      const untouched = before.length - 1;
+      const allMovedSameWay = shifts.length >= untouched && shifts.length > 0 &&
+        (shifts.every((s) => s.dx < 0) || shifts.every((s) => s.dx > 0));
+      const ok = draggedMoved && !allMovedSameWay && violations.length === 0;
+      await snap(ctx.page, "b-reorder-shift");
+      return {
+        status: ok ? "pass" : "fail",
+        detail: allMovedSameWay
+          ? `ROW SLIDE: all ${shifts.length} untouched books shifted ${shifts.every((s) => s.dx < 0) ? "LEFT" : "RIGHT"} by up to ${Math.max(...shifts.map((s) => Math.abs(s.dx)))}px when b1 moved ${new Map(before).get("b1")}->${new Map(after).get("b1")} — the shelf jumped under the hand`
+          : `b1 ${new Map(before).get("b1")}->${new Map(after).get("b1")}; untouched books shifted: ${shifts.length}/${untouched}${shifts.length ? " " + shifts.map((s) => `${s.id}${s.dx >= 0 ? "+" : ""}${s.dx}`).join(" ") : " (row held still)"}`,
+        data: { before, after, shifts, allMovedSameWay, violations },
+      };
+    },
+  },
 ];
-
-/* ------------------------------------------------------- C scenario impls */
 
 async function cDrag(ctx, fromPt, toPt, gesture = slowDrag, gopts = {}) {
   const { target, frame } = ctx;
@@ -824,6 +912,149 @@ const C_SCENARIOS = [
         status: "info",
         detail: out.map((o) => `${o.gesture}=${o.outcome}${o.depthFlip ? "(depth-flip)" : ""}`).join(" "),
         data: { out },
+      };
+    },
+  },
+  {
+    id: "c-stack-ghost-is-faithful",
+    title: "the drag ghost is a true copy of the stack (the chopped top book bug)",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // The ghost only exists mid-drag. Geometry invariants ran after the drop
+      // and screenshots captured the final scene, so a clone rendering its
+      // bands at scene size (220px) inside a 134px ghost was invisible to the
+      // harness — and to the eye of anyone not watching the drag.
+      const { target, frame, geom } = ctx;
+      const items = await target.items(frame, geom);
+      const cover = items.find((i) => i.kind === "stack-cover");
+      let ghost = null;
+      await slowDrag(ctx.input, { x: cover.view.cx, y: cover.view.top + 4 },
+        { x: cover.view.cx - 60 * geom.scale, y: cover.view.top + 4 },
+        {
+          rng: rngFor(11), durationMs: 600,
+          onBeforeUp: async () => {
+            await snap(ctx.page, "c-stack-ghost");
+            ghost = await frame.evaluate(() => {
+              const read = (root) => {
+                const r = root.getBoundingClientRect();
+                return [...root.querySelectorAll(".band, .cover")].map((b) => {
+                  const br = b.getBoundingClientRect();
+                  return {
+                    cls: b.className.split(" ").pop(),
+                    rectW: Math.round(br.width), rectH: Math.round(br.height),
+                    offTop: Math.round(br.top - r.top),
+                  };
+                });
+              };
+              const stack = document.querySelector("#stage .item.stack");
+              const g = document.querySelector(".drag-ghost");
+              return {
+                src: stack ? read(stack) : null,
+                clone: g?.firstElementChild ? read(g.firstElementChild) : null,
+              };
+            });
+          },
+        });
+      await target.settle();
+      const { violations } = await finish(ctx, this);
+      const check = inv.ghostMatchesSource(ghost?.src, ghost?.clone);
+      const ok = !!ghost?.clone && check.ok && violations.length === 0;
+      return {
+        status: ok ? "pass" : "fail",
+        detail: !ghost?.clone ? "no ghost found mid-drag"
+          : check.ok ? `ghost matches source (${ghost.clone.length} parts, no band collapse)`
+            : `ghost differs from source: ${check.issues.slice(0, 4).join("; ")}`,
+        data: { ghost, issues: check.issues, violations },
+      };
+    },
+  },
+  {
+    id: "c-sideways-never-hides",
+    title: "a plain sideways drag never sends an item behind the row",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // "How to put stuff behind, it doesn't work well": the left strip flipped
+      // books to 'back' on an ordinary leftward drag, so items vanished behind
+      // the row. A drag with no deliberate depth gesture must keep the depth.
+      const { target, frame, geom } = ctx;
+      const rows = [];
+      let bad = 0;
+      for (const [name, to] of [
+        ["left into the old strip", { sx: 20, sy: 36 }],
+        ["far left, slight rise", { sx: 8, sy: 30 }],
+        ["rightwards", { sx: 200, sy: 30 }],
+      ]) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+        const before = await target.readState(frame);
+        const beforeDepth = before.state?.books?.find((b) => b.id === "b3")?.depth;
+        await slowDrag(ctx.input, { x: b3.view.cx, y: b3.view.cy },
+          { x: geom.view.left + to.sx * geom.scale, y: geom.view.top + to.sy * geom.scale },
+          { rng: rngFor(31), durationMs: 800 });
+        await target.settle();
+        const after = await target.readState(frame);
+        const afterDepth = after.state?.books?.find((b) => b.id === "b3")?.depth;
+        const flipped = afterDepth && afterDepth !== beforeDepth;
+        if (flipped) bad++;
+        rows.push({ drag: name, before: beforeDepth, after: afterDepth, hudLast: after.last });
+      }
+      await finish(ctx, this);
+      return {
+        status: bad ? "fail" : "pass",
+        detail: rows.map((r) => `${r.drag}: ${r.before}->${r.after}`).join(" · "),
+        data: { rows },
+      };
+    },
+  },
+  {
+    id: "c-depth-bar-reachable",
+    title: "the depth bar can be reached and each lane commits its own layer",
+    profiles: ["phone", "desktop"],
+    evidence: true,
+    async run(ctx) {
+      // "How to put stuff behind, it doesn't work well." The old tests aimed at
+      // where the bar WOULD be, measured before the drag opened it, and never
+      // confirmed that moving to a lane actually commits that lane. A person
+      // opens the bar by dragging and then reaches for a lane live.
+      const { target, frame, geom } = ctx;
+      const rows = [];
+      let bad = 0;
+      for (const zone of ["back", "board", "front"]) {
+        await prepare(ctx);
+        const items = await target.items(frame, geom);
+        const b3 = items.find((i) => i.kind === "book" && i.id === "b3");
+        const from = { x: b3.view.cx, y: b3.view.cy };
+        let hud = null;
+        const { to } = await dragThenTarget(ctx.input, from, async () => {
+          // Read the LIVE lane rect, after the drag opened the bar.
+          return frame.evaluate((z) => {
+            const l = document.querySelector(`#depthGuide [data-zone="${z}"]`);
+            if (!l) return null;
+            const r = l.getBoundingClientRect();
+            if (!r.width || !r.height) return null;
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }, zone);
+        }, {
+          rng: rngFor(41), durationMs: 650,
+          onBeforeUp: async () => {
+            hud = await frame.evaluate(() => document.querySelector("#dragHud")?.textContent?.trim());
+          },
+        });
+        await target.settle();
+        const after = await target.readState(frame);
+        const book = after.state?.books?.find((b) => b.id === "b3");
+        const ok = book?.depth === zone;
+        if (!ok) bad++;
+        rows.push({ zone, lane: { x: Math.round(to.x), y: Math.round(to.y) }, hud, depth: book?.depth });
+      }
+      await snap(ctx.page, "c-depth-bar");
+      return {
+        status: bad ? "fail" : "pass",
+        detail: rows.map((r) => `${r.zone}: ${r.hud} -> ${r.depth}`).join(" · "),
+        data: { rows },
       };
     },
   },

@@ -223,6 +223,35 @@ export async function slowDrag(input, from, to, opts = {}) {
   return pts;
 }
 
+/**
+ * Two-phase drag: pick an item up, let the UI open whatever it opens (a depth
+ * bar, a drop zone), then travel to a target that only exists *now*.
+ *
+ * This is the gesture the harness was missing. Every other primitive takes a
+ * fixed `to`, so a control that appears mid-drag could never be reached
+ * correctly: tests aimed at where the control would be, which is not where it
+ * is. `resolveTarget` runs after pickup and returns the live point.
+ */
+export async function dragThenTarget(input, from, resolveTarget, opts = {}) {
+  const { holdBeforeMs = 90, settleMs = 60, onBeforeUp = null, rng = Math.random } = opts;
+  await input.down(from);
+  await delay(holdBeforeMs);
+  // Move enough to pass the activation threshold and let the UI open.
+  const nudge = opts.nudge ?? 18;
+  for (let i = 1; i <= 6; i++) {
+    await input.move({ x: from.x + (nudge * i) / 6, y: from.y });
+    await delay(16);
+  }
+  await delay(opts.openWaitMs ?? 140);
+  const to = await resolveTarget();
+  if (!to) throw new Error("dragThenTarget: resolveTarget returned nothing");
+  const pts = buildPath({ x: from.x + nudge, y: from.y }, to, {
+    rng, durationMs: opts.durationMs ?? 600, ...opts.path,
+  });
+  await walk(input, pts, { onBeforeUp, holdEndMs: settleMs });
+  return { to, pts };
+}
+
 export async function fastFling(input, from, to, opts = {}) {
   const { holdBeforeMs = 40, onBeforeUp = null, rng = Math.random } = opts;
   await input.down(from);

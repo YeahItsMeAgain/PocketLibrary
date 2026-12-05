@@ -159,6 +159,33 @@ every scenario and every fuzz drag. The full per-scenario list is in
 | Gesture realism | `*-fling-and-pause`, `c-gesture-variety` | Fling, pause, direction change and long-press behave like a slow drag |
 | Multi-pointer / scroll | `b-two-finger-over-book`, `c-two-finger-over-book`, `b-scroll-takeover-above-books` | A second finger or a scroll attempt does not hijack or strand the drag |
 | Model surprises | `c-depth-envelope`, `c-short-flick-changes-depth`, `c-object-drag-repacks-board` | Where a gesture silently flips depth or moves untouched items |
+| Micro-gestures | `b-micro-press-no-op` | A press that barely moves must not change state (the candle slid 5 px on a 3 px wobble) |
+| Row stability | `b-reorder-does-not-shift-row` | Moving one book must not yank the whole row into the vacated slot |
+| Ghost fidelity | `c-stack-ghost-is-faithful` | The mid-drag clone is a true copy: same part sizes and offsets, bands not collapsed |
+| Depth intent | `c-sideways-never-hides` | An ordinary sideways drag never sends an item behind the row |
+
+### The checks that came from real bugs
+
+Every scenario above exists because a bug shipped past a green run. They are
+worth knowing because each one closes a specific blind spot in *how* the harness
+looked, not just what it asserted:
+
+- **Micro-gestures** — every scenario used a ≥100 px drag, so a 3 px wobble that
+  committed a new offset was never tested. A small press is now its own gesture.
+- **Row stability** — the harness tracked the dragged book and ignored the other
+  five. A row slide only shows in the *untouched* items, so compare their screen
+  positions before and after.
+- **Ghost fidelity** — geometry invariants ran after the drop and screenshots
+  captured the final scene; the drag ghost exists only *mid-drag*. Read the live
+  clone (and screenshot it) inside `onBeforeUp`.
+- **Depth intent** — `c-depth-envelope` asked whether a gesture *can* change
+  depth, not whether an innocent one *shouldn't*. A plain sideways drag is now
+  an explicit negative case.
+
+The general rule: **assert the absence of a side effect, not only the presence
+of the intended one.** "It moved where I dropped it" is compatible with "and the
+whole shelf jumped."
+
 
 ### Scene invariants
 
