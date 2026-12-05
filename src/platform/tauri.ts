@@ -129,6 +129,8 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<PlaybackState>("playback_set_sleep_timer", { minutes }),
     playbackState: () => call<PlaybackState>("playback_state"),
     playbackPosition: () => call<PlaybackState>("playback_position"),
+    playbackKeepScreenOn: (on) =>
+      call<void>("playback_keep_screen_on", { on }),
     onPlayback: (handler) =>
       listen<PlaybackState>("playback://state", (event) =>
         handler(event.payload),

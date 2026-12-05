@@ -1856,6 +1856,7 @@ pub fn run() {
             audio::playback_set_speed,
             audio::playback_set_sleep_timer,
             audio::playback_position,
+            audio::playback_keep_screen_on,
             audio::playback_state,
             library_status,
             choose_library_folder,

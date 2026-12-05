@@ -49,10 +49,15 @@ import {
 } from "./follow";
 import { ListenBar } from "./ListenBar";
 import { sentenceFromPoint, sentenceIsOnScreen } from "./followDom";
+import { useFollowWithinSentence } from "./followWithinChase";
+import { SearchPanel } from "./SearchPanel";
+import { SearchStepper } from "./SearchStepper";
+import { AnnotationPopover, SelectionPopover } from "./SelectionPopover";
+import { useBookSearch } from "./useBookSearch";
+import { useKeepScreenOn } from "./screenOn";
 import {
-  followDirection,
-  followStep,
   logFollowDecision,
+  useFollowChase,
   type FollowLogLevel,
 } from "./followChase";
 import { useFollowPreference } from "./useFollowPreference";
@@ -85,7 +90,7 @@ interface EpubReaderProps {
   onClose: () => void;
 }
 
-type Sheet = "type" | "contents" | "marks" | null;
+type Sheet = "type" | "contents" | "search" | "marks" | null;
 
 interface PageInfo {
   page: number;
@@ -116,6 +121,7 @@ interface AnnotationEventDetail {
 const DESK_TABS = [
   { id: "type", label: "Type" },
   { id: "contents", label: "Contents" },
+  { id: "search", label: "Find" },
   { id: "marks", label: "Marks" },
 ] as const;
 
@@ -319,6 +325,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     if (!ready || settings.mode !== "paginated") setFrozenReadout(null);
   }, [ready, settings.mode]);
   const closeSheet = useLayerExit(sheet !== null, requestCloseSheet);
+  const bookSearch = useBookSearch(() => viewRef.current);
   const closeNoteEditor = useLayerExit(noteEditor !== null, () =>
     setNoteEditor(null),
   );
@@ -438,58 +445,67 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     reload: reloadAlignment,
   });
 
-  useEffect(() => {
-    if (!ready || !spoken || availability.state !== "ready") return;
-    const view = viewRef.current;
-    if (!view) return;
-    if (followInFlight.current === spoken.startMs) return;
-    followInFlight.current = spoken.startMs;
-    const chaseNow = followEnabled;
-    (async () => {
-      await followStep({
-        view,
-        sentence: spoken,
-        chase: () => followEnabledRef.current,
-        // Follow's own anchor is the sentence just painted. When Follow is off
-        // the page is the only honest hint; the voice may have moved on while
-        // the listener read.
-        near: chaseNow
-          ? (followCfiRef.current ?? pageCfiRef.current)
-          : (pageCfiRef.current ?? followCfiRef.current),
-        direction: followDirection(followStartRef.current, spoken.startMs),
-        cache: sentenceCfiRef.current,
-        painted: followCfiRef.current,
-        cancelled: () => spokenRef.current?.startMs !== spoken.startMs,
-        beginChase: () => {
-          followingRef.current = true;
-          // A settings/reflow restore still waiting to run would drag the page
-          // back to the place it was before the voice moved; Follow owns the
-          // page now.
-          window.cancelAnimationFrame(restoreFrame.current);
-          window.clearTimeout(restoreTimer.current);
-        },
-        endChase: (ms) => {
-          window.clearTimeout(followReleaseTimer.current);
-          followReleaseTimer.current = window.setTimeout(() => {
-            followingRef.current = false;
-          }, ms);
-        },
-        paint: (cfi) => {
-          followCfiRef.current = cfi;
-        },
-        reached: (startMs) => {
-          followStartRef.current = startMs;
-        },
-        log: noteFollow,
-      });
-    })()
-      .catch(() => {})
-      .finally(() => {
-        if (followInFlight.current === spoken.startMs) {
-          followInFlight.current = null;
-        }
-      });
-  }, [availability.state, followEnabled, noteFollow, ready, spoken?.startMs]);
+  useFollowChase({
+    ready,
+    available: availability.state === "ready",
+    enabled: followEnabled,
+    followNow: () => followEnabledRef.current,
+    sentence: spoken,
+    currentSentence: () => spokenRef.current,
+    view: () => viewRef.current,
+    refs: {
+      inFlight: followInFlight,
+      following: followingRef,
+      cfi: followCfiRef,
+      pageCfi: pageCfiRef,
+      start: followStartRef,
+    },
+    cache: sentenceCfiRef.current,
+    chaseAtStart: followEnabled,
+    cancelRestore: () => {
+      window.cancelAnimationFrame(restoreFrame.current);
+      window.clearTimeout(restoreTimer.current);
+    },
+    chase: {
+      begin: () => {},
+      end: (ms) => {
+        window.clearTimeout(followReleaseTimer.current);
+        followReleaseTimer.current = window.setTimeout(() => {
+          followingRef.current = false;
+        }, ms);
+      },
+    },
+    log: noteFollow,
+  });
+
+  // A sentence taller than the screen needs the page moved as the voice reads
+  // through it, not only when the next sentence begins.
+  useFollowWithinSentence({
+    ready,
+    available: availability.state === "ready",
+    enabled: followEnabled,
+    sentence: spoken,
+    positionMs,
+    view: () => viewRef.current,
+    painted: () => followCfiRef.current,
+    // Follow owns the page: its own scrolls are expected, not takeovers.
+    following: () => followEnabledRef.current,
+    chase: {
+      begin: () => {
+        followingRef.current = true;
+      },
+      end: (ms) => {
+        window.clearTimeout(followReleaseTimer.current);
+        followReleaseTimer.current = window.setTimeout(() => {
+          followingRef.current = false;
+        }, ms);
+      },
+    },
+  });
+
+  // A moving page under a reading listener must outlast Android's display
+  // timeout; the hook owns the rule and its release.
+  useKeepScreenOn(platform, book.id, playback.state, sheet !== null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -741,29 +757,35 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         const left = frame instanceof Element ? frame.getBoundingClientRect().left : 0;
         const width = window.innerWidth || 1;
         const ratio = (click.clientX + left) / width;
-        if (ratio >= 1 / 3 && ratio <= 2 / 3) {
-          const sentences =
-            artifactRef.current?.chapters.flatMap(
-              (chapter) => chapter.sentences,
-            ) ?? [];
-          const sentence = sentenceFromPoint(
-            doc,
-            click.clientX,
-            click.clientY,
-            sentences,
-          );
-          if (sentence && availabilityRef.current.state === "ready") {
-            const enabled = followAfterTap(availabilityRef.current);
-            rememberFollow(enabled);
-            noteFollow("info", "on: tap");
-            const player = playbackRef.current;
-            if (player.state?.bookId === book.id) {
-              void player.seek(sentence.startMs).catch(() => {});
-            } else {
-              void player.play(book.id, sentence.startMs).catch(() => {});
-            }
-            return;
+        const sentences =
+          artifactRef.current?.chapters.flatMap(
+            (chapter) => chapter.sentences,
+          ) ?? [];
+        const tapped =
+          availabilityRef.current.state === "ready"
+            ? sentenceFromPoint(doc, click.clientX, click.clientY, sentences)
+            : null;
+        // The reader promises "tap a sentence to follow again" whenever the
+        // narration is ready but Follow is off. Honouring that only in the
+        // middle third is why it seemed never to work: two taps in three
+        // turned the page instead. While Follow is off and the voice is
+        // playable, any tap on a mapped sentence resumes; a tap that lands on
+        // no sentence (a margin, a heading, blank paper) still turns the page.
+        // With Follow on, the thirds stay: the page is following the voice, so
+        // a tap there is the reader steering pages.
+        const resumesFollow =
+          !followEnabledRef.current && tapped !== null;
+        if (tapped && (resumesFollow || (ratio >= 1 / 3 && ratio <= 2 / 3))) {
+          const enabled = followAfterTap(availabilityRef.current);
+          rememberFollow(enabled);
+          noteFollow("info", "on: tap");
+          const player = playbackRef.current;
+          if (player.state?.bookId === book.id) {
+            void player.seek(tapped.startMs).catch(() => {});
+          } else {
+            void player.play(book.id, tapped.startMs).catch(() => {});
           }
+          return;
         }
         if (ratio < 1 / 3) turn("prev");
         else if (ratio > 2 / 3) turn("next");
@@ -1252,115 +1274,49 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
         />
       ) : null}
 
+      {bookSearch.state.query && bookSearch.state.results.length > 0 ? (
+        <SearchStepper
+          query={bookSearch.state.query}
+          count={bookSearch.state.results.length}
+          active={bookSearch.state.active}
+          onStep={(delta) => void bookSearch.step(delta)}
+          onClose={bookSearch.clear}
+        />
+      ) : null}
+
       {selectionDraft ? (
-        <div
-          className="reader-selection-pop"
-          role="dialog"
-          aria-label="Highlight selection"
-          data-testid="reader-selection-popover"
-          style={{
-            left: selectionDraft.left,
-            top: selectionDraft.top,
-          }}
-        >
-          <span className="reader-selection-quote" aria-hidden="true">
-            “{selectionDraft.quote.slice(0, 42)}
-            {selectionDraft.quote.length > 42 ? "…" : ""}”
-          </span>
-          <div className="reader-swatches">
-            {ANNOTATION_COLOURS.map((entry) => (
-              <button
-                key={entry.colour}
-                type="button"
-                className="reader-swatch"
-                style={{ background: entry.colour }}
-                data-testid={`reader-highlight-${entry.name.toLowerCase()}`}
-                aria-label={`Highlight ${entry.name}`}
-                title={entry.name}
-                onClick={() => void createHighlight(entry.colour)}
-              />
-            ))}
-            <button
-              type="button"
-              className="reader-note-action"
-              data-testid="reader-add-note"
-              onClick={() => void startNote()}
-            >
-              Note
-            </button>
-          </div>
-        </div>
+        <SelectionPopover
+          quote={selectionDraft.quote}
+          left={selectionDraft.left}
+          top={selectionDraft.top}
+          colours={ANNOTATION_COLOURS}
+          onHighlight={(colour) => void createHighlight(colour)}
+          onNote={() => void startNote()}
+        />
       ) : null}
 
       {activeAnnotation ? (
-        <div
-          className="reader-annotation-pop"
-          role="dialog"
-          aria-label="Highlight actions"
-          data-testid="reader-annotation-popover"
-        >
-          <div className="reader-annotation-summary">
-            <p>
-              {parseAnnotationLocator(activeAnnotation.locator)?.text.highlight ??
-                "Saved highlight"}
-            </p>
-            {activeAnnotation.note ? (
-              <p className="reader-annotation-note" data-testid="reader-active-note">
-                {activeAnnotation.note}
-              </p>
-            ) : null}
-          </div>
-          <div className="reader-swatches">
-            {ANNOTATION_COLOURS.map((entry) => (
-              <button
-                key={entry.colour}
-                type="button"
-                className="reader-swatch"
-                style={{ background: entry.colour }}
-                aria-pressed={
-                  (activeAnnotation.colour ?? DEFAULT_ANNOTATION_COLOUR) ===
-                  entry.colour
-                }
-                data-testid={`reader-recolour-${entry.name.toLowerCase()}`}
-                aria-label={`Colour ${entry.name}`}
-                onClick={() =>
-                  void recolourAnnotation(activeAnnotation, entry.colour)
-                }
-              />
-            ))}
-            <button
-              type="button"
-              className="reader-note-action"
-              data-testid="reader-edit-note"
-              onClick={() => {
-                setNoteEditor({
-                  annotation: activeAnnotation,
-                  text: activeAnnotation.note ?? "",
-                });
-                setActiveAnnotation(null);
-              }}
-            >
-              {activeAnnotation.note ? "Edit note" : "Add note"}
-            </button>
-            <button
-              type="button"
-              className="reader-note-action reader-delete-action"
-              data-testid="reader-delete-annotation"
-              onClick={() => void deleteAnnotation(activeAnnotation)}
-            >
-              Delete
-            </button>
-            <button
-              type="button"
-              className="reader-pop-close"
-              aria-label="Close highlight actions"
-              data-testid="reader-annotation-close"
-              onClick={() => setActiveAnnotation(null)}
-            >
-              ×
-            </button>
-          </div>
-        </div>
+        <AnnotationPopover
+          highlight={
+            parseAnnotationLocator(activeAnnotation.locator)?.text.highlight ??
+            null
+          }
+          note={activeAnnotation.note}
+          colour={activeAnnotation.colour ?? DEFAULT_ANNOTATION_COLOUR}
+          colours={ANNOTATION_COLOURS}
+          onRecolour={(colour) =>
+            void recolourAnnotation(activeAnnotation, colour)
+          }
+          onEditNote={() => {
+            setNoteEditor({
+              annotation: activeAnnotation,
+              text: activeAnnotation.note ?? "",
+            });
+            setActiveAnnotation(null);
+          }}
+          onDelete={() => void deleteAnnotation(activeAnnotation)}
+          onClose={() => setActiveAnnotation(null)}
+        />
       ) : null}
 
       {noteEditor ? (
@@ -1468,6 +1424,14 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
                 closeSheet();
                 void openExternally();
               }}
+            />
+          ) : null}
+
+          {sheet === "search" ? (
+            <SearchPanel
+              state={bookSearch.state}
+              onChange={(query) => void bookSearch.search(query)}
+              onJump={(index) => void bookSearch.jump(index)}
             />
           ) : null}
 

@@ -74,7 +74,7 @@ import {
 } from "./fixtures";
 import { mockSearch } from "./search";
 import { MOCK_AUDIO_RESULTS, MOCK_BAY_RESULT } from "./audioFixtures";
-import { createMockPlayback, listeningReadingState } from "./playback";
+import { createMockPlayback, listeningReadingState, mockKeepScreenOn } from "./playback";
 import { createMockAlign, installAlignHook, mockAlignCommands } from "./align";
 import {
   mockNarrationCandidates,
@@ -1099,9 +1099,9 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     playbackStop: async () => playback.stop(),
     playbackSeek: async (positionMs) => playback.seek(positionMs),
     playbackSetSpeed: async (speed) => playback.setSpeed(speed),
-    playbackSetSleepTimer: async (minutes) =>
-      playback.setSleepTimer(minutes),
+    playbackSetSleepTimer: async (minutes) => playback.setSleepTimer(minutes),
     playbackState: async () => playback.state(),
+    playbackKeepScreenOn: mockKeepScreenOn,
     onPlayback: async (handler) => playback.subscribe(handler),
     narrationCandidates: async (bookId) =>
       mockNarrationCandidates(books, bookId, narrations, (book) => {

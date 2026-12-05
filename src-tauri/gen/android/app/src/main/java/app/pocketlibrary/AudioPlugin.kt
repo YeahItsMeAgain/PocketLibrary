@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
@@ -42,6 +43,11 @@ class PlaybackArgs {
   var positionMs: Long = 0
   var speed: Double = 1.0
   var sleepTimerMinutes: Long = 0
+}
+
+@InvokeArg
+class KeepScreenArg {
+  var on: Boolean = false
 }
 
 @InvokeArg
@@ -210,7 +216,36 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(AudioService.latest.toJSObject())
   }
 
+  /**
+   * Keep the window awake while a narration is being followed.
+   *
+   * The media service already keeps *playback* alive with the screen off, but
+   * the listener is reading a page that Follow moves, and Android dims and
+   * locks the screen under them mid-sentence. `FLAG_KEEP_SCREEN_ON` is scoped
+   * to this window: it is released when the app leaves the foreground and when
+   * the page clears it, so it cannot hold a powered display behind the
+   * listener's back (unlike a `PARTIAL_WAKE_LOCK`, which would).
+   */
+  @Command
+  fun keepScreenOn(invoke: Invoke) {
+    val args = try {
+      invoke.parseArgs(KeepScreenArg::class.java)
+    } catch (error: Exception) {
+      invoke.reject("The keep-screen request is invalid.", "invalid_request")
+      return
+    }
+    activity.runOnUiThread {
+      if (args.on) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      } else {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+      invoke.resolve(JSObject().put("on", args.on))
+    }
+  }
+
   override fun onDestroy(activity: AppCompatActivity) {
+    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     controller?.release()
     controller = null
   }

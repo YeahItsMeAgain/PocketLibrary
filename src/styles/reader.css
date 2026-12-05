@@ -1609,3 +1609,155 @@ html.reader-open .drawer-pull {
   border: 0;
   white-space: nowrap;
 }
+
+/* Find in this book: a field, a running count, and the hits to jump to. */
+.reader-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reader-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--reader-rule) 70%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--reader-ink) 4%, transparent);
+}
+
+.reader-search-glyph {
+  color: var(--reader-accent);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.reader-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--reader-ink);
+  font-family: var(--display);
+  font-size: 14px;
+  outline: none;
+}
+
+.reader-search-input::placeholder {
+  color: color-mix(in srgb, var(--reader-ink) 45%, transparent);
+}
+
+.reader-search-status {
+  margin: 0;
+  padding: 0 4px;
+  color: color-mix(in srgb, var(--reader-ink) 62%, transparent);
+  font-family: var(--display);
+  font-size: 12px;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+}
+
+.reader-search-hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reader-search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-rule) 60%, transparent);
+  background: transparent;
+  color: var(--reader-ink);
+  font-family: var(--display);
+  font-size: 13px;
+  text-align: left;
+}
+
+.reader-search-hit[data-active="true"] {
+  color: var(--reader-accent);
+  background: color-mix(in srgb, var(--reader-accent) 10%, transparent);
+}
+
+.reader-search-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.reader-search-where {
+  color: color-mix(in srgb, var(--reader-ink) 55%, transparent);
+  font-size: 11px;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+}
+
+/* On-page search stepper: "3 of 12" with previous/next/close. */
+.reader-search-stepper {
+  position: absolute;
+  z-index: 40;
+  top: 64px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(92vw, 420px);
+  padding: 6px 8px 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--reader-rule) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--reader-paper) 94%, transparent);
+  box-shadow: 0 6px 22px rgb(0 0 0 / 18%);
+  transform: translateX(-50%);
+}
+
+.reader-search-stepper-query {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--reader-ink) 70%, transparent);
+  font-family: var(--display);
+  font-size: 12px;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-search-stepper-count {
+  flex: none;
+  color: var(--reader-ink);
+  font-family: var(--display);
+  font-size: 12px;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.reader-search-stepper-step,
+.reader-search-stepper-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--reader-ink);
+  font-family: var(--display);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.reader-search-stepper-step:disabled {
+  opacity: 0.35;
+}
+
+.reader-search-stepper-close {
+  color: color-mix(in srgb, var(--reader-ink) 60%, transparent);
+  font-size: 13px;
+}

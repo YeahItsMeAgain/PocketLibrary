@@ -53,11 +53,26 @@ export interface FoliateSection {
   createDocument?: () => Promise<Document>;
 }
 
+/** foliate's excerpt: the matched text between its preceding and trailing context. */
+export interface FoliateExcerpt {
+  pre: string;
+  match: string;
+  post: string;
+}
+
+export interface FoliateSearchHit {
+  cfi?: string;
+  excerpt?: FoliateExcerpt;
+}
+
 export interface FoliateSearchResult {
   cfi?: string;
-  excerpt?: string;
+  excerpt?: FoliateExcerpt;
   label?: string;
-  subitems?: Array<{ cfi?: string }>;
+  /** Whole-book searches report one labelled section per yield. */
+  subitems?: FoliateSearchHit[];
+  /** 0..1 while a whole-book search walks its sections. */
+  progress?: number;
 }
 
 export interface FoliateView extends HTMLElement {

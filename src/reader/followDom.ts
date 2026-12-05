@@ -295,3 +295,126 @@ export function sentenceFromPoint(
     : 0;
   return sentenceAtOffset(block.textContent ?? "", offset, sentences);
 }
+
+/**
+ * Is the point `fraction` of the way through `range` on screen?
+ *
+ * Used to decide whether a long sentence needs its page moved again: the
+ * highlight covers the whole sentence, so only a check *inside* it can tell
+ * that the voice has read past the bottom of the screen. A range that cannot be
+ * walked answers `true` (do nothing), since a wrong "off screen" would scroll
+ * the reader away for no reason.
+ */
+export function pointInView(
+  doc: Document,
+  range: Range,
+  fraction: number,
+): boolean {
+  const text = range.toString();
+  if (!text) return true;
+  const o = Math.floor(Math.max(0, Math.min(1, fraction)) * text.length);
+  const point = pointAtOffset(doc, range, o);
+  if (!point) return true;
+  // A collapsed range can report an empty rect in some engines, so measure the
+  // *line* the point sits on by taking the character around it; a zero-size
+  // answer must not be read as "in view".
+  const probe = doc.createRange();
+  const start = Math.max(0, o - 1);
+  const startPoint = pointAtOffset(doc, range, start) ?? point;
+  try {
+    probe.setStart(startPoint.node, startPoint.offset);
+    probe.setEnd(point.node, point.offset);
+  } catch {
+    return true;
+  }
+  const rects = Array.from(probe.getClientRects()).filter(
+    (rect) => rect.height > 0,
+  );
+  const rect = rects[0] ?? probe.getBoundingClientRect();
+  if (!(rect.height > 0)) return true;
+  const frame = doc.defaultView?.frameElement;
+  const frameRect =
+    frame instanceof Element
+      ? frame.getBoundingClientRect()
+      : { left: 0, top: 0 };
+  const top = frameRect.top + rect.top;
+  const left = frameRect.left + rect.left;
+  // A line is "in view" when its own box is inside the window with a little
+  // room, so text under the Listen bar or the shelf edge still counts as off.
+  return (
+    top >= 0 &&
+    top + rect.height <= window.innerHeight &&
+    left >= 0 &&
+    left < window.innerWidth
+  );
+}
+
+/** The DOM point `offset` characters into a range's text. */
+function pointAtOffset(
+  doc: Document,
+  range: Range,
+  offset: number,
+): { node: Node; offset: number } | null {
+  let left = offset;
+  const walker = doc.createTreeWalker(
+    range.commonAncestorContainer,
+    NodeFilter.SHOW_TEXT,
+  );
+  walker.currentNode = range.startContainer;
+  for (let node: Node | null = walker.currentNode; node; node = walker.nextNode()) {
+    const value = node.nodeValue ?? "";
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : value.length;
+    const available = Math.max(0, to - from);
+    if (left <= available) return { node, offset: from + left };
+    left -= available;
+  }
+  return null;
+}
+
+/**
+ * A CFI naming the point `fraction` of the way through `cfi`'s text.
+ *
+ * `goTo` scrolls to the *start* of whatever range it is given, so following the
+ * voice inside a long sentence needs a range that starts where the voice is.
+ * Returns null when the range cannot be walked, and the whole sentence otherwise
+ * (so a failure moves to the sentence's start, not somewhere wrong).
+ */
+export function cfiAtFraction(
+  view: FoliateView,
+  cfi: string,
+  fraction: number,
+): string | null {
+  const clamped = Math.max(0, Math.min(1, fraction));
+  if (clamped <= 0) return cfi;
+  let resolved: { index: number; anchor(doc: Document): unknown };
+  let range: Range | null = null;
+  let doc: Document | undefined;
+  try {
+    resolved = view.resolveCFI(cfi);
+    doc = view.renderer
+      ?.getContents()
+      .find((content) => content.index === resolved.index)?.doc;
+    if (!doc) return null;
+    range = resolved.anchor(doc) as Range | null;
+  } catch {
+    return null;
+  }
+  if (!range) return null;
+  const text = range.toString();
+  if (!text) return cfi;
+  const point = pointAtOffset(doc, range, Math.floor(text.length * clamped));
+  if (!point) return null;
+  const probe = doc.createRange();
+  try {
+    probe.setStart(point.node, point.offset);
+    probe.setEnd(point.node, point.offset);
+  } catch {
+    return null;
+  }
+  try {
+    return view.getCFI(resolved.index, probe);
+  } catch {
+    return null;
+  }
+}

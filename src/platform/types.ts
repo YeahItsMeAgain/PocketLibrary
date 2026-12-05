@@ -825,6 +825,16 @@ export interface Platform {
    * that only has the announcing command, where the reader falls back to it.
    */
   playbackPosition?(): Promise<PlaybackState>;
+  /**
+   * Keep the screen awake while a narration is being read along.
+   *
+   * Android locks the screen under a listener who is following the page, even
+   * though the media service keeps playing. This flags the window, is scoped to
+   * the foreground, and is released the moment the reader pauses or leaves;
+   * it is not a wake lock. Absent on a shell with no such idea, where the
+   * deadline is simply the platform's own.
+   */
+  playbackKeepScreenOn?(on: boolean): Promise<void>;
   /** Subscribe to `playback://state`; resolves to an unsubscribe function. */
   onPlayback(handler: PlaybackListener): Promise<() => void>;
   /** The alignment worker, the model bundle and the current stage. */

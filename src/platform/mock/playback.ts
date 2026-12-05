@@ -364,3 +364,15 @@ function installTestClock(mock: MockPlayback) {
     state: () => mock.state(),
   };
 }
+
+/**
+ * The mock's window flag: there is no activity to flag, so the last request is
+ * recorded for a test to read. Writing it here keeps the mock's command table
+ * inside its size budget, and it is the one place a test looks.
+ */
+export async function mockKeepScreenOn(on: boolean): Promise<void> {
+  if (typeof window === "undefined") return;
+  (
+    window as unknown as { __POCKETLIBRARY_SCREEN_ON__?: boolean }
+  ).__POCKETLIBRARY_SCREEN_ON__ = on;
+}

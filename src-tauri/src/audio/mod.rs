@@ -586,6 +586,58 @@ pub async fn playback_position(app: AppHandle) -> Result<PlaybackState, ApiError
     read_playback_state(&app, false).await
 }
 
+/// Keep the window awake while a narration is being followed.
+///
+/// The media service keeps *playback* alive with the screen off, but the
+/// listener is reading a page Follow moves, and Android dims and locks the
+/// screen mid-sentence. This sets `FLAG_KEEP_SCREEN_ON` on the activity's
+/// window — scoped to the foreground, and released as soon as the reader leaves
+/// or pauses, so it cannot hold a display on behind the listener's back the way
+/// a partial wake lock would. It never reads or writes playback state, so it is
+/// safe to call while the player service is starting.
+#[tauri::command]
+pub async fn playback_keep_screen_on(app: AppHandle, on: bool) -> Result<(), ApiError> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::plugin::mobile::PluginInvokeError;
+
+        let handle = app
+            .try_state::<android::AndroidAudio>()
+            .map(|state| state.0.clone())
+            .ok_or_else(|| {
+                crate::api_error("playback_unavailable", "The Android player is unavailable.")
+            })?;
+        handle
+            .run_mobile_plugin_async::<serde_json::Value>(
+                "keepScreenOn",
+                serde_json::json!({ "on": on }),
+            )
+            .await
+            .map_err(|error| match error {
+                PluginInvokeError::InvokeRejected(response) => {
+                    let message = response
+                        .message
+                        .unwrap_or_else(|| "The screen could not be kept awake.".to_owned());
+                    match response.code.as_deref() {
+                        Some("invalid_request") => crate::api_error("invalid_request", message),
+                        _ => crate::api_error("playback_failed", message),
+                    }
+                }
+                other => crate::api_error(
+                    "playback_failed",
+                    format!("The screen could not be kept awake: {other}"),
+                ),
+            })?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        // A desktop window does not lock itself; the command exists so the
+        // reader has one shape on every platform.
+        let _ = on;
+    }
+    Ok(())
+}
+
 async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<PlaybackState, ApiError> {
     #[cfg(target_os = "android")]
     {

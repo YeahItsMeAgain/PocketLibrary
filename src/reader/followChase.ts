@@ -5,6 +5,8 @@
  * The reader owns the refs and the lifecycle; this module owns the sequence so
  * the reader effect says only "this sentence, that direction".
  */
+import { useEffect } from "react";
+
 import type { Platform, SentenceAlignment } from "../platform";
 import { formatClock } from "./follow";
 import {
@@ -121,4 +123,94 @@ export function logFollowDecision(
       `book ${bookId} ${decision} at ${position}`,
     )
     .catch(() => {});
+}
+
+/**
+ * React wrapper for one chase step per spoken sentence.
+ *
+ * Owns the "one search in flight per sentence" guard and the shared refs, so the
+ * reader's effect is a single call. The testable core is [`followStep`].
+ */
+export function useFollowChase(config: {
+  ready: boolean;
+  available: boolean;
+  enabled: boolean;
+  /** Read live at chase time: Follow may be turned on mid-search. */
+  followNow: () => boolean;
+  sentence: SentenceAlignment | null;
+  /** The sentence the reader now believes is spoken, read at resolve time. */
+  currentSentence: () => SentenceAlignment | null;
+  view: () => FoliateView | null;
+  refs: {
+    /** The sentence whose search is in flight. */
+    inFlight: { current: number | null };
+    /** Whether the page is ours right now. */
+    following: { current: boolean };
+    /** The CFI Follow last painted. */
+    cfi: { current: string | null };
+    /** The page's own CFI, when Follow is off. */
+    pageCfi: { current: string | null };
+    /** The sentence the voice last reached. */
+    start: { current: number | null };
+  };
+  cache: Map<string, string>;
+  /** True when Follow was on at the start of this step; picks the anchor. */
+  chaseAtStart: boolean;
+  /** A restore timer that must not drag the page back. */
+  cancelRestore: () => void;
+  chase: { begin: () => void; end: (ms: number) => void };
+  log: FollowLogger;
+}): void {
+  useEffect(() => {
+    const { sentence, refs } = config;
+    if (!config.ready || !config.available || !sentence) return;
+    const view = config.view();
+    if (!view) return;
+    if (refs.inFlight.current === sentence.startMs) return;
+    refs.inFlight.current = sentence.startMs;
+    void followStep({
+      view,
+      sentence,
+      chase: config.followNow,
+      near:
+        config.chaseAtStart
+          ? (refs.cfi.current ?? refs.pageCfi.current)
+          : (refs.pageCfi.current ?? refs.cfi.current),
+      direction: followDirection(refs.start.current, sentence.startMs),
+      cache: config.cache,
+      painted: refs.cfi.current,
+      // Read at resolve time: a search already in flight must abandon its
+      // paint and jump when a newer sentence owns the page.
+      cancelled: () => config.currentSentence()?.startMs !== sentence.startMs,
+      beginChase: () => {
+        refs.following.current = true;
+        config.cancelRestore();
+        config.chase.begin();
+      },
+      endChase: config.chase.end,
+      paint: (cfi) => {
+        refs.cfi.current = cfi;
+      },
+      reached: (startMs) => {
+        refs.start.current = startMs;
+      },
+      log: config.log,
+    })
+      .catch(() => {})
+      .finally(() => {
+        if (refs.inFlight.current === sentence.startMs) {
+          refs.inFlight.current = null;
+        }
+      });
+    // Key on the sentence's start, not the object: `sentenceAt` returns a fresh
+    // object every render, and the original effect re-ran only when the spoken
+    // sentence actually changed. `sentence` itself is read from this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    config.ready,
+    config.available,
+    config.enabled,
+    config.sentence?.startMs,
+    config.log,
+  ]);
 }
