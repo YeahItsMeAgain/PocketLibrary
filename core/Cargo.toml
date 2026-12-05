@@ -1,6 +1,6 @@
 [package]
 name = "pocketlibrary_core"
-version = "0.1.39"
+version = "0.1.41"
 description = "SQLite catalog and service layer for PocketLibrary"
 edition = "2024"
 

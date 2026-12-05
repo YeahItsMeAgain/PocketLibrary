@@ -226,6 +226,9 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   // settled still stops Follow.
   const followScrollArmedAt = useRef(Number.POSITIVE_INFINITY);
   const followCfiRef = useRef<string | null>(null);
+  // Whether the page currently shows a highlight. Separate from the CFI above,
+  // which is also the next search's anchor and must survive a withdrawn paint.
+  const followPaintedRef = useRef(false);
   const followStartRef = useRef<number | null>(null);
   const pageCfiRef = useRef<string | null>(null);
   // The sentence the newest Follow render is for. A re-render that only
@@ -480,6 +483,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
       inFlight: followInFlight,
       following: followingRef,
       cfi: followCfiRef,
+      painted: followPaintedRef,
       pageCfi: pageCfiRef,
       start: followStartRef,
     },

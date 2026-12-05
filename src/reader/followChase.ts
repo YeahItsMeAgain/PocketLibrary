@@ -45,6 +45,8 @@ export interface FollowStep {
   endChase: (ms: number) => void;
   /** Remember the newly painted CFI for the next step. */
   paint: (cfi: string) => void;
+  /** Note whether the page currently claims a sentence. */
+  paintedNow: (painted: boolean) => void;
   /** Note the sentence the voice reached, even when Follow is off. */
   reached: (startMs: number) => void;
   log: FollowLogger;
@@ -96,6 +98,36 @@ export async function followStep(step: FollowStep): Promise<void> {
   }
   step.paint(cfi);
   await view.addAnnotation({ value: cfi, kind: "follow" }).catch(() => {});
+  // The paint is removed at the next step, which is why a stop has to say so
+  // explicitly instead of waiting for a sentence that may never come.
+  step.paintedNow(true);
+}
+
+/**
+ * Withdraw the highlight when the voice is not inside any mapped sentence.
+ *
+ * The paint used to be cleared only when a *newer* sentence replaced it
+ * (`followStep`'s "remove the previous"). So when Follow stopped — a jump into
+ * a stretch the map does not cover, the voice leaving the aligned text, the map
+ * still being worked on — the page kept one sentence lit indefinitely while the
+ * narration read somewhere else entirely. The owner saw exactly that: the paint
+ * still on "I didn't know anything about who Aech was" while the voice read
+ * "It was an unspoken rule among gunters", seventeen sentences later.
+ *
+ * A highlight is a claim about what is being said *now*. When nothing is being
+ * said from this map, the honest page has no claim on it, so the last sentence
+ * is withdrawn and the reader sees the text with no false marker.
+ */
+export async function clearFollowPaint(step: {
+  view: FoliateView;
+  painted: string | null;
+  clear: () => void;
+}): Promise<void> {
+  if (!step.painted) return;
+  await step.view
+    .addAnnotation({ value: step.painted }, true)
+    .catch(() => {});
+  step.clear();
 }
 
 /** The sentence search's direction from the previous spoken sentence. */
@@ -148,6 +180,14 @@ export function useFollowChase(config: {
     following: { current: boolean };
     /** The CFI Follow last painted. */
     cfi: { current: string | null };
+    /**
+     * Whether the page currently claims a sentence.
+     *
+     * Kept apart from `cfi` because the CFI is also the search anchor for the
+     * next sentence; forgetting it would make the next search start from the
+     * page instead of from where the voice was.
+     */
+    painted: { current: boolean };
     /** The page's own CFI, when Follow is off. */
     pageCfi: { current: string | null };
     /** The sentence the voice last reached. */
@@ -163,7 +203,21 @@ export function useFollowChase(config: {
 }): void {
   useEffect(() => {
     const { sentence, refs } = config;
-    if (!config.ready || !config.available || !sentence) return;
+    if (!config.ready) return;
+    // Nothing is being spoken from this map any more: withdraw the highlight
+    // rather than leave the page claiming a sentence from somewhere else.
+    if (!config.available || !sentence) {
+      if (!refs.painted.current) return;
+      refs.painted.current = false;
+      void clearFollowPaint({
+        view: config.view() as FoliateView,
+        painted: refs.cfi.current,
+        clear: () => {
+          refs.cfi.current = null;
+        },
+      }).catch(() => {});
+      return;
+    }
     const view = config.view();
     if (!view) return;
     if (refs.inFlight.current === sentence.startMs) return;
@@ -180,7 +234,10 @@ export function useFollowChase(config: {
       cache: config.cache,
       painted: refs.cfi.current,
       // Read at resolve time: a search already in flight must abandon its
-      // paint and jump when a newer sentence owns the page.
+      // paint and jump when a newer sentence owns the page — or when there is
+      // no sentence at all, which is a stop, not a match. Without the null
+      // case a jump out of the map let the old step finish and repaint the
+      // sentence the page had just withdrawn.
       cancelled: () => config.currentSentence()?.startMs !== sentence.startMs,
       beginChase: () => {
         refs.following.current = true;
@@ -190,6 +247,9 @@ export function useFollowChase(config: {
       endChase: config.chase.end,
       paint: (cfi) => {
         refs.cfi.current = cfi;
+      },
+      paintedNow: (painted) => {
+        refs.painted.current = painted;
       },
       reached: (startMs) => {
         refs.start.current = startMs;

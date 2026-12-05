@@ -486,3 +486,55 @@ Ownership is now a **deadline that can only be extended** (`holdPageFor` /
 `followOwnedUntil`), with a unit test for the overlap. `docs` note: this is why
 "auto-scroll mid-sentence" and "Follow turns itself off" were the same bug seen
 twice.
+
+## 11. "The current paint is not what is said" (0.1.39, 2026-12-05)
+
+The owner's report was exact, and it is the sharpest test this file has had:
+
+> the sentence painted is "I didn't know anything about who Aech was in the real
+> world" … the spoken sentence is "It was an unspoken rule among gunters"
+
+Those are text indices **1004** and **1021** — the page was **seventeen
+sentences behind** the voice, not ahead of it. Two measurements ruled out the
+obvious suspects before the real one was found.
+
+**The map is not wrong there, and the position is not wrong either.** Decoding
+the real MP3 at the app's own reported position and transcribing it with the
+project's model produced "… a pointy chin and a perpetual smirt i found her
+unfearably attractive … i didnt know anything about who h was in the real
+word". That is the map's sentence, word for word. The same check at 5730 s and
+5765 s matched the map sentence each time. So neither the timings nor the clock
+had drifted.
+
+**What actually happened.** The voice left the last completed window. The map
+covered 5154410–5754410; its last sentence was text 1004 at 5750148–5754417,
+ending on the window's own audio edge. Past that point `alignedAt` is false,
+Follow reports `ahead`/`pending` and stops — and the highlight painted before
+the jump **stayed lit indefinitely**, because `followStep` removed the previous
+annotation only when a *newer* sentence replaced it. A stop has no newer
+sentence, so nothing ever removed it.
+
+Measured on the phone, twice:
+
+```
+pos=5773248  align=pending  follow=off  spoken=""   (nothing is being said)
+last paint: "I didn't know anything about who Aech was"   (text 1004)
+voice:      text 1021
+```
+
+and, after a jump to 90:20 with the map ending at 94:58, the paint sat on the
+old sentence for the whole 14 s sample with **0 paint changes**.
+
+**The rule, now enforced.** A highlight is a claim about what is being said
+*now*. When the voice is not inside any mapped sentence — a jump into an
+unmapped stretch, the voice leaving the aligned text, the map still being
+worked on — the page claims nothing, so the last highlight is withdrawn. The
+CFI is deliberately *kept* as the next search's anchor even though the paint is
+gone: it records where the voice was, and forgetting it would make the next
+sentence search start from the page instead.
+
+Verified on the device: jumping past `coveredEnd` leaves the reader with no
+highlight and the honest line "Follow has reached the end of the aligned text ·
+transcribing · ~9m…", and the section's foliate overlayer holds **0** drawn
+shapes. `tests/unit/followPaint.test.ts` pins the transitions, including that a
+stop clears the claim and keeps the anchor.
