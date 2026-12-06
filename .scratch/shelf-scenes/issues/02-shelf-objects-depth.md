@@ -1,7 +1,7 @@
 # 02: Shelf objects with a reachable depth control
 
-**Status:** queued — after 01 and 06
-**Blocked by:** 01 (shares the pose/clamp seam and the board-line work)
+**Status:** claimed — `feat/shelf-scenes-02`
+**Blocked by:** 06 (room), landed. Ticket 01 owns the spine gesture; this ticket owns the object layer, so they proceed in parallel.
 
 ## What to build
 
@@ -98,6 +98,30 @@ Requirements for the replacement:
   covering it.
 - The preview and the drop must agree, including the horizontal position: what
   the reader saw at pickup should not be re-decided by a trip to a control.
+
+## Persistence (schema 11)
+
+An object's depth and position are choices the reader made, so they must survive
+a restart. Schema 11, after 06's `width_px` (9) and 05's `book_pose` (10):
+
+```sql
+CREATE TABLE IF NOT EXISTS shelf_object (
+    id          INTEGER PRIMARY KEY,
+    shelf_id    INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL CHECK (kind IN ('plant','candle','frame','skull','car')),
+    depth       TEXT NOT NULL CHECK (depth IN ('behind','board','front')),
+    x_px        REAL NOT NULL DEFAULT 0,
+    anchor_book INTEGER REFERENCES books(id) ON DELETE SET NULL,  -- front/behind
+    width_px    INTEGER NOT NULL CHECK (width_px > 0),
+    height_px   INTEGER NOT NULL CHECK (height_px > 0),
+    updated_at  INTEGER NOT NULL
+);
+```
+
+Follow `core/src/service/pose.rs` (ticket 05's side table) for the api/service/
+command wiring — it is the pattern that just merged and it works. Round-trip the
+table through `core/src/backup.rs` and add the commands to the handler list in
+`src-tauri/src/lib.rs`.
 
 ## Constraints
 
