@@ -118,7 +118,7 @@ async function touchInput(page: Page) {
     });
 }
 
-test("a deliberate vertical lift forms a pile, and the row grows by less than two spines", async ({
+test("a deliberate vertical lift forms a pile, which is one row item spending its footprint", async ({
   page,
 }) => {
   await seed(page, sixBooks());
@@ -127,6 +127,7 @@ test("a deliberate vertical lift forms a pile, and the row grows by less than tw
       document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
     ).map((spine) => spine.offsetWidth),
   );
+  const rowBefore = before.reduce((sum, width) => sum + width, 0) + before.length - 1;
 
   // Lift book 1 and hold it well above the row, then lay it onto book 2.
   const source = await longPress(page, 1);
@@ -149,11 +150,20 @@ test("a deliberate vertical lift forms a pile, and the row grows by less than tw
   ).toHaveCount(0);
   await expect(page.getByTestId("move-notice")).toHaveCount(0);
 
-  // The pile is one row item, so the row spends its footprint, not two spines:
-  // it is wider than either single spine (a pile is ~7 spines wide), yet it
-  // replaces two.
+  // The pile is one row item spending its footprint, not two spines. That is
+  // wider than either single spine (a pile is ~7 spines wide), so the row
+  // *grows* — and that growth is exactly why forming on a nearly full board
+  // must refuse rather than overflow.
   const pileWidth = Number(await pile.getAttribute("data-stack-width"));
   expect(pileWidth).toBeGreaterThan(Math.max(...before));
+  const rowAfter = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".v4-books > .spine, .v4-books > .v4-stack-item",
+      ),
+    ).reduce((sum, item) => sum + item.offsetWidth, 0),
+  );
+  expect(rowAfter).toBeGreaterThan(rowBefore - 2 * Math.min(...before) - 1);
   // Stored bottom-first: book 2 is the base, book 1 lies on top of it.
   const bands = await page.evaluate(() =>
     Array.from(
