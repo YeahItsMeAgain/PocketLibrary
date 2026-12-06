@@ -180,6 +180,7 @@ export function LibraryWall({
     displayBooks,
     lift,
     moveNotice,
+    footNotice,
     startPress,
     suppressClickRef,
     ghostRef,
@@ -845,6 +846,15 @@ export function LibraryWall({
             <ReportAction testId="scan-report" label="Report" />
           ) : null}
         </>
+      ) : null}
+      {footNotice ? (
+        <p
+          className="scan-notice library-notice"
+          role="status"
+          data-testid="foot-notice"
+        >
+          {footNotice}
+        </p>
       ) : null}
       {moveNotice ? (
         <p

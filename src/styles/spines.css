@@ -39,8 +39,12 @@
   touch-action: pan-y;
   /* The shelf planner is the only writer of a real lean; upright is the
      stylesheet's safe default before (and without) a plan. Wear is seeded per
-     binding, so these are only the fallbacks for a spine painted outside it. */
+     binding, so these are only the fallbacks for a spine painted outside it.
+     The foot offset slides the book along the board *before* the lean tips it
+     about its own foot, so the two poses share one transform (see
+     src/library/spine/footPaint.ts). */
   --lean: 0deg;
+  --foot: 0px;
   --wear: 0.7;
   --fade: 0;
   /* Art, cloth and typography all age; the filter is folded into the drag
@@ -48,7 +52,7 @@
   --wear-filter: brightness(calc(0.96 + 0.06 * var(--fade, 0)))
     saturate(calc(0.95 - 0.18 * var(--wear, 0)));
   filter: var(--wear-filter);
-  transform: rotate(var(--lean));
+  transform: translateX(var(--foot, 0px)) rotate(var(--lean));
   transform-origin: 50% 100%;
   transition:
     opacity 0.32s ease,
@@ -79,7 +83,7 @@
 }
 
 .spine:active {
-  transform: rotate(var(--lean)) translateY(-4px);
+  transform: translateX(var(--foot, 0px)) rotate(var(--lean)) translateY(-4px);
 }
 
 .spine:focus-visible {
@@ -103,7 +107,7 @@
 }
 
 .spine:hover:not(.is-dragging-source) {
-  transform: rotate(var(--lean)) translateY(-3px);
+  transform: translateX(var(--foot, 0px)) rotate(var(--lean)) translateY(-3px);
 }
 
 /* --------------------------------------------------------- style faces */

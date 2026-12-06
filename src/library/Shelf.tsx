@@ -1,6 +1,7 @@
 import type { Book, Shelf, ShelfObject } from "../platform";
 import {
   memo,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,6 +33,7 @@ import {
   useShelfObjectDrag,
   type ShelfObjectChange,
 } from "./ShelfObjects";
+import { applyFootOffsets } from "./spine/footPaint";
 import { poseShelfLeans, shelfBookPoses } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
@@ -549,22 +551,41 @@ export const ShelfCase = memo(function ShelfCase({
   const boardObjects = objects.filter((object) => object.depth === "board");
   const anchoredObjects = objects.filter((object) => object.depth !== "board");
 
+  // The resize observer outlives any one render, so it reads the newest row.
+  const booksRef = useRef(books);
+  booksRef.current = books;
+
+  /**
+   * Lean and foot are planned in that order: the lean planner owns the
+   * margins and writes the row's pose, then the foot offsets settle into the
+   * seams that row leaves. Neither is ever stored on the DOM as a margin.
+   */
+  const settle = useCallback((strip: HTMLElement, books: Book[]) => {
+    poseShelfLeans(strip, shelfBookPoses(books));
+    const requested = new Map<number, number>();
+    for (const book of books) {
+      if (book.footOffset) requested.set(book.id, book.footOffset);
+    }
+    applyFootOffsets(strip, requested);
+  }, []);
+
   // Lean is planned from the laid-out row, never from a book's identity. The
   // reader's stored angles are the author; the row only clamps. A layout effect
   // runs before paint, so the shelf never flashes upright.
   useLayoutEffect(() => {
     const strip = stripRef.current;
-    if (strip) poseShelfLeans(strip, shelfBookPoses(books));
-  }, [books, objects]);
+    if (strip) settle(strip, books);
+  }, [books, objects, settle]);
 
   // A shelf case can be recycled at a new width (rotation, a window resize);
-  // the row re-settles then, but never on scroll.
+  // the row re-settles then, but never on scroll. The foot seam changes with
+  // the width, so the offsets are settled again after the re-plan.
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (!strip || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const current = stripRef.current;
-      if (current) poseShelfLeans(current, shelfBookPoses(books));
+      if (current) settle(current, booksRef.current);
     });
     observer.observe(strip);
     return () => observer.disconnect();

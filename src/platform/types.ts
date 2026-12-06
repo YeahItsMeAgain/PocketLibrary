@@ -136,6 +136,12 @@ export interface Book {
   /** Persisted renderer style; absent means the default, Art. */
   spineStyle?: SpineStyle;
   /**
+   * Signed foot offset in scene px, positive right. Its absence means 0.
+   * Ticket 04 owns the stored column and the wire type; this optional field is
+   * the seam the shelf reads and writes so the behaviour can land first.
+   */
+  footOffset?: number;
+  /**
    * Cached 52 x 236 strip delivered with the list payload, when one exists.
    * The shelf paints this immediately; live queue state can replace it.
    */

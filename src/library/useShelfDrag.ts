@@ -14,6 +14,17 @@ import {
 import { isApiError, platform, type Book, type Shelf } from "../platform";
 import { measureWithoutTransform } from "./domLayout";
 import {
+  clampFootOffset,
+  type FootNeighbours,
+  type FootShelf,
+} from "./footPlacement";
+import {
+  readFootOffset,
+  writeFootOffset,
+  layoutPaintedSpan,
+  FOOT_ZONE,
+} from "./spine/footPaint";
+import {
   captureSpineState,
   playFlip,
   type SpineSnapshot,
@@ -39,6 +50,31 @@ interface DragPreview {
   bookId: number;
   shelfId: number;
   index: number;
+}
+
+/** A foot drag: pose only, so it never lifts, reorders or changes a slot. */
+interface FootGesture {
+  book: Book;
+  element: HTMLLIElement;
+  strip: HTMLElement;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  /** The offset when the finger went down. */
+  startOffset: number;
+  /** The span at offset 0, with no lean. */
+  baseLeft: number;
+  baseRight: number;
+  neighbours: FootNeighbours;
+  shelf: FootShelf;
+  lo: number;
+  hi: number;
+  leaning: boolean;
+  timer: number;
+  active: boolean;
+  cleanup: () => void;
 }
 
 interface DragGesture {
@@ -98,6 +134,64 @@ function ownRect(element: HTMLElement): DOMRect {
   return measureWithoutTransform(element, (rect) => rect);
 }
 
+/** The foot zone's screen bounds, on the book's own (unleaned) box. */
+function footZone(element: HTMLElement): { bottom: number; height: number } {
+  const rect = ownRect(element);
+  return { bottom: rect.bottom, height: rect.height * FOOT_ZONE };
+}
+
+/** Is this pointer in the bottom sliver that places a foot? */
+export function inFootZone(element: HTMLElement, y: number): boolean {
+  const zone = footZone(element);
+  return y >= zone.bottom - zone.height && y <= zone.bottom;
+}
+
+/**
+ * The painted boxes either side of a book, for the foot clamp.
+ *
+ * `shelfGeometry` is deliberately layout-only, so this measures the neighbours'
+ * painted spans itself: a leaning neighbour's rotated bounding box is wider
+ * than its layout box, and that is the box a nudged foot must not cross.
+ */
+function footNeighbours(
+  strip: HTMLElement,
+  bookId: number,
+): {
+  neighbours: FootNeighbours;
+  shelf: FootShelf;
+  baseLeft: number;
+  baseRight: number;
+} {
+  const spines = Array.from(
+    strip.querySelectorAll<HTMLElement>(":scope > .spine"),
+  );
+  const index = spines.findIndex(
+    (spine) => Number(spine.dataset.bookId) === bookId,
+  );
+  const stripBox = strip.getBoundingClientRect();
+  const shelf: FootShelf = {
+    left: stripBox.left,
+    right: stripBox.left + strip.clientWidth,
+  };
+  const span = (element: HTMLElement) =>
+    layoutPaintedSpan(element, stripBox.left, stripBox.top);
+  if (index < 0) {
+    return { neighbours: {}, shelf, baseLeft: 0, baseRight: 0 };
+  }
+  const previous = index > 0 ? spines[index - 1] : null;
+  const next = index < spines.length - 1 ? spines[index + 1] : null;
+  const own = span(spines[index]);
+  return {
+    neighbours: {
+      left: previous ? span(previous) : undefined,
+      right: next ? span(next) : undefined,
+    },
+    shelf,
+    baseLeft: own.left,
+    baseRight: own.right,
+  };
+}
+
 export function useShelfDrag({
   shelves,
   books,
@@ -109,8 +203,11 @@ export function useShelfDrag({
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [lift, setLift] = useState<LiftVisual | null>(null);
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
+  const [footNotice, setFootNotice] = useState<string | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<DragGesture | null>(null);
+  const footRef = useRef<FootGesture | null>(null);
+  const footNoticeTimer = useRef(0);
   const geometryRef = useRef<Map<number, ShelfGeometry>>(new Map());
   const flipRef = useRef<Map<number, SpineSnapshot> | null>(null);
   const flipAnimationsRef = useRef(new WeakMap<HTMLElement, Animation>());
@@ -499,11 +596,162 @@ export function useShelfDrag({
     commitMove(gesture, shelfId, index);
   }
 
+  /**
+   * A foot drag: the reader has grabbed the bottom sliver of a spine. It moves
+   * the book's paint along the board (`--foot`), never its slot or the row's
+   * order, and it never lifts a ghost. The seam is clamped against the
+   * neighbours' *painted* boxes, so a leaning neighbour's head counts.
+   */
+  function startFootPress(
+    book: Book,
+    element: HTMLLIElement,
+    event: ReactPointerEvent<HTMLLIElement>,
+  ) {
+    const strip = element.closest<HTMLElement>(".spines");
+    if (!strip) return;
+    const startOffset = readFootOffset(element);
+    const { neighbours, shelf, baseLeft, baseRight } = footNeighbours(
+      strip,
+      book.id,
+    );
+    const leaning = Math.abs(Number.parseFloat(
+      getComputedStyle(element).getPropertyValue("--lean") || "0",
+    )) > 0.01;
+    const gesture: FootGesture = {
+      book,
+      element,
+      strip,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      startOffset,
+      baseLeft,
+      baseRight,
+      neighbours,
+      shelf,
+      lo: 0,
+      hi: 0,
+      leaning,
+      timer: 0,
+      active: false,
+      cleanup: () => {},
+    };
+    const savedTransition = element.style.transition;
+
+    const onMove = (next: PointerEvent) => {
+      if (next.pointerId !== gesture.pointerId) return;
+      gesture.lastX = next.clientX;
+      gesture.lastY = next.clientY;
+      const dx = next.clientX - gesture.startX;
+      const dy = next.clientY - gesture.startY;
+      if (!gesture.active) {
+        // Only a deliberate sideways gesture places a foot; a vertical swipe
+        // still belongs to the wall's scroll.
+        if (Math.abs(dx) < DRAG_THRESHOLD || Math.abs(dx) <= Math.abs(dy)) {
+          return;
+        }
+        gesture.active = true;
+        // The foot drag itself must not animate, and reduced motion is the
+        // same rule: suspend the spine's transform transition for the drag.
+        element.style.transition = "none";
+        document.documentElement.classList.add("is-placing-foot");
+      }
+      if (next.cancelable) next.preventDefault();
+      const clamp = clampFootOffset(
+        {
+          span: { left: gesture.baseLeft, right: gesture.baseRight },
+          leaning: gesture.leaning,
+        },
+        gesture.neighbours,
+        gesture.shelf,
+        gesture.startOffset + dx,
+      );
+      gesture.lo = clamp.lo;
+      gesture.hi = clamp.hi;
+      // Move the paint only. The reason for a clamped drag is shown once, on
+      // release: re-rendering the wall on every pointermove to rewrite the
+      // live numbers would cost more than it tells the reader.
+      writeFootOffset(element, clamp.offset);
+    };
+
+    const clampFootMessage = (refusal: string | null) => {
+      window.clearTimeout(footNoticeTimer.current);
+      footNoticeTimer.current = window.setTimeout(() => {
+        setFootNotice(refusal);
+      }, 0);
+    };
+    const onUp = (next: PointerEvent) => {
+      if (next.type !== "pointercancel" && next.pointerId !== gesture.pointerId) {
+        return;
+      }
+      gesture.cleanup();
+      footRef.current = null;
+      document.documentElement.classList.remove("is-placing-foot");
+      element.style.transition = savedTransition;
+      if (!gesture.active) return;
+      if (next.cancelable) next.preventDefault();
+      suppressClickRef.current = performance.now() + 700;
+      if (next.type === "pointercancel") {
+        // The gesture was taken away (scroll takeover, a system edge). Put the
+        // book back where it was rather than committing a half drag.
+        writeFootOffset(element, gesture.startOffset);
+        setFootNotice(null);
+        return;
+      }
+      const clamp = clampFootOffset(
+        {
+          span: { left: gesture.baseLeft, right: gesture.baseRight },
+          leaning: gesture.leaning,
+        },
+        gesture.neighbours,
+        gesture.shelf,
+        gesture.startOffset + (gesture.lastX - gesture.startX),
+      );
+      writeFootOffset(element, clamp.offset);
+      // Commit the pose into the book's state: one write at the end of the
+      // gesture, not one per frame. Ticket 04 persists this field; until then
+      // it is the optional `footOffset` on the row's book.
+      const nextOffset = clamp.offset;
+      setBooks((current) =>
+        current.map((candidate) =>
+          candidate.id === book.id
+            ? { ...candidate, footOffset: nextOffset }
+            : candidate,
+        ),
+      );
+      clampFootMessage(clamp.refusal);
+    };
+
+    const onTouchMove = (next: TouchEvent) => {
+      if (gesture.active && next.cancelable) next.preventDefault();
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    gesture.cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("touchmove", onTouchMove);
+    };
+    footRef.current = gesture;
+  }
+
   function startPress(book: Book, event: ReactPointerEvent<HTMLLIElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     dismissHint();
     setMoveNotice(null);
     const element = event.currentTarget;
+    // The bottom sliver of a spine places its foot instead of its order. The
+    // zone is measured on the book's own box, so a leaning spine keeps a foot
+    // zone of its own rather than one skewed by the lean's bounding box.
+    if (inFootZone(element, event.clientY)) {
+      startFootPress(book, element, event);
+      return;
+    }
     const gesture: DragGesture = {
       book,
       element,
@@ -561,6 +809,7 @@ export function useShelfDrag({
     displayBooks,
     lift,
     moveNotice,
+    footNotice,
     startPress,
     suppressClickRef,
     ghostRef,
