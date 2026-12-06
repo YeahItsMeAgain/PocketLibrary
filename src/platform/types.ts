@@ -127,6 +127,12 @@ export interface Book {
   /** When the reader/listener last opened it; the shelf's current-book marker. */
   lastOpenedAt?: number | null;
   labels: Label[];
+  /**
+   * The reader-set lean of this binding, in signed degrees; absent or `0` is
+   * upright. Positive tips right. Stored in the `book_pose` side table and
+   * applied by the row planner, never a column on the book.
+   */
+  leanDeg?: number;
   /** Persisted renderer style; absent means the default, Art. */
   spineStyle?: SpineStyle;
   /**
@@ -982,6 +988,13 @@ export interface Platform {
   spinePause(paused: boolean): Promise<void>;
   /** Persist a book's renderer style. */
   spineSetStyle(bookId: number, style: SpineStyle): Promise<void>;
+  /** The reader-set lean of one book, signed degrees; `0` is upright. */
+  getBookLean(bookId: number): Promise<number>;
+  /**
+   * Persist a reader-set lean, or clear it with `0`. An angle beyond the fixed
+   * maximum is refused, never clamped.
+   */
+  setBookLean(bookId: number, leanDeg: number): Promise<void>;
   /** Subscribe to `spine://queue`; resolves to an unsubscribe function. */
   onSpineQueue(handler: SpineQueueListener): Promise<() => void>;
   /** Subscribe to `spine://progress`; resolves to an unsubscribe function. */

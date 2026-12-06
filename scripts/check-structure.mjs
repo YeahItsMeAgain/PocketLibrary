@@ -73,7 +73,8 @@ const ALLOWLIST = [
     // candidates, merge and unpair bodies on 2026-11-29, the alignment command
     // group now spreads its own module into the same object, the text
     // candidates command for connecting a text Book to an audio one joined on
-    // 2026-11-30, and the background tidy request followed the same day.
+    // 2026-11-30, the background tidy request followed the same day, and the
+    // per-book lean commands joined on 2026-12-06.
     // 2026-12-07: shelf capacity became room (ticket 06); the three shelf
     // command bodies stayed in the closure and their room helpers moved to
     // src/platform/mock/shelves.ts.
@@ -155,7 +156,8 @@ const ALLOWLIST = [
   },
   {
     path: "core/src/backup.rs",
-    // 2026-11-29: archive format additions (multi-file audiobook payloads).
+    // 2026-11-29: archive format additions (multi-file audiobook payloads);
+    // 2026-12-06: `book_pose` joins the manifest and both import paths.
     baseline: 1548,
     reason:
       "Backup format, import/export merge rules and their tests share one file.",

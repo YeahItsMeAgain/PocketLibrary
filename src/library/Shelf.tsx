@@ -25,7 +25,7 @@ import {
 } from "./spine/layout";
 import { spineWear } from "./spine/dressing";
 import { freePx, shelfUsedPx } from "./shelfRoom";
-import { poseShelfLeans } from "./spine/shelfLeans";
+import { poseShelfLeans, shelfBookPoses } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
@@ -520,11 +520,12 @@ export const ShelfCase = memo(function ShelfCase({
     : `${free} px free`;
   const stripRef = useRef<HTMLUListElement>(null);
 
-  // Lean is planned from the laid-out row, never from a book's identity. A
-  // layout effect runs before paint, so the shelf never flashes upright.
+  // Lean is planned from the laid-out row, never from a book's identity. The
+  // reader's stored angles are the author; the row only clamps. A layout effect
+  // runs before paint, so the shelf never flashes upright.
   useLayoutEffect(() => {
     const strip = stripRef.current;
-    if (strip) poseShelfLeans(strip);
+    if (strip) poseShelfLeans(strip, shelfBookPoses(books));
   }, [books]);
 
   // A shelf case can be recycled at a new width (rotation, a window resize);
@@ -534,11 +535,11 @@ export const ShelfCase = memo(function ShelfCase({
     if (!strip || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const current = stripRef.current;
-      if (current) poseShelfLeans(current);
+      if (current) poseShelfLeans(current, shelfBookPoses(books));
     });
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [empty]);
+  }, [empty, books]);
 
   return (
     <section

@@ -312,6 +312,7 @@ export function LibraryWall({
       readingStatus?: ReadingStatus;
       labels?: Label[];
       spineStyle?: Book["spineStyle"];
+      leanDeg?: number;
     }) => {
       setBooks((current) =>
         current.map((book) =>
@@ -327,6 +328,8 @@ export function LibraryWall({
                 readingStatus: patch.readingStatus ?? book.readingStatus,
                 labels: patch.labels ?? book.labels,
                 spineStyle: patch.spineStyle ?? book.spineStyle,
+                leanDeg:
+                  patch.leanDeg !== undefined ? patch.leanDeg : book.leanDeg,
               }
             : book,
         ),

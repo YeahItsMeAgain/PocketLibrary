@@ -1,4 +1,65 @@
-import { planLeans } from "./dressing";
+import {
+  clampPoses,
+  leanFootOut,
+  planLeanRow,
+  type BookPoses,
+  type PoseRoom,
+  type SpineBox,
+} from "./dressing";
+
+/**
+ * The row a book was last posed in, kept so the reader's control can ask the
+ * same clamp the shelf will apply. Keyed by book id; a re-pose overwrites.
+ */
+interface RowSnapshot {
+  boxes: readonly SpineBox[];
+  availableWidth: number;
+  gap: number;
+  poses: BookPoses;
+}
+
+const lastRows = new Map<number, RowSnapshot>();
+
+/** What a chosen angle would become, and the room behind the answer. */
+export interface LeanRoom {
+  /** The signed angle the row can actually apply. */
+  appliedDeg: number;
+  /** The wedge the requested angle needs, px. */
+  needPx: number;
+  /** The room the row can give leans, px. */
+  freePx: number;
+}
+
+/**
+ * The largest angle the mounted row can render for one book.
+ *
+ * Runs the same whole-row clamp the shelf runs, with the reader's proposed
+ * angle in place of the stored one. `null` means this book's shelf is not
+ * mounted (the wall windows its cases), so the caller cannot promise a fit.
+ */
+export function affordableLean(
+  bookId: number,
+  wantedDeg: number,
+): LeanRoom | null {
+  const row = lastRows.get(bookId);
+  if (!row) return null;
+  const poses = new Map(row.poses);
+  poses.set(bookId, wantedDeg);
+  const room = clampPoses(row.boxes, row.availableWidth, row.gap, poses);
+  const applied = room.row.get(bookId) ?? 0;
+  // Fold to 0.1° and treat anything under half a degree as upright, matching
+  // the render clamp exactly: never store an angle the shelf will shrink.
+  const tenths = Math.trunc(Math.abs(applied) * 10) / 10;
+  const appliedDeg =
+    tenths < 0.5 ? 0 : Math.sign(applied) * tenths;
+  const box = row.boxes.find((item) => item.id === bookId);
+  return {
+    appliedDeg,
+    needPx: box ? leanFootOut(box.height, Math.abs(wantedDeg)) : 0,
+    freePx: room.freePx,
+  };
+}
+
 
 /**
  * The gap the mounted row actually leaves between two spines. The planner must
@@ -17,7 +78,28 @@ function measuredGap(spines: readonly HTMLElement[]): number {
 }
 
 /**
- * Plan and apply a row's scattered leans.
+ * The reader's stored leans for one shelf, keyed by book id.
+ *
+ * Absence is upright; the shelf passes the whole book list so a pose on a book
+ * that has just moved into this case is picked up on the next layout.
+ */
+export function shelfBookPoses(books: readonly { id: number; leanDeg?: number }[]): BookPoses {
+  const poses = new Map<number, number>();
+  for (const book of books) {
+    if (book.leanDeg) poses.set(book.id, book.leanDeg);
+  }
+  return poses;
+}
+
+/**
+ * Plan and apply a row's leans: the reader's poses, then the scatter the row
+ * still affords.
+ *
+ * The reader's angle is the author; the row only clamps. Every pose is scaled
+ * by one common factor when the row cannot afford the wedges, so a stored
+ * preset never overflows the case while each book looks individually legal. The
+ * clamp's room is returned so the caller can say, honestly, what it could not
+ * afford.
  *
  * The lean is a property of the row, so this runs after layout, after
  * measuring the spines as they actually sit. Previous leans and margins are
@@ -25,11 +107,14 @@ function measuredGap(spines: readonly HTMLElement[]): number {
  * deterministic. The transform transition is suspended for the writes: this
  * runs before paint, and a re-plan must not animate the whole row.
  */
-export function poseShelfLeans(strip: HTMLElement): void {
+export function poseShelfLeans(
+  strip: HTMLElement,
+  poses: BookPoses = new Map(),
+): PoseRoom | null {
   const spines = Array.from(
     strip.querySelectorAll<HTMLElement>(":scope > .spine"),
   );
-  if (spines.length === 0) return;
+  if (spines.length === 0) return null;
 
   const transitions = spines.map((spine) => spine.style.transition);
   for (const spine of spines) spine.style.transition = "none";
@@ -44,17 +129,21 @@ export function poseShelfLeans(strip: HTMLElement): void {
   // never make the next measurement narrower than the declared width.
   void strip.offsetWidth;
 
-  const plan = planLeans(
-    spines.map((spine) => ({
-      id: Number(spine.dataset.bookId),
-      width: spine.offsetWidth,
-      height: spine.offsetHeight,
-    })),
-    strip.clientWidth,
-    measuredGap(spines),
-  );
-
+  const boxes = spines.map((spine) => ({
+    id: Number(spine.dataset.bookId),
+    width: spine.offsetWidth,
+    height: spine.offsetHeight,
+  }));
+  const availableWidth = strip.clientWidth;
+  const gap = measuredGap(spines);
+  const { leans: plan, room } = planLeanRow(boxes, availableWidth, gap, poses);
   for (const spine of spines) {
+    lastRows.set(Number(spine.dataset.bookId), {
+      boxes,
+      availableWidth,
+      gap,
+      poses,
+    });
     const lean = plan.get(Number(spine.dataset.bookId));
     if (!lean) {
       spine.style.setProperty("--lean", "0deg");
@@ -79,4 +168,5 @@ export function poseShelfLeans(strip: HTMLElement): void {
   spines.forEach((spine, index) => {
     spine.style.transition = transitions[index];
   });
+  return room;
 }

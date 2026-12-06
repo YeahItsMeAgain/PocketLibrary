@@ -290,6 +290,10 @@ export function createTauriPlatform(call: Invoke): Platform {
     spinePause: (paused) => call<void>("spine_pause", { paused }),
     spineSetStyle: (bookId, style) =>
       call<void>("spine_set_style", { bookId, style }),
+    getBookLean: (bookId) =>
+      call<number>("get_book_lean", { bookId }),
+    setBookLean: (bookId, leanDeg) =>
+      call<void>("set_book_lean", { bookId, leanDeg }),
     onSpineQueue: (handler) =>
       listen<SpineQueueState>(SPINE_QUEUE_EVENT, (event) =>
         handler(event.payload),

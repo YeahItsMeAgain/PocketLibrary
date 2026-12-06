@@ -34,6 +34,7 @@ import {
   continueAction,
   listenLabel,
 } from "./continueAction";
+import { LeanControl } from "./LeanControl";
 
 // Editing and enrichment review are not on the read path. Loading them only
 // when opened keeps the first tap's chunk smaller; both are idle-prefetched
@@ -65,6 +66,7 @@ export interface DetailPanelProps {
     readingStatus?: ReadingStatus;
     labels?: Label[];
     spineStyle?: BookDetail["spineStyle"];
+    leanDeg?: number;
   }) => void;
   onLabelsChanged: () => void;
   onDeleted: (bookId: number) => void;
@@ -816,6 +818,16 @@ export function DetailPanel({
                   <span>Status</span>
                   <b>{STATUS_LABELS[detail.readingStatus]}</b>
                 </p>
+
+                <LeanControl
+                  detail={detail}
+                  onLeanChanged={(leanDeg) => {
+                    setDetail((current) =>
+                      current ? { ...current, leanDeg } : current,
+                    );
+                    onBookChanged({ id: bookId, leanDeg });
+                  }}
+                />
 
                 <div
                   className="detail-labels dlabels"

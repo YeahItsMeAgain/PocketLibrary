@@ -930,6 +930,73 @@
   margin: 0;
 }
 
+/* A small per-book lean control. The row clamps; the reader sets. No
+   transition on the write, so a re-plan never animates the shelf. */
+.detail .detail-lean {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(201, 168, 106, 0.28);
+}
+
+.detail .detail-lean .lean-label {
+  display: block;
+  margin-bottom: 8px;
+  color: #9e854c;
+  font-size: 7px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.detail .lean-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail .lean-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 2px;
+  background: rgba(20, 14, 8, 0.4);
+  color: #e9d3a2;
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 1;
+  transition: none;
+}
+
+.detail .lean-step:disabled,
+.detail .lean-reset:disabled {
+  opacity: 0.35;
+}
+
+.detail .lean-value {
+  min-width: 64px;
+  text-align: center;
+  color: #dcc78f;
+  font-family: var(--display);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.detail .lean-reset {
+  margin-left: auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(201, 168, 106, 0.4);
+  border-radius: 2px;
+  background: transparent;
+  color: #b79c73;
+  font-family: var(--body);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 @keyframes detail-in {
   from {
     transform: translateY(18px);

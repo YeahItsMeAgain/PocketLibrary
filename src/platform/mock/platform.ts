@@ -54,6 +54,7 @@ import {
   MOCK_ALT_COVER,
   MOCK_ANNOTATIONS_KEY,
   MOCK_APP_INFO,
+  MOCK_BOOK_LEANS_KEY,
   MOCK_BOOKMARKS_KEY,
   MOCK_COVER,
   MOCK_DIAGNOSTICS_KEY,
@@ -199,8 +200,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     const style = normaliseSpineStyle(
       spineStyles.get(book.id) ?? book.spineStyle ?? "art",
     );
+    const leanDeg = bookLeans.get(book.id) ?? book.leanDeg ?? 0;
     const styled =
-      book.spineStyle === style ? book : { ...book, spineStyle: style };
+      book.spineStyle === style && book.leanDeg === leanDeg
+        ? book
+        : { ...book, spineStyle: style, leanDeg };
     const artifact = spineArtifacts.get(styled.id);
     if (!artifact || artifact.verdict === "fallback") return styled;
     return styled.spineDataUrl === artifact.spineDataUrl
@@ -279,6 +283,15 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       ...readStored<Record<number, SpineStyle>>(MOCK_SPINE_STYLES_KEY, {}),
     }).map(([id, style]) => [Number(id), normaliseSpineStyle(style)]),
   );
+  /** Reader-set leans, signed degrees; absence is upright. */
+  const latestLean = (bookId: number, fallback = 0): number =>
+    bookLeans.get(bookId) ?? fallback;
+  const bookLeans = new Map<number, number>(
+    Object.entries({
+      ...(spineConfig.leans ?? {}),
+      ...readStored<Record<number, number>>(MOCK_BOOK_LEANS_KEY, {}),
+    }).map(([id, lean]) => [Number(id), Number(lean)]),
+  );
   const queueStep = spineConfig.queueStepMs ?? 45;
   let queueTimer: number | null = null;
   let pausedStage: { bookId: number; index: number } | null = null;
@@ -297,12 +310,14 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       __POCKETLIBRARY_SPINE_EVENTS__?: typeof queueEvents;
       __POCKETLIBRARY_SPINE_ARTIFACT_IDS__?: number[];
       __POCKETLIBRARY_SPINE_STYLES__?: Record<number, SpineStyle>;
+      __POCKETLIBRARY_BOOK_LEANS__?: Record<number, number>;
     };
     scope.__POCKETLIBRARY_SPINE_QUEUED__ = queuedCalls;
     scope.__POCKETLIBRARY_SPINE_PAUSE_CALLS__ = pauseCalls;
     scope.__POCKETLIBRARY_SPINE_EVENTS__ = queueEvents;
     scope.__POCKETLIBRARY_SPINE_ARTIFACT_IDS__ = [...spineArtifacts.keys()];
     scope.__POCKETLIBRARY_SPINE_STYLES__ = Object.fromEntries(spineStyles);
+    scope.__POCKETLIBRARY_BOOK_LEANS__ = Object.fromEntries(bookLeans);
   };
   // Publish the persisted styles immediately so a style restored from storage
   // is observable before the first write.
@@ -1092,6 +1107,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         spineStyle: normaliseSpineStyle(
           spineStyles.get(id) ?? book.spineStyle ?? "art",
         ),
+        leanDeg: latestLean(id),
         coverDataUrl: coverDataByBook.get(id) ?? MOCK_COVER,
         enrichment: { ...state, hasGap: hasGap(book, state) },
       };
@@ -2112,13 +2128,37 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       }
       exposeMockSpine();
     },
-    onSpineQueue: async (handler) => {
-      queueListeners.add(handler);
-      return () => queueListeners.delete(handler);
+    getBookLean: async (bookId) => latestLean(bookId),
+    setBookLean: async (bookId, leanDeg) => {
+      if (!Number.isFinite(leanDeg) || Math.abs(leanDeg) > 10) {
+        throw {
+          code: "invalid_lean",
+          message: "A book can lean at most 10 degrees from upright.",
+        };
+      }
+      if (!books.some((candidate) => candidate.id === bookId)) {
+        throw {
+          code: "book_not_found",
+          message: "That book could not be found.",
+        };
+      }
+      if (leanDeg === 0) bookLeans.delete(bookId);
+      else bookLeans.set(bookId, leanDeg);
+      writeStored(MOCK_BOOK_LEANS_KEY, Object.fromEntries(bookLeans));
+      const book = books.find((candidate) => candidate.id === bookId);
+      if (book) {
+        book.leanDeg = leanDeg === 0 ? 0 : leanDeg;
+        books = [...books];
+      }
+      exposeMockSpine();
     },
     onSpineProgress: async (handler) => {
       progressListeners.add(handler);
       return () => progressListeners.delete(handler);
+    },
+    onSpineQueue: async (handler) => {
+      queueListeners.add(handler);
+      return () => queueListeners.delete(handler);
     },
     // Live source discovery: the mock answers from one static snapshot, so the
     // Settings section renders without touching the network.
