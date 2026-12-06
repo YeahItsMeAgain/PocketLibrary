@@ -1,0 +1,44 @@
+/* Stacks: books lying flat, drawn as their own pitched projection.
+   A pile is a row item exactly as wide as its footprint, so the flex row places
+   it beside the spines and it can never paint over a standing book. The svg's
+   own box carries the pile; an object resting on it is seated from the pile's
+   painted top face, not from the base book's declared box. */
+
+.v4-books > .v4-stack-item {
+  position: relative;
+  flex: 0 0 var(--stack-w);
+  width: var(--stack-w);
+  min-width: var(--stack-w);
+  align-self: flex-end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* The pile is a drawing, not a box: it must not add a scrollbar box of its
+     own, and the case's clip already trims what leaves the cavity. */
+  line-height: 0;
+}
+
+.v4-stack-item > .v4-stack {
+  display: block;
+  overflow: visible;
+  /* A pitched pile is taller than the sum of its bands; the shadow grounds it
+     on the board without thickening its silhouette. */
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.5));
+}
+
+.v4-stack-band {
+  cursor: grab;
+}
+
+.v4-stack-band:active {
+  cursor: grabbing;
+}
+
+/* On-top objects: an object resting on a pile paints above the pile's own art
+   (it is nearer the room's ceiling), and never takes row width. Its `bottom`
+   is written inline from the pile's painted top face. */
+.shelf-object.top {
+  position: absolute;
+  z-index: 11;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.6));
+}

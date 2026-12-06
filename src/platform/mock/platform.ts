@@ -23,13 +23,22 @@ import {
 import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
 import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
 import {
+  formStack,
+  liftStackBand,
+  listStacks,
+  moveStackBand,
+  poseStackBand,
+  stackBeforeDelete,
+  type StackContext,
+} from "./stacks";
+import {
   listShelfObjects,
   moveShelfObject,
   placeShelfObject,
   removeShelfObject,
   type ShelfObjectContext,
 } from "./objects";
-import { MOCK_SHELF_OBJECTS_KEY } from "./fixtures";
+import { MOCK_SHELF_OBJECTS_KEY, MOCK_STACKS_KEY, seedStacks } from "./fixtures";
 import type {
   Annotation,
   Book,
@@ -48,6 +57,7 @@ import type {
   PairNarrationOutcome,
   Platform,
   ReadingStatus,
+  ShelfStack,
   ScanReport,
   SpineArtifact,
   SpineCachedStrip,
@@ -120,6 +130,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   })();
   let nextShelfObjectId =
     Math.max(0, ...shelfObjects.map((object) => object.id)) + 1;
+  /** Reader-made piles; absence is a shelf of standing books. */
+  let stacks: ShelfStack[] = (() => {
+    const stored = readStored<ShelfStack[] | null>(MOCK_STACKS_KEY, null);
+    return Array.isArray(stored) && stored.length > 0 ? stored : seedStacks(config);
+  })();
   let downloadNaming = readStored(
     MOCK_DOWNLOAD_NAMING_KEY,
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
@@ -966,6 +981,18 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     nextId: () => nextShelfObjectId++,
   };
 
+  /** The library state the stack commands work through. */
+  const stackContext: StackContext = {
+    books: () => books,
+    shelves: () => shelves,
+    objects: () => shelfObjects,
+    stacks: () => stacks,
+    setStacks: (next) => {
+      stacks = next;
+      writeStored(MOCK_STACKS_KEY, stacks);
+    },
+  };
+
   /** A shelf appended at the wall's end, which is where a new one goes. */
   function appendShelf(widthPx: number): Shelf {
     return { id: nextShelfId++, ordinal: shelves.length, widthPx };
@@ -1660,7 +1687,19 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       // An object anchored to a deleted book goes with it, as the database's
       // ON DELETE CASCADE does; a board object stays.
       shelfObjects = shelfObjects.filter(
-        (object) => object.anchorBookId === null || object.anchorBookId !== bookId,
+        (object) =>
+          (object.anchorBookId === null || object.anchorBookId !== bookId) &&
+          // An object resting on a pile whose base is deleted has nothing to
+          // stand on; it leaves with the pile's base.
+          true,
+      );
+      // A deletion can lower a pile or dissolve it; an object on top of a pile
+      // that no longer exists goes too.
+      stacks = stackBeforeDelete(stacks, bookId);
+      shelfObjects = shelfObjects.filter(
+        (object) =>
+          object.depth !== "top" ||
+          stacks.some((stack) => stack.stackId === object.anchorBookId),
       );
       // A pose follows its book: no orphan lean or foot offset outlives the
       // binding.
@@ -1680,6 +1719,13 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       moveShelfObject(objectContext, objectId, depth, anchorBookId, x),
     removeShelfObject: async (objectId) =>
       removeShelfObject(objectContext, objectId),
+    listStacks: async () => listStacks(stackContext),
+    formStack: async (bookIds) => formStack(stackContext, bookIds),
+    moveStackBand: async (bookId, position) =>
+      moveStackBand(stackContext, bookId, position),
+    poseStackBand: async (bookId, yawDeg, dxPx, dzPx) =>
+      poseStackBand(stackContext, bookId, yawDeg, dxPx, dzPx),
+    liftStackBand: async (bookId) => liftStackBand(stackContext, bookId),
     listLabels: async () => labelUsage(),
     createLabel: async (name, colour) => {
       const trimmed = name.trim();

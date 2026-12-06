@@ -1,4 +1,4 @@
-import type { Book, Shelf, ShelfObject } from "../platform";
+import type { Book, Shelf, ShelfObject, ShelfStack } from "../platform";
 import {
   memo,
   useCallback,
@@ -27,6 +27,7 @@ import {
 import { spineWear } from "./spine/dressing";
 import { bookWidthPx, freePx } from "./shelfRoom";
 import { shelfItemsUsedPx } from "./shelfObjectPlan";
+import { StackItem, stackedBookIds, stackGeometry } from "./StackLayer";
 import {
   ShelfObjectView,
   useAnchorObjects,
@@ -51,9 +52,13 @@ interface ShelfCaseProps {
   onPress: (book: Book, event: ReactPointerEvent<HTMLLIElement>) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
+  /** The stacks lying on this shelf, bands bottom-first. */
+  stacks?: ShelfStack[];
   /** A committed object move or removal, so the wall can fold it in. */
   onObjectChanged: (change: ShelfObjectChange) => void;
   onObjectNotice: (message: string | null) => void;
+  /** A committed stack change, so the wall can fold it in. */
+  onStacksChanged?: (stacks: ShelfStack[]) => void;
 }
 
 const TYPOGRAPHY = "typography" as const;
@@ -523,15 +528,56 @@ export const ShelfCase = memo(function ShelfCase({
   onOpen,
   onPress,
   objects,
+  stacks = [],
   onObjectChanged,
   onObjectNotice,
 }: ShelfCaseProps) {
   const mark = shelfMark(shelf.ordinal);
-  const empty = books.length === 0;
-  // Room, not slots: a shelf is full when its spines and its board objects have
-  // spent its width.
+  const empty = books.length === 0 && stacks.length === 0;
+  // A book lying flat in a pile is drawn by the pile, never as a spine.
+  const stacked = useMemo(() => stackedBookIds(stacks), [stacks]);
+  const booksById = useMemo(() => {
+    const map = new Map<number, Book>();
+    for (const book of books) map.set(book.id, book);
+    return map;
+  }, [books]);
+  /**
+   * The row's items in order: a standing spine, or a pile at its base book's
+   * place. A pile is **one** item spending its footprint, so it and the spines
+   * share one honest width budget.
+   */
+  const row = useMemo(() => {
+    const kindOfBase = new Map<number, ShelfStack>();
+    for (const stack of stacks) kindOfBase.set(stack.stackId, stack);
+    const items: Array<
+      | { kind: "spine"; book: Book; key: string; width: number }
+      | { kind: "stack"; stack: ShelfStack; key: string; width: number }
+    > = [];
+    for (const book of books) {
+      const base = kindOfBase.get(book.id);
+      if (base) {
+        items.push({
+          kind: "stack",
+          stack: base,
+          key: `stack-${base.stackId}`,
+          width: stackGeometry(base, booksById).width,
+        });
+        continue;
+      }
+      if (stacked.has(book.id)) continue;
+      items.push({
+        kind: "spine",
+        book,
+        key: `book-${book.id}-${book.slotIndex ?? 0}`,
+        width: bookWidthPx(book),
+      });
+    }
+    return items;
+  }, [books, stacks, stacked, booksById]);
+  // Room, not slots: a shelf is full when its spines, its piles and its board
+  // objects have spent its width.
   const used = shelfItemsUsedPx(
-    books.map(bookWidthPx),
+    row.map((item) => item.width),
     objects,
   );
   const free = freePx(shelf.widthPx, used);
@@ -616,21 +662,30 @@ export const ShelfCase = memo(function ShelfCase({
             </div>
           ) : (
             <ul className={`spines v4-books${empty ? " is-empty" : ""}`} ref={stripRef}>
-              {books.map((book, slot) => (
-                // Slot keys are deliberate: a recycled case updates its
-                // existing spine nodes in place instead of replacing eleven
-                // subtrees whenever the window crosses a boundary.
-                <Spine
-                  key={slot}
-                  book={book}
-                  dragging={draggedBookId === book.id}
-                  current={currentBookId === book.id}
-                  generatedSpine={generatedSpines[book.id]}
-                  spineState={spineJobs[book.id]}
-                  onOpen={onOpen}
-                  onPress={onPress}
-                />
-              ))}
+              {row.map((item, slot) =>
+                item.kind === "spine" ? (
+                  // Slot keys are deliberate: a recycled case updates its
+                  // existing spine nodes in place instead of replacing eleven
+                  // subtrees whenever the window crosses a boundary.
+                  <Spine
+                    key={slot}
+                    book={item.book}
+                    dragging={draggedBookId === item.book.id}
+                    current={currentBookId === item.book.id}
+                    generatedSpine={generatedSpines[item.book.id]}
+                    spineState={spineJobs[item.book.id]}
+                    onOpen={onOpen}
+                    onPress={onPress}
+                  />
+                ) : (
+                  <StackItem
+                    key={slot}
+                    stack={item.stack}
+                    byId={booksById}
+                    liftedBookId={draggedBookId}
+                  />
+                ),
+              )}
               {boardObjects.map((object) => (
                 <li
                   key={`object-${object.id}`}

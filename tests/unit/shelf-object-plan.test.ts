@@ -77,7 +77,7 @@ describe("shelfItemsUsedPx", () => {
 });
 
 describe("depthPlan", () => {
-  test("a book anchor offers behind, board and front — never on top", () => {
+  test("a lone book offers behind, board and front — but never on top", () => {
     const plan = depthPlan({
       objects: [object(1, "candle", "front", 3)],
       moving: object(1, "candle", "front", 3),
@@ -85,12 +85,38 @@ describe("depthPlan", () => {
       roomPx: 352,
       bookWidths: SPINES,
     });
-    assert.deepEqual(plan.options, DEPTH_ORDER);
-    assert.equal(plan.withheld, null);
-    assert.ok(
-      !(plan.options as string[]).includes("top"),
-      "stacks do not exist, so on-top is never offered",
+    assert.deepEqual(plan.options, ["behind", "board", "front"]);
+    assert.equal(
+      plan.withheld,
+      "On top needs a stack: lay two books flat first.",
+      "the missing pile is explained, not silently dropped",
     );
+  });
+
+  test("a pile's base offers on top, and the plan seats it there", () => {
+    const plan = depthPlan({
+      objects: [],
+      moving: object(1, "skull", "board"),
+      anchorBookId: 3,
+      roomPx: 352,
+      bookWidths: SPINES,
+      stackBases: [3],
+    });
+    assert.ok(plan.options.includes("top"));
+    assert.equal(plan.options[plan.options.length - 1], "top", "on top is last");
+    assert.equal(plan.withheld, null, "nothing is withheld when a pile exists");
+  });
+
+  test("a band above the base does not offer on top: only the base is a pile", () => {
+    const plan = depthPlan({
+      objects: [],
+      moving: object(1, "skull", "board"),
+      anchorBookId: 4,
+      roomPx: 352,
+      bookWidths: SPINES,
+      stackBases: [3],
+    });
+    assert.ok(!plan.options.includes("top"));
   });
 
   test("a full board drops the board option and says how short it is", () => {
@@ -260,21 +286,42 @@ test("the fan stays inside the cavity it is drawn in", () => {
   }
 });
 
-test("on-top is never a depth the plan can produce", () => {
-  const plan = depthPlan({
+test("on top is offered only with a pile, and its box is reachable", () => {
+  const without = depthPlan({
     objects: [],
     moving: object(1, "skull", "board"),
     anchorBookId: 1,
     roomPx: 800,
     bookWidths: SPINES,
   });
-  const fan = planDepthFan({
-    options: plan.options,
+  const noPile = planDepthFan({
+    options: without.options,
     grab: { x: 150, y: 300 },
     anchor: anchorAt(100),
     bounds: BOUNDS,
   });
-  for (const box of fan.boxes) {
-    assert.notEqual(box.depth as string, "top");
+  for (const box of noPile.boxes) {
+    assert.notEqual(box.depth as string, "top", "no pile, no on-top box");
+  }
+
+  const withPile = depthPlan({
+    objects: [],
+    moving: object(1, "skull", "board"),
+    anchorBookId: 1,
+    roomPx: 800,
+    bookWidths: SPINES,
+    stackBases: [1],
+  });
+  const pile = planDepthFan({
+    options: withPile.options,
+    grab: { x: 150, y: 300 },
+    anchor: anchorAt(100),
+    bounds: BOUNDS,
+  });
+  assert.equal(pile.boxes.length, withPile.options.length);
+  assert.ok(pile.boxes.some((box) => box.depth === "top"));
+  for (const box of pile.boxes) {
+    assert.ok(box.left >= BOUNDS.left && box.left + box.width <= BOUNDS.left + BOUNDS.width);
+    assert.ok(box.top >= BOUNDS.top && box.top + box.height <= BOUNDS.top + BOUNDS.height);
   }
 });

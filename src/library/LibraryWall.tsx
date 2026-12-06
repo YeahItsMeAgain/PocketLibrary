@@ -21,6 +21,7 @@ import {
   type ReadingStatus,
   type Shelf,
   type ShelfObject,
+  type ShelfStack,
 } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { Masthead } from "../shell/Masthead";
@@ -118,6 +119,7 @@ export function LibraryWall({
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
+  const [stacks, setStacks] = useState<ShelfStack[]>([]);
   const [labels, setLabels] = useState<LabelUsage[]>([]);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -375,8 +377,9 @@ export function LibraryWall({
       platform.listShelves(),
       platform.listBooks(),
       platform.listShelfObjects().catch(() => [] as ShelfObject[]),
+      platform.listStacks().catch(() => [] as ShelfStack[]),
     ])
-      .then(([nextShelves, nextBooks, nextObjects]) => {
+      .then(([nextShelves, nextBooks, nextObjects, nextStacks]) => {
         if (!alive) return;
         setRange({
           start: 0,
@@ -393,6 +396,7 @@ export function LibraryWall({
           })),
         );
         setShelfObjects(nextObjects);
+        setStacks(nextStacks);
         window.requestAnimationFrame(() => {
           if (alive) void refreshLabels();
         });
@@ -623,6 +627,16 @@ export function LibraryWall({
     return grouped;
   }, [shelfObjects]);
 
+  const stacksByShelf = useMemo(() => {
+    const grouped = new Map<number, ShelfStack[]>();
+    for (const stack of stacks) {
+      const onShelf = grouped.get(stack.shelfId);
+      if (onShelf) onShelf.push(stack);
+      else grouped.set(stack.shelfId, [stack]);
+    }
+    return grouped;
+  }, [stacks]);
+
   const [objectNotice, setObjectNotice] = useState<string | null>(null);
   const addObject = useCallback(
     async (shelf: Shelf, kind: ShelfObject["kind"]) => {
@@ -749,6 +763,8 @@ export function LibraryWall({
                   shelf={shelf}
                   books={booksByShelf.get(shelf.id) ?? []}
                   objects={objectsByShelf.get(shelf.id) ?? []}
+                  stacks={stacksByShelf.get(shelf.id) ?? []}
+                  onStacksChanged={setStacks}
                   draggedBookId={lift?.book.id ?? null}
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}

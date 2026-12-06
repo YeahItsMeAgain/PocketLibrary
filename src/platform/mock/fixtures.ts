@@ -30,6 +30,7 @@ import type {
   ReadingStatus,
   Shelf,
   ShelfObject,
+  ShelfStack,
   SpineArtifact,
   SpineCropBox,
   SpineRoute,
@@ -240,6 +241,8 @@ export interface MockConfig extends MockCoverConfig {
   shelfWidth?: number;
   /** Reader-placed shelf objects before the session starts. */
   shelfObjects?: ShelfObject[];
+  /** Reader-made stacks before the session starts, bands bottom-first. */
+  stacks?: ShelfStack[];
   /** Initial download naming pattern; defaults to `DEFAULT_DOWNLOAD_NAMING`. */
   downloadNaming?: string;
   shelves?: Shelf[];
@@ -430,6 +433,7 @@ export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
 export const MOCK_BOOK_LEANS_KEY = "pocketlibrary.mock.bookLeans";
 export const MOCK_SHELF_OBJECTS_KEY = "pocketlibrary.mock.shelfObjects";
+export const MOCK_STACKS_KEY = "pocketlibrary.mock.stacks";
 export const MOCK_FOOT_OFFSETS_KEY = "pocketlibrary.mock.footOffsets";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
@@ -759,6 +763,16 @@ export function applyDelete(books: Book[], shelves: Shelf[], bookId: number): Bo
       ),
     shelves,
   );
+}
+
+/** A stack list for a config, bands put in position order when absent. */
+export function seedStacks(config: MockConfig): ShelfStack[] {
+  return (config.stacks ?? []).map((stack) => ({
+    ...stack,
+    bands: [...stack.bands]
+      .sort((left, right) => left.position - right.position)
+      .map((band, position) => ({ ...band, position })),
+  }));
 }
 
 /** A shelf object list for a config, with ids assigned when absent. */

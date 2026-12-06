@@ -530,10 +530,11 @@ export interface Shelf {
 
 /**
  * Where an object stands: behind or in front of the one book it is anchored
- * to, or on the board as an item in the row. There is deliberately no `on-top`
- * until stacks exist (`core/src/models.rs`, ticket 03).
+ * to, on the board as an item in the row, or on top of a stack whose base book
+ * it names (`core/src/models.rs`). `top` seats the object on the pile's
+ * *painted* top face, not the base book's declared box.
  */
-export type ShelfObjectDepth = "behind" | "board" | "front";
+export type ShelfObjectDepth = "behind" | "board" | "front" | "top";
 
 /** The little objects the reader may stand on a shelf. */
 export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car";
@@ -554,6 +555,32 @@ export interface ShelfObject {
   anchorBookId: number | null;
   /** Left-edge offset from the anchor's left edge, in CSS pixels. */
   x: number;
+}
+
+/** One band of a pile: a book lying flat, bottom-first. */
+export interface StackBand {
+  bookId: number;
+  /** Bottom-first: `0` rests on the shelf. */
+  position: number;
+  /** Turn in the shelf plane, signed degrees. */
+  yawDeg: number;
+  /** Sideways slide inside the pile, CSS pixels. */
+  dxPx: number;
+  /** Toward or away from the room, CSS pixels. */
+  dzPx: number;
+}
+
+/**
+ * Mirrors `pocketlibrary_core::ShelfStack`.
+ *
+ * A pile takes the row's width as one item; `stackId` is the bottom book's id,
+ * so a pile is addressed by the book the reader put down.
+ */
+export interface ShelfStack {
+  stackId: number;
+  shelfId: number;
+  /** Bands in `position` order, bottom first. */
+  bands: StackBand[];
 }
 
 /** Mirrors `pocketlibrary_core::Room`. */
@@ -966,6 +993,25 @@ export interface Platform {
   ): Promise<ShelfObject>;
   /** Take one object off the shelf. */
   removeShelfObject(objectId: number): Promise<void>;
+  /** Every pile on every shelf, bands bottom-first. */
+  listStacks(): Promise<ShelfStack[]>;
+  /**
+   * Lay `bookIds` flat as one pile, bottom-first. All the books must stand on
+   * the same shelf and none may already be in a pile. A pile that would not fit
+   * the shelf's width is refused with the px it needs and the px that are free.
+   */
+  formStack(bookIds: number[]): Promise<ShelfStack>;
+  /** Move one band to a new bottom-first position in its pile. */
+  moveStackBand(bookId: number, position: number): Promise<ShelfStack>;
+  /** Set one band's turn and stagger, within the camera's range. */
+  poseStackBand(
+    bookId: number,
+    yawDeg: number,
+    dxPx: number,
+    dzPx: number,
+  ): Promise<StackBand>;
+  /** Stand one band back up; a pile of one is dissolved too. */
+  liftStackBand(bookId: number): Promise<void>;
   getDownloadNaming(): Promise<string>;
   setDownloadNaming(pattern: string): Promise<string>;
   moveBook(bookId: number, shelfId: number, slotIndex: number): Promise<void>;

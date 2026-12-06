@@ -60,6 +60,8 @@ import type {
   SearchPage,
   Shelf,
   ShelfObject,
+  ShelfStack,
+  StackBand,
   SpineArtifact,
   SpineCachedStrip,
   SpineDiagnostics,
@@ -207,6 +209,13 @@ export function createTauriPlatform(call: Invoke): Platform {
       }),
     removeShelfObject: (objectId) =>
       call<void>("remove_shelf_object", { objectId }),
+    listStacks: () => call<ShelfStack[]>("list_stacks"),
+    formStack: (bookIds) => call<ShelfStack>("form_stack", { bookIds }),
+    moveStackBand: (bookId, position) =>
+      call<ShelfStack>("move_stack_band", { bookId, position }),
+    poseStackBand: (bookId, yawDeg, dxPx, dzPx) =>
+      call<StackBand>("pose_stack_band", { bookId, yawDeg, dxPx, dzPx }),
+    liftStackBand: (bookId) => call<void>("lift_stack_band", { bookId }),
     getDownloadNaming: () => call<string>("get_download_naming"),
     setDownloadNaming: (pattern) =>
       call<string>("set_download_naming", { pattern }),

@@ -41,17 +41,25 @@ export const OBJECT_SIZES: Record<
   car: { width: 74, height: 36 },
 };
 
-/** The depth options a shelf object can actually have, in fan order. */
+/**
+ * The depth options a shelf object can actually have, in fan order.
+ *
+ * `top` is last because it is the only option that needs something else on the
+ * shelf: a pile to rest on. `depthPlan` offers it only when the anchor names a
+ * pile's base, never a lone book.
+ */
 export const DEPTH_ORDER: readonly ShelfObjectDepth[] = [
   "behind",
   "board",
   "front",
+  "top",
 ];
 
 export const DEPTH_LABELS: Record<ShelfObjectDepth, string> = {
   behind: "Behind",
   board: "On the board",
   front: "In front",
+  top: "On top",
 };
 
 /** The declared box of one object kind. */
@@ -126,6 +134,12 @@ export interface DepthPlanArgs {
   roomPx: number;
   /** Widths of the books currently on the shelf. */
   bookWidths: readonly number[];
+  /**
+   * The base book ids of the piles on this shelf. A `top` object rests on the
+   * pile whose base is here; a lone book has no top face to rest on. Absent
+   * means no shelf has a pile, so `top` is withheld.
+   */
+  stackBases?: readonly number[];
 }
 
 function findOccupant(
@@ -145,12 +159,13 @@ function findOccupant(
 /**
  * Which depths the reader may be offered for one shelf object.
  *
- * `on-top` is never a candidate. An option is offered only when the drop can
- * be honoured: a board option needs the object's width plus its gap, and an
- * anchored option needs a book to stand against and room on the board for the
- * object it would bump out of the way (one object per anchor per depth). The
- * first withheld option's reason is returned once, for the reader to read
- * where they already are — never as a struck-through target to travel to.
+ * An option is offered only when the drop can be honoured: a board option needs
+ * the object's width plus its gap; an anchored option needs a book to stand
+ * against and room on the board for the object it would bump out of the way
+ * (one object per anchor per depth); and `top` needs the anchor to be a pile's
+ * base, because a lone book has no painted top face to rest on. The first
+ * withheld option's reason is returned once, for the reader to read where they
+ * already are — never as a struck-through target to travel to.
  */
 export function depthPlan({
   objects,
@@ -158,6 +173,7 @@ export function depthPlan({
   anchorBookId,
   roomPx,
   bookWidths,
+  stackBases = [],
 }: DepthPlanArgs): DepthPlan {
   const others = objects.filter((object) => object.id !== moving.id);
   // The gaps are counted against the items already there, so removing the
@@ -177,6 +193,17 @@ export function depthPlan({
   }
 
   for (const depth of DEPTH_ORDER) {
+    if (depth === "top") {
+      // On top needs a pile, and only the pile's base names one. Resting on a
+      // lone book is the prototype's floating skull, so it is never offered.
+      if (anchorBookId !== null && stackBases.includes(anchorBookId)) {
+        options.push(depth);
+      } else if (!withheld) {
+        withheld =
+          "On top needs a stack: lay two books flat first.";
+      }
+      continue;
+    }
     if (depth === "board") {
       if (boardFits) options.push(depth);
       else if (!withheld) {

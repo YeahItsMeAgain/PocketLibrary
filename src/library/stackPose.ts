@@ -173,11 +173,36 @@ export interface ProjectedFace {
   depth: number;
 }
 
+/** A face already placed in svg coordinates: x right, y down. */
+export interface SvgFace {
+  name: FaceName;
+  points: Array<{ x: number; y: number }>;
+  depth: number;
+}
+
 export interface ProjectedBand {
   /** The band's own index, bottom-first. */
   index: number;
   /** The faces the camera can see, in this band's own paint order. */
   faces: ProjectedFace[];
+}
+
+export interface LaidOutBand {
+  /** The band's own index, bottom-first. */
+  index: number;
+  /** Faces in svg coordinates, in the band's own paint order. */
+  faces: SvgFace[];
+}
+
+export interface PileLayout {
+  /** The pile's footprint, the width it spends in the row. */
+  width: number;
+  /** How tall it paints, lowest point to highest. */
+  height: number;
+  /** Where an object's chin touches, measured **up** from the layout's bottom. */
+  topFace: number;
+  /** Bands in paint order (bottom-first by height), in svg coordinates. */
+  bands: LaidOutBand[];
 }
 
 /**
@@ -228,6 +253,79 @@ export function paintOrder(bands: readonly Band[]): number[] {
     }))
     .sort((left, right) => left.base - right.base || left.dz - right.dz)
     .map((entry) => entry.index);
+}
+
+/**
+ * Lay a whole pile out in svg coordinates: origin at the box's top-left, x to
+ * the right, y downwards, with the pile's lowest painted pixel on the box's
+ * bottom edge and its footprint filling the box's width.
+ *
+ * This is where the bands are stacked: each band's corners are lifted by the
+ * thicknesses below it (so the top book really sits on the pile, not inside the
+ * base), and the whole group is then shifted so the *near lower front edge* —
+ * the lowest point a camera above the board sees — rests on the board line.
+ * `zoomWidth`/`zoomHeight` scale it to the row's own css px, which equal the
+ * scene's here (a spine is 27–34 css px wide at 390).
+ */
+export function layoutPile(bands: readonly Band[]): PileLayout {
+  if (bands.length === 0) {
+    return { width: 0, height: 0, topFace: 0, bands: [] };
+  }
+  const width = Math.max(1, pileFootprint(bands));
+  const centre = width / 2;
+  // Each band's own corners, lifted by the thickness below it.
+  const lifted = bands.map((band, index) => {
+    const base = bands
+      .slice(0, index)
+      .reduce((sum, lower) => sum + lower.thickness, 0);
+    const points = corners(band).map((point) => ({ ...point, y: point.y + base }));
+    return { band, index, points };
+  });
+  const projected = lifted.map((entry) => ({
+    ...entry,
+    screen: entry.points.map((point) => project(point)),
+  }));
+  // `project()` already returns a **down-positive** screen y (a nearer or
+  // lower point is bigger), which is exactly the svg's own convention, so the
+  // layout only shifts the topmost pixel to zero.
+  let highest = Number.POSITIVE_INFINITY;
+  let lowest = Number.NEGATIVE_INFINITY;
+  for (const entry of projected) {
+    for (const point of entry.screen) {
+      highest = Math.min(highest, point.y);
+      lowest = Math.max(lowest, point.y);
+    }
+  }
+  const height = lowest - highest;
+  const end = layoutOrder(bands);
+  const laid: LaidOutBand[] = end.map((index) => {
+    const entry = projected[index];
+    const view = projectBand(bands[index], index);
+    return {
+      index,
+      faces: view.faces.map((face) => ({
+        name: face.name,
+        points: face.points.map((_, at) => {
+          const screen = entry.screen[
+            FACES[face.name][at]
+          ];
+          return { x: screen.x + centre + bands[index].dx, y: screen.y - highest };
+        }),
+        depth: face.depth,
+      })),
+    };
+  });
+  return {
+    width,
+    height,
+    topFace: pileTopFace(bands),
+    bands: laid,
+  };
+}
+
+/** The paint order as indices, separated so `layoutPile` can reuse it. */
+function layoutOrder(bands: readonly Band[]): number[] {
+  return paintOrder(bands);
 }
 
 /** Half the width a band paints when turned `yaw` about its own centre. */
