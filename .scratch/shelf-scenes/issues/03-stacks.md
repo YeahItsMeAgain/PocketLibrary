@@ -1,6 +1,6 @@
 # 03: Stacks — books lying flat, and objects on top
 
-**Status:** claimed — `feat/shelf-scenes-03`, schema 13
+**Status:** resolved — merged as `feat/shelf-scenes-03` (schema 13)
 **Blocked by:** nothing. 01, 02, 04, 05, 06 have merged; this is the last ticket.
 
 > **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
