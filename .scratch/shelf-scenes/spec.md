@@ -167,7 +167,7 @@ otherwise:
 | | Prototype | Real app |
 |---|---|---|
 | Within-shelf order | `groups` array, reorderable | `books.slot_index` (`UNIQUE(shelf_id, slot_index)`) |
-| Books per shelf | unbounded, width-limited | `shelves.capacity` slots |
+| Books per shelf | unbounded, width-limited | **`shelves.capacity` slots — becomes a width; see ticket 06** |
 | Lying stacks | first-class `stack` group | **not modelled** |
 | Shelf objects | first-class `object` group + `top`/`front`/`back` slots | **not modelled** |
 | Leans + wear | prototype only | **shipped** (`planLeans`, `poseShelfLeans`, `spineWear`) |
@@ -207,8 +207,9 @@ The mechanism B already proved, but with its usability defects fixed:
 
 ### Layer 3 — Stacks (books lying flat) and on-top objects
 
-The largest piece and the least certain: it changes `capacity` from "slots" to
-"width", which is a data-model change, not a UI change.
+The largest piece and the least certain. Its data-model question is now
+**answered**: capacity becomes a width and the reader can create shelves
+(`capacity.md`, ticket 06), which is scheduled *before* this.
 
 **It also cannot be specified until the camera is decided.** The user's photos
 show that a pile's hand-placed look lives in its top cover and its depth shift,

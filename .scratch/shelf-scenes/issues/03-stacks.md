@@ -77,23 +77,26 @@ the camera question is answered.
   real neighbours); dragging it up/down reorders it. One lean per pile, and the
   overhang may cross the pile's nominal box only into genuinely free board.
 
-## The data-model question (must be answered first, not worked around)
+## Decision: capacity is room, not slots
 
-The real app models a book's place as `books.slot_index` with
-`UNIQUE(shelf_id, slot_index)` and a `shelves.capacity` count of slots. A stack is
-not a slot, and its width is not a slot count.
+Answered 2026-12-06 by the user: *"the capacity should be how much room we have,
+the user should be able to create shelves and move books between them."*
+Full analysis in `../capacity.md`. The points that change this ticket:
 
-Decide and record, before writing code:
+- `shelves.capacity` (a count) becomes `shelves.width_px` (a width budget). A
+  shelf is full when no room is left, not when it holds N books.
+- **A stack simply spends its width** — ~200–240 px — so a pile costs about seven
+  thin spines and nothing special is needed to model it. That was the whole
+  question this ticket was blocked on.
+- **Books are never squeezed to fit.** At the phone viewport the row is ~352 px
+  and twelve spines need 335–419 px, so `.spine`'s `flex: 0 1` compression is the
+  wrong answer; an out-of-room shelf refuses and says by how much.
+- Stack membership and per-band pose live in `stack_member` (`position`, `yaw_deg`,
+  `dx_px`, `dz_px`), so bottom-first order is stored rather than implied by DOM
+  order — the prototype's most expensive bug.
 
-- Does `capacity` become a width budget (sum of spine widths) instead of a slot
-  count? If so, what happens to existing rows at 100% capacity?
-- How is a stack represented: a new table, or an ordering key on `books`
-  (e.g. `stack_id` + `stack_index` with `slot_index` meaning the stack's slot)?
-- What is the migration for an existing library? A stack must not silently
-  reorder or evict books.
-
-Write the decision into this ticket under a `## Decision` heading with the
-migration spelled out. Do not start implementation until it is there.
+Capacity is therefore **not** a blocker any more. What remains here is the drawing
+and interaction work below.
 
 ## Constraints
 
