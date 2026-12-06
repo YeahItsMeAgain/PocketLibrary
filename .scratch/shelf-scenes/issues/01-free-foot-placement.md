@@ -1,6 +1,6 @@
 # 01: Free foot placement (pose, not order)
 
-**Status:** ready-for-agent
+**Status:** claimed — `feat/shelf-scenes-01`
 **Blocked by:** None (leans and wear already ship)
 
 ## What to build
