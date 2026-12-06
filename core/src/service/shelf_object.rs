@@ -96,7 +96,13 @@ impl Service {
         let width_px = shelf_width(&tx, current.shelf_id)?;
         let anchor = checked_anchor(&tx, current.shelf_id, depth, book_id)?;
         if anchor.is_none() {
-            ensure_board_room(&tx, current.shelf_id, width_px, current.kind, Some(object_id))?;
+            ensure_board_room(
+                &tx,
+                current.shelf_id,
+                width_px,
+                current.kind,
+                Some(object_id),
+            )?;
         }
         if let Some(anchor) = anchor
             && let Some(occupant) = anchored_occupant(&tx, current.shelf_id, anchor, depth)?
@@ -189,9 +195,11 @@ fn checked_anchor(
         shelf_id,
     })?;
     let on_shelf: Option<i64> = conn
-        .query_row("SELECT shelf_id FROM books WHERE id = ?1", [book_id], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT shelf_id FROM books WHERE id = ?1",
+            [book_id],
+            |row| row.get(0),
+        )
         .optional()?
         .flatten();
     if on_shelf != Some(shelf_id) {

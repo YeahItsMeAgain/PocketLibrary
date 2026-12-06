@@ -47,7 +47,13 @@ fn a_board_object_spends_room_and_a_front_object_does_not() {
 
     let before = api.shelf_room(shelf).expect("room").used_px;
     let skull = api
-        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
         .expect("board skull");
     let after = api.shelf_room(shelf).expect("room").used_px;
     assert_eq!(
@@ -91,7 +97,13 @@ fn a_board_object_on_a_full_shelf_refuses_with_numbers_and_never_becomes_front()
     assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
 
     let error = api
-        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
         .expect_err("no room on the board");
     assert_eq!(error.code, "shelf_full");
     assert!(
@@ -116,8 +128,7 @@ fn a_front_object_must_name_a_book_on_its_own_shelf() {
     // A narrow first shelf holds one spine; the scan appends the rest below.
     let first = shelf_id(&api, 0);
     api.set_shelf_width(first, 50).expect("narrow shelf");
-    api.scan(&source(&["alpha", "beta"]))
-        .expect("scan");
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
     let alpha = book_id(&api, "alpha");
     let beta = book_id(&api, "beta");
     let alpha_shelf = api
@@ -136,7 +147,10 @@ fn a_front_object_must_name_a_book_on_its_own_shelf() {
         .expect("beta")
         .shelf_id
         .expect("beta on a shelf");
-    assert_ne!(alpha_shelf, beta_shelf, "the books are on different shelves");
+    assert_ne!(
+        alpha_shelf, beta_shelf,
+        "the books are on different shelves"
+    );
 
     let error = api
         .place_shelf_object(
@@ -295,7 +309,13 @@ fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
     api.set_shelf_width(shelf, spine + skull_width + 1)
         .expect("tight fit");
     let object = api
-        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
         .expect("board skull");
     assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
 
@@ -304,7 +324,10 @@ fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
         .move_shelf_object(object.id, ShelfObjectDepth::Front, Some(alpha), Some(9))
         .expect("move in front");
     assert_eq!(in_front.depth, ShelfObjectDepth::Front);
-    assert_eq!(api.shelf_room(shelf).expect("room").free_px, skull_width + 1);
+    assert_eq!(
+        api.shelf_room(shelf).expect("room").free_px,
+        skull_width + 1
+    );
 
     // And back to the board, because its own width is free again.
     api.move_shelf_object(object.id, ShelfObjectDepth::Board, None, None)
@@ -318,7 +341,13 @@ fn removing_an_object_that_is_gone_is_an_error() {
     api.scan(&source(&["alpha"])).expect("scan");
     let shelf = shelf_id(&api, 0);
     let object = api
-        .place_shelf_object(shelf, ShelfObjectKind::Car, ShelfObjectDepth::Board, None, 0)
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
         .expect("board car");
     api.remove_shelf_object(object.id).expect("remove");
     let error = api

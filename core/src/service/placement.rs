@@ -198,22 +198,28 @@ pub(super) fn used_px_of_books(conn: &Connection, shelf_id: i64) -> Result<i64> 
 /// already holds their gaps, and each object then adds its width plus the one
 /// gap it needs. A `front`/`behind` object spends no width and is not counted.
 pub(super) fn used_px_of_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
-    let mut books: i64 = conn.query_row(
+    let used = used_px_of_books(conn, shelf_id)?;
+    // The row already holds this many items; each board object adds its own
+    // width plus the one separating gap, and grows the count for the next.
+    let books: i64 = conn.query_row(
         "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
         [shelf_id],
         |row| row.get(0),
     )?;
-    let mut used = used_px_of_books(conn, shelf_id)?;
     let mut statement = conn.prepare(
         "SELECT kind FROM shelf_object
          WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
     )?;
-    let rows = statement.query_map([shelf_id], |row| row.get::<_, ShelfObjectKind>(0))?;
-    for row in rows {
-        used += needed_px(books, object_size_px(row?).width);
-        books += 1;
-    }
-    Ok(used)
+    let widths = statement
+        .query_map([shelf_id], |row| row.get::<_, ShelfObjectKind>(0))?
+        .map(|row| row.map(|kind| object_size_px(kind).width))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(widths
+        .iter()
+        .enumerate()
+        .fold(used, |total, (index, width)| {
+            total + needed_px(books + index as i64, *width)
+        }))
 }
 
 /// How many items a shelf's row holds, spines and board objects together.

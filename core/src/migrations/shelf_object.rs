@@ -37,8 +37,8 @@ CREATE UNIQUE INDEX idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, 
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::version_eight_with_books;
     use super::super::migrate;
+    use super::super::tests::version_eight_with_books;
     use rusqlite::Connection;
 
     #[test]

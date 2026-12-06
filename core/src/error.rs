@@ -305,12 +305,8 @@ impl Error {
             Self::InvalidTarget { .. } => "That book cannot be placed there.",
             Self::ShelfNotFound { .. } => "That shelf could not be found.",
             Self::ShelfFull { .. } => "That shelf has no room left for this book.",
-            Self::ShelfTooNarrow { .. } => {
-                "That shelf is too narrow for the books already on it."
-            }
-            Self::ObjectAnchor { .. } => {
-                "That book is not on the shelf the object is standing on."
-            }
+            Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
+            Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::LabelNotFound { .. } => "That label could not be found.",
             Self::LabelExists { .. } => "A label with that name already exists.",

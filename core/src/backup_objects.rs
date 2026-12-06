@@ -117,7 +117,9 @@ pub(super) fn install(
     let mut books: HashMap<String, i64> = HashMap::new();
     for row in tx
         .prepare("SELECT content_hash, id FROM books")?
-        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
     {
         let (hash, id) = row?;
         books.insert(hash, id);

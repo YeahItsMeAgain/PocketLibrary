@@ -61,8 +61,9 @@ impl ToSql for ShelfObjectKind {
 impl FromSql for ShelfObjectKind {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         let text = value.as_str()?;
-        Self::parse(text)
-            .ok_or_else(|| FromSqlError::Other(format!("unknown shelf object kind {text:?}").into()))
+        Self::parse(text).ok_or_else(|| {
+            FromSqlError::Other(format!("unknown shelf object kind {text:?}").into())
+        })
     }
 }
 
