@@ -587,6 +587,36 @@ fn spine_style_round_trips_through_export_and_replace_import() {
 }
 
 #[test]
+fn a_reader_set_lean_round_trips_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    api.set_book_lean(alpha.id, -7.5).expect("pose alpha");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let leans = manifest["books"]
+        .as_array()
+        .expect("books")
+        .iter()
+        .map(|book| (book["title"].as_str().expect("title"), &book["leanDeg"]))
+        .collect::<Vec<_>>();
+    assert!(
+        leans
+            .iter()
+            .any(|(title, lean)| *title == "alpha" && **lean == serde_json::json!(-7.5)),
+        "the signed lean is exported: {leans:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(book(&restored, "alpha").lean_deg, -7.5);
+    assert_eq!(book(&restored, "beta").lean_deg, 0.0);
+}
+
+#[test]
 fn an_archive_without_covers_restores_the_catalogue_cleanly() {
     let (_dir, api) = database();
     api.scan(&source(&["alpha"])).expect("scan");

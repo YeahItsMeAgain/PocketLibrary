@@ -11,6 +11,7 @@ mod edit;
 mod mp3_set;
 mod pairing;
 mod placement;
+mod pose;
 mod reading;
 mod relink;
 mod scan;

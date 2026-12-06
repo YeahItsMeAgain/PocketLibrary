@@ -67,10 +67,10 @@ pub use models::{
     DeviceCoverPreview, Download, DownloadPhase, DownloadRequest, DownloadState,
     EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
-    MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationFile,
-    NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome, Placement, Room,
-    ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf, SpineStyle,
-    TextCandidate,
+    MAX_BOOK_LEAN_DEGREES, MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter,
+    NarrationFile, NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome,
+    Placement, Room, ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf,
+    SpineStyle, TextCandidate,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};

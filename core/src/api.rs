@@ -733,6 +733,21 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// The reader-set lean for one book, in signed degrees; `0` is upright.
+    pub fn book_lean(&self, book_id: i64) -> ApiResult<f64> {
+        self.service.book_lean(book_id).map_err(ApiError::from)
+    }
+
+    /// Persist a reader-set lean, or clear it with `0`.
+    ///
+    /// A signed angle within ±10° is stored; anything beyond is refused so the
+    /// shelf never renders a smaller angle than the reader asked for.
+    pub fn set_book_lean(&self, book_id: i64, lean_deg: f64) -> ApiResult<()> {
+        self.service
+            .set_book_lean(book_id, lean_deg)
+            .map_err(ApiError::from)
+    }
+
     /// Move a book to a shelf and final slot index.
     ///
     /// The book keeps its identity, reading state, labels and progress; only

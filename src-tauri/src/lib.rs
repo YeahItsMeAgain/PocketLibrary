@@ -996,6 +996,18 @@ async fn spine_set_style(
     .await
 }
 
+/// Read the reader-set lean of one book, in signed degrees; `0` is upright.
+#[tauri::command]
+fn get_book_lean(api: tauri::State<'_, Api>, book_id: i64) -> Result<f64, ApiError> {
+    api.book_lean(book_id)
+}
+
+/// Persist a reader-set lean, or clear it with `0`. Beyond ±10° is refused.
+#[tauri::command]
+fn set_book_lean(api: tauri::State<'_, Api>, book_id: i64, lean_deg: f64) -> Result<(), ApiError> {
+    api.set_book_lean(book_id, lean_deg)
+}
+
 /// Read a cached spine without running inference; `None` means no entry yet.
 #[tauri::command]
 async fn spine_artifact(
@@ -1877,6 +1889,8 @@ pub fn run() {
             create_shelf,
             set_shelf_width,
             shelf_room,
+            get_book_lean,
+            set_book_lean,
             get_download_naming,
             set_download_naming,
             label_usage,

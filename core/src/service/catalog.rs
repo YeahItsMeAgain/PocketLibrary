@@ -24,9 +24,11 @@ const BOOK_COLUMNS: &str =
      b.page_count, b.cover_path, b.cover_source, b.file_cover_path, b.file_cover_source,
      b.file_description, b.added_at, b.shelf_id, b.slot_index,
      COALESCE(r.status, 'unread'), COALESCE(b.spine_style, 'art'),
-     r.last_opened_at";
+     r.last_opened_at, COALESCE(p.lean_deg, 0)";
 
-const BOOK_SOURCE: &str = "FROM books b LEFT JOIN reading_state r ON r.book_id = b.id";
+const BOOK_SOURCE: &str = "FROM books b
+     LEFT JOIN reading_state r ON r.book_id = b.id
+     LEFT JOIN book_pose p ON p.book_id = b.id";
 
 impl Service {
     /// Every book known to the library, in shelf order.
@@ -702,6 +704,7 @@ fn book_from_row(row: &Row<'_>) -> rusqlite::Result<Book> {
         reading_status: row.get::<_, ReadingStatus>(22)?,
         spine_style: row.get(23)?,
         last_opened_at: row.get(24)?,
+        lean_deg: row.get(25)?,
         spine_data_url: None,
         labels: Vec::new(),
     })

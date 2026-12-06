@@ -83,6 +83,9 @@ pub enum Error {
     #[error("a page count must be greater than zero")]
     InvalidPageCount,
 
+    #[error("a lean of {lean_deg} degrees is outside ±{max}")]
+    InvalidLean { lean_deg: f64, max: f64 },
+
     #[error("a reader locator cannot be empty")]
     InvalidReaderLocator,
 
@@ -217,6 +220,7 @@ impl Error {
             Self::InvalidLabelColour { .. } => "invalid_label_colour",
             Self::InvalidBookTitle => "invalid_title",
             Self::InvalidPageCount => "invalid_page_count",
+            Self::InvalidLean { .. } => "invalid_lean",
             Self::InvalidReaderLocator => "invalid_reader_locator",
             Self::BookmarkNotFound { .. } => "bookmark_not_found",
             Self::AnnotationNotFound { .. } => "annotation_not_found",
@@ -298,6 +302,9 @@ impl Error {
             Self::InvalidLabelColour { .. } => "Choose one of the printed label colours.",
             Self::InvalidBookTitle => "A book needs a title of 500 characters or fewer.",
             Self::InvalidPageCount => "Page count must be greater than zero.",
+            Self::InvalidLean { .. } => {
+                "A book can lean at most 10 degrees from upright."
+            }
             Self::InvalidReaderLocator => "The reading position could not be saved.",
             Self::BookmarkNotFound { .. } => "That bookmark could not be found.",
             Self::AnnotationNotFound { .. } => "That annotation could not be found.",

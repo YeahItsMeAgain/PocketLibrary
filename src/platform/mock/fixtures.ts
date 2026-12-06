@@ -413,6 +413,8 @@ export interface MockSpineConfig {
   backfillPending?: boolean;
   /** Persisted per-book styles before the session starts. */
   styles?: Record<number, SpineStyle>;
+  /** Persisted per-book leans (signed degrees) before the session starts. */
+  leans?: Record<number, number>;
 }
 
 export const MOCK_READING_KEY = "pocketlibrary.mock.reading";
@@ -421,6 +423,7 @@ export const MOCK_ANNOTATIONS_KEY = "pocketlibrary.mock.annotations";
 export const MOCK_DOWNLOAD_NAMING_KEY = "pocketlibrary.mock.downloadNaming";
 export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
+export const MOCK_BOOK_LEANS_KEY = "pocketlibrary.mock.bookLeans";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
 export const MOCK_SAMPLE_PDF = "/test-assets/sample.pdf";

@@ -588,6 +588,25 @@ const MIGRATE_V15_TO_V16_DROP: &str = r#"
 ALTER TABLE shelves DROP COLUMN capacity;
 "#;
 
+/// A reader-set lean: one signed number per posed book, in a side table.
+///
+/// `books` has been rebuilt twice (v5 for `cover_source`, v7 for `spine_style`)
+/// and each rebuild is a careful `foreign_keys OFF` dance; pose is decoration
+/// and must not ride on that table. One row per *posed* book, not per book:
+/// absence means `0`, so a library nobody has posed stores nothing and needs no
+/// backfill. Positive tips right, matching the shipped planner.
+///
+/// The batch is additive: `CREATE TABLE IF NOT EXISTS` plus no backfill, and it
+/// sits in the ladder before the narration migrations so every history reaches it.
+const MIGRATE_V8_TO_V9_POSE: &str = r#"
+CREATE TABLE IF NOT EXISTS book_pose (
+    book_id     INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    lean_deg    REAL NOT NULL DEFAULT 0
+                CHECK (lean_deg >= -10 AND lean_deg <= 10),
+    updated_at  INTEGER NOT NULL
+);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -659,6 +678,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 9 {
         tx.execute_batch(MIGRATE_V8_TO_V9)?;
+        tx.execute_batch(MIGRATE_V8_TO_V9_POSE)?;
     }
     if version < 10 {
         tx.execute_batch(MIGRATE_V9_TO_V10)?;

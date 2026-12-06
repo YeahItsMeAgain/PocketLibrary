@@ -151,6 +151,10 @@ struct ManifestBook {
     /// NULL means the Art default; older archives simply omit the field.
     #[serde(default)]
     spine_style: Option<SpineStyle>,
+    /// The reader-set lean, signed degrees; absent in an older archive or an
+    /// unposed book. Rides with the binding, so it is exported per book.
+    #[serde(default)]
+    lean_deg: Option<f64>,
     /// Zip entry name under `covers/`, absent when no cover was cached.
     cover_file: Option<String>,
     cover_source: Option<CoverSource>,
@@ -422,8 +426,11 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
             "SELECT b.content_hash, b.format, b.title, b.authors, b.series,
                     b.language, b.description, b.publisher, b.published_date, b.identifier,
                     b.page_count, b.cover_path, b.cover_source, b.added_at, s.ordinal,
-                    b.slot_index, b.file_cover_path, b.file_cover_source, b.spine_style
-             FROM books b LEFT JOIN shelves s ON s.id = b.shelf_id
+                    b.slot_index, b.file_cover_path, b.file_cover_source, b.spine_style,
+                    p.lean_deg
+             FROM books b
+             LEFT JOIN shelves s ON s.id = b.shelf_id
+             LEFT JOIN book_pose p ON p.book_id = b.id
              ORDER BY b.shelf_id IS NULL, b.shelf_id, b.slot_index, b.id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -451,6 +458,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
                 identifier: row.get(9)?,
                 page_count: row.get(10)?,
                 spine_style: row.get(18)?,
+                lean_deg: row.get(19)?,
                 cover_source: row.get(12)?,
                 file_cover_file,
                 file_cover_source: row.get(17)?,
@@ -776,6 +784,13 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
             ));
         }
     }
+    for book in &manifest.books {
+        if let Some(lean) = book.lean_deg
+            && (!lean.is_finite() || lean.abs() > crate::models::MAX_BOOK_LEAN_DEGREES)
+        {
+            return Err(corrupt("a book lean is outside the fixed range"));
+        }
+    }
     for state in &manifest.reading_states {
         if !hashes.contains(&state.book) {
             return Err(corrupt("a reading state points at a missing book"));
@@ -916,6 +931,16 @@ fn merge(
                     params![book.spine_style, id],
                 )?;
             }
+            // A pose is additive on merge: a local angle the reader already set
+            // wins, and an unposed book adopts the archive's lean.
+            if let Some(lean) = book.lean_deg {
+                tx.execute(
+                    "INSERT INTO book_pose (book_id, lean_deg, updated_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(book_id) DO NOTHING",
+                    params![id, lean, unix_timestamp()],
+                )?;
+            }
             install_provenance(tx, id, book)?;
             continue;
         }
@@ -943,6 +968,7 @@ fn merge(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
+        install_lean(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1060,6 +1086,7 @@ fn replace(
     tx.execute("DELETE FROM reading_state", [])?;
     tx.execute("DELETE FROM book_labels", [])?;
     tx.execute("DELETE FROM downloads", [])?;
+    tx.execute("DELETE FROM book_pose", [])?;
     tx.execute("DELETE FROM narrations", [])?;
     tx.execute("DELETE FROM books", [])?;
     tx.execute("DELETE FROM labels", [])?;
@@ -1114,6 +1141,7 @@ fn replace(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
+        install_lean(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1235,6 +1263,22 @@ fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarrati
             narration.quick_key,
             chapters,
         ],
+    )?;
+    Ok(())
+}
+
+/// Restore one book's stored lean. A missing, zero or out-of-range angle writes
+/// nothing: absence means upright, and the row clamps on render anyway.
+fn install_lean(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
+    let Some(lean) = book.lean_deg else {
+        return Ok(());
+    };
+    if !lean.is_finite() || lean == 0.0 || lean.abs() > crate::models::MAX_BOOK_LEAN_DEGREES {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO book_pose (book_id, lean_deg, updated_at) VALUES (?1, ?2, ?3)",
+        params![book_id, lean, unix_timestamp()],
     )?;
     Ok(())
 }

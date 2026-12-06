@@ -460,12 +460,25 @@ pub struct Book {
     /// When a reader or listener last opened this Book; the shelf's one marker.
     #[serde(default)]
     pub last_opened_at: Option<i64>,
+    /// The reader-set lean of this binding, signed degrees; `0` is upright and
+    /// is the default for every unposed book. Positive tips right, matching the
+    /// shipped row planner. Stored in `book_pose`, never on `books`.
+    #[serde(default)]
+    pub lean_deg: f64,
     /// Labels worn by this book, in creation order.
     pub labels: Vec<Label>,
 }
 
 /// The longest title the Edit layer accepts, in characters.
 pub const MAX_BOOK_TITLE_LENGTH: usize = 500;
+
+/// The fixed maximum a reader may lean a book from upright, in degrees.
+///
+/// At 8° a real spine already reserves a whole spine of room, so ±10° is the
+/// honest edge of a hand-placed book. The database CHECK, the service and the
+/// shelf clamp all use this number, so a request beyond it is refused, never
+/// silently shrunk.
+pub const MAX_BOOK_LEAN_DEGREES: f64 = 10.0;
 
 /// Optional core-field changes submitted by the Edit layer.
 ///
