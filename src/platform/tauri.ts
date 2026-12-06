@@ -211,6 +211,8 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<void>("remove_shelf_object", { objectId }),
     listStacks: () => call<ShelfStack[]>("list_stacks"),
     formStack: (bookIds) => call<ShelfStack>("form_stack", { bookIds }),
+    addToStack: (bookId, stackId, position) =>
+      call<ShelfStack>("add_to_stack", { bookId, stackId, position }),
     moveStackBand: (bookId, position) =>
       call<ShelfStack>("move_stack_band", { bookId, position }),
     poseStackBand: (bookId, yawDeg, dxPx, dzPx) =>

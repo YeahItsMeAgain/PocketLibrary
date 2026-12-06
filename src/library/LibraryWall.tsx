@@ -41,6 +41,7 @@ import {
   spineStyleName,
 } from "./Shelf";
 import { ObjectTray } from "./ObjectTray";
+import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
 import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
@@ -161,6 +162,7 @@ export function LibraryWall({
   const windowTopRef = useRef<number | null>(null);
   const scrollFrameRef = useRef(0);
   const booksRef = useRef<Book[]>(books);
+  const stacksRef = useRef<ShelfStack[]>(stacks);
   const filterRef = useRef<{
     selected: number[];
     status: ReadingStatus | null;
@@ -168,6 +170,20 @@ export function LibraryWall({
   const filterFrameRef = useRef(0);
   const focusedBookRef = useRef<number | null>(null);
   booksRef.current = books;
+  stacksRef.current = stacks;
+
+  /**
+   * Re-read every pile after a stack mutation. Forming, adding, lifting and
+   * reordering all change the row, which a cached `stacks` array would hide:
+   * the books that stopped standing would still be drawn as spines.
+   */
+  const refreshStacks = useCallback(async () => {
+    try {
+      setStacks(await platform.listStacks());
+    } catch {
+      // Keep the piles already on screen; the next reload retries.
+    }
+  }, []);
 
   const dismissHint = useCallback(() => {
     setShowHint(false);
@@ -191,8 +207,11 @@ export function LibraryWall({
     shelves,
     books,
     booksRef,
+    stacks,
+    stacksRef,
     wallRef,
     setBooks,
+    refreshStacks,
     dismissHint,
   });
 
@@ -764,7 +783,6 @@ export function LibraryWall({
                   books={booksByShelf.get(shelf.id) ?? []}
                   objects={objectsByShelf.get(shelf.id) ?? []}
                   stacks={stacksByShelf.get(shelf.id) ?? []}
-                  onStacksChanged={setStacks}
                   draggedBookId={lift?.book.id ?? null}
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
@@ -774,6 +792,12 @@ export function LibraryWall({
                     setOpenBookId(book.id);
                   }}
                   onPress={startPress}
+                  onBandPress={(bookId, _stackId, event) => {
+                    const book = books.find(
+                      (candidate) => candidate.id === bookId,
+                    );
+                    if (book) startPress(book, event);
+                  }}
                   onObjectChanged={updateObject}
                   onObjectNotice={setObjectNotice}
                 />
@@ -893,47 +917,67 @@ export function LibraryWall({
       ) : null}
       {lift ? (
         <div className="book-drag-layer" aria-hidden="true">
-          <div
-            ref={ghostRef}
-            className={`spine book drag-ghost${
-              lift.returning ? " is-returning" : ""
-            }${
-              paintsArt(spineStyleName(lift.book)) &&
-              (generatedSpines[lift.book.id] || lift.book.spineDataUrl)
-                ? " has-generated"
-                : ""
-            }${spineFurnitureClass(lift.book)}`}
-            data-testid="spine-drag-ghost"
-            data-book-id={lift.book.id}
-            data-style={spineStyleName(lift.book)}
-            data-status={lift.book.readingStatus}
-            dir={
-              textDirection(lift.book.title) === "rtl" ? "rtl" : undefined
-            }
-            style={
-              {
-                ...spinePaletteVars(lift.book),
-                ...spineReserveVars(lift.book),
-                ...spineFurnitureVars(lift.book),
-                left: lift.left,
-                top: lift.top,
-                width: lift.width,
-                height: lift.height,
-                "--w": `${lift.width}px`,
-                "--h": `${lift.height}px`,
-                "--lean": "0deg",
-                transform: lift.returning
-                  ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
-                  : undefined,
-              } as CSSProperties
-            }
-          >
-            <SpineFace
-              book={lift.book}
-              spineStyle={spineStyleName(lift.book)}
-              generatedSpine={generatedSpines[lift.book.id]}
-            />
-          </div>
+          {lift.band ? (
+            <div
+              ref={ghostRef}
+              className="stack-band-drag-ghost"
+              data-testid="stack-band-drag-ghost"
+              data-book-id={lift.book.id}
+              style={
+                {
+                  left: lift.left,
+                  top: lift.top,
+                  transform: lift.returning
+                    ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
+                    : undefined,
+                } as CSSProperties
+              }
+            >
+              <BandGhost book={lift.book} band={lift.band} />
+            </div>
+          ) : (
+            <div
+              ref={ghostRef}
+              className={`spine book drag-ghost${
+                lift.returning ? " is-returning" : ""
+              }${
+                paintsArt(spineStyleName(lift.book)) &&
+                (generatedSpines[lift.book.id] || lift.book.spineDataUrl)
+                  ? " has-generated"
+                  : ""
+              }${spineFurnitureClass(lift.book)}`}
+              data-testid="spine-drag-ghost"
+              data-book-id={lift.book.id}
+              data-style={spineStyleName(lift.book)}
+              data-status={lift.book.readingStatus}
+              dir={
+                textDirection(lift.book.title) === "rtl" ? "rtl" : undefined
+              }
+              style={
+                {
+                  ...spinePaletteVars(lift.book),
+                  ...spineReserveVars(lift.book),
+                  ...spineFurnitureVars(lift.book),
+                  left: lift.left,
+                  top: lift.top,
+                  width: lift.width,
+                  height: lift.height,
+                  "--w": `${lift.width}px`,
+                  "--h": `${lift.height}px`,
+                  "--lean": "0deg",
+                  transform: lift.returning
+                    ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
+                    : undefined,
+                } as CSSProperties
+              }
+            >
+              <SpineFace
+                book={lift.book}
+                spineStyle={spineStyleName(lift.book)}
+                generatedSpine={generatedSpines[lift.book.id]}
+              />
+            </div>
+          )}
         </div>
       ) : null}
       {books.length === 0 ? (

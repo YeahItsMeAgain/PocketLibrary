@@ -122,7 +122,7 @@ interface StackItemProps {
   byId: ReadonlyMap<number, Book>;
   /** The band the reader is lifting, so it fades in place. */
   liftedBookId?: number | null;
-  /** Called when the reader presses a band. */
+  /** Called when the reader presses a band, to lift it out or reorder it. */
   onBandPress?: (
     bookId: number,
     stackId: number,
@@ -308,3 +308,49 @@ function renderBandLabel(
 
 /** The pitch the pile is drawn at, exposed so a test can assert the camera. */
 export const STACK_LAYER_PITCH_DEG = STACK_PITCH_DEG;
+
+/**
+ * One lying band, drawn for the drag ghost.
+ *
+ * A band is not a spine: lifting one must not paint a standing book, or the
+ * gesture reads as a reorder. The ghost is the same pitched projection the pile
+ * uses, so the book the reader is holding looks exactly like the one they took
+ * out of the pile.
+ */
+export const BandGhost = memo(function BandGhost({
+  book,
+  band,
+}: {
+  book: Book;
+  band: ShelfStack["bands"][number];
+}) {
+  const layout = useMemo(() => layoutPile([bandOf(book, band)]), [book, band]);
+  const colours = bandColours(book);
+  const width = Math.max(1, Math.ceil(layout.width) + 1);
+  const height = Math.max(1, Math.ceil(layout.height) + 1);
+  return (
+    <svg
+      className="v4-stack band-ghost"
+      data-testid="stack-band-ghost"
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {layout.bands.map((laid) =>
+        laid.faces.map((face) => (
+          <polygon
+            key={`${laid.index}-${face.name}`}
+            points={face.points
+              .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+              .join(" ")}
+            fill={colours[face.name]}
+            stroke="rgba(0,0,0,.45)"
+            strokeWidth={0.55}
+          />
+        )),
+      )}
+    </svg>
+  );
+});

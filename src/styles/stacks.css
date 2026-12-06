@@ -34,6 +34,28 @@
   cursor: grabbing;
 }
 
+/* A lifted band's ghost: the same pitched projection at its own size, pinned
+   where the band was picked up. It carries no press (the layer does not), so
+   the pointer never fights the art. */
+.stack-band-drag-ghost {
+  position: fixed;
+  z-index: 701;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 18px 18px rgba(0, 0, 0, 0.62)) brightness(1.07);
+}
+
+.stack-band-drag-ghost > .v4-stack {
+  display: block;
+  overflow: visible;
+}
+
+.stack-band-drag-ghost.is-returning {
+  transition: transform 0.19s var(--ease-out), opacity 0.19s linear;
+}
+
 /* On-top objects: an object resting on a pile paints above the pile's own art
    (it is nearer the room's ceiling), and never takes row width. Its `bottom`
    is written inline from the pile's painted top face. */

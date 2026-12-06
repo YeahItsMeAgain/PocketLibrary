@@ -59,6 +59,8 @@ interface ObjectGesture {
   release: () => void;
   /** Where the object will land, in the layer's own coordinates. */
   preview: { left: number; top: number; width: number; height: number } | null;
+  /** Each pile's painted top face, for a `top` object's seat. */
+  stackTopFaces?: ReadonlyMap<number, number>;
 }
 
 
@@ -66,6 +68,18 @@ interface UseShelfObjectDragArgs {
   objects: ShelfObject[];
   /** The shelf's width budget, from the shelf row. */
   roomPx: number;
+  /**
+   * The base book ids of this shelf's piles. `on-top` is offered only for a
+   * pile's base: a lone book has no painted top face to rest on.
+   */
+  stackBases?: readonly number[];
+  /**
+   * Each pile's painted top face, keyed by base book id, from `pileTopFaceOf`.
+   * This is the seat for an `on-top` object, and the same number the pile
+   * renders into `data-stack-top-face`; computing it here means the preview
+   * and the committed seat agree without waiting for a DOM read.
+   */
+  stackTopFaces?: ReadonlyMap<number, number>;
   onChanged: (change: ShelfObjectChange) => void;
   onNotice: (message: string | null) => void;
 }
@@ -104,6 +118,8 @@ export interface ShelfObjectDrag {
 export function useShelfObjectDrag({
   objects,
   roomPx,
+  stackBases = [],
+  stackTopFaces,
   onChanged,
   onNotice,
 }: UseShelfObjectDragArgs): ShelfObjectDrag {
@@ -132,6 +148,10 @@ export function useShelfObjectDrag({
         anchorBookId === object.anchorBookId &&
         x === object.x
       ) {
+        // Putting it back exactly where it stood is a legal no-op. Any
+        // explanation shown at pickup (e.g. why `on-top` was withheld) has now
+        // been answered by the reader's own choice, so clear it.
+        say(null);
         return;
       }
       busyRef.current = true;
@@ -175,14 +195,21 @@ export function useShelfObjectDrag({
         let anchorBookId: number | null = null;
         let x = object.x;
         if (object.depth === "board" || object.anchorBookId === null) {
-          const boxes = Array.from(
-            strip.querySelectorAll<HTMLElement>(":scope > .spine[data-book-id]"),
-          ).map((spine) => ({
-            bookId: Number(spine.dataset.bookId),
-            left: spine.offsetLeft,
-            right: spine.offsetLeft + spine.offsetWidth,
-          }));
-          anchorBookId = anchorAtX(boxes, event.clientX - stripRect.left);
+          // A pile is a candidate anchor too: it is addressed by its base book
+          // and is the only anchor an `on-top` object can have.
+          const rowItems = Array.from(
+            strip.querySelectorAll<HTMLElement>(
+              ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+            ),
+          );
+          anchorBookId = anchorAtX(
+            rowItems.map((item) => ({
+              bookId: Number(item.dataset.bookId),
+              left: item.offsetLeft,
+              right: item.offsetLeft + item.offsetWidth,
+            })),
+            event.clientX - stripRect.left,
+          );
         } else {
           anchorBookId = object.anchorBookId;
         }
@@ -205,6 +232,7 @@ export function useShelfObjectDrag({
           moving: object,
           anchorBookId,
           roomPx,
+          stackBases,
           bookWidths: Array.from(
             strip.querySelectorAll<HTMLElement>(":scope > .spine"),
           ).map((spine) => spine.offsetWidth),
@@ -223,6 +251,7 @@ export function useShelfObjectDrag({
           origin: { left: 0, top: 0 },
           release: () => {},
           preview: null,
+          stackTopFaces,
         };
         gestureRef.current = next;
         setGesture(next);
@@ -398,7 +427,7 @@ export function useShelfObjectDrag({
         setGesture(null);
       },
     }),
-    [commit, objects, roomPx, say],
+    [commit, objects, roomPx, say, stackBases, stackTopFaces],
   );
 
   // A gesture must not outlive a lost pointer.
@@ -557,7 +586,7 @@ function previewFor(
   if (depth === "board") {
     const items = Array.from(
       strip.querySelectorAll<HTMLElement>(
-        ":scope > .spine, :scope > .v4-board-object",
+        ":scope > .spine, :scope > .v4-board-object, :scope > .v4-stack-item",
       ),
     );
     let right = 0;
@@ -569,18 +598,27 @@ function previewFor(
       height,
     };
   }
-  const spine = gesture.anchorBookId
-    ? strip.querySelector<HTMLElement>(
-        `:scope > .spine[data-book-id="${gesture.anchorBookId}"]`,
-      )
+  const anchor = gesture.anchorBookId
+    ? anchorElement(strip, gesture.anchorBookId)
     : null;
-  // The anchored object is placed by `useAnchorObjects` at the anchor spine's
+  // The anchored object is placed by `useAnchorObjects` at its anchor's
   // *layout* offset plus the frozen x, so the preview must use the same two
-  // numbers rather than a painted rect a lean could have moved.
-  const anchorLeft = spine ? spine.offsetLeft : 0;
+  // numbers rather than a painted rect a lean could have moved. A `top` object
+  // sits on the pile's painted top face, exactly as `useAnchorObjects` seats it.
+  const anchorLeft = anchor ? anchor.element.offsetLeft : 0;
+  let seat = 0;
+  if (depth === "top") {
+    // The pile's own painted top face: the same number the pile renders, read
+    // from the pure geometry so the preview cannot disagree with the drop.
+    const stackId = gesture.anchorBookId;
+    if (stackId !== null && gesture.stackTopFaces) {
+      seat = gesture.stackTopFaces.get(stackId) ?? 0;
+    }
+    if (!seat) seat = Number(anchor?.pile?.dataset.stackTopFace ?? 0);
+  }
   return {
     left: anchorLeft + gesture.x,
-    top: stripRect.bottom - origin.top - height,
+    top: stripRect.bottom - origin.top - height - seat,
     width: size.width,
     height,
   };
@@ -652,38 +690,79 @@ export const ShelfObjectView = memo(function ShelfObjectView({
 });
 
 /**
- * Positions the anchored objects from their books' laid-out offsets.
+ * The element an anchored object describes: a standing spine, or the pile a
+ * band lies in. A pile is addressed by its base book, but a stored anchor can
+ * name any band of it, so a band id resolves to its pile rather than dropping
+ * the object at the row's edge.
+ */
+export function anchorElement(
+  strip: HTMLElement,
+  anchorId: number,
+): { element: HTMLElement; pile: HTMLElement | null } | null {
+  const direct = strip.querySelector<HTMLElement>(
+    `:scope > .spine[data-book-id="${anchorId}"], ` +
+      `:scope > .v4-stack-item[data-book-id="${anchorId}"]`,
+  );
+  if (direct) {
+    return {
+      element: direct,
+      pile: direct.classList.contains("v4-stack-item") ? direct : null,
+    };
+  }
+  const band = strip.querySelector<HTMLElement>(
+    `:scope > .v4-stack-item [data-testid="stack-band"][data-book-id="${anchorId}"]`,
+  );
+  const pile = band?.closest<HTMLElement>(".v4-stack-item") ?? null;
+  return pile ? { element: pile, pile } : null;
+}
+
+/**
+ * Positions the anchored objects from their anchors' laid-out offsets.
  *
  * A lean moves a spine's painted box; its layout offset does not move, so an
  * object anchored to a leaning book stays on the book's foot rather than
- * drifting. The measure runs after the lean planner has posed the row.
+ * drifting. A `top` object seats its chin on its pile's **painted top face**,
+ * read from the pile's own `data-stack-top-face`, never from the base book's
+ * declared box — the prototype's skull floated until its sprite's viewBox
+ * matched its ink bbox, and the same mistake here would float it again.
  */
 export function useAnchorObjects(
   layerRef: React.RefObject<HTMLDivElement | null>,
   objects: ShelfObject[],
+  stackTopFaces?: ReadonlyMap<number, number>,
 ) {
   const place = useCallback(() => {
     const layer = layerRef.current;
-    const strip = layer?.parentElement?.querySelector<HTMLElement>(".v4-books");
+    const cavity = layer?.parentElement;
+    const strip = cavity?.querySelector<HTMLElement>(".v4-books");
     if (!layer || !strip) return;
     for (const element of Array.from(
       layer.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
     )) {
       const anchorId = Number(element.dataset.anchorBook);
       if (!anchorId) continue;
-      const spine = strip.querySelector<HTMLElement>(
-        `:scope > .spine[data-book-id="${anchorId}"]`,
-      );
-      if (!spine) continue;
-      element.style.left = `${spine.offsetLeft + Number(element.dataset.objectX ?? 0)}px`;
+      const anchor = anchorElement(strip, anchorId);
+      if (!anchor) continue;
+      element.style.left = `${anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0)}px`;
+      if (element.dataset.depth === "top") {
+        // The pile's own painted top face is the chair. The pure geometry has
+        // it; the DOM attribute is the fallback for a pile mounted before the
+        // map caught up.
+        const stackId = Number(anchor.element.dataset.bookId);
+        const fromGeometry = stackTopFaces?.get(stackId);
+        const topFace =
+          fromGeometry ?? Number(anchor.pile?.dataset.stackTopFace ?? 0);
+        element.style.bottom = `${topFace}px`;
+      }
     }
-  }, [layerRef]);
+  }, [layerRef, stackTopFaces]);
 
-  useLayoutEffect(place, [place, objects]);
+  useLayoutEffect(place, [place, objects, stackTopFaces]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
-    const strip = layer?.parentElement?.querySelector<HTMLElement>(".v4-books");
+    const cavity = layer?.parentElement;
+    const strip = cavity?.querySelector<HTMLElement>(".v4-books");
     if (!strip || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(place);
     observer.observe(strip);

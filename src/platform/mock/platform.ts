@@ -23,6 +23,7 @@ import {
 import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
 import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
 import {
+  addToStack,
   formStack,
   liftStackBand,
   listStacks,
@@ -974,6 +975,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     books: () => books,
     shelves: () => shelves,
     objects: () => shelfObjects,
+    stacks: () => stacks,
     setObjects: (next) => {
       shelfObjects = next;
       persistShelfObjects();
@@ -1283,20 +1285,25 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           message: "That Book has no narration to unpair.",
         };
       }
-      let shelf = shelves.find(
-        (candidate) =>
-          booksOnShelf(candidate.id).length < candidate.capacity,
-      );
+      const width = bookWidthPx(target);
+      let shelf = findShelfWithRoom(shelves, books, width);
+      let slotIndex: number;
       if (!shelf) {
         const ordinal = shelves.length;
-        shelf = { id: nextShelfId++, ordinal, capacity };
+        shelf = {
+          id: nextShelfId++,
+          ordinal,
+          widthPx: Math.max(DEFAULT_SHELF_WIDTH_PX, width),
+        };
         shelves = [...shelves, shelf];
+        slotIndex = 0;
+      } else {
+        const used = new Set(
+          booksOnShelf(shelf.id).map((book) => book.slotIndex ?? 0),
+        );
+        slotIndex = 0;
+        while (used.has(slotIndex)) slotIndex += 1;
       }
-      const used = new Set(
-        booksOnShelf(shelf.id).map((book) => book.slotIndex ?? 0),
-      );
-      let slotIndex = 0;
-      while (used.has(slotIndex)) slotIndex += 1;
       const audioId = nextBookId++;
       const audio: Book = {
         ...target,
@@ -1721,6 +1728,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       removeShelfObject(objectContext, objectId),
     listStacks: async () => listStacks(stackContext),
     formStack: async (bookIds) => formStack(stackContext, bookIds),
+    addToStack: async (bookId, stackId, position) =>
+      addToStack(stackContext, bookId, stackId, position),
     moveStackBand: async (bookId, position) =>
       moveStackBand(stackContext, bookId, position),
     poseStackBand: async (bookId, yawDeg, dxPx, dzPx) =>

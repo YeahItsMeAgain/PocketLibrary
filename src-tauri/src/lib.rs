@@ -22,14 +22,9 @@ use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
-<<<<<<< HEAD
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
-    ShelfObject, ShelfObjectDepth, ShelfObjectKind, TextCandidate,
-=======
-    EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
-    Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack, StackBand,
->>>>>>> 4ea6f42 (feat(shelf): a stack is a stored bottom-first pile, schema 13)
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack, StackBand, TextCandidate,
 };
 
 mod align_assets;

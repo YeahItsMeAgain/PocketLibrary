@@ -27,7 +27,12 @@ import {
 import { spineWear } from "./spine/dressing";
 import { bookWidthPx, freePx } from "./shelfRoom";
 import { shelfItemsUsedPx } from "./shelfObjectPlan";
-import { StackItem, stackedBookIds, stackGeometry } from "./StackLayer";
+import {
+  StackItem,
+  pileTopFaceOf,
+  stackedBookIds,
+  stackGeometry,
+} from "./StackLayer";
 import {
   ShelfObjectView,
   useAnchorObjects,
@@ -50,6 +55,12 @@ interface ShelfCaseProps {
   spineJobs: Record<number, SpineBookState>;
   onOpen: (book: Book) => void;
   onPress: (book: Book, event: ReactPointerEvent<HTMLLIElement>) => void;
+  /** A press on a band of a pile, so the wall can lift it. */
+  onBandPress?: (
+    bookId: number,
+    stackId: number,
+    event: ReactPointerEvent<SVGGElement>,
+  ) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -57,8 +68,6 @@ interface ShelfCaseProps {
   /** A committed object move or removal, so the wall can fold it in. */
   onObjectChanged: (change: ShelfObjectChange) => void;
   onObjectNotice: (message: string | null) => void;
-  /** A committed stack change, so the wall can fold it in. */
-  onStacksChanged?: (stacks: ShelfStack[]) => void;
 }
 
 const TYPOGRAPHY = "typography" as const;
@@ -527,6 +536,7 @@ export const ShelfCase = memo(function ShelfCase({
   spineJobs,
   onOpen,
   onPress,
+  onBandPress,
   objects,
   stacks = [],
   onObjectChanged,
@@ -587,13 +597,27 @@ export const ShelfCase = memo(function ShelfCase({
     : `${free} px free`;
   const stripRef = useRef<HTMLUListElement>(null);
   const objectLayerRef = useRef<HTMLDivElement>(null);
+  const stackBases = useMemo(() => stacks.map((stack) => stack.stackId), [stacks]);
+  // Each pile's painted top face, from the pure geometry. The preview and the
+  // committed seat both read this, and the pile renders the same number into
+  // `data-stack-top-face`, so a chin can never float over a stale box.
+  const stackTopFaces = useMemo(() => {
+    const faces = new Map<number, number>();
+    for (const stack of stacks) {
+      const face = pileTopFaceOf(stacks, booksById, stack.stackId);
+      if (face !== null) faces.set(stack.stackId, face);
+    }
+    return faces;
+  }, [stacks, booksById]);
   const objectDrag = useShelfObjectDrag({
     objects,
     roomPx: shelf.widthPx,
+    stackBases,
+    stackTopFaces,
     onChanged: onObjectChanged,
     onNotice: onObjectNotice,
   });
-  useAnchorObjects(objectLayerRef, objects);
+  useAnchorObjects(objectLayerRef, objects, stackTopFaces);
   const boardObjects = objects.filter((object) => object.depth === "board");
   const anchoredObjects = objects.filter((object) => object.depth !== "board");
 
@@ -683,6 +707,7 @@ export const ShelfCase = memo(function ShelfCase({
                     stack={item.stack}
                     byId={booksById}
                     liftedBookId={draggedBookId}
+                    onBandPress={onBandPress}
                   />
                 ),
               )}
@@ -748,6 +773,33 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
   if (prev.books.length !== next.books.length) return false;
   for (let index = 0; index < prev.books.length; index += 1) {
     if (prev.books[index] !== next.books[index]) return false;
+  }
+  // A pile change rewrites the row: the books that stopped standing must stop
+  // being drawn as spines, and the pile's bands must re-paint. Compare by value
+  // because `setStacks` replaces the array but the pile objects are fresh.
+  const prevStacks = prev.stacks ?? [];
+  const nextStacks = next.stacks ?? [];
+  if (prevStacks.length !== nextStacks.length) return false;
+  for (let index = 0; index < prevStacks.length; index += 1) {
+    const left = prevStacks[index];
+    const right = nextStacks[index];
+    if (left.stackId !== right.stackId || left.shelfId !== right.shelfId) {
+      return false;
+    }
+    if (left.bands.length !== right.bands.length) return false;
+    for (let band = 0; band < left.bands.length; band += 1) {
+      const a = left.bands[band];
+      const b = right.bands[band];
+      if (
+        a.bookId !== b.bookId ||
+        a.position !== b.position ||
+        a.yawDeg !== b.yawDeg ||
+        a.dxPx !== b.dxPx ||
+        a.dzPx !== b.dzPx
+      ) {
+        return false;
+      }
+    }
   }
   for (const book of prev.books) {
     if (prev.generatedSpines[book.id] !== next.generatedSpines[book.id]) {

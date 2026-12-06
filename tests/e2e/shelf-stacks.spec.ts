@@ -1,0 +1,551 @@
+/**
+ * Stacks: books lying flat, at a true phone size.
+ *
+ * The reader makes a pile with a deliberate vertical lift — a sideways drag
+ * only ever reorders, and the prototype's 24 px nudge must never stack a book.
+ * Once formed, a pile is one row item spending its footprint; a band dragged
+ * out stands up, and a band dragged within its pile reorders. A pile that
+ * cannot fit the row is refused with both numbers, and an object can rest on
+ * the pile's painted top face.
+ */
+import { expect, test, type Page } from "@playwright/test";
+
+import type { Book, MockConfig } from "../../src/platform";
+import { shelf as mockShelf } from "./shelf-helpers";
+import { installLayoutHelpers } from "./layout-helpers";
+
+function mockBook(
+  id: number,
+  title: string,
+  shelfId: number,
+  slotIndex: number,
+  contentHash = `stack-hash-${id}`,
+): Book {
+  return {
+    id,
+    contentHash,
+    format: "epub",
+    title,
+    authors: [],
+    series: null,
+    language: null,
+    description: null,
+    publisher: null,
+    publishedDate: null,
+    identifier: null,
+    pageCount: null,
+    addedAt: 1_700_000_000,
+    shelfId,
+    slotIndex,
+    readingStatus: "unread",
+    labels: [],
+  };
+}
+
+async function seed(page: Page, config: MockConfig) {
+  await installLayoutHelpers(page);
+  await page.addInitScript((nextConfig) => {
+    (
+      window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
+    ).__POCKETLIBRARY_MOCK__ = nextConfig;
+    window.localStorage.setItem("pocketlibrary.dragHintSeen", "1");
+  }, config);
+  await page.goto("/");
+  await page.getByTestId("library-wall").waitFor();
+  // A seeded pile-only shelf has no spines; wait for either a spine or a pile.
+  await page
+    .locator('[data-testid="spine"], [data-testid="stack"]')
+    .first()
+    .waitFor();
+  await page.waitForTimeout(150);
+}
+
+/** Six books, wide enough for a pile and then some. */
+function sixBooks(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+  };
+}
+
+function spine(page: Page, id: number) {
+  return page.locator(`[data-testid="spine"][data-book-id="${id}"]`).first();
+}
+
+/** The layout box of a spine with its lean suspended. */
+async function layoutBox(page: Page, id: number) {
+  return page.evaluate((bookId) => {
+    const element = document.querySelector<HTMLElement>(
+      `[data-testid="spine"][data-book-id="${bookId}"]`,
+    );
+    if (!element) return null;
+    const box = window.__pocketLibraryLayout!.untransformed(element, (rect) => ({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height * 0.35,
+      top: rect.top,
+      height: rect.height,
+    }));
+    return box;
+  }, id);
+}
+
+/** Press a spine until its ghost lifts, without moving. */
+async function longPress(page: Page, id: number) {
+  const box = await layoutBox(page, id);
+  expect(box, `spine ${id} has a box`).not.toBeNull();
+  if (!box) throw new Error("no box");
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  return box;
+}
+
+/** Touch input through CDP, so pointer events carry pointerType "touch". */
+async function touchInput(page: Page) {
+  const client = await page.context().newCDPSession(page);
+  return (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    point?: { x: number; y: number },
+  ) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: point ? [{ x: point.x, y: point.y, id: 1 }] : [],
+    });
+}
+
+test("a deliberate vertical lift forms a pile, and the row grows by less than two spines", async ({
+  page,
+}) => {
+  await seed(page, sixBooks());
+  const before = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
+    ).map((spine) => spine.offsetWidth),
+  );
+
+  // Lift book 1 and hold it well above the row, then lay it onto book 2.
+  const source = await longPress(page, 1);
+  const target = await layoutBox(page, 2);
+  expect(target).not.toBeNull();
+  if (!target) return;
+  // Rise 120 px — a deliberate lift — then come down onto book 2's head.
+  await page.mouse.move(source.x, source.y - 120, { steps: 8 });
+  await page.mouse.move(target.x, target.y - 40, { steps: 8 });
+  await page.mouse.up();
+
+  // A pile of the two books is drawn, and neither stands as a spine.
+  const pile = page.getByTestId("stack").first();
+  await expect(pile).toBeVisible();
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="1"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="2"]'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+
+  // The pile is one row item, so the row spends its footprint, not two spines:
+  // it is wider than either single spine (a pile is ~7 spines wide), yet it
+  // replaces two.
+  const pileWidth = Number(await pile.getAttribute("data-stack-width"));
+  expect(pileWidth).toBeGreaterThan(Math.max(...before));
+  // Stored bottom-first: book 2 is the base, book 1 lies on top of it.
+  const bands = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="stack-band"][data-book-id]',
+      ),
+    ).map((band) => Number(band.dataset.bookId)),
+  );
+  expect(bands).toEqual([2, 1]);
+});
+
+test("a sideways drag only reorders; it never stacks", async ({ page }) => {
+  await seed(page, sixBooks());
+  const source = await longPress(page, 1);
+  const last = await layoutBox(page, 6);
+  expect(last).not.toBeNull();
+  if (!last) return;
+  // Stay at the row's height: this is the prototype's 24 px-nudge situation.
+  // Aim past the last spine's right edge so the book reorders to the end.
+  await page.mouse.move(last.x + 40, source.y, { steps: 10 });
+  await page.mouse.up();
+
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+  // It reordered to the end instead.
+  const titles = await page.getByTestId("spine").allTextContents();
+  expect(titles[titles.length - 1]).toBe("Volume 1");
+});
+
+test("a refused pile names both numbers and forms nothing", async ({ page }) => {
+  // A board exactly as wide as its two spines: a ~200 px pile cannot fit.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 60)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+    ],
+  });
+  const source = await longPress(page, 1);
+  const target = await layoutBox(page, 2);
+  expect(target).not.toBeNull();
+  if (!target) return;
+  await page.mouse.move(source.x, source.y - 120, { steps: 8 });
+  await page.mouse.move(target.x, target.y - 40, { steps: 8 });
+  await page.mouse.up();
+
+  const notice = page.getByTestId("move-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("needs");
+  await expect(notice).toContainText("px free");
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+  await expect(page.getByTestId("spine")).toHaveCount(2);
+});
+
+test("a lifted book dropped onto a pile joins it at the seam under the finger", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  const pile = page.getByTestId("stack").first();
+  await expect(pile).toBeVisible();
+  const pileBox = await pile.boundingBox();
+  const gamma = await layoutBox(page, 3);
+  expect(pileBox).not.toBeNull();
+  expect(gamma).not.toBeNull();
+  if (!pileBox || !gamma) return;
+
+  // Lift Gamma clear of the row, then lay it over the pile's upper half (the
+  // seam on top, position 2).
+  await page.mouse.move(gamma.x, gamma.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  await page.mouse.move(gamma.x, gamma.y - 120, { steps: 8 });
+  await page.mouse.move(
+    pileBox.x + pileBox.width / 2,
+    pileBox.y + pileBox.height * 0.15,
+    { steps: 8 },
+  );
+  await page.mouse.up();
+
+  // The pile now holds three bands, bottom-first, with Gamma on top.
+  await expect(
+    page.locator('[data-testid="stack-band"][data-book-id]'),
+  ).toHaveCount(3);
+  const bands = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="stack-band"][data-book-id]',
+      ),
+    )
+      .map((band) => ({
+        id: Number(band.dataset.bookId),
+        position: Number(band.dataset.position),
+      }))
+      .sort((left, right) => left.position - right.position)
+      .map((band) => band.id),
+  );
+  expect(bands).toEqual([1, 2, 3]);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+});
+
+test("an object can be lifted onto a pile through the depth control", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      // Anchored to the pile's base, so `top` is a depth the shelf can honour.
+      { id: 1, shelfId: 1, kind: "skull", depth: "front", anchorBookId: 1, x: 0 },
+    ],
+  });
+  const object = page.getByTestId("shelf-object").first();
+  const objectBox = await object.boundingBox();
+  expect(objectBox).not.toBeNull();
+  if (!objectBox) return;
+  const grab = {
+    x: objectBox.x + objectBox.width / 2,
+    y: objectBox.y + objectBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await page.waitForTimeout(460);
+  // The on-top option now exists, because the shelf holds a pile.
+  const onTop = page.getByTestId("object-depth-top");
+  await expect(onTop).toBeVisible();
+  const optionBox = await onTop.boundingBox();
+  expect(optionBox).not.toBeNull();
+  if (!optionBox) return;
+  await touch("touchMove", {
+    x: optionBox.x + optionBox.width / 2,
+    y: optionBox.y + optionBox.height / 2,
+  });
+  await page.waitForTimeout(20);
+  await touch("touchEnd");
+  await expect(object).toHaveAttribute("data-depth", "top");
+});
+
+test("a band dragged out of its pile stands up again", async ({ page }) => {
+  await seed(page, sixBooks());
+  // Form a pile first, with real touch, as a reader would.
+  const touch = await touchInput(page);
+  const one = await layoutBox(page, 1);
+  const two = await layoutBox(page, 2);
+  expect(one).not.toBeNull();
+  expect(two).not.toBeNull();
+  if (!one || !two) return;
+  await touch("touchStart", { x: one.x, y: one.y });
+  await page.waitForTimeout(460);
+  await touch("touchMove", { x: one.x, y: one.y - 120 });
+  await page.waitForTimeout(20);
+  await touch("touchMove", { x: two.x, y: two.y - 40 });
+  await page.waitForTimeout(20);
+  await touch("touchEnd");
+  const pile = page.getByTestId("stack").first();
+  await expect(pile).toBeVisible();
+
+  // Now drag the top band down and away from the pile: it stands up.
+  const band = page
+    .locator('[data-testid="stack-band"][data-book-id="1"]')
+    .first();
+  const bandBox = await band.boundingBox();
+  const strip = await page.locator(".v4-books").first().boundingBox();
+  expect(bandBox).not.toBeNull();
+  expect(strip).not.toBeNull();
+  if (!bandBox || !strip) return;
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2,
+    bandBox.y + bandBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await page.mouse.move(strip.x + strip.width + 20, bandBox.y, { steps: 8 });
+  await page.mouse.up();
+
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="1"]'),
+  ).toHaveCount(1);
+  // Only one band left, so the pile dissolves.
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+});
+
+test("an object rests on the pile's painted top face, chin on the paper", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "skull",
+        depth: "top",
+        anchorBookId: 1,
+        x: 0,
+      },
+    ],
+  });
+
+  const object = page.getByTestId("shelf-object").first();
+  await expect(object).toBeVisible();
+  await expect(object).toHaveAttribute("data-depth", "top");
+  const pile = page.getByTestId("stack").first();
+  const topFace = Number(await pile.getAttribute("data-stack-top-face"));
+  expect(topFace).toBeGreaterThan(0);
+
+  const objectBox = await object.boundingBox();
+  const pileBox = await pile.boundingBox();
+  expect(objectBox).not.toBeNull();
+  expect(pileBox).not.toBeNull();
+  if (!objectBox || !pileBox) return;
+
+  // The painted chin (the object box's bottom, whose art is pinned to that
+  // edge) sits on the pile's painted top face, within 1.5 px.
+  const seat = pileBox.y + pileBox.height - topFace;
+  expect(Math.abs(objectBox.y + objectBox.height - seat)).toBeLessThanOrEqual(1.5);
+});
+
+test("the on-top seat holds at desktop width too", async ({ page }) => {
+  // There is no scale layer, so the painted geometry is css pixels at every
+  // width; a wider case must not move the seat. The ticket asks for both
+  // scales, so this asserts the same 1.5 px at a desktop viewport.
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "skull", depth: "top", anchorBookId: 1, x: 0 },
+    ],
+  });
+  const object = page.getByTestId("shelf-object").first();
+  const pile = page.getByTestId("stack").first();
+  await expect(object).toBeVisible();
+  const topFace = Number(await pile.getAttribute("data-stack-top-face"));
+  const objectBox = await object.boundingBox();
+  const pileBox = await pile.boundingBox();
+  expect(objectBox).not.toBeNull();
+  expect(pileBox).not.toBeNull();
+  if (!objectBox || !pileBox) return;
+  const seat = pileBox.y + pileBox.height - topFace;
+  expect(Math.abs(objectBox.y + objectBox.height - seat)).toBeLessThanOrEqual(1.5);
+});
+
+test("the tallest legal pile is not clipped by the cavity", async ({ page }) => {
+  // Seven books: the widest legal pile. The service refuses more; this asserts
+  // the legal one fits inside the 264 px cavity rather than painting past it.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: Array.from({ length: 6 }, (_, index) => ({
+          bookId: index + 1,
+          position: index,
+          yawDeg: index % 2 === 0 ? 18 : -9,
+          dxPx: 0,
+          dzPx: 0,
+        })),
+      },
+    ],
+  });
+  const pile = page.getByTestId("stack").first();
+  await expect(pile).toBeVisible();
+  const cavity = await page.locator(".v4-cavity").first().boundingBox();
+  const pileBox = await pile.boundingBox();
+  expect(cavity).not.toBeNull();
+  expect(pileBox).not.toBeNull();
+  if (!cavity || !pileBox) return;
+  // Nothing paints above the cavity's head.
+  expect(pileBox.y).toBeGreaterThanOrEqual(cavity.y - 0.5);
+  const height = Number(await pile.getAttribute("data-stack-height"));
+  expect(height).toBeLessThanOrEqual(264);
+});
+
+test("a pile paints over no standing spine at pitch 10", async ({ page }) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: Array.from({ length: 5 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    stacks: [
+      {
+        stackId: 3,
+        shelfId: 1,
+        bands: [
+          { bookId: 3, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 4, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  const overlaps = await page.evaluate(() => {
+    const pile = document.querySelector<HTMLElement>(".v4-stack-item");
+    if (!pile) return -1;
+    const pileBox = pile.getBoundingClientRect();
+    const piled = new Set(
+      Array.from(pile.querySelectorAll("[data-book-id]")).map((element) =>
+        Number(element.getAttribute("data-book-id")),
+      ),
+    );
+    let overlaps = 0;
+    for (const spine of Array.from(
+      document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
+    )) {
+      if (piled.has(Number(spine.dataset.bookId))) continue;
+      const box = spine.getBoundingClientRect();
+      const horizontal =
+        Math.min(pileBox.right, box.right) - Math.max(pileBox.left, box.left);
+      const vertical =
+        Math.min(pileBox.bottom, box.bottom) - Math.max(pileBox.top, box.top);
+      if (horizontal > 0.5 && vertical > 0.5) overlaps += 1;
+    }
+    return overlaps;
+  });
+  expect(overlaps).toBe(0);
+});

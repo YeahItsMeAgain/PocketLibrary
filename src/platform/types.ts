@@ -529,9 +529,8 @@ export interface Shelf {
 }
 
 /**
- * Where an object stands: behind or in front of the one book it is anchored
- * to, on the board as an item in the row, or on top of a stack whose base book
- * it names (`core/src/models.rs`). `top` seats the object on the pile's
+ * Where an object stands: `behind` or `front` of one book, `board` as a row
+ * item, or `top` of a pile it names. `top` seats the object on the pile's
  * *painted* top face, not the base book's declared box.
  */
 export type ShelfObjectDepth = "behind" | "board" | "front" | "top";
@@ -1001,6 +1000,8 @@ export interface Platform {
    * the shelf's width is refused with the px it needs and the px that are free.
    */
   formStack(bookIds: number[]): Promise<ShelfStack>;
+  /** Lay one standing book onto an existing pile, bottom-first at `position`. */
+  addToStack(bookId: number, stackId: number, position: number): Promise<ShelfStack>;
   /** Move one band to a new bottom-first position in its pile. */
   moveStackBand(bookId: number, position: number): Promise<ShelfStack>;
   /** Set one band's turn and stagger, within the camera's range. */

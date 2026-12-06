@@ -218,6 +218,81 @@ export function moveStackBand(
   return { ...next, bands: next.bands.map((band) => ({ ...band })) };
 }
 
+/**
+ * Lay a standing book onto an existing pile at `position`.
+ *
+ * The pile's **new** footprint is re-checked against the row: a turn or a
+ * longer book can widen it, and a pile that no longer fits is refused with the
+ * numbers. Mirrors `add_to_stack` in `core/src/service/stack.rs`.
+ */
+export function addToStack(
+  context: StackContext,
+  bookId: number,
+  stackId: number,
+  position: number,
+): ShelfStack {
+  const stack = context.stacks().find((candidate) => candidate.stackId === stackId);
+  if (!stack) throw stackError("stack_not_found", "That stack could not be found.");
+  const books = context.books();
+  const joining = books.find((book) => book.id === bookId);
+  if (!joining) throw stackError("book_not_found", "That book could not be found.");
+  if (joining.shelfId !== stack.shelfId) {
+    throw stackError("stack_needs_one_shelf", "That book is not on this shelf.");
+  }
+  if (stackOfBook(context.stacks(), bookId)) {
+    throw stackError("already_stacked", "That book is already in a stack.");
+  }
+  if (!Number.isInteger(position) || position < 0 || position > stack.bands.length) {
+    throw stackError("invalid_target", "That band cannot go there.");
+  }
+  const shelf = context.shelves().find((candidate) => candidate.id === stack.shelfId);
+  if (!shelf) throw stackError("shelf_not_found", "That shelf could not be found.");
+
+  const order = [...stack.bands].sort((left, right) => left.position - right.position);
+  const grown: ShelfStack = {
+    ...stack,
+    bands: [
+      ...order.slice(0, position),
+      { bookId, position, yawDeg: defaultYawDeg(position), dxPx: 0, dzPx: 0 },
+      ...order.slice(position),
+    ].map((band, index) => ({ ...band, position: index })),
+  };
+
+  // Height first: the drawn pile must fit the case's head.
+  const shapes = stackBands(grown, books);
+  if (!pileFitsHeight(pileHeight(shapes))) {
+    throw stackError("stack_too_tall", "That pile is taller than the shelf head.");
+  }
+  // Then room: the old pile's footprint comes out, the new one goes in once,
+  // and the joining book stops spending its own spine.
+  const row = booksOn(context, stack.shelfId);
+  const objects = context.objects().filter((object) => object.shelfId === stack.shelfId);
+  const others = context
+    .stacks()
+    .filter((candidate) => candidate.shelfId === stack.shelfId && candidate.stackId !== stackId);
+  const widthsWithout = rowWidths(
+    row.filter((book) => book.id !== bookId),
+    objects,
+    others,
+  );
+  const usedWithout = usedPx(widthsWithout);
+  const needed = neededPx(widthsWithout.length, stackFootprint(grown, books));
+  if (usedWithout + needed > shelf.widthPx) {
+    throw stackError(
+      "shelf_full",
+      `That shelf has no room left: it needs ${needed} px and has ${freePx(
+        shelf.widthPx,
+        usedWithout,
+      )} px free.`,
+    );
+  }
+
+  context.setStacks(
+    context.stacks().map((candidate) => (candidate.stackId === stackId ? grown : candidate)),
+  );
+  return { ...grown, bands: grown.bands.map((band) => ({ ...band })) };
+}
+
 /** Set one band's turn and stagger, refusing anything outside the camera. */
 export function poseStackBand(
   context: StackContext,

@@ -80,6 +80,9 @@ const ALLOWLIST = [
     // src/platform/mock/shelves.ts. Shelf objects (ticket 02) moved their
     // command bodies to src/platform/mock/objects.ts, but the closure still
     // seeds and persists the list and drops objects with a deleted book.
+    // Stacks (ticket 03) moved their command bodies to
+    // src/platform/mock/stacks.ts; the closure still seeds and persists the
+    // pile list, drops piles with a deleted base and offers `on-top`.
     baseline: 2083,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
@@ -99,8 +102,9 @@ const ALLOWLIST = [
     // 2026-11-29: narration, candidates, pair and unpair commands joined the
     // existing command surface; alignment status/stop/start commands and the
     // alignment worker setup followed.
-    // 2026-12-06: the per-book lean and shelf-object commands joined the
-    // handler list. Four commands with doc comments.
+    // 2026-12-06: the per-book lean and foot-offset commands, then the four
+    // shelf-object commands, then the five stack commands, joined the handler
+    // list. Each is a one-line call into `Api`.
     baseline: 1973,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",

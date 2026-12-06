@@ -4,6 +4,7 @@ import type {
   ShelfObject,
   ShelfObjectDepth,
   ShelfObjectKind,
+  ShelfStack,
 } from "../types";
 import {
   OBJECT_SIZES,
@@ -30,6 +31,7 @@ export interface ShelfObjectContext {
   books(): Book[];
   shelves(): Shelf[];
   objects(): ShelfObject[];
+  stacks(): ShelfStack[];
   setObjects(next: ShelfObject[]): void;
   nextId(): number;
 }
@@ -92,6 +94,7 @@ export function allowedDepths(
   objects: readonly ShelfObject[],
   moving: ShelfObject,
   anchorBookId: number | null,
+  stackBases: readonly number[] = [],
 ): ShelfObjectDepth[] {
   return depthPlan({
     objects,
@@ -99,6 +102,7 @@ export function allowedDepths(
     anchorBookId,
     roomPx: shelf.widthPx,
     bookWidths: books.map(bookWidthPx),
+    stackBases,
   }).options;
 }
 
@@ -143,6 +147,19 @@ function checkAnchor(
       "invalid_object_anchor",
       "That book is not on the shelf the object is standing on.",
     );
+  }
+  if (depth === "top") {
+    // On top names a pile's base, never a lone book: there is no painted top
+    // face to rest on, and the SQL CHECK would refuse it too.
+    const isBase = context
+      .stacks()
+      .some((stack) => stack.stackId === anchorBookId);
+    if (!isBase) {
+      throw objectError(
+        "stack_not_found",
+        "On top needs a stack: lay two books flat first.",
+      );
+    }
   }
   return anchorBookId;
 }

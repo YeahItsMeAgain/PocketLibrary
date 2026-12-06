@@ -11,7 +11,13 @@ import {
   type SetStateAction,
 } from "react";
 
-import { isApiError, platform, type Book, type Shelf } from "../platform";
+import {
+  isApiError,
+  platform,
+  type Book,
+  type Shelf,
+  type ShelfStack,
+} from "../platform";
 import { measureWithoutTransform } from "./domLayout";
 import {
   clampFootOffset,
@@ -31,6 +37,14 @@ import {
 } from "./dragFlip";
 import { moveBookInList } from "./placement";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
+import {
+  bandPositionAt,
+  itemAtX,
+  planStackDrop,
+  wantsStack,
+  type DragSource,
+  type RowItem,
+} from "./stackDrag";
 import {
   measureShelfGeometry,
   type ShelfGeometry,
@@ -77,14 +91,34 @@ interface FootGesture {
   cleanup: () => void;
 }
 
+/**
+ * Three gestures share a spine, told apart as the pointer travels:
+ *
+ * - **foot**: the press landed in the bottom sliver, so `startFootDrag` owns it
+ *   and none of this runs;
+ * - **reorder**: a long-press followed by a mostly sideways drag, i.e. the peak
+ *   upward travel stayed below `STACK_LIFT_PX`; the ordinary row preview and
+ *   `moveBook` follow;
+ * - **stack**: a long-press followed by a deliberate vertical lift, or a press
+ *   on a band of a pile. `stackDrag.planStackDrop` decides form / add / lift /
+ *   reorder, and this gesture calls the stack command instead of `moveBook`.
+ *
+ * The distinction is checked on **release** from the gesture's peak lift, never
+ * on a single frame, so a hand that rises and then lowers onto the target still
+ * means "lay this down" and a 24 px sideways nudge never does.
+ */
 interface DragGesture {
   book: Book;
-  element: HTMLLIElement;
+  element: HTMLElement;
   pointerId: number;
   startX: number;
   startY: number;
   lastX: number;
   lastY: number;
+  /** The highest point the finger reached, in client y (smaller is higher). */
+  peakY: number;
+  /** The source book's own layout top, in client y, with any lean suspended. */
+  sourceTop: number;
   liftScrollY: number;
   sourceRect: DOMRect;
   sourceIndex: number;
@@ -94,11 +128,20 @@ interface DragGesture {
   movedPre: boolean;
   previewShelfId: number | null;
   previewIndex: number;
+  /**
+   * What the pointer carries: a standing spine, or a band already lying in a
+   * pile. A band has no preview reorder and never forms a pile of its own.
+   */
+  source: DragSource;
+  /** Where the lifted pile's own band row sits, for a band press. */
+  sourceStackId: number | null;
   cleanup: () => void;
 }
 
 interface LiftVisual {
   book: Book;
+  /** The band's own stored pose, so the ghost paints the band it lifted. */
+  band: ShelfStack["bands"][number] | null;
   left: number;
   top: number;
   width: number;
@@ -115,14 +158,28 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
-
 interface UseShelfDragOptions {
   shelves: Shelf[] | null;
   books: Book[];
   booksRef: RefObject<Book[]>;
+  /** The piles on the wall, so a drop can join one and a band can be lifted. */
+  stacks: ShelfStack[];
+  stacksRef: RefObject<ShelfStack[]>;
   wallRef: RefObject<HTMLElement | null>;
   setBooks: Dispatch<SetStateAction<Book[]>>;
+  /** Ask the wall to re-read every pile after a stack mutation. */
+  refreshStacks: () => Promise<void>;
   dismissHint: () => void;
+}
+
+/** One stored band of a pile, or null when the book is not lying there. */
+function stackBand(
+  stacks: readonly ShelfStack[],
+  stackId: number,
+  bookId: number,
+): ShelfStack["bands"][number] | null {
+  const stack = stacks.find((candidate) => candidate.stackId === stackId);
+  return stack?.bands.find((candidate) => candidate.bookId === bookId) ?? null;
 }
 
 /**
@@ -196,8 +253,11 @@ export function useShelfDrag({
   shelves,
   books,
   booksRef,
+  stacks,
+  stacksRef,
   wallRef,
   setBooks,
+  refreshStacks,
   dismissHint,
 }: UseShelfDragOptions) {
   const [preview, setPreview] = useState<DragPreview | null>(null);
@@ -214,6 +274,7 @@ export function useShelfDrag({
   const suppressClickRef = useRef(0);
   const shelvesRef = useRef<Shelf[]>(shelves ?? []);
   shelvesRef.current = shelves ?? [];
+  stacksRef.current = stacks;
 
   const measureWall = useCallback(() => {
     geometryRef.current = measureShelfGeometry(
@@ -314,6 +375,92 @@ export function useShelfDrag({
     return index;
   }
 
+  /**
+   * The row item under a client x on a measured shelf, ignoring the book being
+   * dragged. A live preview may have moved that book under the finger already;
+   * it is never its own target.
+   */
+  function rowItemAt(
+    geometry: ShelfGeometry,
+    x: number,
+    movingBookId: number,
+  ): RowItem | null {
+    const items: RowItem[] = geometry.items
+      .filter(
+        (item) =>
+          item.kind === "stack" || item.bookId !== movingBookId,
+      )
+      .map((item) => ({
+        kind: item.kind,
+        bookId: item.bookId,
+        stackId: item.stackId,
+        left: item.left,
+        right: item.right,
+      }));
+    return itemAtX(items, x);
+  }
+
+  /** The bottom-first seam a finger points at inside one pile. */
+  function stackSeam(
+    geometry: ShelfGeometry,
+    stackId: number,
+    clientY: number,
+    excludeBookId: number | null = null,
+  ): number {
+    const stack = stacksRef.current.find(
+      (candidate) => candidate.stackId === stackId,
+    );
+    if (!stack) return 0;
+    // A band's painted centre is its own box's middle. Bands are drawn
+    // bottom-first from the board, so the centres sort bottom-first and the
+    // seam is the count below the finger.
+    const centres: number[] = [];
+    for (const band of stack.bands) {
+      if (band.bookId === excludeBookId) continue;
+      const element = document.querySelector<HTMLElement>(
+        `.v4-stack-item[data-book-id="${stackId}"] [data-testid="stack-band"][data-book-id="${band.bookId}"]`,
+      );
+      if (!element) continue;
+      const box = element.getBoundingClientRect();
+      centres.push(box.top + box.height / 2);
+    }
+    void geometry;
+    return bandPositionAt(centres, clientY);
+  }
+
+  /** Whether a band's finger is still horizontally inside its own pile. */
+  function withinPile(geometry: ShelfGeometry, stackId: number, x: number) {
+    const pile = geometry.items.find(
+      (item) => item.kind === "stack" && item.stackId === stackId,
+    );
+    return !!pile && x >= pile.left && x <= pile.right;
+  }
+
+  /**
+   * The mounted shelf a lifted finger is over.
+   *
+   * A lift is allowed to rise above the row's spines — the hand has to clear
+   * the book — but the finger must still be inside the **case**
+   * (`[top, bottom]`). Dropping past the case's head or below its board
+   * resolves to nothing and the book goes home, which is what dragging off the
+   * shelf means.
+   */
+  function shelfForLift(x: number, y: number): number | null {
+    let best: number | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const [shelfId, geometry] of geometryRef.current) {
+      if (x < geometry.left || x > geometry.right) continue;
+      if (y < geometry.top || y > geometry.bottom) continue;
+      const centre = (geometry.top + geometry.bottom) / 2;
+      const distance = Math.abs(y - centre);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = shelfId;
+      }
+    }
+    return best;
+  }
+
   function updateTarget(gesture: DragGesture) {
     if (!gesture.lifted) return;
     const shelfId = shelfAtPoint(gesture.lastX, gesture.lastY);
@@ -321,6 +468,18 @@ export function useShelfDrag({
       (book) => book.id === gesture.book.id,
     );
     if (!moving) return;
+
+    // A band already lying flat is not a spine, so the ordinary preview would
+    // draw it standing. It only ever reorders or stands up, and its own
+    // painted pile is the target that matters; the preview is suppressed.
+    if (gesture.source.kind === "band") {
+      if (gesture.previewShelfId !== null) {
+        gesture.previewShelfId = null;
+        setPreview(null);
+      }
+      return;
+    }
+
     const targetShelf = shelfId
       ? shelvesRef.current.find((shelf) => shelf.id === shelfId)
       : undefined;
@@ -388,11 +547,19 @@ export function useShelfDrag({
     gesture.previewShelfId = gesture.book.shelfId;
     gesture.previewIndex = sourceIndex;
     gesture.liftScrollY = window.scrollY;
+    // `rect` is the book's own box without its lean, so the ghost matches the
+    // spine it lifts. The foot offset is part of the book's pose, so it is
+    // carried into the ghost's placement: lifting a nudged book must not make
+    // the ghost jump back to the un-nudged position.
+    const foot = readFootOffset(gesture.element);
+    const sourceBand =
+      gesture.source.kind === "band"
+        ? stackBand(stacksRef.current, gesture.source.stackId, gesture.book.id)
+        : null;
     setLift({
       book: gesture.book,
-      // The source may be leaning; `rect` is its own box, without the lean,
-      // so the ghost matches the spine it lifts.
-      left: rect.left,
+      band: sourceBand,
+      left: rect.left + foot,
       top: rect.top,
       width: rect.width,
       height: rect.height,
@@ -401,7 +568,7 @@ export function useShelfDrag({
       dy: 0,
     });
     setPreview(
-      gesture.book.shelfId === null
+      gesture.book.shelfId === null || gesture.source.kind === "band"
         ? null
         : {
             bookId: gesture.book.id,
@@ -468,6 +635,37 @@ export function useShelfDrag({
     window.setTimeout(() => setLift(null), reduced ? 0 : 190);
   }
 
+  /** Clear the lift and ghost after a stack command, with no return trip. */
+  function settleStack(gesture: DragGesture) {
+    setPreview(null);
+    setLift(null);
+    document.documentElement.classList.remove("is-book-dragging");
+    window.cancelAnimationFrame(gesture.raf);
+  }
+
+  /** Run one stack command, then re-read the wall's piles. */
+  async function commitStack(
+    gesture: DragGesture,
+    run: () => Promise<unknown>,
+  ) {
+    settleStack(gesture);
+    setMoveNotice(null);
+    try {
+      await run();
+      await refreshStacks();
+    } catch (error) {
+      // A refused mutation changed nothing in storage, and no stack command
+      // touches the books list optimistically; re-read so the shelf tells the
+      // truth and say what the refusal was, with its numbers.
+      await refreshStacks().catch(() => {});
+      setMoveNotice(
+        isApiError(error)
+          ? error.message
+          : "That book could not be stacked. Please try again.",
+      );
+    }
+  }
+
   function commitMove(
     gesture: DragGesture,
     shelfId: number,
@@ -507,11 +705,128 @@ export function useShelfDrag({
       });
   }
 
+  /**
+   * The stack plan for this pointer's drop, with the shelf it resolved to.
+   * Decided from the **peak** lift and the source's own head, so a book raised
+   * clear then lowered onto a neighbour is "laid down" while a sideways nudge
+   * — even one that rises to a taller neighbour's head — stays a reorder.
+   */
+  function stackPlanFor(gesture: DragGesture): {
+    plan: ReturnType<typeof planStackDrop>;
+    shelfId: number | null;
+  } {
+    // A lifted finger is usually above the row by the time it is over the
+    // destination, so the shelf is resolved from x alone. Only a deliberate
+    // lift consults it: an ordinary sideways drag still resolves its shelf
+    // from the pointer's y in `handlePointerUp`, so leaving the case vertically
+    // keeps meaning "return home".
+    const lifted = wantsStack(
+      gesture.startY,
+      gesture.peakY,
+      gesture.sourceTop,
+    );
+    const shelfId =
+      gesture.source.kind === "band" || lifted
+        ? shelfForLift(gesture.lastX, gesture.lastY) ??
+          shelfAtPoint(gesture.lastX, gesture.lastY)
+        : shelfAtPoint(gesture.lastX, gesture.lastY);
+    const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
+
+    if (gesture.source.kind === "band") {
+      // A band only ever reorders or stands up, so it never needs a target
+      // book. Leaving the pile's span — including leaving the shelf — lifts
+      // it out.
+      const withinSourceSpan =
+        !!geometry &&
+        withinPile(geometry, gesture.source.stackId, gesture.lastX);
+      const position =
+        geometry && withinSourceSpan
+          ? stackSeam(
+              geometry,
+              gesture.source.stackId,
+              gesture.lastY,
+              gesture.book.id,
+            )
+          : 0;
+      return {
+        plan: planStackDrop({
+          source: gesture.source,
+          target: null,
+          stackIntent: lifted,
+          position,
+          withinSourceSpan,
+          sameShelf: true,
+        }),
+        shelfId,
+      };
+    }
+
+    if (!geometry || !shelfId) {
+      return { plan: { action: "none" }, shelfId: null };
+    }
+    const target = rowItemAt(geometry, gesture.lastX, gesture.book.id);
+    const sameShelf =
+      gesture.book.shelfId !== null && gesture.book.shelfId === shelfId;
+    const position =
+      target?.kind === "stack"
+        ? stackSeam(geometry, target.stackId ?? target.bookId, gesture.lastY)
+        : 0;
+    return {
+      plan: planStackDrop({
+        source: gesture.source,
+        target,
+        stackIntent: lifted,
+        position,
+        withinSourceSpan: false,
+        sameShelf,
+      }),
+      shelfId,
+    };
+  }
+
+  /** Commit whatever `stackPlanFor` decided. Returns whether it did. */
+  function commitStackPlan(gesture: DragGesture): boolean {
+    const { plan } = stackPlanFor(gesture);
+    if (plan.action === "none") return false;
+    switch (plan.action) {
+      case "form": {
+        const base = booksRef.current.find(
+          (book) => book.id === plan.baseBookId,
+        );
+        if (!base) return false;
+        // The lifted book lands on top of the target, so the target is the
+        // base. A pile is bottom-first: [target, moved].
+        void commitStack(gesture, () =>
+          platform.formStack([base.id, gesture.book.id]),
+        );
+        return true;
+      }
+      case "add":
+        void commitStack(gesture, () =>
+          platform.addToStack(
+            gesture.book.id,
+            plan.stackId,
+            Math.max(0, plan.position),
+          ),
+        );
+        return true;
+      case "lift":
+        void commitStack(gesture, () => platform.liftStackBand(plan.bookId));
+        return true;
+      case "reorder":
+        void commitStack(gesture, () =>
+          platform.moveStackBand(gesture.book.id, Math.max(0, plan.position)),
+        );
+        return true;
+    }
+  }
+
   function handlePointerMove(event: PointerEvent) {
     const gesture = gestureRef.current;
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     gesture.lastX = event.clientX;
     gesture.lastY = event.clientY;
+    gesture.peakY = Math.min(gesture.peakY, event.clientY);
     if (!gesture.lifted) {
       const distance = Math.hypot(
         event.clientX - gesture.startX,
@@ -558,6 +873,11 @@ export function useShelfDrag({
       returnBook(gesture);
       return;
     }
+
+    // The stack gesture is decided first: a deliberate lift over a neighbour
+    // forms a pile, and a band dropped off its pile stands up. Only when it
+    // says "none" does the ordinary move run.
+    if (commitStackPlan(gesture)) return;
 
     const shelfId = shelfAtPoint(gesture.lastX, gesture.lastY);
     const moving = booksRef.current.find(
@@ -752,18 +1072,33 @@ export function useShelfDrag({
     footRef.current = gesture;
   }
 
-  function startPress(book: Book, event: ReactPointerEvent<HTMLLIElement>) {
+  /**
+   * Find the pile a pressed band lies in, from the DOM. A band is a `g` inside
+   * a `.v4-stack-item`, and its base book id is the pile's id.
+   */
+  function stackOfBand(element: Element): number | null {
+    const pile = element.closest<HTMLElement>(".v4-stack-item");
+    return pile ? Number(pile.dataset.bookId) : null;
+  }
+
+  function startPress(book: Book, event: ReactPointerEvent<Element>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     dismissHint();
     setMoveNotice(null);
-    const element = event.currentTarget;
-    // The bottom sliver of a spine places its foot instead of its order. The
-    // zone is measured on the book's own box, so a leaning spine keeps a foot
-    // zone of its own rather than one skewed by the lean's bounding box.
-    if (inFootZone(element, event.clientY)) {
-      startFootPress(book, element, event);
+    window.clearTimeout(footNoticeTimer.current);
+    setFootNotice(null);
+    const element = event.currentTarget as HTMLElement;
+    const stackId = stackOfBand(element);
+    // The bottom sliver of a standing spine places its foot instead of its
+    // order. A band of a pile has no foot to place, so it skips this.
+    if (stackId === null && inFootZone(element, event.clientY)) {
+      startFootPress(book, element as HTMLLIElement, event as ReactPointerEvent<HTMLLIElement>);
       return;
     }
+    const sourceTop = measureWithoutTransform(
+      element,
+      (rect) => rect.top,
+    );
     const gesture: DragGesture = {
       book,
       element,
@@ -772,6 +1107,8 @@ export function useShelfDrag({
       startY: event.clientY,
       lastX: event.clientX,
       lastY: event.clientY,
+      peakY: event.clientY,
+      sourceTop,
       liftScrollY: window.scrollY,
       sourceRect: element.getBoundingClientRect(),
       sourceIndex: book.slotIndex ?? 0,
@@ -781,6 +1118,11 @@ export function useShelfDrag({
       movedPre: false,
       previewShelfId: null,
       previewIndex: 0,
+      source:
+        stackId === null
+          ? { kind: "book", bookId: book.id }
+          : { kind: "band", bookId: book.id, stackId },
+      sourceStackId: stackId,
       cleanup: () => {},
     };
     const onMove = (next: PointerEvent) => handlePointerMove(next);
