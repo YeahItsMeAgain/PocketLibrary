@@ -71,6 +71,24 @@ pub enum Error {
     #[error("shelf object {id} does not exist")]
     ShelfObjectNotFound { id: i64 },
 
+    #[error("a stack needs at least two books lying flat")]
+    StackTooShort,
+
+    #[error("book {book_id} is already in a stack; lift it out before forming another")]
+    AlreadyStacked { book_id: i64 },
+
+    #[error("a stack must be formed from books on one shelf")]
+    StackNeedsOneShelf,
+
+    #[error("stack {id} does not exist")]
+    StackNotFound { id: i64 },
+
+    #[error("a band pose is outside the camera's range")]
+    InvalidBandPose,
+
+    #[error("a stack paints {height_px} px, taller than the shelf head's {max_px} px")]
+    StackTooTall { height_px: i64, max_px: i64 },
+
     #[error("label {id} does not exist")]
     LabelNotFound { id: i64 },
 
@@ -225,6 +243,12 @@ impl Error {
             Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
             Self::ObjectAnchor { .. } => "invalid_object_anchor",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
+            Self::StackTooShort => "stack_too_short",
+            Self::AlreadyStacked { .. } => "already_stacked",
+            Self::StackNeedsOneShelf => "stack_needs_one_shelf",
+            Self::StackNotFound { .. } => "stack_not_found",
+            Self::InvalidBandPose => "invalid_band_pose",
+            Self::StackTooTall { .. } => "stack_too_tall",
             Self::LabelNotFound { .. } => "label_not_found",
             Self::LabelExists { .. } => "label_exists",
             Self::InvalidLabelName => "invalid_label_name",
@@ -308,6 +332,12 @@ impl Error {
             Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
             Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
+            Self::StackTooShort => "A stack needs at least two books lying flat.",
+            Self::AlreadyStacked { .. } => "That book is already in a stack.",
+            Self::StackNeedsOneShelf => "A stack is made from books on one shelf.",
+            Self::StackNotFound { .. } => "That stack could not be found.",
+            Self::InvalidBandPose => "That band cannot be turned or shifted that far.",
+            Self::StackTooTall { .. } => "That pile is taller than the shelf head.",
             Self::LabelNotFound { .. } => "That label could not be found.",
             Self::LabelExists { .. } => "A label with that name already exists.",
             Self::InvalidLabelName => "A label needs a name.",

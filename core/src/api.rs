@@ -25,7 +25,7 @@ use crate::models::{
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration, Room,
     ReadingState, ReadingStatus, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
-    SpineStyle,
+    ShelfStack, SpineStyle, StackBand,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -728,6 +728,43 @@ impl Api {
     pub fn remove_shelf_object(&self, object_id: i64) -> ApiResult<()> {
         self.service
             .remove_shelf_object(object_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Every stack on every shelf, bands bottom-first.
+    pub fn list_stacks(&self) -> ApiResult<Vec<ShelfStack>> {
+        self.service.list_stacks().map_err(ApiError::from)
+    }
+
+    /// Lay `book_ids` flat as one pile, bottom-first.
+    pub fn form_stack(&self, book_ids: &[i64]) -> ApiResult<ShelfStack> {
+        self.service.form_stack(book_ids).map_err(ApiError::from)
+    }
+
+    /// Move one band to a new bottom-first position in its pile.
+    pub fn move_stack_band(&self, book_id: i64, position: i64) -> ApiResult<ShelfStack> {
+        self.service
+            .move_stack_band(book_id, position)
+            .map_err(ApiError::from)
+    }
+
+    /// Set one band's turn and stagger.
+    pub fn pose_stack_band(
+        &self,
+        book_id: i64,
+        yaw_deg: f64,
+        dx_px: f64,
+        dz_px: f64,
+    ) -> ApiResult<StackBand> {
+        self.service
+            .pose_stack_band(book_id, yaw_deg, dx_px, dz_px)
+            .map_err(ApiError::from)
+    }
+
+    /// Stand one band back up; a lone remaining band is stood up too.
+    pub fn lift_stack_band(&self, book_id: i64) -> ApiResult<()> {
+        self.service
+            .lift_stack_band(book_id)
             .map_err(ApiError::from)
     }
 

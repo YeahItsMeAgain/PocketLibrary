@@ -18,7 +18,7 @@ use crate::metadata;
 use crate::models::{CoverSource, Room, ShelfObjectKind, object_size_px};
 use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, fits, free_px, needed_px, used_px};
 use crate::source::ScannedBook;
-use crate::spine_width::spine_width_px;
+use crate::spine_width::{spine_identity_seed, spine_width_px};
 
 pub(super) struct ShelfSlots {
     id: i64,
@@ -169,72 +169,130 @@ pub(super) fn allocate_slot(
     Ok((id, 0, ordinal, true))
 }
 
-/// What the books on one shelf spend, gaps included.
-pub(super) fn used_px_of_books(conn: &Connection, shelf_id: i64) -> Result<i64> {
+/// The width each item in a shelf's row spends, in row order, ignoring books
+/// the caller is about to change.
+///
+/// A book that belongs to a pile is skipped for its own spine; the pile's base
+/// book spends the pile's footprint instead
+/// ([`crate::stack_pose::pile_footprint_px`]), so the whole pile costs the row
+/// exactly what it costs the eye.
+pub(super) fn row_item_widths_excluding(
+    conn: &Connection,
+    shelf_id: i64,
+    exclude: &[i64],
+) -> Result<Vec<i64>> {
     let mut statement = conn.prepare(
-        "SELECT content_hash, title, authors FROM books
+        "SELECT id, content_hash, title, authors FROM books
          WHERE shelf_id = ?1 ORDER BY slot_index, title COLLATE NOCASE, id",
     )?;
     let rows = statement.query_map([shelf_id], |row| {
         Ok((
-            row.get::<_, String>(0)?,
+            row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
         ))
     })?;
     let mut widths = Vec::new();
     for row in rows {
-        let (hash, title, authors) = row?;
+        let (book_id, hash, title, authors) = row?;
+        if exclude.contains(&book_id) {
+            continue;
+        }
         let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
-        widths.push(spine_width_px(&hash, &title, &authors));
+        let Some(stack_id) = stack_base_of(conn, book_id)? else {
+            widths.push(spine_width_px(&hash, &title, &authors));
+            continue;
+        };
+        if stack_id != book_id {
+            // A band above the base spends nothing on its own.
+            continue;
+        }
+        widths.push(stack_footprint_px(conn, stack_id)?);
     }
-    Ok(used_px(widths))
+    Ok(widths)
 }
 
-/// What a shelf's row spends once its board objects are counted.
-///
-/// A board object is one more item in the spines' 1px-gapped row, so the gaps
-/// are counted once across spines and objects together: the spines' own `used`
-/// already holds their gaps, and each object then adds its width plus the one
-/// gap it needs. A `front`/`behind` object spends no width and is not counted.
-pub(super) fn used_px_of_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
-    let used = used_px_of_books(conn, shelf_id)?;
-    // The row already holds this many items; each board object adds its own
-    // width plus the one separating gap, and grows the count for the next.
-    let books: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
-        [shelf_id],
+/// The pile a book belongs to, if any: `Some(base_book_id)`.
+fn stack_base_of(conn: &Connection, book_id: i64) -> Result<Option<i64>> {
+    conn.query_row(
+        "SELECT stack_id FROM stack_member WHERE book_id = ?1",
+        [book_id],
         |row| row.get(0),
+    )
+    .optional()
+    .map_err(Error::from)
+}
+
+/// The width a pile spends, from its bands' stored poses and real bindings.
+pub(super) fn stack_footprint_px(conn: &Connection, stack_id: i64) -> Result<i64> {
+    let mut bands = Vec::new();
+    let mut statement = conn.prepare(
+        "SELECT b.content_hash, b.title, b.authors, m.yaw_deg, m.dx_px
+         FROM stack_member m JOIN books b ON b.id = m.book_id
+         WHERE m.stack_id = ?1 ORDER BY m.position",
     )?;
+    let rows = statement.query_map([stack_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, f64>(3)?,
+            row.get::<_, f64>(4)?,
+        ))
+    })?;
+    for row in rows {
+        let (hash, title, authors, yaw_deg, dx_px) = row?;
+        let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+        let seed = spine_identity_seed(&hash, &title, &authors);
+        let length_px = crate::stack_pose::band_length_px(seed);
+        bands.push(crate::stack_pose::BandShape {
+            length_px,
+            depth_px: crate::stack_pose::band_depth_px(length_px),
+            yaw_deg,
+            dx_px,
+        });
+    }
+    Ok(crate::stack_pose::pile_footprint_px(&bands) as i64)
+}
+
+/// The widths of every item in a shelf's row, spines, piles and board objects.
+///
+/// A pile is one item spending its footprint (see [`row_item_widths_for_books`]);
+/// a `front`/`behind`/`top` object spends nothing and is not here. This is the
+/// one place the row's items are counted, so `used`, `items` and the refusal
+/// numbers can never disagree about what a pile costs.
+pub(super) fn row_widths(conn: &Connection, shelf_id: i64) -> Result<Vec<i64>> {
+    row_widths_excluding(conn, shelf_id, &[])
+}
+
+/// The same row, ignoring books the caller is about to change.
+pub(super) fn row_widths_excluding(
+    conn: &Connection,
+    shelf_id: i64,
+    exclude: &[i64],
+) -> Result<Vec<i64>> {
+    let mut widths = row_item_widths_excluding(conn, shelf_id, exclude)?;
     let mut statement = conn.prepare(
         "SELECT kind FROM shelf_object
          WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
     )?;
-    let widths = statement
+    let objects = statement
         .query_map([shelf_id], |row| row.get::<_, ShelfObjectKind>(0))?
         .map(|row| row.map(|kind| object_size_px(kind).width))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(widths
-        .iter()
-        .enumerate()
-        .fold(used, |total, (index, width)| {
-            total + needed_px(books + index as i64, *width)
-        }))
+    widths.extend(objects);
+    Ok(widths)
 }
 
-/// How many items a shelf's row holds, spines and board objects together.
+/// What a shelf's row spends, gaps included.
+pub(super) fn used_px_of_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
+    Ok(used_px(row_widths(conn, shelf_id)?))
+}
+
+/// How many items a shelf's row holds, spines, piles and board objects together.
 pub(super) fn items_on_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
-    let books: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
-        [shelf_id],
-        |row| row.get(0),
-    )?;
-    let objects: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM shelf_object WHERE shelf_id = ?1 AND depth = 'board'",
-        [shelf_id],
-        |row| row.get(0),
-    )?;
-    Ok(books + objects)
+    Ok(row_widths(conn, shelf_id)?.len() as i64)
 }
 
 /// Whether a row with `items` items and `used_px` spent can take one more of

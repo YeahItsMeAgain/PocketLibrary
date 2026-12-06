@@ -16,6 +16,11 @@ pub use self::shelf_object::{
     ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, object_size_px,
 };
 
+/// Stacks: books lying flat, ordered bottom first.
+#[path = "models/stack.rs"]
+mod stack;
+pub use self::stack::{ShelfStack, StackBand};
+
 /// Identity and schema information about the running app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

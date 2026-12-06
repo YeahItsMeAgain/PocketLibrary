@@ -394,6 +394,9 @@ impl Service {
             [book_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+        // A pile whose base book is deleted lowers by one band instead of
+        // vanishing: the next band becomes the base before the cascade runs.
+        super::stack::before_delete(&tx, book_id)?;
         tx.execute("DELETE FROM books WHERE id = ?1", [book_id])?;
         if let Some(shelf_id) = shelf_id {
             let remaining = ordered_book_ids(&tx, shelf_id)?;

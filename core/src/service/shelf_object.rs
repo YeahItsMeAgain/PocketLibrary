@@ -10,8 +10,8 @@
 //! is refused with the px that were short rather than silently moved in front.
 //! One object per anchor per depth: attaching over an occupied depth bumps the
 //! earlier object to the board, and that bump is refused when the board cannot
-//! take it. `on-top` is not a depth anywhere in this module — stacks do not
-//! exist yet (ticket 03).
+//! take it. `top` rests on a pile: it names the pile's base book and spends no
+//! row width, because the pile beneath it already spends its footprint.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -177,7 +177,8 @@ fn shelf_width(conn: &Connection, shelf_id: i64) -> Result<i64> {
 ///
 /// A `board` object has no anchor, so a book id sent with it is a contradiction
 /// rather than something to ignore. A `behind`/`front` object must name a book
-/// that is standing on this very shelf.
+/// that is standing on this very shelf. A `top` object must name the base book
+/// of a pile on this shelf, so an object can never rest on empty air.
 fn checked_anchor(
     conn: &Connection,
     shelf_id: i64,
@@ -204,6 +205,17 @@ fn checked_anchor(
         .flatten();
     if on_shelf != Some(shelf_id) {
         return Err(Error::ObjectAnchor { book_id, shelf_id });
+    }
+    if depth.is_on_top() {
+        // The anchor must be a pile's base, not the top band or a lone book.
+        let is_base: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM stack_member WHERE book_id = ?1 AND stack_id = ?1)",
+            [book_id],
+            |row| row.get(0),
+        )?;
+        if !is_base {
+            return Err(Error::StackNotFound { id: book_id });
+        }
     }
     Ok(Some(book_id))
 }

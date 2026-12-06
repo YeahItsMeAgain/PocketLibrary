@@ -857,6 +857,64 @@ fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
 }
 
 #[test]
+fn a_stack_round_trips_through_an_archive_in_its_stored_order() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    let alpha = book(&api, "alpha").id;
+    let beta = book(&api, "beta").id;
+    let gamma = book(&api, "gamma").id;
+    let gamma_hash = book(&api, "gamma").content_hash;
+    api.form_stack(&[gamma, alpha, beta]).expect("pile");
+    api.pose_stack_band(alpha, -9.0, 5.0, -3.0).expect("pose a band");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest_json = manifest(&bytes);
+    let stacks = manifest_json["stacks"].as_array().expect("stacks in manifest");
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(
+        stacks[0]["base"].as_str(),
+        Some(gamma_hash.as_str()),
+        "the base travels by content hash"
+    );
+    assert_eq!(
+        stacks[0]["bands"].as_array().expect("bands").len(),
+        3,
+        "every band travels"
+    );
+
+    let (_restored_dir, _restored_path, restored) = database_at();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("restore");
+    let stacks = restored.list_stacks().expect("stacks");
+    assert_eq!(stacks.len(), 1);
+    let books = restored.list_books().expect("books");
+    let order: Vec<String> = stacks[0]
+        .bands
+        .iter()
+        .map(|band| {
+            books
+                .iter()
+                .find(|book| book.id == band.book_id)
+                .expect("band book")
+                .title
+                .clone()
+        })
+        .collect();
+    assert_eq!(order, vec!["gamma", "alpha", "beta"], "order is preserved");
+    let posed = stacks[0]
+        .bands
+        .iter()
+        .find(|band| band.position == 1)
+        .expect("the posed band");
+    assert_eq!(
+        (posed.yaw_deg, posed.dx_px, posed.dz_px),
+        (-9.0, 5.0, -3.0),
+        "a band's own turn and stagger travel too"
+    );
+}
+
+#[test]
 fn merge_fills_a_narration_and_position_on_a_matched_book() {
     let (_dir_a, api_a) = database();
     let source = FakeDir::new()
@@ -952,4 +1010,24 @@ fn a_newer_archive_is_refused_with_the_existing_message() {
         error.message,
         "This backup was made by a different version of PocketLibrary."
     );
+}
+
+#[test]
+fn an_archive_whose_stack_names_a_missing_book_is_rejected() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha").id;
+    let beta = book(&api, "beta").id;
+    api.form_stack(&[alpha, beta]).expect("pile");
+    let bytes = api.export_backup().expect("export");
+
+    let broken = rewrite_manifest(&bytes, |manifest| {
+        let stacks = manifest["stacks"].as_array_mut().expect("stacks");
+        stacks[0]["bands"][1]["book"] = Value::from("hash-does-not-exist");
+    });
+    let (_restored_dir, _restored_path, restored) = database_at();
+    let error = restored
+        .import_backup(&broken, ImportMode::Replace)
+        .expect_err("a stack band must name a book");
+    assert_eq!(error.code, "archive_corrupt");
 }

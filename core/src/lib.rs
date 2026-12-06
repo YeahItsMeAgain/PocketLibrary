@@ -14,6 +14,7 @@ mod audio_chapters;
 mod backup;
 mod backup_objects;
 mod backup_shelves;
+mod backup_stacks;
 mod cover;
 pub mod diagnostics;
 mod download;
@@ -31,6 +32,7 @@ pub mod spine_cache;
 pub mod spine_queue;
 pub mod spine_strip;
 pub mod spine_width;
+pub mod stack_pose;
 pub mod updates;
 
 pub use acquisition::{
@@ -72,13 +74,13 @@ pub use models::{
     NarrationCandidate, NarrationChapter, NarrationFile, NarrationIssue, NarrationIssueReason,
     NarrationShape, PairNarrationOutcome, Placement, Room, ReadingState, ReadingStatus, ScanIssue,
     ScanIssueReason, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
-    ShelfObjectSize, SpineStyle, TextCandidate, object_size_px,
+    ShelfObjectSize, ShelfStack, SpineStyle, StackBand, TextCandidate, object_size_px,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";

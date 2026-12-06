@@ -20,6 +20,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::backup_objects::ManifestShelfObject;
+use crate::backup_stacks::ManifestStack;
 use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
 use crate::cover;
 use crate::error::{Error, Result};
@@ -111,6 +112,10 @@ struct BackupManifest {
     /// archives simply omit the field and restore an undressed shelf.
     #[serde(default)]
     objects: Vec<ManifestShelfObject>,
+    /// Stacks, each addressed by its base book's content hash. Older archives
+    /// simply omit the field and restore a shelf of standing books.
+    #[serde(default)]
+    stacks: Vec<ManifestStack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -670,7 +675,9 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         for row in rows {
             narrations.push(row?);
         }
-    }    let objects = super::backup_objects::build(conn)?;
+    }
+    let objects = super::backup_objects::build(conn)?;
+    let stacks = super::backup_stacks::build(conn)?;
 
     Ok(BackupManifest {
         kind: BACKUP_KIND.to_owned(),
@@ -686,6 +693,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         downloads,
         narrations,
         objects,
+        stacks,
     })
 }
 
@@ -861,7 +869,9 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
                 return Err(corrupt("a chapter path escapes the library folder"));
             }
         }
-    }    super::backup_objects::validate(&manifest.objects, &ordinals, &hashes)?;
+    }
+    super::backup_objects::validate(&manifest.objects, &ordinals, &hashes)?;
+    super::backup_stacks::validate(&manifest.stacks, &ordinals, &hashes)?;
 
     Ok(())
 }
@@ -1068,6 +1078,7 @@ fn merge(
     }
 
     super::backup_objects::install(tx, &manifest.objects, true)?;
+    super::backup_stacks::install(tx, &manifest.stacks, true)?;
     ensure_shelves_fit(tx)?;
 
     Ok(report)
@@ -1098,6 +1109,7 @@ fn replace(
     tx.execute("DELETE FROM downloads", [])?;
     tx.execute("DELETE FROM book_pose", [])?;
     tx.execute("DELETE FROM narrations", [])?;
+    tx.execute("DELETE FROM stack_member", [])?;
     tx.execute("DELETE FROM shelf_object", [])?;
     tx.execute("DELETE FROM books", [])?;
     tx.execute("DELETE FROM labels", [])?;
@@ -1222,6 +1234,7 @@ fn replace(
     }
 
     super::backup_objects::install(tx, &manifest.objects, false)?;
+    super::backup_stacks::install(tx, &manifest.stacks, false)?;
 
     Ok(BackupReport {
         mode: ImportMode::Replace,

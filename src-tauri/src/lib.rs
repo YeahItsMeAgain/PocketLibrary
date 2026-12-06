@@ -22,9 +22,14 @@ use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
+<<<<<<< HEAD
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
     ShelfObject, ShelfObjectDepth, ShelfObjectKind, TextCandidate,
+=======
+    EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, ReadingState, ReadingStatus,
+    Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack, StackBand,
+>>>>>>> 4ea6f42 (feat(shelf): a stack is a stored bottom-first pile, schema 13)
 };
 
 mod align_assets;
@@ -1645,6 +1650,46 @@ fn remove_shelf_object(api: tauri::State<'_, Api>, object_id: i64) -> Result<(),
     api.remove_shelf_object(object_id)
 }
 
+/// Every stack on every shelf, bands bottom-first.
+#[tauri::command]
+fn list_stacks(api: tauri::State<'_, Api>) -> Result<Vec<ShelfStack>, ApiError> {
+    api.list_stacks()
+}
+
+/// Lay `book_ids` flat as one pile, bottom-first.
+#[tauri::command]
+fn form_stack(api: tauri::State<'_, Api>, book_ids: Vec<i64>) -> Result<ShelfStack, ApiError> {
+    api.form_stack(&book_ids)
+}
+
+/// Move one band to a new bottom-first position in its pile.
+#[tauri::command]
+fn move_stack_band(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    position: i64,
+) -> Result<ShelfStack, ApiError> {
+    api.move_stack_band(book_id, position)
+}
+
+/// Set one band's turn and stagger.
+#[tauri::command]
+fn pose_stack_band(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    yaw_deg: f64,
+    dx_px: f64,
+    dz_px: f64,
+) -> Result<StackBand, ApiError> {
+    api.pose_stack_band(book_id, yaw_deg, dx_px, dz_px)
+}
+
+/// Stand one band back up.
+#[tauri::command]
+fn lift_stack_band(api: tauri::State<'_, Api>, book_id: i64) -> Result<(), ApiError> {
+    api.lift_stack_band(book_id)
+}
+
 #[tauri::command]
 fn get_download_naming(api: tauri::State<'_, Api>) -> Result<String, ApiError> {
     api.download_naming()
@@ -1948,6 +1993,11 @@ pub fn run() {
             place_shelf_object,
             move_shelf_object,
             remove_shelf_object,
+            list_stacks,
+            form_stack,
+            move_stack_band,
+            pose_stack_band,
+            lift_stack_band,
             get_book_lean,
             set_book_lean,
             get_book_foot_offset,

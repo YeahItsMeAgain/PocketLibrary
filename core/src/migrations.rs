@@ -12,6 +12,10 @@ use rusqlite::Connection;
 mod shelf_object;
 use shelf_object::MIGRATE_V10_TO_V11 as SHELF_OBJECT_MIGRATION;
 
+#[path = "migrations/stack.rs"]
+mod stack;
+use stack::MIGRATE_V12_TO_V13 as STACK_MIGRATION;
+
 use crate::SCHEMA_VERSION;
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -731,6 +735,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 17 {
         tx.execute_batch(MIGRATE_V16_TO_V17)?;
     }
+    if version < 18 {
+        tx.execute_batch(STACK_MIGRATION)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -788,4 +795,6 @@ fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "migrations_tests.rs"]
 mod tests;
+

@@ -43,6 +43,7 @@ export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.3.0",
   schemaVersion: 17,};
+>>>>>>> 536c50f (feat(shelf): a stack is a stored bottom-first pile, schema 13)
 
 export const MOCK_COVER =
   "data:image/svg+xml;utf8," +

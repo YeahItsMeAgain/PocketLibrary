@@ -2,9 +2,8 @@
 //!
 //! An object has a kind (the five the wall draws) and a depth. `Behind` and
 //! `Front` overlap the one book they are anchored to and spend no row width;
-//! `Board` stands in the row and spends its own width, exactly like a spine.
-//! There is deliberately no `Top`: resting an object on a stack needs stacks
-//! (ticket 03), so a depth the app cannot honour cannot be stored or drawn.
+//! `Board` stands in the row and spends its own width, exactly like a spine;
+//! `Top` rests on a pile's painted top face (ticket 03).
 //!
 //! The wire types live here rather than in `models.rs` so the model module
 //! stays under its size budget; they are still the same camelCase contract the
@@ -70,15 +69,17 @@ impl FromSql for ShelfObjectKind {
 /// Where an object stands.
 ///
 /// `Behind` and `Front` overlap the one book they are anchored to and spend no
-/// row width. `Board` stands in the row and spends its own width. There is
-/// deliberately no `Top`: resting an object on a stack needs stacks (ticket
-/// 03), so a depth the app cannot honour cannot be stored.
+/// row width. `Board` stands in the row and spends its own width. `Top` rests
+/// on the pile whose base book it names, on that pile's *painted* top face
+/// rather than the base's declared box (ticket 03); it spends no row width
+/// either, because the pile underneath already does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShelfObjectDepth {
     Behind,
     Board,
     Front,
+    Top,
 }
 
 impl ShelfObjectDepth {
@@ -87,6 +88,7 @@ impl ShelfObjectDepth {
             Self::Behind => "behind",
             Self::Board => "board",
             Self::Front => "front",
+            Self::Top => "top",
         }
     }
 
@@ -95,13 +97,19 @@ impl ShelfObjectDepth {
             "behind" => Some(Self::Behind),
             "board" => Some(Self::Board),
             "front" => Some(Self::Front),
+            "top" => Some(Self::Top),
             _ => None,
         }
     }
 
-    /// Whether this depth overlaps a book instead of taking row room.
+    /// Whether this depth overlaps a book or a pile instead of taking row room.
     pub fn is_anchored(self) -> bool {
         !matches!(self, Self::Board)
+    }
+
+    /// Whether this depth rests on a stack.
+    pub fn is_on_top(self) -> bool {
+        matches!(self, Self::Top)
     }
 }
 
@@ -192,17 +200,19 @@ mod tests {
     }
 
     #[test]
-    fn the_depths_are_exactly_the_three_the_wall_honours() {
+    fn the_depths_are_exactly_the_four_the_wall_honours() {
         for depth in [
             ShelfObjectDepth::Behind,
             ShelfObjectDepth::Board,
             ShelfObjectDepth::Front,
+            ShelfObjectDepth::Top,
         ] {
             assert_eq!(ShelfObjectDepth::parse(depth.as_str()), Some(depth));
         }
-        assert_eq!(ShelfObjectDepth::parse("top"), None);
+        assert_eq!(ShelfObjectDepth::parse("on-top"), None);
         assert!(ShelfObjectDepth::Behind.is_anchored());
         assert!(ShelfObjectDepth::Front.is_anchored());
+        assert!(ShelfObjectDepth::Top.is_on_top());
         assert!(!ShelfObjectDepth::Board.is_anchored());
     }
 
