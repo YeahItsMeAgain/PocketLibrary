@@ -10,6 +10,7 @@ import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
 import { DEFAULT_DOWNLOAD_NAMING, LABEL_PALETTE } from "../types";
 import { previewMock } from "./preview";
+import type { Shelf, ShelfObject } from "../types";
 import {
   DEFAULT_SHELF_WIDTH_PX,
   downloadBookWidth,
@@ -20,6 +21,15 @@ import {
   tooNarrowError,
 } from "./shelves";
 import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
+import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
+import {
+  listShelfObjects,
+  moveShelfObject,
+  placeShelfObject,
+  removeShelfObject,
+  type ShelfObjectContext,
+} from "./objects";
+import { MOCK_SHELF_OBJECTS_KEY } from "./fixtures";
 import type {
   Annotation,
   Book,
@@ -75,6 +85,7 @@ import {
   readStored,
   seedBooks,
   seedLabels,
+  seedShelfObjects,
   summarizeMockLog,
   validDownloadNaming,
   writeStored,
@@ -99,6 +110,15 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   let books = seedBooks(config.books);
   let labels = seedLabels(config, books);
   let shelves = initialShelves(config, books);
+  /** Reader-placed shelf objects; absence is an undressed shelf. */
+  let shelfObjects: ShelfObject[] = (() => {
+    const stored = readStored<ShelfObject[] | null>(MOCK_SHELF_OBJECTS_KEY, null);
+    return Array.isArray(stored) && stored.length > 0
+      ? stored
+      : seedShelfObjects(config);
+  })();
+  let nextShelfObjectId =
+    Math.max(0, ...shelfObjects.map((object) => object.id)) + 1;
   let downloadNaming = readStored(
     MOCK_DOWNLOAD_NAMING_KEY,
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
@@ -909,6 +929,27 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     return books.filter((book) => book.shelfId === shelfId);
   }
 
+  function objectsOnShelf(shelfId: number): ShelfObject[] {
+    return shelfObjects.filter((object) => object.shelfId === shelfId);
+  }
+
+  /** Persist the reader's objects so they survive a reload, as the DB does. */
+  function persistShelfObjects() {
+    writeStored(MOCK_SHELF_OBJECTS_KEY, shelfObjects);
+  }
+
+  /** The library state and id source the object commands work through. */
+  const objectContext: ShelfObjectContext = {
+    books: () => books,
+    shelves: () => shelves,
+    objects: () => shelfObjects,
+    setObjects: (next) => {
+      shelfObjects = next;
+      persistShelfObjects();
+    },
+    nextId: () => nextShelfObjectId++,
+  };
+
   /** A shelf appended at the wall's end, which is where a new one goes. */
   function appendShelf(widthPx: number): Shelf {
     return { id: nextShelfId++, ordinal: shelves.length, widthPx };
@@ -1534,7 +1575,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       if (!shelf) {
         throw { code: "shelf_not_found", message: "That shelf could not be found." };
       }
-      return shelfRoomOf(shelf, booksOnShelf(shelfId));
+      return shelfRoomOf(shelf, booksOnShelf(shelfId), objectsOnShelf(shelfId));
     },
     getDownloadNaming: async () => downloadNaming,
     setDownloadNaming: async (pattern) => {
@@ -1576,10 +1617,19 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
       if (!sameShelf) {
-        const used = shelfUsedPx(targetBooks);
+        // The target's row includes its board objects: they are as real as a
+        // spine, so a book cannot be dropped on top of them.
+        const boardObjects = objectsOnShelf(shelfId).filter(
+          (object) => object.depth === "board",
+        );
+        const used = shelfItemsUsedPx(
+          targetBooks.map(bookWidthPx),
+          boardObjects,
+        );
+        const items = targetBooks.length + boardObjects.length;
         const width = bookWidthPx(book);
-        if (!fits(shelf.widthPx, targetBooks.length, used, width)) {
-          throw noRoomError(targetBooks.length, width, shelf.widthPx, used);
+        if (!fits(shelf.widthPx, items, used, width)) {
+          throw noRoomError(items, width, shelf.widthPx, used);
         }
       }
       books = applyMove(books, shelves, bookId, shelfId, slotIndex);
@@ -1590,7 +1640,19 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       }
       books = applyDelete(books, shelves, bookId);
       books = books.filter((book) => book.id !== bookId);
+      // An object anchored to a deleted book goes with it, as the database's
+      // ON DELETE CASCADE does; a board object stays.
+      shelfObjects = shelfObjects.filter(
+        (object) => object.anchorBookId === null || object.anchorBookId !== bookId,
+      );
     },
+    listShelfObjects: async () => listShelfObjects(objectContext),
+    placeShelfObject: async (shelfId, kind, depth, anchorBookId, x) =>
+      placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x),
+    moveShelfObject: async (objectId, depth, anchorBookId, x) =>
+      moveShelfObject(objectContext, objectId, depth, anchorBookId, x),
+    removeShelfObject: async (objectId) =>
+      removeShelfObject(objectContext, objectId),
     listLabels: async () => labelUsage(),
     createLabel: async (name, colour) => {
       const trimmed = name.trim();

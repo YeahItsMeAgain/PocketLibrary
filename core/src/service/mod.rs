@@ -18,6 +18,7 @@ mod scan;
 mod settings;
 mod tidy;
 mod shelf;
+mod shelf_object;
 
 use std::fs;
 use std::path::{Path, PathBuf};

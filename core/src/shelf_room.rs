@@ -51,6 +51,15 @@ pub fn required_room_px(widths: impl IntoIterator<Item = i64>) -> i64 {
     used_px(widths).max(1)
 }
 
+/// The room a shelf's row spends once its board objects are counted.
+///
+/// A board object is one more item in the same 1px-gapped row, so the gaps are
+/// counted across spines and objects together — never separately, which would
+/// charge a shelf one gap too few between the last spine and the first object.
+pub fn items_used_px(items: impl IntoIterator<Item = i64>) -> i64 {
+    used_px(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

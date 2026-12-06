@@ -107,6 +107,14 @@ _Avoid_: grime, texture, dirt effect
 The two decorative layers a shelf applies to the row it has actually laid out: Lean and Wear. The shelf plans both before paint, from the measured spines and from each binding's identity. A reader-set lean is the one stored input (`book_pose`, keyed by book id); the row then clamps it. Shelf dressing never changes a book's binding, width, height, order or hit area.
 _Avoid_: decoration, flourish, ornament
 
+**Shelf object**:
+One of the five little things the reader can stand on a shelf: a plant, candle, frame, skull or toy car. An object has a **depth**: `behind` or `front` of the one book it is anchored to and spends no row width, or `board`, where it is a row item and spends its own width like a spine. It is stored in `shelf_object`, scoped to its shelf, so it survives a restart, a move and a backup. A board object that does not fit the shelf's room is refused with the px that were short, never silently placed in front. One object per anchor per depth: attaching over an occupied depth bumps the earlier object onto the board. There is deliberately no `on-top` depth until stacks exist.
+_Avoid_: prop, ornament, decoration, item
+
+**Depth fan**:
+The control that moves a shelf object between depths while it is lifted. It is a cluster of 44×44 px options placed beside the object's anchor and within 60 px of the grab point, so the choice is at the hand rather than across the case. It only ever shows depths the shelf can honour, and it never covers the anchor it is describing. The anchor and the horizontal offset are fixed at pickup, so the landing preview and the drop agree.
+_Avoid_: depth picker, layer menu, zone guide
+
 **Spine engine**:
 The on-device pipeline that generates a spine from a book's cover and text. It removes display type only inside the window the shelf paints, keeps the cover art elsewhere, pre-ranks the repair windows by a cheap chroma-ring score, and turns an all-lettering or heavy-type cover into a printed-paper board in its own colour. A typographic Cloth fallback is reserved for unreadable or broken input, never a quality retry. It runs locally and never touches the network.
 _Avoid_: model, generator, spine service

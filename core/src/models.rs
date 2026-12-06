@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 mod narration_issue;
 pub use narration_issue::{NarrationIssue, NarrationIssueReason};
 
+/// Shelf objects: the little things standing on a shelf board.
+#[path = "models/shelf_object.rs"]
+mod shelf_object;
+pub use self::shelf_object::{
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, object_size_px,
+};
+
 /// Identity and schema information about the running app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

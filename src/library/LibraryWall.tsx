@@ -13,12 +13,14 @@ import {
 } from "react";
 
 import {
+  isApiError,
   platform,
   type Book,
   type Label,
   type LabelUsage,
   type ReadingStatus,
   type Shelf,
+  type ShelfObject,
 } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { Masthead } from "../shell/Masthead";
@@ -37,6 +39,8 @@ import {
   spinePaletteVars,
   spineStyleName,
 } from "./Shelf";
+import { ObjectTray } from "./ObjectTray";
+import { ShelfObjectSprite } from "./shelfObjectArt";
 import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
@@ -113,6 +117,7 @@ export function LibraryWall({
 }: LibraryWallProps) {
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
+  const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
   const [labels, setLabels] = useState<LabelUsage[]>([]);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -365,8 +370,12 @@ export function LibraryWall({
     setFailed(false);
     // The wall only waits for shelves and the book index. Label usage can
     // arrive a frame later; it only decorates the filter strip.
-    Promise.all([platform.listShelves(), platform.listBooks()])
-      .then(([nextShelves, nextBooks]) => {
+    Promise.all([
+      platform.listShelves(),
+      platform.listBooks(),
+      platform.listShelfObjects().catch(() => [] as ShelfObject[]),
+    ])
+      .then(([nextShelves, nextBooks, nextObjects]) => {
         if (!alive) return;
         setRange({
           start: 0,
@@ -382,6 +391,7 @@ export function LibraryWall({
             spineStyle: book.spineStyle ?? "art",
           })),
         );
+        setShelfObjects(nextObjects);
         window.requestAnimationFrame(() => {
           if (alive) void refreshLabels();
         });
@@ -602,6 +612,49 @@ export function LibraryWall({
     return grouped;
   }, [displayBooks]);
 
+  const objectsByShelf = useMemo(() => {
+    const grouped = new Map<number, ShelfObject[]>();
+    for (const object of shelfObjects) {
+      const shelfObjectsOn = grouped.get(object.shelfId);
+      if (shelfObjectsOn) shelfObjectsOn.push(object);
+      else grouped.set(object.shelfId, [object]);
+    }
+    return grouped;
+  }, [shelfObjects]);
+
+  const [objectNotice, setObjectNotice] = useState<string | null>(null);
+  const addObject = useCallback(
+    async (shelf: Shelf, kind: ShelfObject["kind"]) => {
+      try {
+        const created = await platform.placeShelfObject(shelf.id, kind, "board", null, 0);
+        setShelfObjects((current) => [...current, created]);
+        setObjectNotice(null);
+      } catch (error) {
+        setObjectNotice(
+          isApiError(error)
+            ? error.message
+            : "That object could not be placed on the shelf.",
+        );
+      }
+    },
+    [],
+  );
+
+  const updateObject = useCallback(
+    (change: { object: ShelfObject | null; removedId?: number }) => {
+      setShelfObjects((current) => {
+        if (change.object === null) {
+          return current.filter((object) => object.id !== change.removedId);
+        }
+        const next = change.object;
+        // An attaching object can bump an occupant onto the board, so the
+        // committed result is the server's, not the one the gesture guessed.
+        return current.map((object) => (object.id === next.id ? next : object));
+      });
+    },
+    [],
+  );
+
   const pinnedShelfId = lift?.book.shelfId ?? null;
   const pinnedIndex =
     pinnedShelfId === null || !shelves
@@ -651,6 +704,7 @@ export function LibraryWall({
         if (gestureRef.current?.lifted) event.preventDefault();
       }}
     >
+      <ShelfObjectSprite />
       <Masthead volumeCount={books.length} caseCount={shelves.length} />
       <div className="wall-inner">
         <FilterStrip
@@ -693,6 +747,7 @@ export function LibraryWall({
                 <ShelfCase
                   shelf={shelf}
                   books={booksByShelf.get(shelf.id) ?? []}
+                  objects={objectsByShelf.get(shelf.id) ?? []}
                   draggedBookId={lift?.book.id ?? null}
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
@@ -702,11 +757,21 @@ export function LibraryWall({
                     setOpenBookId(book.id);
                   }}
                   onPress={startPress}
+                  onObjectChanged={updateObject}
+                  onObjectNotice={setObjectNotice}
                 />
               </div>
             );
           })}
         </div>
+        {/* The object tray sits at the foot of the wall: it must never push the
+            cases down, because an existing spec's edge auto-scroll measures a
+            shelf's screen position. */}
+        <ObjectTray
+          shelves={shelves}
+          onAdd={addObject}
+          notice={objectNotice}
+        />
       </div>
       {openBookId !== null ? (
         <Suspense fallback={null}>

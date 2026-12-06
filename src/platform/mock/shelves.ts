@@ -1,5 +1,11 @@
-import type { Book, Room, Shelf } from "../types";
-import { bookWidthPx, fits, freePx, shelfUsedPx } from "../../library/shelfRoom";
+import type { Book, Room, Shelf, ShelfObject } from "../types";
+import {
+  bookWidthPx,
+  fits,
+  freePx,
+  shelfUsedPx,
+} from "../../library/shelfRoom";
+import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
 
 /**
  * Shelf room for the mock platform.
@@ -36,9 +42,25 @@ export function findShelfWithRoom(
   );
 }
 
+/** The room a shelf's row spends, spines and its board objects together. */
+export function shelfUsedWithObjects(
+  books: readonly Book[],
+  objects: readonly ShelfObject[],
+): number {
+  if (objects.length === 0) return shelfUsedPx(books);
+  return shelfItemsUsedPx(
+    books.map(bookWidthPx),
+    objects,
+  );
+}
+
 /** One shelf's used and free room, as the command returns it. */
-export function shelfRoomOf(shelf: Shelf, row: Book[]): Room {
-  const used = shelfUsedPx(row);
+export function shelfRoomOf(
+  shelf: Shelf,
+  row: Book[],
+  objects: readonly ShelfObject[] = [],
+): Room {
+  const used = shelfUsedWithObjects(row, objects);
   return {
     shelfId: shelf.id,
     widthPx: shelf.widthPx,

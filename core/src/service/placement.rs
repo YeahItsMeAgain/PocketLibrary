@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::{Error, Result};
 use crate::metadata;
-use crate::models::{CoverSource, Room};
+use crate::models::{CoverSource, Room, ShelfObjectKind, object_size_px};
 use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, free_px, fits, needed_px, used_px};
 use crate::source::ScannedBook;
 use crate::spine_width::spine_width_px;
@@ -191,6 +191,52 @@ pub(super) fn used_px_of_books(conn: &Connection, shelf_id: i64) -> Result<i64> 
     Ok(used_px(widths))
 }
 
+/// What a shelf's row spends once its board objects are counted.
+///
+/// A board object is one more item in the spines' 1px-gapped row, so the gaps
+/// are counted once across spines and objects together: the spines' own `used`
+/// already holds their gaps, and each object then adds its width plus the one
+/// gap it needs. A `front`/`behind` object spends no width and is not counted.
+pub(super) fn used_px_of_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
+    let mut books: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
+        [shelf_id],
+        |row| row.get(0),
+    )?;
+    let mut used = used_px_of_books(conn, shelf_id)?;
+    let mut statement = conn.prepare(
+        "SELECT kind FROM shelf_object
+         WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
+    )?;
+    let rows = statement.query_map([shelf_id], |row| row.get::<_, ShelfObjectKind>(0))?;
+    for row in rows {
+        used += needed_px(books, object_size_px(row?).width);
+        books += 1;
+    }
+    Ok(used)
+}
+
+/// How many items a shelf's row holds, spines and board objects together.
+pub(super) fn items_on_shelf(conn: &Connection, shelf_id: i64) -> Result<i64> {
+    let books: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
+        [shelf_id],
+        |row| row.get(0),
+    )?;
+    let objects: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM shelf_object WHERE shelf_id = ?1 AND depth = 'board'",
+        [shelf_id],
+        |row| row.get(0),
+    )?;
+    Ok(books + objects)
+}
+
+/// Whether a row with `items` items and `used_px` spent can take one more of
+/// `width_px`, its separating gap included.
+pub(super) fn row_has_room(width_px: i64, items: i64, used_px: i64, item_px: i64) -> bool {
+    used_px + needed_px(items, item_px) <= width_px
+}
+
 /// The width a book's spine occupies, read from the row it is stored in.
 pub(super) fn book_spine_width(conn: &Connection, book_id: i64) -> Result<i64> {
     let (hash, title, authors): (String, String, String) = conn
@@ -213,7 +259,8 @@ pub(super) fn room_of(conn: &Connection, shelf_id: i64) -> Result<Room> {
         })
         .optional()?
         .ok_or(Error::ShelfNotFound { id: shelf_id })?;
-    let used = used_px_of_books(conn, shelf_id)?;
+    // Room includes board objects: they are part of the row the reader sees.
+    let used = used_px_of_shelf(conn, shelf_id)?;
     Ok(Room {
         shelf_id,
         width_px,

@@ -8,6 +8,10 @@
 
 use rusqlite::Connection;
 
+#[path = "migrations/shelf_object.rs"]
+mod shelf_object;
+use shelf_object::MIGRATE_V10_TO_V11 as SHELF_OBJECT_MIGRATION;
+
 use crate::SCHEMA_VERSION;
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -685,6 +689,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 11 {
         tx.execute_batch(MIGRATE_V10_TO_V11)?;
+        tx.execute_batch(SHELF_OBJECT_MIGRATION)?;
     }
     if version < 12 {
         tx.execute_batch(MIGRATE_V11_TO_V12)?;

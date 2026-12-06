@@ -77,7 +77,9 @@ const ALLOWLIST = [
     // per-book lean commands joined on 2026-12-06.
     // 2026-12-07: shelf capacity became room (ticket 06); the three shelf
     // command bodies stayed in the closure and their room helpers moved to
-    // src/platform/mock/shelves.ts.
+    // src/platform/mock/shelves.ts. Shelf objects (ticket 02) moved their
+    // command bodies to src/platform/mock/objects.ts, but the closure still
+    // seeds and persists the list and drops objects with a deleted book.
     baseline: 2083,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
@@ -97,6 +99,8 @@ const ALLOWLIST = [
     // 2026-11-29: narration, candidates, pair and unpair commands joined the
     // existing command surface; alignment status/stop/start commands and the
     // alignment worker setup followed.
+    // 2026-12-06: the per-book lean and shelf-object commands joined the
+    // handler list. Four commands with doc comments.
     baseline: 1973,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
@@ -157,7 +161,9 @@ const ALLOWLIST = [
   {
     path: "core/src/backup.rs",
     // 2026-11-29: archive format additions (multi-file audiobook payloads);
-    // 2026-12-06: `book_pose` joins the manifest and both import paths.
+    // 2026-12-06: `book_pose` joins the manifest and both import paths; shelf
+    // objects moved their archive code to core/src/backup_objects.rs, so the
+    // manifest stays here but the persistence does not.
     baseline: 1548,
     reason:
       "Backup format, import/export merge rules and their tests share one file.",

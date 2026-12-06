@@ -24,7 +24,8 @@ use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration, Room,
-    ReadingState, ReadingStatus, ScanReport, Shelf, SpineStyle,
+    ReadingState, ReadingStatus, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
+    SpineStyle,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -685,9 +686,49 @@ impl Api {
             .map_err(ApiError::from)
     }
 
-    /// How much of one shelf its books have spent.
+    /// How much of one shelf its books and board objects have spent.
     pub fn shelf_room(&self, shelf_id: i64) -> ApiResult<Room> {
         self.service.shelf_room(shelf_id).map_err(ApiError::from)
+    }
+
+    /// Every object standing on any shelf.
+    pub fn list_shelf_objects(&self) -> ApiResult<Vec<ShelfObject>> {
+        self.service.list_shelf_objects().map_err(ApiError::from)
+    }
+
+    /// Stand a new object on a shelf at one depth. `book_id` is the book a
+    /// `behind`/`front` object overlaps; a `board` object has none.
+    pub fn place_shelf_object(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .place_shelf_object(shelf_id, kind, depth, book_id, x)
+            .map_err(ApiError::from)
+    }
+
+    /// Move an object to another depth or another book at the same depth.
+    pub fn move_shelf_object(
+        &self,
+        object_id: i64,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .move_shelf_object(object_id, depth, book_id, x)
+            .map_err(ApiError::from)
+    }
+
+    /// Take one object off the shelf.
+    pub fn remove_shelf_object(&self, object_id: i64) -> ApiResult<()> {
+        self.service
+            .remove_shelf_object(object_id)
+            .map_err(ApiError::from)
     }
 
     /// The pattern used to name downloaded files.

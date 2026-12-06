@@ -65,6 +65,12 @@ pub enum Error {
         requested_px: i64,
     },
 
+    #[error("book {book_id} is not on shelf {shelf_id}, so no object can stand against it")]
+    ObjectAnchor { book_id: i64, shelf_id: i64 },
+
+    #[error("shelf object {id} does not exist")]
+    ShelfObjectNotFound { id: i64 },
+
     #[error("label {id} does not exist")]
     LabelNotFound { id: i64 },
 
@@ -214,6 +220,8 @@ impl Error {
             Self::ShelfNotFound { .. } => "shelf_not_found",
             Self::ShelfFull { .. } => "shelf_full",
             Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
+            Self::ObjectAnchor { .. } => "invalid_object_anchor",
+            Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
             Self::LabelNotFound { .. } => "label_not_found",
             Self::LabelExists { .. } => "label_exists",
             Self::InvalidLabelName => "invalid_label_name",
@@ -296,6 +304,10 @@ impl Error {
             Self::ShelfTooNarrow { .. } => {
                 "That shelf is too narrow for the books already on it."
             }
+            Self::ObjectAnchor { .. } => {
+                "That book is not on the shelf the object is standing on."
+            }
+            Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::LabelNotFound { .. } => "That label could not be found.",
             Self::LabelExists { .. } => "A label with that name already exists.",
             Self::InvalidLabelName => "A label needs a name.",
@@ -410,6 +422,9 @@ impl From<Error> for ApiError {
             } => format!(
                 "That shelf already holds {used_px} px of books, more than the {requested_px} px asked for."
             ),
+            Error::ObjectAnchor { .. } => {
+                "That book is not on the shelf the object is standing on.".to_owned()
+            }
             other => other.user_message().to_owned(),
         };
         Self { code, message }

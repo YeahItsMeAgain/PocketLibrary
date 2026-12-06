@@ -522,6 +522,34 @@ export interface Shelf {
   widthPx: number;
 }
 
+/**
+ * Where an object stands: behind or in front of the one book it is anchored
+ * to, or on the board as an item in the row. There is deliberately no `on-top`
+ * until stacks exist (`core/src/models.rs`, ticket 03).
+ */
+export type ShelfObjectDepth = "behind" | "board" | "front";
+
+/** The little objects the reader may stand on a shelf. */
+export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car";
+
+/**
+ * Mirrors `pocketlibrary_core::ShelfObject`.
+ *
+ * A `board` object spends row width; a `behind` or `front` one spends none and
+ * overlaps `anchorBookId`. `x` is the horizontal offset of the object's left
+ * edge from that book's left edge, in CSS pixels; it is `0` for a board object.
+ */
+export interface ShelfObject {
+  id: number;
+  shelfId: number;
+  kind: ShelfObjectKind;
+  depth: ShelfObjectDepth;
+  /** The book this object describes; `null` only for a board object. */
+  anchorBookId: number | null;
+  /** Left-edge offset from the anchor's left edge, in CSS pixels. */
+  x: number;
+}
+
 /** Mirrors `pocketlibrary_core::Room`. */
 export interface Room {
   shelfId: number;
@@ -903,6 +931,35 @@ export interface Platform {
   createShelf(widthPx: number): Promise<Shelf>;
   setShelfWidth(shelfId: number, widthPx: number): Promise<number>;
   shelfRoom(shelfId: number): Promise<Room>;
+  /** Every object standing on any shelf, in creation order. */
+  listShelfObjects(): Promise<ShelfObject[]>;
+  /**
+   * Stand an object on a shelf at one depth.
+   *
+   * A `board` object must fit the shelf's width budget; a `behind` or `front`
+   * object needs the book it is anchored to. Either refusal carries the px
+   * that were short, and never silently becomes another depth.
+   */
+  placeShelfObject(
+    shelfId: number,
+    kind: ShelfObjectKind,
+    depth: ShelfObjectDepth,
+    anchorBookId: number | null,
+    x?: number,
+  ): Promise<ShelfObject>;
+  /**
+   * Move an object to another depth, or to another book at the same depth.
+   * One object per anchor per depth: attaching over an occupied depth bumps
+   * that object onto the board, and the board must have room for it.
+   */
+  moveShelfObject(
+    objectId: number,
+    depth: ShelfObjectDepth,
+    anchorBookId: number | null,
+    x?: number,
+  ): Promise<ShelfObject>;
+  /** Take one object off the shelf. */
+  removeShelfObject(objectId: number): Promise<void>;
   getDownloadNaming(): Promise<string>;
   setDownloadNaming(pattern: string): Promise<string>;
   moveBook(bookId: number, shelfId: number, slotIndex: number): Promise<void>;

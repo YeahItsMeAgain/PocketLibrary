@@ -12,6 +12,7 @@ pub mod align_text;
 mod api;
 mod audio_chapters;
 mod backup;
+mod backup_objects;
 mod backup_shelves;
 mod cover;
 pub mod diagnostics;
@@ -70,7 +71,8 @@ pub use models::{
     MAX_BOOK_LEAN_DEGREES, MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter,
     NarrationFile, NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome,
     Placement, Room, ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf,
-    SpineStyle, TextCandidate,
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, SpineStyle, TextCandidate,
+    object_size_px,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};

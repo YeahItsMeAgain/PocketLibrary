@@ -1,0 +1,347 @@
+//! Shelf objects through the command API.
+//!
+//! An object is shelf-scoped and survives a restart. A board object spends the
+//! shelf's room and is refused with numbers when that room is gone; a front or
+//! behind object spends none and must name a book standing on the same shelf.
+//! One object per anchor per depth, and the second one bumps the first onto the
+//! board rather than silently replacing it.
+
+mod common;
+
+use common::{FakeDir, database, database_at};
+use pocketlibrary_core::{Api, ShelfObjectDepth, ShelfObjectKind, object_size_px};
+
+fn source(titles: &[&str]) -> FakeDir {
+    let mut source = FakeDir::new();
+    for title in titles {
+        source = source.file(&format!("{title}.epub"));
+    }
+    source
+}
+
+fn book_id(api: &Api, title: &str) -> i64 {
+    api.list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.title == title)
+        .unwrap_or_else(|| panic!("book {title} exists"))
+        .id
+}
+
+fn shelf_id(api: &Api, ordinal: i64) -> i64 {
+    api.list_shelves()
+        .expect("shelves")
+        .into_iter()
+        .find(|shelf| shelf.ordinal == ordinal)
+        .unwrap_or_else(|| panic!("shelf {ordinal} exists"))
+        .id
+}
+
+#[test]
+fn a_board_object_spends_room_and_a_front_object_does_not() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    api.set_shelf_width(shelf, 400).expect("widen");
+
+    let before = api.shelf_room(shelf).expect("room").used_px;
+    let skull = api
+        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .expect("board skull");
+    let after = api.shelf_room(shelf).expect("room").used_px;
+    assert_eq!(
+        after - before,
+        object_size_px(ShelfObjectKind::Skull).width + 1,
+        "a board object spends its width and one gap"
+    );
+
+    let before = after;
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Candle,
+        ShelfObjectDepth::Front,
+        Some(alpha),
+        12,
+    )
+    .expect("front candle");
+    assert_eq!(
+        api.shelf_room(shelf).expect("room").used_px,
+        before,
+        "a front object spends no row width"
+    );
+    assert_eq!(
+        api.list_shelf_objects().expect("objects").len(),
+        2,
+        "both objects exist"
+    );
+    assert_eq!(skull.kind, ShelfObjectKind::Skull);
+    assert_eq!(skull.depth, ShelfObjectDepth::Board);
+    assert_eq!(skull.book_id, None);
+}
+
+#[test]
+fn a_board_object_on_a_full_shelf_refuses_with_numbers_and_never_becomes_front() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    // Exactly the room the single spine spends: nothing is left for an object.
+    let used = api.shelf_room(shelf).expect("room").used_px;
+    api.set_shelf_width(shelf, used).expect("tighten");
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
+
+    let error = api
+        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .expect_err("no room on the board");
+    assert_eq!(error.code, "shelf_full");
+    assert!(
+        error.message.contains("129 px"),
+        "needs the object's width plus its gap: {}",
+        error.message
+    );
+    assert!(
+        error.message.contains("0 px free"),
+        "names the free room: {}",
+        error.message
+    );
+    assert!(
+        api.list_shelf_objects().expect("objects").is_empty(),
+        "the refused object is not quietly placed in front"
+    );
+}
+
+#[test]
+fn a_front_object_must_name_a_book_on_its_own_shelf() {
+    let (_dir, api) = database();
+    // A narrow first shelf holds one spine; the scan appends the rest below.
+    let first = shelf_id(&api, 0);
+    api.set_shelf_width(first, 50).expect("narrow shelf");
+    api.scan(&source(&["alpha", "beta"]))
+        .expect("scan");
+    let alpha = book_id(&api, "alpha");
+    let beta = book_id(&api, "beta");
+    let alpha_shelf = api
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.id == alpha)
+        .expect("alpha")
+        .shelf_id
+        .expect("alpha on a shelf");
+    let beta_shelf = api
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.id == beta)
+        .expect("beta")
+        .shelf_id
+        .expect("beta on a shelf");
+    assert_ne!(alpha_shelf, beta_shelf, "the books are on different shelves");
+
+    let error = api
+        .place_shelf_object(
+            alpha_shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            Some(beta),
+            0,
+        )
+        .expect_err("beta is not on alpha's shelf");
+    assert_eq!(error.code, "invalid_object_anchor");
+
+    let no_anchor = api
+        .place_shelf_object(
+            alpha_shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            None,
+            0,
+        )
+        .expect_err("front needs a book");
+    assert_eq!(no_anchor.code, "invalid_object_anchor");
+
+    // A board object has no anchor, so naming one is a contradiction.
+    let contradiction = api
+        .place_shelf_object(
+            alpha_shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            Some(alpha),
+            0,
+        )
+        .expect_err("a board object has no anchor");
+    assert_eq!(contradiction.code, "invalid_object_anchor");
+}
+
+#[test]
+fn a_second_object_per_anchor_bumps_the_first_onto_the_board() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    api.set_shelf_width(shelf, 500).expect("widen");
+
+    let first = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            10,
+        )
+        .expect("front candle");
+    let second = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            20,
+        )
+        .expect("second front object");
+
+    let objects = api.list_shelf_objects().expect("objects");
+    let bumped = objects
+        .iter()
+        .find(|object| object.id == first.id)
+        .expect("the first object");
+    assert_eq!(
+        bumped.depth,
+        ShelfObjectDepth::Board,
+        "the first object is bumped onto the board, not replaced"
+    );
+    assert_eq!(bumped.book_id, None);
+    assert_eq!(
+        objects
+            .iter()
+            .find(|object| object.id == second.id)
+            .expect("the second object")
+            .depth,
+        ShelfObjectDepth::Front
+    );
+}
+
+#[test]
+fn a_bump_onto_a_full_board_is_refused_and_changes_nothing() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    // Room for one candle in front but not for the bump the second would cause.
+    let spine = api.shelf_room(shelf).expect("room").used_px;
+    api.set_shelf_width(shelf, spine).expect("tighten");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Candle,
+        ShelfObjectDepth::Front,
+        Some(alpha),
+        0,
+    )
+    .expect("first front object");
+
+    let error = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            20,
+        )
+        .expect_err("the bumped candle does not fit the board");
+    assert_eq!(error.code, "shelf_full");
+
+    let objects = api.list_shelf_objects().expect("objects");
+    assert_eq!(objects.len(), 1, "the refused second object is not added");
+    assert_eq!(
+        objects[0].depth,
+        ShelfObjectDepth::Front,
+        "the first object kept its depth"
+    );
+}
+
+#[test]
+fn objects_survive_reopening_the_database() {
+    let (_dir, path, api) = database_at();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Frame,
+        ShelfObjectDepth::Behind,
+        Some(alpha),
+        7,
+    )
+    .expect("behind frame");
+    drop(api);
+
+    let reopened = Api::open(&path).expect("reopen");
+    let objects = reopened.list_shelf_objects().expect("objects");
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].kind, ShelfObjectKind::Frame);
+    assert_eq!(objects[0].depth, ShelfObjectDepth::Behind);
+    assert_eq!(objects[0].x, 7);
+}
+
+#[test]
+fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    // Exactly enough for the skull on the board, with no slack for a second.
+    let spine = api.shelf_room(shelf).expect("room").used_px;
+    let skull_width = object_size_px(ShelfObjectKind::Skull).width;
+    api.set_shelf_width(shelf, spine + skull_width + 1)
+        .expect("tight fit");
+    let object = api
+        .place_shelf_object(shelf, ShelfObjectKind::Skull, ShelfObjectDepth::Board, None, 0)
+        .expect("board skull");
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
+
+    // It cannot take another board object, but it can step in front of a book.
+    let in_front = api
+        .move_shelf_object(object.id, ShelfObjectDepth::Front, Some(alpha), Some(9))
+        .expect("move in front");
+    assert_eq!(in_front.depth, ShelfObjectDepth::Front);
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, skull_width + 1);
+
+    // And back to the board, because its own width is free again.
+    api.move_shelf_object(object.id, ShelfObjectDepth::Board, None, None)
+        .expect("back to the board");
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
+}
+
+#[test]
+fn removing_an_object_that_is_gone_is_an_error() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let object = api
+        .place_shelf_object(shelf, ShelfObjectKind::Car, ShelfObjectDepth::Board, None, 0)
+        .expect("board car");
+    api.remove_shelf_object(object.id).expect("remove");
+    let error = api
+        .remove_shelf_object(object.id)
+        .expect_err("already gone");
+    assert_eq!(error.code, "shelf_object_not_found");
+}
+
+#[test]
+fn the_shelf_object_kinds_are_the_five_the_wall_draws() {
+    // A wire-spelling guard: the UI's table and this one must agree.
+    let spellings = [
+        (ShelfObjectKind::Plant, "plant"),
+        (ShelfObjectKind::Candle, "candle"),
+        (ShelfObjectKind::Frame, "frame"),
+        (ShelfObjectKind::Skull, "skull"),
+        (ShelfObjectKind::Car, "car"),
+    ];
+    for (kind, spelling) in spellings {
+        assert_eq!(kind.as_str(), spelling);
+        assert_eq!(ShelfObjectKind::parse(spelling), Some(kind));
+        // Every kind has a declared box and can be stored.
+        assert!(object_size_px(kind).width > 0);
+        assert!(object_size_px(kind).height > 0);
+    }
+}

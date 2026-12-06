@@ -21,6 +21,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::cover;
 use crate::error::{Error, Result};
+use crate::backup_objects::ManifestShelfObject;
 use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
 use crate::models::{
     BookFormat, CoverSource, DownloadState, NarrationShape, ReadingStatus, SpineStyle,
@@ -106,6 +107,10 @@ struct BackupManifest {
     /// readable.
     #[serde(default)]
     narrations: Vec<ManifestNarration>,
+    /// Shelf objects, keyed by shelf ordinal and the book they overlap. Older
+    /// archives simply omit the field and restore an undressed shelf.
+    #[serde(default)]
+    objects: Vec<ManifestShelfObject>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -660,7 +665,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         for row in rows {
             narrations.push(row?);
         }
-    }
+    }    let objects = super::backup_objects::build(conn)?;
 
     Ok(BackupManifest {
         kind: BACKUP_KIND.to_owned(),
@@ -675,6 +680,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         settings,
         downloads,
         narrations,
+        objects,
     })
 }
 
@@ -845,7 +851,7 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
                 return Err(corrupt("a chapter path escapes the library folder"));
             }
         }
-    }
+    }    super::backup_objects::validate(&manifest.objects, &ordinals, &hashes)?;
 
     Ok(())
 }
@@ -1058,6 +1064,7 @@ fn merge(
         }
     }
 
+    super::backup_objects::install(tx, &manifest.objects, true)?;
     ensure_shelves_fit(tx)?;
 
     Ok(report)
@@ -1088,6 +1095,7 @@ fn replace(
     tx.execute("DELETE FROM downloads", [])?;
     tx.execute("DELETE FROM book_pose", [])?;
     tx.execute("DELETE FROM narrations", [])?;
+    tx.execute("DELETE FROM shelf_object", [])?;
     tx.execute("DELETE FROM books", [])?;
     tx.execute("DELETE FROM labels", [])?;
     tx.execute("DELETE FROM shelves", [])?;
@@ -1209,6 +1217,8 @@ fn replace(
             .copied();
         insert_download(tx, download, book_id)?;
     }
+
+    super::backup_objects::install(tx, &manifest.objects, false)?;
 
     Ok(BackupReport {
         mode: ImportMode::Replace,

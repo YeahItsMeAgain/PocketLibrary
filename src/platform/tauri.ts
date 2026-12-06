@@ -59,6 +59,7 @@ import type {
   ScanReport,
   SearchPage,
   Shelf,
+  ShelfObject,
   SpineArtifact,
   SpineCachedStrip,
   SpineDiagnostics,
@@ -188,6 +189,24 @@ export function createTauriPlatform(call: Invoke): Platform {
     setShelfWidth: (shelfId, widthPx) =>
       call<number>("set_shelf_width", { shelfId, widthPx }),
     shelfRoom: (shelfId) => call<Room>("shelf_room", { shelfId }),
+    listShelfObjects: () => call<ShelfObject[]>("list_shelf_objects"),
+    placeShelfObject: (shelfId, kind, depth, anchorBookId, x = 0) =>
+      call<ShelfObject>("place_shelf_object", {
+        shelfId,
+        kind,
+        depth,
+        bookId: anchorBookId,
+        x,
+      }),
+    moveShelfObject: (objectId, depth, anchorBookId, x) =>
+      call<ShelfObject>("move_shelf_object", {
+        objectId,
+        depth,
+        bookId: anchorBookId,
+        x,
+      }),
+    removeShelfObject: (objectId) =>
+      call<void>("remove_shelf_object", { objectId }),
     getDownloadNaming: () => call<string>("get_download_naming"),
     setDownloadNaming: (pattern) =>
       call<string>("set_download_naming", { pattern }),

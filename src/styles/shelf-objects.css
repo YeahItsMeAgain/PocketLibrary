@@ -1,0 +1,326 @@
+/* Shelf objects: the little things standing on a case.
+   A board object is a row item, so it is a flex child of .v4-books and spends
+   width the way a spine does. An anchored object lives in .v4-objects, placed
+   from its book's laid-out left edge, and takes no width at all. */
+
+.shelf-object-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------- board objects */
+.v4-books > .v4-board-object {
+  display: flex;
+  align-items: flex-end;
+  flex: 0 0 auto;
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+
+.v4-books.is-empty {
+  /* Nothing to lean against and nothing to lead; the row still owns the base. */
+  align-items: flex-end;
+}
+
+/* ---------------------------------------------------------- anchored layer */
+.v4-objects {
+  /* The same box as .v4-books: inset 7px left/right, and the same full height,
+     so an anchored object's `bottom: 0` is the strip's floor and it stands
+     beside its book rather than sinking below it. */
+  position: absolute;
+  top: 0;
+  right: 7px;
+  bottom: 0;
+  left: 7px;
+  /* No z-index on the layer: it must not create a stacking context, or every
+     object would paint above the books and a `behind` object would sit in
+     front. Each object carries its own z-index inside the cavity's context:
+     behind 1 (below .v4-books at 2), front 12, the fan and preview above both. */
+  z-index: auto;
+  pointer-events: none;
+}
+
+/* The case's clip already trims anything that leaves it, so the layer needs no
+   overflow of its own and no scale: the art is authored at its CSS size. */
+
+.shelf-object {
+  position: relative;
+  display: block;
+  /* The layer is a passthrough for the books behind it; each object opts in,
+     so the invisible band between objects never steals a press. */
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  /* A vertical swipe on an object scrolls the wall, as it does on a spine. */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  /* The lift is a drop-shadow, never an outline: an outline is a rectangle and
+     a rectangle around a candle reads as a selection box. drop-shadow follows
+     the art's own alpha, so a dark object gets a halo in its own shape. */
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.55));
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
+
+.shelf-object svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.shelf-object.behind {
+  position: absolute;
+  bottom: 0;
+  z-index: 1;
+  /* A behind object reads as further away: dimmer and less lifted. */
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)) brightness(0.82)
+    saturate(0.9);
+  opacity: 0.95;
+}
+
+.shelf-object.front {
+  position: absolute;
+  bottom: 0;
+  z-index: 12;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.6));
+}
+
+.shelf-object.board {
+  /* A board object is a flex item, so its declared width is the room it takes;
+     the min/max pin it against a flex row that would otherwise shrink it, just
+     as a spine must never be made narrower to fit. */
+  flex: 0 0 var(--object-w);
+  width: var(--object-w);
+  min-width: var(--object-w);
+  align-self: flex-end;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.55));
+}
+
+.shelf-object[data-depth="front"]:active,
+.shelf-object[data-depth="behind"]:active,
+.shelf-object[data-depth="board"]:active {
+  cursor: grabbing;
+}
+
+.shelf-object.is-lifted {
+  opacity: 0.18;
+}
+
+/* The candle carries its own light behind the art. It never takes pointer
+   events: a wash that extends the hit target invisibly is the prototype's
+   documented trap. */
+.shelf-object .object-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 16%;
+  z-index: -1;
+  width: 150px;
+  height: 190px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(255, 176, 84, 0.22),
+    rgba(255, 148, 58, 0.07) 44%,
+    transparent 72%
+  );
+}
+
+.shelf-object .shelf-object-flame {
+  transform-box: view-box;
+  transform-origin: 50% 8.92%;
+  animation: shelf-object-flicker 2.8s ease-in-out infinite;
+}
+
+/* Only the flame moves; the wax, wick and pillar stay put, so the candle never
+   looks like it is made of jelly. Compositor-only: transform and opacity. */
+@keyframes shelf-object-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  28% {
+    transform: scale(0.94, 1.04) rotate(-1.2deg);
+    opacity: 0.94;
+  }
+  56% {
+    transform: scale(1.05, 0.97) rotate(1deg);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(0.97, 1.02) rotate(-0.6deg);
+    opacity: 0.96;
+  }
+}
+
+/* The landing preview: the object where the drop will put it, at the real
+   size, so what the reader sees while choosing is what they get. It never
+   takes pointer events; the fan sits above it. */
+.object-preview {
+  position: absolute;
+  z-index: 13;
+  pointer-events: none;
+  opacity: 0.9;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
+}
+
+.object-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.object-preview.behind {
+  z-index: 1;
+  opacity: 0.7;
+  filter: brightness(0.82) saturate(0.9);
+}
+
+/* ---------------------------------------------------------------- depth fan */
+/* The control is drawn in the anchored layer's coordinates, above everything,
+   and is never larger than the cavity. Each option is 44x44 - finger-sized -
+   and placed by planDepthFan beside the anchor, never over it. */
+.v4-object-fan {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.object-depth-option {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(46, 30, 54, 0.98), rgba(16, 9, 21, 0.98));
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(236, 214, 166, 0.16);
+  color: #e2caa0;
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  text-align: center;
+  text-transform: uppercase;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.object-depth-option.is-chosen {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  box-shadow:
+    0 0 12px rgba(236, 214, 166, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.object-depth-option.take-off {
+  border-color: rgba(201, 168, 106, 0.32);
+  color: #c6b08a;
+  font-size: 8px;
+}
+
+/* ------------------------------------------------------------------ notices */
+.shelf-object-notice {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  left: 8px;
+  z-index: 20;
+  margin: 0;
+  padding: 3px 7px;
+  border: 1px solid rgba(201, 168, 106, 0.4);
+  border-radius: 2px;
+  background: rgba(14, 8, 18, 0.94);
+  color: #e2caa0;
+  font-size: 8px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- add tray */
+.object-tray {
+  margin: 10px 0 0;
+}
+
+.object-tray-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.object-tray-kicker {
+  margin-right: 2px;
+  color: #a89270;
+  font-family: var(--sans);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.object-tray-chip {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(201, 168, 106, 0.32);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.object-tray-chip:active {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+}
+
+.object-tray-shelf {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #a89270;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.object-tray-shelf select {
+  min-height: 32px;
+  border: 1px solid rgba(201, 168, 106, 0.32);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-size: 10px;
+}
+
+.object-tray-notice {
+  margin: 6px 0 0;
+  color: #e2caa0;
+  font-size: 9px;
+  line-height: 1.3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-object .shelf-object-flame {
+    animation: none;
+  }
+}

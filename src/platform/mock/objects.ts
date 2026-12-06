@@ -1,0 +1,283 @@
+import type {
+  Book,
+  Shelf,
+  ShelfObject,
+  ShelfObjectDepth,
+  ShelfObjectKind,
+} from "../types";
+import {
+  OBJECT_SIZES,
+  depthPlan,
+  shelfItemsUsedPx,
+} from "../../library/shelfObjectPlan";
+import { bookWidthPx } from "../../library/shelfRoom";
+
+/**
+ * Shelf objects for the mock platform.
+ *
+ * The mock answers the same questions as the real core, from the same pure
+ * arithmetic in `src/library/shelfObjectPlan.ts`, so an e2e test that seeds an
+ * object sees exactly the room and the depth rules the shipped service
+ * applies. The command bodies live here rather than in the platform closure so
+ * that closure stays under its size budget; they receive the library state
+ * through small accessors.
+ *
+ * This mirrors `core/src/service/shelf_object.rs`.
+ */
+
+/** What the object commands need to know about the library. */
+export interface ShelfObjectContext {
+  books(): Book[];
+  shelves(): Shelf[];
+  objects(): ShelfObject[];
+  setObjects(next: ShelfObject[]): void;
+  nextId(): number;
+}
+
+/** A refusal in the command API's shape. */
+export function objectError(
+  code: string,
+  message: string,
+): { code: string; message: string } {
+  return { code, message };
+}
+
+function booksOn(context: ShelfObjectContext, shelfId: number): Book[] {
+  return context.books().filter((book) => book.shelfId === shelfId);
+}
+
+function objectsOn(context: ShelfObjectContext, shelfId: number): ShelfObject[] {
+  return context.objects().filter((object) => object.shelfId === shelfId);
+}
+
+function rowSpend(
+  books: readonly Book[],
+  objects: readonly ShelfObject[],
+): { used: number; items: number } {
+  const board = objects.filter((object) => object.depth === "board");
+  return {
+    used: shelfItemsUsedPx(books.map(bookWidthPx), board),
+    items: books.length + board.length,
+  };
+}
+
+/**
+ * The refusal a board object gets, naming what it needs and what is free.
+ * `ignoreId` is the moving object, whose own width does not count against it.
+ */
+export function boardObjectRefusal(
+  shelf: Shelf,
+  books: readonly Book[],
+  objects: readonly ShelfObject[],
+  kind: ShelfObjectKind,
+  ignoreId?: number,
+): { code: string; message: string } | null {
+  const others = objects.filter((object) => object.id !== ignoreId);
+  const { used, items } = rowSpend(books, others);
+  const needed = OBJECT_SIZES[kind].width + (items > 0 ? 1 : 0);
+  if (used + needed <= shelf.widthPx) return null;
+  return objectError(
+    "shelf_full",
+    `That shelf has no room left: it needs ${needed} px and has ${Math.max(
+      0,
+      shelf.widthPx - used,
+    )} px free.`,
+  );
+}
+
+/** The depth options a shelf's room allows, from the wall's own pure module. */
+export function allowedDepths(
+  shelf: Shelf,
+  books: readonly Book[],
+  objects: readonly ShelfObject[],
+  moving: ShelfObject,
+  anchorBookId: number | null,
+): ShelfObjectDepth[] {
+  return depthPlan({
+    objects,
+    moving,
+    anchorBookId,
+    roomPx: shelf.widthPx,
+    bookWidths: books.map(bookWidthPx),
+  }).options;
+}
+
+function shelfOf(context: ShelfObjectContext, shelfId: number): Shelf {
+  const shelf = context.shelves().find((candidate) => candidate.id === shelfId);
+  if (!shelf) {
+    throw objectError("shelf_not_found", "That shelf could not be found.");
+  }
+  return shelf;
+}
+
+/**
+ * The anchor a depth may store, with the mock's own typed refusals. A board
+ * object has no anchor; a behind/front one must name a book on this shelf.
+ */
+function checkAnchor(
+  context: ShelfObjectContext,
+  shelfId: number,
+  depth: ShelfObjectDepth,
+  anchorBookId: number | null,
+): number | null {
+  if (depth === "board") {
+    if (anchorBookId !== null) {
+      throw objectError(
+        "invalid_object_anchor",
+        "A board object stands on the board, not against a book.",
+      );
+    }
+    return null;
+  }
+  if (anchorBookId === null) {
+    throw objectError(
+      "invalid_object_anchor",
+      "That object needs a book to stand against.",
+    );
+  }
+  const book = context
+    .books()
+    .find((candidate) => candidate.id === anchorBookId);
+  if (!book || book.shelfId !== shelfId) {
+    throw objectError(
+      "invalid_object_anchor",
+      "That book is not on the shelf the object is standing on.",
+    );
+  }
+  return anchorBookId;
+}
+
+/**
+ * One object per anchor per depth: attaching over an occupied depth bumps the
+ * earlier object onto the board, where it must fit.
+ */
+function bumpOccupant(
+  context: ShelfObjectContext,
+  shelfId: number,
+  depth: ShelfObjectDepth,
+  anchorBookId: number | null,
+  exceptId: number | null,
+) {
+  const occupant = context
+    .objects()
+    .find(
+      (object) =>
+        object.id !== exceptId &&
+        object.shelfId === shelfId &&
+        object.depth === depth &&
+        object.anchorBookId === anchorBookId,
+    );
+  if (!occupant) return;
+  const shelf = shelfOf(context, shelfId);
+  const refusal = boardObjectRefusal(
+    shelf,
+    booksOn(context, shelfId),
+    objectsOn(context, shelfId),
+    occupant.kind,
+    occupant.id,
+  );
+  if (refusal) throw refusal;
+  context.setObjects(
+    context.objects().map((object) =>
+      object.id === occupant.id
+        ? { ...object, depth: "board", anchorBookId: null, x: 0 }
+        : object,
+    ),
+  );
+}
+
+/** Every object on every shelf. */
+export function listShelfObjects(context: ShelfObjectContext): ShelfObject[] {
+  return context.objects().map((object) => ({ ...object }));
+}
+
+/** Stand a new object on a shelf at one depth. */
+export function placeShelfObject(
+  context: ShelfObjectContext,
+  shelfId: number,
+  kind: ShelfObjectKind,
+  depth: ShelfObjectDepth,
+  anchorBookId: number | null,
+  x = 0,
+): ShelfObject {
+  const shelf = shelfOf(context, shelfId);
+  const anchor = checkAnchor(context, shelfId, depth, anchorBookId);
+  if (depth === "board") {
+    const refusal = boardObjectRefusal(
+      shelf,
+      booksOn(context, shelfId),
+      objectsOn(context, shelfId),
+      kind,
+    );
+    if (refusal) throw refusal;
+  } else {
+    bumpOccupant(context, shelfId, depth, anchorBookId, null);
+  }
+  const object: ShelfObject = {
+    id: context.nextId(),
+    shelfId,
+    kind,
+    depth,
+    anchorBookId: anchor,
+    x: anchor === null ? 0 : Math.max(0, x),
+  };
+  context.setObjects([...context.objects(), object]);
+  return { ...object };
+}
+
+/** Move an object to another depth, or to another book at the same depth. */
+export function moveShelfObject(
+  context: ShelfObjectContext,
+  objectId: number,
+  depth: ShelfObjectDepth,
+  anchorBookId: number | null,
+  x?: number,
+): ShelfObject {
+  const current = context
+    .objects()
+    .find((object) => object.id === objectId);
+  if (!current) {
+    throw objectError(
+      "shelf_object_not_found",
+      "That shelf object could not be found.",
+    );
+  }
+  const shelf = shelfOf(context, current.shelfId);
+  const anchor = checkAnchor(context, current.shelfId, depth, anchorBookId);
+  if (depth === "board") {
+    const refusal = boardObjectRefusal(
+      shelf,
+      booksOn(context, current.shelfId),
+      objectsOn(context, current.shelfId),
+      current.kind,
+      objectId,
+    );
+    if (refusal) throw refusal;
+  } else {
+    bumpOccupant(context, current.shelfId, depth, anchorBookId, objectId);
+  }
+  const next: ShelfObject = {
+    ...current,
+    depth,
+    anchorBookId: anchor,
+    x: anchor === null ? 0 : Math.max(0, x ?? current.x),
+  };
+  context.setObjects(
+    context.objects().map((object) => (object.id === objectId ? next : object)),
+  );
+  return { ...next };
+}
+
+/** Take one object off the shelf. */
+export function removeShelfObject(
+  context: ShelfObjectContext,
+  objectId: number,
+) {
+  if (!context.objects().some((object) => object.id === objectId)) {
+    throw objectError(
+      "shelf_object_not_found",
+      "That shelf object could not be found.",
+    );
+  }
+  context.setObjects(context.objects().filter((object) => object.id !== objectId));
+}

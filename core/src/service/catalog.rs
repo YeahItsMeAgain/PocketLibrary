@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::placement::{book_spine_width, ordered_book_ids, reassign_slots, used_px_of_books};
+use super::placement::{
+    book_spine_width, items_on_shelf, ordered_book_ids, reassign_slots, row_has_room,
+    used_px_of_shelf,
+};
 use super::{LABEL_PALETTE, Service, unix_timestamp};
 use crate::error::{Error, Result};
 use crate::models::{
@@ -281,13 +284,14 @@ impl Service {
         let mut target_ids = ordered_book_ids(&tx, shelf_id)?;
         if !same_shelf {
             let moving_width = book_spine_width(&tx, book_id)?;
-            let used = used_px_of_books(&tx, shelf_id)?;
-            let books = target_ids.len() as i64;
-            let needed = needed_px(books, moving_width);
-            if used + needed > target {
+            // The target's row includes any board objects, so a book cannot be
+            // dropped on top of them; they are as real as a spine.
+            let used = used_px_of_shelf(&tx, shelf_id)?;
+            let items = items_on_shelf(&tx, shelf_id)?;
+            if !row_has_room(target, items, used, moving_width) {
                 return Err(Error::ShelfFull {
                     id: shelf_id,
-                    needs_px: needed,
+                    needs_px: needed_px(items, moving_width),
                     free_px: free_px(target, used),
                 });
             }

@@ -8,7 +8,7 @@ use std::path::Path;
 use common::{FakeDir, database, database_at, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BookFormat, DownloadRequest, ImportMode,
-    NarrationShape, ReadingStatus, SpineStyle,
+    NarrationShape, ReadingStatus, ShelfObjectDepth, ShelfObjectKind, SpineStyle,
 };
 use serde_json::Value;
 use zip::write::SimpleFileOptions;
@@ -614,6 +614,71 @@ fn a_reader_set_lean_round_trips_through_export_and_replace_import() {
         .expect("replace import");
     assert_eq!(book(&restored, "alpha").lean_deg, -7.5);
     assert_eq!(book(&restored, "beta").lean_deg, 0.0);
+}
+
+#[test]
+fn shelf_objects_round_trip_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    let shelf = api.list_shelves().expect("shelves")[0].id;
+    api.set_shelf_width(shelf, 500).expect("widen");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Skull,
+        ShelfObjectDepth::Board,
+        None,
+        0,
+    )
+    .expect("board skull");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Candle,
+        ShelfObjectDepth::Front,
+        Some(alpha.id),
+        18,
+    )
+    .expect("front candle");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let objects = manifest["objects"].as_array().expect("objects exported");
+    assert_eq!(objects.len(), 2, "both objects travel: {objects:?}");
+    assert!(
+        objects.iter().any(|object| {
+            object["kind"] == serde_json::json!("skull")
+                && object["depth"] == serde_json::json!("board")
+                && object["book"].is_null()
+        }),
+        "the board object is exported without an anchor: {objects:?}"
+    );
+    assert!(
+        objects.iter().any(|object| {
+            object["kind"] == serde_json::json!("candle")
+                && object["depth"] == serde_json::json!("front")
+                && object["book"] == serde_json::json!(alpha.content_hash)
+                && object["x"] == serde_json::json!(18)
+        }),
+        "the front object is exported by book hash: {objects:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    let restored_objects = restored.list_shelf_objects().expect("objects");
+    assert_eq!(restored_objects.len(), 2);
+    let restored_candle = restored_objects
+        .iter()
+        .find(|object| object.kind == ShelfObjectKind::Candle)
+        .expect("candle restored");
+    assert_eq!(restored_candle.depth, ShelfObjectDepth::Front);
+    assert_eq!(
+        restored_candle.book_id,
+        Some(book(&restored, "alpha").id),
+        "the anchor is re-linked by content hash, not by the archive's row id"
+    );
+    assert_eq!(restored_candle.x, 18);
 }
 
 #[test]

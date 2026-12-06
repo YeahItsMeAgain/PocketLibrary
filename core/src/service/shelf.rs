@@ -7,7 +7,7 @@
 use rusqlite::params;
 
 use super::Service;
-use super::placement::{next_ordinal, room_of, used_px_of_books};
+use super::placement::{next_ordinal, room_of, used_px_of_shelf};
 use crate::error::{Error, Result};
 use crate::models::{Room, Shelf};
 
@@ -66,7 +66,7 @@ impl Service {
             return Err(Error::InvalidShelfWidth);
         }
         let conn = self.connection()?;
-        let used = used_px_of_books(&conn, shelf_id)?;
+        let used = used_px_of_shelf(&conn, shelf_id)?;
         if width_px < used {
             return Err(Error::ShelfTooNarrow {
                 id: shelf_id,

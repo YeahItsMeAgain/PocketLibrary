@@ -26,6 +26,22 @@ fn version_eight(conn: &Connection) {
         .expect("mark as version eight");
 }
 
+/// Version 8 plus books the shelf-object test can anchor against. Each entry is
+/// (content hash, title, authors, added_at) and lands on the first shelf.
+pub(super) fn version_eight_with_books(conn: &Connection, books: &[(&str, &str, &[&str], i64)]) {
+    version_eight(conn);
+    for (hash, title, authors, added_at) in books {
+        let authors_json = serde_json::to_string(&authors.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+            .expect("authors json");
+        conn.execute(
+            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
+                 VALUES (?1, ?2, 'epub', ?3, ?4, ?5)",
+            rusqlite::params![hash, format!("{title}.epub"), title, authors_json, added_at],
+        )
+        .expect("insert book");
+    }
+}
+
 #[test]
 fn version_nine_adds_audio_books_and_narrations() {
     let mut conn = Connection::open_in_memory().expect("in-memory database");

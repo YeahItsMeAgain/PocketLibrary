@@ -1,0 +1,280 @@
+/**
+ * Shelf objects: room and depth, tested through the pure interface.
+ *
+ * A board object spends width like a spine; a front or behind object spends
+ * none and overlaps the book it describes. The reader is only offered a depth
+ * the shelf can honour, and a refusal carries the px that were short.
+ */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import type { ShelfObject, ShelfObjectKind } from "../../src/platform/index.ts";
+import {
+  DEPTH_ORDER,
+  OBJECT_SIZES,
+  REACH_BUDGET_PX,
+  anchorAtX,
+  boardFreePx,
+  clampObjectX,
+  coversAnchor,
+  depthPlan,
+  distanceToRect,
+  objectSize,
+  objectXAtPoint,
+  planDepthFan,
+  shelfItemsUsedPx,
+} from "../../src/library/shelfObjectPlan.ts";
+
+function object(
+  id: number,
+  kind: ShelfObjectKind,
+  depth: ShelfObject["depth"],
+  anchorBookId: number | null = null,
+): ShelfObject {
+  return { id, shelfId: 1, kind, depth, anchorBookId, x: 0 };
+}
+
+/** Seven 30 px spines: 7 * 30 + 6 gaps = 216 px of a 352 px board. */
+const SPINES = Array.from({ length: 7 }, () => 30);
+
+describe("objectSize", () => {
+  test("every kind has the prototype's declared box", () => {
+    assert.deepEqual(objectSize("plant"), { width: 72, height: 212 });
+    assert.deepEqual(objectSize("candle"), { width: 50, height: 176 });
+    assert.deepEqual(objectSize("car"), { width: 74, height: 36 });
+    assert.deepEqual(objectSize("skull"), { width: 128, height: 128 });
+    assert.deepEqual(objectSize("frame"), { width: 70, height: 85 });
+  });
+
+  test("the skull reads as a real object, not a speck", () => {
+    // docs/agents/shelf-object-art.md: a skull is at least 55% of a 228 px
+    // standing book; a car below 12% is a speck.
+    assert.ok(OBJECT_SIZES.skull.height >= 0.55 * 228);
+    assert.ok(OBJECT_SIZES.car.height >= 0.12 * 228);
+  });
+});
+
+describe("shelfItemsUsedPx", () => {
+  test("board objects take width and front objects take none", () => {
+    const board = shelfItemsUsedPx(SPINES, [object(1, "skull", "board")]);
+    const front = shelfItemsUsedPx(SPINES, [object(2, "candle", "front", 1)]);
+    // 216 spines + 1 gap + 128 skull.
+    assert.equal(board, 216 + 1 + 128);
+    assert.equal(front, 216, "a front object spends no row width");
+    assert.equal(
+      shelfItemsUsedPx(SPINES, [object(3, "frame", "behind", 1)]),
+      216,
+      "a behind object spends no row width",
+    );
+  });
+
+  test("a board object between books counts its gaps once", () => {
+    assert.equal(
+      shelfItemsUsedPx([30, 30], [object(1, "car", "board")]),
+      30 + 1 + 74 + 1 + 30,
+    );
+  });
+});
+
+describe("depthPlan", () => {
+  test("a book anchor offers behind, board and front — never on top", () => {
+    const plan = depthPlan({
+      objects: [object(1, "candle", "front", 3)],
+      moving: object(1, "candle", "front", 3),
+      anchorBookId: 3,
+      roomPx: 352,
+      bookWidths: SPINES,
+    });
+    assert.deepEqual(plan.options, DEPTH_ORDER);
+    assert.equal(plan.withheld, null);
+    assert.ok(
+      !(plan.options as string[]).includes("top"),
+      "stacks do not exist, so on-top is never offered",
+    );
+  });
+
+  test("a full board drops the board option and says how short it is", () => {
+    // 351 px of width on a 352 px board: the car needs 75 px with its gap.
+    const tight = [...SPINES];
+    const used = shelfItemsUsedPx(tight, []);
+    const roomPx = used;
+    const plan = depthPlan({
+      objects: [object(1, "car", "front", 2)],
+      moving: object(1, "car", "front", 2),
+      anchorBookId: 2,
+      roomPx,
+      bookWidths: tight,
+    });
+    assert.ok(!plan.options.includes("board"));
+    assert.ok(plan.options.includes("front"));
+    assert.ok(plan.withheld?.includes("75 px"), plan.withheld ?? "no reason");
+    assert.ok(plan.withheld?.includes("0 px"), plan.withheld ?? "no reason");
+  });
+
+  test("an empty shelf with no book cannot pretend to be behind or in front", () => {
+    const plan = depthPlan({
+      objects: [],
+      moving: object(1, "plant", "board"),
+      anchorBookId: null,
+      roomPx: 352,
+      bookWidths: [],
+    });
+    assert.deepEqual(plan.options, ["board"]);
+    assert.ok(plan.withheld?.includes("book"));
+  });
+
+  test("attaching over an occupied depth is offered only when the bump fits", () => {
+    const occupant = object(9, "plant", "behind", 2);
+    const tight = {
+      objects: [occupant, object(1, "candle", "front", 2)],
+      moving: object(1, "candle", "front", 2),
+      anchorBookId: 2,
+      bookWidths: SPINES,
+    };
+    const used = shelfItemsUsedPx(SPINES, [occupant]);
+    // One 30 px gap short of the plant's 72 px plus its gap.
+    const roomy = depthPlan({ ...tight, roomPx: used + 73 });
+    assert.ok(roomy.options.includes("behind"), "the bump fits");
+
+    const cramped = depthPlan({ ...tight, roomPx: used + 72 });
+    assert.ok(!cramped.options.includes("behind"));
+    assert.ok(cramped.withheld?.includes("push the plant"));
+  });
+});
+
+describe("anchorAtX", () => {
+  const slots = [
+    { bookId: 1, left: 0, right: 30 },
+    { bookId: 2, left: 31, right: 61 },
+    { bookId: 3, left: 62, right: 92 },
+  ];
+
+  test("a point inside a slot picks that book", () => {
+    assert.equal(anchorAtX(slots, 15), 1);
+    assert.equal(anchorAtX(slots, 90), 3);
+  });
+
+  test("a point between slots picks the nearest, taken once at pickup", () => {
+    assert.equal(anchorAtX(slots, 30.4), 1);
+    assert.equal(anchorAtX(slots, 30.6), 2);
+  });
+
+  test("an empty shelf has no anchor", () => {
+    assert.equal(anchorAtX([], 10), null);
+  });
+});
+
+describe("clampObjectX", () => {
+  test("an object never hangs past the strip's own edges", () => {
+    // Its left edge may sit left of the anchor, but never before the strip.
+    assert.equal(clampObjectX(-40, 50, 100, 352), -40);
+    assert.equal(clampObjectX(-140, 50, 100, 352), -100);
+    assert.equal(clampObjectX(400, 50, 100, 352), 202);
+    assert.equal(clampObjectX(20, 50, 100, 352), 20);
+  });
+
+  test("the pickup x centres the object on the finger", () => {
+    // Finger at strip x 130 over an anchor at 100: 130 - 100 - 25 = 5.
+    assert.equal(objectXAtPoint(130, 50, 100, 352), 5);
+  });
+});
+
+describe("boardFreePx", () => {
+  test("the moving object's own width is not counted against it", () => {
+    const skull = object(1, "skull", "board");
+    const free = boardFreePx(352, SPINES, [skull], skull.id);
+    assert.equal(free, 352 - 216, "its own width and gap come out of the sum");
+  });
+});
+
+// A 390-wide phone: the cavity is roughly 390 wide and 264 tall, and one
+// spine is ~30 px. The anchor is a single spine on the first shelf.
+const BOUNDS = { left: 10, top: 200, width: 370, height: 264 };
+function anchorAt(left: number): { left: number; top: number; width: number; height: number } {
+  return { left, top: 260, width: 30, height: 190 };
+}
+
+for (const grabber of [
+  { name: "a candle grabbed at its middle, left of centre", grab: { x: 120, y: 380 }, anchor: anchorAt(100) },
+  { name: "a candle grabbed at its right edge", grab: { x: 150, y: 320 }, anchor: anchorAt(100) },
+  { name: "a skull grabbed at its far right", grab: { x: 260, y: 300 }, anchor: anchorAt(160) },
+  { name: "a plant grabbed low and left", grab: { x: 70, y: 440 }, anchor: anchorAt(120) },
+  { name: "a frame grabbed on a shelf at the left edge", grab: { x: 40, y: 340 }, anchor: anchorAt(14) },
+]) {
+  test(`every option is reachable and clears the anchor: ${grabber.name}`, () => {
+    const fan = planDepthFan({
+      options: DEPTH_ORDER,
+      grab: grabber.grab,
+      anchor: grabber.anchor,
+      bounds: BOUNDS,
+    });
+    assert.equal(fan.boxes.length, DEPTH_ORDER.length, "every depth has a box");
+    // 44 x 44 on both axes: the prototype's 76.7 x 24 was under the minimum.
+    for (const box of fan.boxes) {
+      assert.ok(box.width >= 44 && box.height >= 44, `${box.depth} is finger-sized`);
+    }
+    // Never cover the anchor being described.
+    for (const box of fan.boxes) {
+      assert.ok(
+        !coversAnchor(box, grabber.anchor),
+        `${box.depth} must not cover the anchor it describes`,
+      );
+    }
+    // Reach: the nearest edge of the nearest option is inside the budget.
+    const nearest = Math.min(
+      ...fan.boxes.map((box) => distanceToRect(grabber.grab, box)),
+    );
+    assert.ok(
+      nearest <= REACH_BUDGET_PX,
+      `nearest option is ${nearest.toFixed(1)} px away (budget ${REACH_BUDGET_PX})`,
+    );
+    // The finger chooses the box nearest to it.
+    const active = fan.boxes.find((box) => box.depth === fan.active);
+    assert.ok(active, "an active option exists");
+    assert.equal(
+      distanceToRect(grabber.grab, active!),
+      nearest,
+      "the active option is the nearest one",
+    );
+  });
+}
+
+test("the fan stays inside the cavity it is drawn in", () => {
+  const fan = planDepthFan({
+    options: DEPTH_ORDER,
+    grab: { x: 25, y: 210 },
+    anchor: anchorAt(14),
+    bounds: BOUNDS,
+  });
+  for (const box of fan.boxes) {
+    assert.ok(box.left >= BOUNDS.left, `${box.depth} left edge inside`);
+    assert.ok(
+      box.left + box.width <= BOUNDS.left + BOUNDS.width,
+      `${box.depth} right edge inside`,
+    );
+    assert.ok(box.top >= BOUNDS.top, `${box.depth} top inside`);
+    assert.ok(
+      box.top + box.height <= BOUNDS.top + BOUNDS.height,
+      `${box.depth} bottom inside`,
+    );
+  }
+});
+
+test("on-top is never a depth the plan can produce", () => {
+  const plan = depthPlan({
+    objects: [],
+    moving: object(1, "skull", "board"),
+    anchorBookId: 1,
+    roomPx: 800,
+    bookWidths: SPINES,
+  });
+  const fan = planDepthFan({
+    options: plan.options,
+    grab: { x: 150, y: 300 },
+    anchor: anchorAt(100),
+    bounds: BOUNDS,
+  });
+  for (const box of fan.boxes) {
+    assert.notEqual(box.depth as string, "top");
+  }
+});

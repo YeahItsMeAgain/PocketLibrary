@@ -24,7 +24,7 @@ use pocketlibrary_core::{
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
-    TextCandidate,
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, TextCandidate,
 };
 
 mod align_assets;
@@ -1590,6 +1590,44 @@ fn shelf_room(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<Room, ApiErro
     api.shelf_room(shelf_id)
 }
 
+/// Every object standing on any shelf.
+#[tauri::command]
+fn list_shelf_objects(api: tauri::State<'_, Api>) -> Result<Vec<ShelfObject>, ApiError> {
+    api.list_shelf_objects()
+}
+
+/// Stand an object on a shelf at one depth. `book_id` is required for a
+/// `behind`/`front` object and refused for a `board` one.
+#[tauri::command]
+fn place_shelf_object(
+    api: tauri::State<'_, Api>,
+    shelf_id: i64,
+    kind: ShelfObjectKind,
+    depth: ShelfObjectDepth,
+    book_id: Option<i64>,
+    x: i64,
+) -> Result<ShelfObject, ApiError> {
+    api.place_shelf_object(shelf_id, kind, depth, book_id, x)
+}
+
+/// Move an object to another depth, or another book at the same depth.
+#[tauri::command]
+fn move_shelf_object(
+    api: tauri::State<'_, Api>,
+    object_id: i64,
+    depth: ShelfObjectDepth,
+    book_id: Option<i64>,
+    x: Option<i64>,
+) -> Result<ShelfObject, ApiError> {
+    api.move_shelf_object(object_id, depth, book_id, x)
+}
+
+/// Take one object off the shelf.
+#[tauri::command]
+fn remove_shelf_object(api: tauri::State<'_, Api>, object_id: i64) -> Result<(), ApiError> {
+    api.remove_shelf_object(object_id)
+}
+
 #[tauri::command]
 fn get_download_naming(api: tauri::State<'_, Api>) -> Result<String, ApiError> {
     api.download_naming()
@@ -1889,6 +1927,10 @@ pub fn run() {
             create_shelf,
             set_shelf_width,
             shelf_room,
+            list_shelf_objects,
+            place_shelf_object,
+            move_shelf_object,
+            remove_shelf_object,
             get_book_lean,
             set_book_lean,
             get_download_naming,

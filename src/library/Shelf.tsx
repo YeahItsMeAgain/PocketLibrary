@@ -1,4 +1,4 @@
-import type { Book, Shelf } from "../platform";
+import type { Book, Shelf, ShelfObject } from "../platform";
 import {
   memo,
   useLayoutEffect,
@@ -24,7 +24,14 @@ import {
   type TitlePlan,
 } from "./spine/layout";
 import { spineWear } from "./spine/dressing";
-import { freePx, shelfUsedPx } from "./shelfRoom";
+import { bookWidthPx, freePx } from "./shelfRoom";
+import { shelfItemsUsedPx } from "./shelfObjectPlan";
+import {
+  ShelfObjectView,
+  useAnchorObjects,
+  useShelfObjectDrag,
+  type ShelfObjectChange,
+} from "./ShelfObjects";
 import { poseShelfLeans, shelfBookPoses } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
@@ -40,6 +47,11 @@ interface ShelfCaseProps {
   spineJobs: Record<number, SpineBookState>;
   onOpen: (book: Book) => void;
   onPress: (book: Book, event: ReactPointerEvent<HTMLLIElement>) => void;
+  /** The objects standing on this shelf, in creation order. */
+  objects: ShelfObject[];
+  /** A committed object move or removal, so the wall can fold it in. */
+  onObjectChanged: (change: ShelfObjectChange) => void;
+  onObjectNotice: (message: string | null) => void;
 }
 
 const TYPOGRAPHY = "typography" as const;
@@ -508,17 +520,34 @@ export const ShelfCase = memo(function ShelfCase({
   spineJobs,
   onOpen,
   onPress,
+  objects,
+  onObjectChanged,
+  onObjectNotice,
 }: ShelfCaseProps) {
   const mark = shelfMark(shelf.ordinal);
   const empty = books.length === 0;
-  // Room, not slots: a shelf is full when its spines have spent its width.
-  const used = shelfUsedPx(books);
+  // Room, not slots: a shelf is full when its spines and its board objects have
+  // spent its width.
+  const used = shelfItemsUsedPx(
+    books.map(bookWidthPx),
+    objects,
+  );
   const free = freePx(shelf.widthPx, used);
-  const full = free < 27 && books.length > 0 && shelf.ordinal > 0;
+  const full = free < 27 && (books.length > 0 || objects.length > 0) && shelf.ordinal > 0;
   const space = full
     ? `Full · ${used}/${shelf.widthPx} px`
     : `${free} px free`;
   const stripRef = useRef<HTMLUListElement>(null);
+  const objectLayerRef = useRef<HTMLDivElement>(null);
+  const objectDrag = useShelfObjectDrag({
+    objects,
+    roomPx: shelf.widthPx,
+    onChanged: onObjectChanged,
+    onNotice: onObjectNotice,
+  });
+  useAnchorObjects(objectLayerRef, objects);
+  const boardObjects = objects.filter((object) => object.depth === "board");
+  const anchoredObjects = objects.filter((object) => object.depth !== "board");
 
   // Lean is planned from the laid-out row, never from a book's identity. The
   // reader's stored angles are the author; the row only clamps. A layout effect
@@ -526,7 +555,7 @@ export const ShelfCase = memo(function ShelfCase({
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (strip) poseShelfLeans(strip, shelfBookPoses(books));
-  }, [books]);
+  }, [books, objects]);
 
   // A shelf case can be recycled at a new width (rotation, a window resize);
   // the row re-settles then, but never on scroll.
@@ -539,7 +568,7 @@ export const ShelfCase = memo(function ShelfCase({
     });
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [empty, books]);
+  }, [empty, books, objects]);
 
   return (
     <section
@@ -554,18 +583,18 @@ export const ShelfCase = memo(function ShelfCase({
         <div className="v4-crown" aria-hidden="true">
           <span className="v4-crest" />
         </div>
-        <div className="v4-cavity">
+        <div className="v4-cavity" data-shelf-width={shelf.widthPx}>
           <div className="v4-back" aria-hidden="true" />
           <div className="v4-pil v4-pil-l" aria-hidden="true" />
           <div className="v4-pil v4-pil-r" aria-hidden="true" />
           <div className="v4-lamp" aria-hidden="true" />
-          {empty ? (
+          {empty && objects.length === 0 ? (
             <div className="v4-empty-note">
               <span className="e1">Shelf {mark}</span>
               <span className="e2">Awaiting its first volume</span>
             </div>
           ) : (
-            <ul className="spines v4-books" ref={stripRef}>
+            <ul className={`spines v4-books${empty ? " is-empty" : ""}`} ref={stripRef}>
               {books.map((book, slot) => (
                 // Slot keys are deliberate: a recycled case updates its
                 // existing spine nodes in place instead of replacing eleven
@@ -581,8 +610,44 @@ export const ShelfCase = memo(function ShelfCase({
                   onPress={onPress}
                 />
               ))}
+              {boardObjects.map((object) => (
+                <li
+                  key={`object-${object.id}`}
+                  className="v4-board-object"
+                  data-testid="shelf-object-slot"
+                >
+                  <ShelfObjectView
+                    object={object}
+                    bind={objectDrag.bind}
+                    lifted={objectDrag.liftedId === object.id}
+                  />
+                </li>
+              ))}
             </ul>
           )}
+          {/* The anchored layer sits above the books (front) or below them
+              (behind). Its own z-index is per-object, so one layer holds both
+              and the case's clip still owns them. */}
+          <div className="v4-objects" ref={objectLayerRef}>
+            {anchoredObjects.map((object) => (
+              <ShelfObjectView
+                key={`object-${object.id}`}
+                object={object}
+                bind={objectDrag.bind}
+                lifted={objectDrag.liftedId === object.id}
+              />
+            ))}
+            {objectDrag.fan}
+          </div>
+          {objectDrag.notice ? (
+            <p
+              className="shelf-object-notice"
+              role="status"
+              data-testid="object-notice"
+            >
+              {objectDrag.notice}
+            </p>
+          ) : null}
         </div>
         <div className="v4-lip" aria-hidden="true" />
         <div className="v4-board">
@@ -613,6 +678,20 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
       return false;
     }
     if (prev.spineJobs[book.id] !== next.spineJobs[book.id]) return false;
+  }
+  if (prev.objects.length !== next.objects.length) return false;
+  for (let index = 0; index < prev.objects.length; index += 1) {
+    const left = prev.objects[index];
+    const right = next.objects[index];
+    if (
+      left.id !== right.id ||
+      left.kind !== right.kind ||
+      left.depth !== right.depth ||
+      left.anchorBookId !== right.anchorBookId ||
+      left.x !== right.x
+    ) {
+      return false;
+    }
   }
   const prevHasDragged =
     prev.draggedBookId !== null &&

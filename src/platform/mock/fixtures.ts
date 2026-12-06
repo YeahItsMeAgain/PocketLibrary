@@ -29,6 +29,7 @@ import type {
   Narration,
   ReadingStatus,
   Shelf,
+  ShelfObject,
   SpineArtifact,
   SpineCropBox,
   SpineRoute,
@@ -237,6 +238,8 @@ export interface MockConfig extends MockCoverConfig {
   books?: Book[];
   /** Width for a shelf the mock has to create; defaults to 640 px. */
   shelfWidth?: number;
+  /** Reader-placed shelf objects before the session starts. */
+  shelfObjects?: ShelfObject[];
   /** Initial download naming pattern; defaults to `DEFAULT_DOWNLOAD_NAMING`. */
   downloadNaming?: string;
   shelves?: Shelf[];
@@ -424,6 +427,7 @@ export const MOCK_DOWNLOAD_NAMING_KEY = "pocketlibrary.mock.downloadNaming";
 export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
 export const MOCK_BOOK_LEANS_KEY = "pocketlibrary.mock.bookLeans";
+export const MOCK_SHELF_OBJECTS_KEY = "pocketlibrary.mock.shelfObjects";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
 export const MOCK_SAMPLE_PDF = "/test-assets/sample.pdf";
@@ -752,6 +756,14 @@ export function applyDelete(books: Book[], shelves: Shelf[], bookId: number): Bo
       ),
     shelves,
   );
+}
+
+/** A shelf object list for a config, with ids assigned when absent. */
+export function seedShelfObjects(config: MockConfig): ShelfObject[] {
+  return (config.shelfObjects ?? []).map((object, index) => ({
+    ...object,
+    id: object.id ?? index + 1,
+  }));
 }
 
 export function seedBooks(source: Book[] | undefined): Book[] {
