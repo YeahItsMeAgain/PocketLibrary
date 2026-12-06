@@ -721,6 +721,18 @@ export function useShelfDrag({
             : candidate,
         ),
       );
+      // One write at the end of the gesture. A failure leaves the local pose
+      // in place and says so: the shelf can still draw it and the next drag
+      // will retry.
+      void platform
+        .setBookFootOffset(book.id, nextOffset)
+        .catch((error) =>
+          clampFootMessage(
+            isApiError(error)
+              ? error.message
+              : "The foot could not be saved just now.",
+          ),
+        );
       clampFootMessage(clamp.refusal);
     };
 

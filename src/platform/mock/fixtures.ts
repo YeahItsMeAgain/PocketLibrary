@@ -41,9 +41,8 @@ import type {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-<  appVersion: "0.3.0",
-  schemaVersion: 16,
-};
+  appVersion: "0.3.0",
+  schemaVersion: 17,};
 
 export const MOCK_COVER =
   "data:image/svg+xml;utf8," +
@@ -418,6 +417,8 @@ export interface MockSpineConfig {
   styles?: Record<number, SpineStyle>;
   /** Persisted per-book leans (signed degrees) before the session starts. */
   leans?: Record<number, number>;
+  /** Persisted per-book foot offsets (scene px) before the session starts. */
+  footOffsets?: Record<number, number>;
 }
 
 export const MOCK_READING_KEY = "pocketlibrary.mock.reading";
@@ -428,6 +429,7 @@ export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
 export const MOCK_BOOK_LEANS_KEY = "pocketlibrary.mock.bookLeans";
 export const MOCK_SHELF_OBJECTS_KEY = "pocketlibrary.mock.shelfObjects";
+export const MOCK_FOOT_OFFSETS_KEY = "pocketlibrary.mock.footOffsets";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
 export const MOCK_SAMPLE_PDF = "/test-assets/sample.pdf";

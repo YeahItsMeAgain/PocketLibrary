@@ -74,7 +74,7 @@ const ALLOWLIST = [
     // group now spreads its own module into the same object, the text
     // candidates command for connecting a text Book to an audio one joined on
     // 2026-11-30, the background tidy request followed the same day, and the
-    // per-book lean commands joined on 2026-12-06.
+    // per-book lean commands and the stored foot offset joined on 2026-12-06.
     // 2026-12-07: shelf capacity became room (ticket 06); the three shelf
     // command bodies stayed in the closure and their room helpers moved to
     // src/platform/mock/shelves.ts. Shelf objects (ticket 02) moved their
@@ -184,6 +184,18 @@ const ALLOWLIST = [
     reason:
       "Second review item: catalog queries and row mapping are in one service module (under the 800 budget today).",
     followUp: "Split read queries from write/queue mutations before it crosses 800.",
+  },
+  {
+    path: "core/src/migrations.rs",
+    // 2026-12-06: the v12 foot_pose migration and its test pushed the module
+    // past 1,000 lines. The historical SQL constants are the bulk of it and
+    // never change once shipped; moving them out is the next split, but the
+    // shelf tickets all edit this file at once, so it waits for the merge.
+    baseline: 1070,
+    reason:
+      "One step function plus every historical SQL batch and their migration tests share a module; the SQL is immovable history, not logic.",
+    followUp:
+      "Move the per-version SQL constants to core/src/migrations_sql.rs and read them from there, before the next schema change.",
   },
   {
     path: "src/App.css",

@@ -611,6 +611,26 @@ CREATE TABLE IF NOT EXISTS book_pose (
 );
 "#;
 
+/// M12 adds the second pose a reader can set: the foot offset.
+///
+/// It rides in `book_pose` beside `lean_deg` rather than as a column on
+/// `books`. Both are the same kind of value — a nudge the reader made to how
+/// one binding sits on its shelf — and `books` has been rebuilt twice (v5,
+/// v7); pose must not ride on the table that gets rebuilt. The column is
+/// plainly additive: existing rows take the default `0`, so an upgraded
+/// library reads every book flush and needs no backfill.
+///
+/// Numbered 12 because the schema versions are pre-assigned across the shelf
+/// tickets: ticket 02 holds 11, so this branch sorts after it and the arm is
+/// independent of whatever 11 adds. The bound mirrors
+/// [`crate::models::MAX_FOOT_OFFSET_PX`]: no shelf in the app is anywhere near
+/// a metre wide, so ±600 scene px is the honest edge of a hand-placed foot.
+/// The service refuses beyond it, never clamps.
+const MIGRATE_V16_TO_V17: &str = r#"
+ALTER TABLE book_pose ADD COLUMN foot_offset REAL NOT NULL DEFAULT 0
+    CHECK (foot_offset >= -600 AND foot_offset <= 600);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -708,6 +728,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         give_every_shelf_a_width(&tx)?;
         tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
     }
+    if version < 17 {
+        tx.execute_batch(MIGRATE_V16_TO_V17)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -727,10 +750,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     let shelves: Vec<i64> = {
         let mut statement = tx.prepare("SELECT id FROM shelves ORDER BY ordinal")?;
-        let ids = statement
+        statement
             .query_map([], |row| row.get(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        ids
+            .collect::<std::result::Result<Vec<_>, _>>()?
     };
 
     for shelf_id in shelves {

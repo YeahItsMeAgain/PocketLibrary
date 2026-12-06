@@ -1008,6 +1008,23 @@ fn set_book_lean(api: tauri::State<'_, Api>, book_id: i64, lean_deg: f64) -> Res
     api.set_book_lean(book_id, lean_deg)
 }
 
+/// Read the reader-set foot offset of one book, in scene px; `0` is flush.
+#[tauri::command]
+fn get_book_foot_offset(api: tauri::State<'_, Api>, book_id: i64) -> Result<f64, ApiError> {
+    api.book_foot_offset(book_id)
+}
+
+/// Persist a reader-set foot offset, or clear it with `0`. Beyond ±600 px is
+/// refused.
+#[tauri::command]
+fn set_book_foot_offset(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    foot_offset: f64,
+) -> Result<(), ApiError> {
+    api.set_book_foot_offset(book_id, foot_offset)
+}
+
 /// Read a cached spine without running inference; `None` means no entry yet.
 #[tauri::command]
 async fn spine_artifact(
@@ -1933,6 +1950,8 @@ pub fn run() {
             remove_shelf_object,
             get_book_lean,
             set_book_lean,
+            get_book_foot_offset,
+            set_book_foot_offset,
             get_download_naming,
             set_download_naming,
             label_usage,

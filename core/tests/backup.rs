@@ -244,7 +244,11 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
     );
     let restored_shelf = restored.list_shelves().expect("shelves")[0].clone();
     assert!(
-        restored.shelf_room(restored_shelf.id).expect("room").used_px > 0,
+        restored
+            .shelf_room(restored_shelf.id)
+            .expect("room")
+            .used_px
+            > 0,
         "the restored shelf holds the restored books"
     );
     let restored_alpha = book(&restored, "alpha");
@@ -679,6 +683,41 @@ fn shelf_objects_round_trip_through_export_and_replace_import() {
         "the anchor is re-linked by content hash, not by the archive's row id"
     );
     assert_eq!(restored_candle.x, 18);
+}
+
+#[test]
+fn a_reader_set_foot_offset_round_trips_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    api.set_book_foot_offset(alpha.id, 18.25)
+        .expect("place the foot");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let offsets = manifest["books"]
+        .as_array()
+        .expect("books")
+        .iter()
+        .map(|book| (book["title"].as_str().expect("title"), &book["footOffset"]))
+        .collect::<Vec<_>>();
+    assert!(
+        offsets
+            .iter()
+            .any(|(title, offset)| *title == "alpha" && **offset == serde_json::json!(18.25)),
+        "the signed foot offset is exported: {offsets:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(book(&restored, "alpha").foot_offset, 18.25);
+    assert_eq!(
+        book(&restored, "beta").foot_offset,
+        0.0,
+        "an untouched book restores flush"
+    );
 }
 
 #[test]

@@ -94,6 +94,7 @@ fn serialised_books_do_not_leak_filesystem_paths() {
         reading_status: ReadingStatus::Unread,
         last_opened_at: None,
         lean_deg: 0.0,
+        foot_offset: 0.0,
         labels: Vec::new(),
     };
 

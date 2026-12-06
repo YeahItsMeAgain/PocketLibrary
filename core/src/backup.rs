@@ -19,10 +19,10 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::cover;
-use crate::error::{Error, Result};
 use crate::backup_objects::ManifestShelfObject;
 use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
+use crate::cover;
+use crate::error::{Error, Result};
 use crate::models::{
     BookFormat, CoverSource, DownloadState, NarrationShape, ReadingStatus, SpineStyle,
     StoredNarrationChapter,
@@ -160,6 +160,10 @@ struct ManifestBook {
     /// unposed book. Rides with the binding, so it is exported per book.
     #[serde(default)]
     lean_deg: Option<f64>,
+    /// The reader-set foot offset, scene px; absent in an older archive or a
+    /// flush book. Rides with the same binding pose as the lean.
+    #[serde(default)]
+    foot_offset: Option<f64>,
     /// Zip entry name under `covers/`, absent when no cover was cached.
     cover_file: Option<String>,
     cover_source: Option<CoverSource>,
@@ -432,7 +436,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
                     b.language, b.description, b.publisher, b.published_date, b.identifier,
                     b.page_count, b.cover_path, b.cover_source, b.added_at, s.ordinal,
                     b.slot_index, b.file_cover_path, b.file_cover_source, b.spine_style,
-                    p.lean_deg
+                    p.lean_deg, p.foot_offset
              FROM books b
              LEFT JOIN shelves s ON s.id = b.shelf_id
              LEFT JOIN book_pose p ON p.book_id = b.id
@@ -464,6 +468,7 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
                 page_count: row.get(10)?,
                 spine_style: row.get(18)?,
                 lean_deg: row.get(19)?,
+                foot_offset: row.get(20)?,
                 cover_source: row.get(12)?,
                 file_cover_file,
                 file_cover_source: row.get(17)?,
@@ -796,6 +801,11 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
         {
             return Err(corrupt("a book lean is outside the fixed range"));
         }
+        if let Some(offset) = book.foot_offset
+            && (!offset.is_finite() || offset.abs() > crate::models::MAX_FOOT_OFFSET_PX)
+        {
+            return Err(corrupt("a book foot offset is outside the fixed range"));
+        }
     }
     for state in &manifest.reading_states {
         if !hashes.contains(&state.book) {
@@ -937,16 +947,9 @@ fn merge(
                     params![book.spine_style, id],
                 )?;
             }
-            // A pose is additive on merge: a local angle the reader already set
-            // wins, and an unposed book adopts the archive's lean.
-            if let Some(lean) = book.lean_deg {
-                tx.execute(
-                    "INSERT INTO book_pose (book_id, lean_deg, updated_at)
-                     VALUES (?1, ?2, ?3)
-                     ON CONFLICT(book_id) DO NOTHING",
-                    params![id, lean, unix_timestamp()],
-                )?;
-            }
+            // A pose is additive on merge: a local pose the reader already set
+            // wins, and an unposed book adopts the archive's lean and foot.
+            merge_pose(tx, id, book)?;
             install_provenance(tx, id, book)?;
             continue;
         }
@@ -974,7 +977,7 @@ fn merge(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
-        install_lean(tx, id, book)?;
+        install_pose(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1149,7 +1152,7 @@ fn replace(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
-        install_lean(tx, id, book)?;
+        install_pose(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1277,18 +1280,67 @@ fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarrati
     Ok(())
 }
 
-/// Restore one book's stored lean. A missing, zero or out-of-range angle writes
-/// nothing: absence means upright, and the row clamps on render anyway.
-fn install_lean(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
-    let Some(lean) = book.lean_deg else {
-        return Ok(());
-    };
-    if !lean.is_finite() || lean == 0.0 || lean.abs() > crate::models::MAX_BOOK_LEAN_DEGREES {
+/// Restore one book's stored pose: its lean and its foot offset.
+///
+/// A missing, zero or out-of-range value writes nothing: absence means `0`, and
+/// the row clamps on render anyway. Both values land in one `book_pose` row so
+/// the binding keeps the two poses the archive shipped.
+fn install_pose(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
+    let lean = book.lean_deg.filter(|lean| {
+        lean.is_finite() && *lean != 0.0 && lean.abs() <= crate::models::MAX_BOOK_LEAN_DEGREES
+    });
+    let foot = book.foot_offset.filter(|offset| {
+        offset.is_finite() && *offset != 0.0 && offset.abs() <= crate::models::MAX_FOOT_OFFSET_PX
+    });
+    if lean.is_none() && foot.is_none() {
         return Ok(());
     }
     conn.execute(
-        "INSERT INTO book_pose (book_id, lean_deg, updated_at) VALUES (?1, ?2, ?3)",
-        params![book_id, lean, unix_timestamp()],
+        "INSERT INTO book_pose (book_id, lean_deg, foot_offset, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(book_id) DO UPDATE SET
+             lean_deg = CASE WHEN ?2 <> 0 THEN ?2 ELSE book_pose.lean_deg END,
+             foot_offset = CASE WHEN ?3 <> 0 THEN ?3 ELSE book_pose.foot_offset END,
+             updated_at = ?4",
+        params![
+            book_id,
+            lean.unwrap_or(0.0),
+            foot.unwrap_or(0.0),
+            unix_timestamp()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Merge one archive book's pose into an existing library row.
+///
+/// A pose the reader already set locally wins field by field, so importing an
+/// archive never overwrites a hand-placed lean or foot; a value the archive
+/// has and the local book lacks is adopted.
+fn merge_pose(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
+    let lean = book.lean_deg.filter(|lean| {
+        lean.is_finite() && *lean != 0.0 && lean.abs() <= crate::models::MAX_BOOK_LEAN_DEGREES
+    });
+    let foot = book.foot_offset.filter(|offset| {
+        offset.is_finite() && *offset != 0.0 && offset.abs() <= crate::models::MAX_FOOT_OFFSET_PX
+    });
+    if lean.is_none() && foot.is_none() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO book_pose (book_id, lean_deg, foot_offset, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(book_id) DO UPDATE SET
+             lean_deg = CASE WHEN book_pose.lean_deg = 0 THEN excluded.lean_deg
+                             ELSE book_pose.lean_deg END,
+             foot_offset = CASE WHEN book_pose.foot_offset = 0 THEN excluded.foot_offset
+                                ELSE book_pose.foot_offset END",
+        params![
+            book_id,
+            lean.unwrap_or(0.0),
+            foot.unwrap_or(0.0),
+            unix_timestamp()
+        ],
     )?;
     Ok(())
 }

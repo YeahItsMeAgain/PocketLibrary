@@ -146,10 +146,9 @@ pub(crate) fn place_book(
 pub(crate) fn ensure_shelves_fit(tx: &Transaction<'_>) -> Result<()> {
     let shelves: Vec<i64> = {
         let mut statement = tx.prepare("SELECT id FROM shelves ORDER BY ordinal")?;
-        let ids = statement
+        statement
             .query_map([], |row| row.get(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        ids
+            .collect::<std::result::Result<Vec<_>, _>>()?
     };
     for shelf_id in shelves {
         let mut statement = tx.prepare(

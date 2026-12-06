@@ -313,6 +313,10 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<number>("get_book_lean", { bookId }),
     setBookLean: (bookId, leanDeg) =>
       call<void>("set_book_lean", { bookId, leanDeg }),
+    getBookFootOffset: (bookId) =>
+      call<number>("get_book_foot_offset", { bookId }),
+    setBookFootOffset: (bookId, footOffset) =>
+      call<void>("set_book_foot_offset", { bookId, footOffset }),
     onSpineQueue: (handler) =>
       listen<SpineQueueState>(SPINE_QUEUE_EVENT, (event) =>
         handler(event.payload),

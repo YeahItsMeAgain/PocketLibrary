@@ -1,7 +1,8 @@
 # Shelf object art
 
-How the little objects on the shelf case (plant, candle, car, skull, frame) are
-drawn, and what has already been learned the hard way. The prototypes are
+How the shelf objects on the case (plant, candle, car, skull, frame) are drawn,
+and what has already been learned the hard way. A shelf object is furniture, not
+a book: it has no jacket, spine or reading state. The prototypes are
 `ordered.html` (variant B) and `free.html` (variant C) in
 [`prototype/`](../../.scratch/shelf-alive/prototype/).
 

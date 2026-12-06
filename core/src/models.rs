@@ -472,6 +472,11 @@ pub struct Book {
     /// shipped row planner. Stored in `book_pose`, never on `books`.
     #[serde(default)]
     pub lean_deg: f64,
+    /// The reader-set foot offset of this binding, scene px; `0` is flush and
+    /// is the default for every unposed book. Positive slides right, matching
+    /// the shipped foot drag. Stored in `book_pose` beside the lean.
+    #[serde(default)]
+    pub foot_offset: f64,
     /// Labels worn by this book, in creation order.
     pub labels: Vec<Label>,
 }
@@ -486,6 +491,16 @@ pub const MAX_BOOK_TITLE_LENGTH: usize = 500;
 /// shelf clamp all use this number, so a request beyond it is refused, never
 /// silently shrunk.
 pub const MAX_BOOK_LEAN_DEGREES: f64 = 10.0;
+
+/// The fixed maximum a reader may slide a book's foot from its slot, in scene
+/// px.
+///
+/// The drag itself clamps to the real seam between painted neighbours, which
+/// on the shipped row is about a pixel; this number is only the store's
+/// sanity bound, and keeps a corrupt write from sliding a book off any shelf
+/// that could ever exist. The database CHECK, the service and the mock all use
+/// it, so a request beyond it is refused, never silently shrunk.
+pub const MAX_FOOT_OFFSET_PX: f64 = 600.0;
 
 /// Optional core-field changes submitted by the Edit layer.
 ///

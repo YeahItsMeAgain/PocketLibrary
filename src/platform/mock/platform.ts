@@ -70,6 +70,7 @@ import {
   MOCK_DIAGNOSTICS_KEY,
   MOCK_DOWNLOAD_NAMING_KEY,
   MOCK_ENRICHMENT_KEY,
+  MOCK_FOOT_OFFSETS_KEY,
   MOCK_READING_KEY,
   MOCK_SAMPLE_EPUB,
   MOCK_SAMPLE_PDF,
@@ -221,10 +222,14 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       spineStyles.get(book.id) ?? book.spineStyle ?? "art",
     );
     const leanDeg = bookLeans.get(book.id) ?? book.leanDeg ?? 0;
+    const footOffset =
+      bookFootOffsets.get(book.id) ?? book.footOffset ?? 0;
     const styled =
-      book.spineStyle === style && book.leanDeg === leanDeg
+      book.spineStyle === style &&
+      book.leanDeg === leanDeg &&
+      book.footOffset === footOffset
         ? book
-        : { ...book, spineStyle: style, leanDeg };
+        : { ...book, spineStyle: style, leanDeg, footOffset };
     const artifact = spineArtifacts.get(styled.id);
     if (!artifact || artifact.verdict === "fallback") return styled;
     return styled.spineDataUrl === artifact.spineDataUrl
@@ -312,6 +317,15 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       ...readStored<Record<number, number>>(MOCK_BOOK_LEANS_KEY, {}),
     }).map(([id, lean]) => [Number(id), Number(lean)]),
   );
+  /** Reader-set foot offsets, scene px; absence is flush. */
+  const latestFootOffset = (bookId: number, fallback = 0): number =>
+    bookFootOffsets.get(bookId) ?? fallback;
+  const bookFootOffsets = new Map<number, number>(
+    Object.entries({
+      ...(spineConfig.footOffsets ?? {}),
+      ...readStored<Record<number, number>>(MOCK_FOOT_OFFSETS_KEY, {}),
+    }).map(([id, offset]) => [Number(id), Number(offset)]),
+  );
   const queueStep = spineConfig.queueStepMs ?? 45;
   let queueTimer: number | null = null;
   let pausedStage: { bookId: number; index: number } | null = null;
@@ -331,6 +345,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       __POCKETLIBRARY_SPINE_ARTIFACT_IDS__?: number[];
       __POCKETLIBRARY_SPINE_STYLES__?: Record<number, SpineStyle>;
       __POCKETLIBRARY_BOOK_LEANS__?: Record<number, number>;
+      __POCKETLIBRARY_FOOT_OFFSETS__?: Record<number, number>;
     };
     scope.__POCKETLIBRARY_SPINE_QUEUED__ = queuedCalls;
     scope.__POCKETLIBRARY_SPINE_PAUSE_CALLS__ = pauseCalls;
@@ -338,6 +353,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     scope.__POCKETLIBRARY_SPINE_ARTIFACT_IDS__ = [...spineArtifacts.keys()];
     scope.__POCKETLIBRARY_SPINE_STYLES__ = Object.fromEntries(spineStyles);
     scope.__POCKETLIBRARY_BOOK_LEANS__ = Object.fromEntries(bookLeans);
+    scope.__POCKETLIBRARY_FOOT_OFFSETS__ = Object.fromEntries(bookFootOffsets);
   };
   // Publish the persisted styles immediately so a style restored from storage
   // is observable before the first write.
@@ -1149,6 +1165,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           spineStyles.get(id) ?? book.spineStyle ?? "art",
         ),
         leanDeg: latestLean(id),
+        footOffset: latestFootOffset(id),
         coverDataUrl: coverDataByBook.get(id) ?? MOCK_COVER,
         enrichment: { ...state, hasGap: hasGap(book, state) },
       };
@@ -1645,6 +1662,16 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       shelfObjects = shelfObjects.filter(
         (object) => object.anchorBookId === null || object.anchorBookId !== bookId,
       );
+      // A pose follows its book: no orphan lean or foot offset outlives the
+      // binding.
+      if (bookLeans.delete(bookId) || bookFootOffsets.delete(bookId)) {
+        writeStored(MOCK_BOOK_LEANS_KEY, Object.fromEntries(bookLeans));
+        writeStored(
+          MOCK_FOOT_OFFSETS_KEY,
+          Object.fromEntries(bookFootOffsets),
+        );
+        exposeMockSpine();
+      }
     },
     listShelfObjects: async () => listShelfObjects(objectContext),
     placeShelfObject: async (shelfId, kind, depth, anchorBookId, x) =>
@@ -2210,6 +2237,33 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       const book = books.find((candidate) => candidate.id === bookId);
       if (book) {
         book.leanDeg = leanDeg === 0 ? 0 : leanDeg;
+        books = [...books];
+      }
+      exposeMockSpine();
+    },
+    getBookFootOffset: async (bookId) => latestFootOffset(bookId),
+    setBookFootOffset: async (bookId, footOffset) => {
+      if (!Number.isFinite(footOffset) || Math.abs(footOffset) > 600) {
+        throw {
+          code: "invalid_foot_offset",
+          message: "A book's foot can slide at most 600 pixels from its slot.",
+        };
+      }
+      if (!books.some((candidate) => candidate.id === bookId)) {
+        throw {
+          code: "book_not_found",
+          message: "That book could not be found.",
+        };
+      }
+      if (footOffset === 0) bookFootOffsets.delete(bookId);
+      else bookFootOffsets.set(bookId, footOffset);
+      writeStored(
+        MOCK_FOOT_OFFSETS_KEY,
+        Object.fromEntries(bookFootOffsets),
+      );
+      const book = books.find((candidate) => candidate.id === bookId);
+      if (book) {
+        book.footOffset = footOffset === 0 ? 0 : footOffset;
         books = [...books];
       }
       exposeMockSpine();

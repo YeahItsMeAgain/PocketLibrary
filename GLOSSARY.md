@@ -29,11 +29,20 @@ A physical board holding an order of books the user chose, within a width budget
 _Avoid_: collection, category, list
 
 **Placement**:
-Putting a book on a shelf. New books go to the lowest shelf that still has room; after that, only the user moves them. The reader can also add a shelf, which appends at the end of the wall.
+Putting a book on a shelf. New books go to the lowest shelf that still has room; after that, only the user moves them. The reader can also add a shelf, which appends at the end of the wall. Placement is *where* a book sits — its shelf and its order there — and is separate from its pose.
+_Avoid_: sorting, filing, position, pose
+
+**Pose**:
+How a book sits once it is placed: its lean and its foot offset. Pose is a choice the reader makes by hand — a lean from the ±10° control, a foot slid along the board by a drag on the spine's foot — and one book holds it through a re-scan, a metadata refresh and a move to another shelf. The row clamps a pose to the room it really has and refuses the rest with the numbers. Lean is stored per book in `book_pose` (`lean_deg`, `foot_offset`); wear is derived from the binding identity and is never stored, and neither pose changes placement.
+_Avoid_: placement, position, style
+
+**Foot offset**:
+How far a book's foot is slid from its slot's natural edge, in scene pixels: positive slides right, negative left, and `0` is flush. The reader sets it by dragging the bottom sliver of a spine sideways; the drag commits one value when the finger lifts, so it is pose, not placement — it never reorders, never changes a slot, and never changes a book's declared width. A book that leans has already spent its seam, so a leaning book refuses a foot nudge rather than stacking the two poses. The offset is applied after the lean planner, in the same paint transform, never as a margin, because the planner clears the margins on every re-plan. It is stored beside the lean in `book_pose` and survives a reload.
+_Avoid_: margin, padding, shift, nudge
 
 **Room**:
 How much of a shelf's width budget is spent or free, in CSS pixels: the sum of its spines plus one gap between each pair. The reader-facing word for what is left is "room", never a slot count.
-_Avoid_: sorting, filing
+_Avoid_: capacity, slot, space
 
 **Label**:
 A reusable, named, coloured tag attached to any number of books. It is rendered as a sticker on the spine and acts as a filter.
@@ -96,7 +105,7 @@ The narrow strip a book shows when it sits on a shelf: either the generated spin
 _Avoid_: side, edge
 
 **Lean**:
-A tilt of a spine in the shelf's own plane. A reader can set one per book (a signed angle, positive tips right, at most ±10°), and the row keeps it: the whole row is clamped by one common factor until the wedges fit, so a stored preset never overflows the case. An unposed book still tips onto an adjacent neighbour at least 8px taller (4–8°, right on a tie); a reader's angle is an override, not a new default. Either way a lean pivots on its foot corner, keeps its declared layout width, and reserves `ceil(height × sin(angle))` as a one-sided margin, so its head rests without crossing the neighbour. Two adjacent books leaning toward each other are legal: both heads share one gap, which then holds both wedges. A lean the row cannot afford is refused with the room it needs and the room it has, never silently shrunk. The wedge under the lifted foot is the lean's space. Lean changes no book's width, height, order or drag behaviour, and a posed book keeps its lean when moved to another shelf.
+A tilt of a spine in the shelf's own plane. A reader can set one per book (a signed angle, positive tips right, at most ±10°), and the row keeps it: the whole row is clamped by one common factor until the wedges fit, so a stored preset never overflows the case. An unposed book still tips onto an adjacent neighbour at least 8px taller (4–8°, right on a tie); a reader's angle is an override, not a new default. Either way a lean pivots on its foot corner, keeps its declared layout width, and reserves `ceil(height × sin(angle))` as a one-sided margin, so its head rests without crossing the neighbour. Two adjacent books leaning toward each other are legal: both heads share one gap, which then holds both wedges. A lean the row cannot afford is refused with the room it needs and the room it has, never silently shrunk. The wedge under the lifted foot is the lean's space. Lean is a stored pose (`book_pose.lean_deg`), changes no book's width, height, order or drag behaviour, and a posed book keeps its lean when moved to another shelf.
 _Avoid_: tilt, rotation, slant, skew
 
 **Wear**:
@@ -104,12 +113,12 @@ The age a binding shows on the shelf: a pale dust cap and grit on its head, dirt
 _Avoid_: grime, texture, dirt effect
 
 **Shelf dressing**:
-The two decorative layers a shelf applies to the row it has actually laid out: Lean and Wear. The shelf plans both before paint, from the measured spines and from each binding's identity. A reader-set lean is the one stored input (`book_pose`, keyed by book id); the row then clamps it. Shelf dressing never changes a book's binding, width, height, order or hit area.
+The two decorative layers a shelf applies to the row it has actually laid out: Lean and Wear. The shelf plans both before paint, from the measured spines and from each binding's identity. Poses the reader set — the lean and the foot offset — are the stored inputs (`book_pose`, keyed by book id, `ON DELETE CASCADE`); the row then clamps them. Wear is derived and stored nowhere. Shelf dressing never changes a book's binding, width, height, order or hit area.
 _Avoid_: decoration, flourish, ornament
 
 **Shelf object**:
-One of the five little things the reader can stand on a shelf: a plant, candle, frame, skull or toy car. An object has a **depth**: `behind` or `front` of the one book it is anchored to and spends no row width, or `board`, where it is a row item and spends its own width like a spine. It is stored in `shelf_object`, scoped to its shelf, so it survives a restart, a move and a backup. A board object that does not fit the shelf's room is refused with the px that were short, never silently placed in front. One object per anchor per depth: attaching over an occupied depth bumps the earlier object onto the board. There is deliberately no `on-top` depth until stacks exist.
-_Avoid_: prop, ornament, decoration, item
+One of the five little things the reader can stand on a shelf: a plant, candle, frame, skull or toy car. An object is furniture, not a book: it has no jacket, no spine and no reading state, and it is never counted as a book. It has a **depth**: `behind` or `front` of the one book it is anchored to and spends no row width, or `board`, where it is a row item and spends its own width like a spine. It is stored in `shelf_object`, scoped to its shelf, so it survives a restart, a move and a backup. A board object that does not fit the shelf's room is refused with the px that were short, never silently placed in front. One object per anchor per depth: attaching over an occupied depth bumps the earlier object onto the board. There is deliberately no `on-top` depth until stacks exist. Art rules are in [`docs/agents/shelf-object-art.md`](docs/agents/shelf-object-art.md).
+_Avoid_: decoration, ornament, prop, knick-knack
 
 **Depth fan**:
 The control that moves a shelf object between depths while it is lifted. It is a cluster of 44×44 px options placed beside the object's anchor and within 60 px of the grab point, so the choice is at the hand rather than across the case. It only ever shows depths the shelf can honour, and it never covers the anchor it is describing. The anchor and the horizontal offset are fixed at pickup, so the landing preview and the drop agree.

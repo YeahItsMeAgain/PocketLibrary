@@ -136,6 +136,7 @@ fn real_engine_output_projects_through_the_production_cache() {
             page_count: None,
             spine_style: pocketlibrary_core::SpineStyle::Art,
             lean_deg: 0.0,
+            foot_offset: 0.0,
             spine_data_url: None,
             cover_path: None,
             cover_source: None,

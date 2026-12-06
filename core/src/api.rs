@@ -789,6 +789,23 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// The reader-set foot offset for one book, in scene px; `0` is flush.
+    pub fn book_foot_offset(&self, book_id: i64) -> ApiResult<f64> {
+        self.service
+            .book_foot_offset(book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Persist a reader-set foot offset, or clear it with `0`.
+    ///
+    /// A value within ±600 px is stored; anything beyond is refused so the
+    /// shelf never renders a foot closer to its slot than the reader left it.
+    pub fn set_book_foot_offset(&self, book_id: i64, foot_offset: f64) -> ApiResult<()> {
+        self.service
+            .set_book_foot_offset(book_id, foot_offset)
+            .map_err(ApiError::from)
+    }
+
     /// Move a book to a shelf and final slot index.
     ///
     /// The book keeps its identity, reading state, labels and progress; only

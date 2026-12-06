@@ -137,8 +137,8 @@ export interface Book {
   spineStyle?: SpineStyle;
   /**
    * Signed foot offset in scene px, positive right. Its absence means 0.
-   * Ticket 04 owns the stored column and the wire type; this optional field is
-   * the seam the shelf reads and writes so the behaviour can land first.
+   * Stored in the `book_pose` side table beside the lean and applied by the
+   * shelf after the row plan, never a column on the book.
    */
   footOffset?: number;
   /**
@@ -1058,6 +1058,13 @@ export interface Platform {
    * maximum is refused, never clamped.
    */
   setBookLean(bookId: number, leanDeg: number): Promise<void>;
+  /** The reader-set foot offset of one book, in scene px; `0` is flush. */
+  getBookFootOffset(bookId: number): Promise<number>;
+  /**
+   * Persist a reader-set foot offset, or clear it with `0`. A value beyond the
+   * fixed maximum is refused, never clamped.
+   */
+  setBookFootOffset(bookId: number, footOffset: number): Promise<void>;
   /** Subscribe to `spine://queue`; resolves to an unsubscribe function. */
   onSpineQueue(handler: SpineQueueListener): Promise<() => void>;
   /** Subscribe to `spine://progress`; resolves to an unsubscribe function. */

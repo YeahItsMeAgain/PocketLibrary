@@ -92,6 +92,9 @@ pub enum Error {
     #[error("a lean of {lean_deg} degrees is outside ±{max}")]
     InvalidLean { lean_deg: f64, max: f64 },
 
+    #[error("a foot offset of {foot_offset} px is outside ±{max}")]
+    InvalidFootOffset { foot_offset: f64, max: f64 },
+
     #[error("a reader locator cannot be empty")]
     InvalidReaderLocator,
 
@@ -229,6 +232,7 @@ impl Error {
             Self::InvalidBookTitle => "invalid_title",
             Self::InvalidPageCount => "invalid_page_count",
             Self::InvalidLean { .. } => "invalid_lean",
+            Self::InvalidFootOffset { .. } => "invalid_foot_offset",
             Self::InvalidReaderLocator => "invalid_reader_locator",
             Self::BookmarkNotFound { .. } => "bookmark_not_found",
             Self::AnnotationNotFound { .. } => "annotation_not_found",
@@ -314,8 +318,9 @@ impl Error {
             Self::InvalidLabelColour { .. } => "Choose one of the printed label colours.",
             Self::InvalidBookTitle => "A book needs a title of 500 characters or fewer.",
             Self::InvalidPageCount => "Page count must be greater than zero.",
-            Self::InvalidLean { .. } => {
-                "A book can lean at most 10 degrees from upright."
+            Self::InvalidLean { .. } => "A book can lean at most 10 degrees from upright.",
+            Self::InvalidFootOffset { .. } => {
+                "A book's foot can slide at most 600 pixels from its slot."
             }
             Self::InvalidReaderLocator => "The reading position could not be saved.",
             Self::BookmarkNotFound { .. } => "That bookmark could not be found.",
