@@ -838,7 +838,10 @@ button { cursor: pointer; }
   transform: translateX(-50%);
   pointer-events: none;
 }
-.flame { transform-origin: 50% 100%; animation: flicker 2.8s ease-in-out infinite; }
+/* The pivot is the flame's base on the wick (y 22.9 of the 32x100 viewBox
+   = 22.9%), as B does, so the flame bends at the wick instead of swinging
+   about the candle's foot now that the candle is taller. */
+.flame { transform-box: view-box; transform-origin: 50% 22.9%; animation: flicker 2.8s ease-in-out infinite; }
 @keyframes flicker {
   0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
   28% { transform: scale(.94, 1.04) rotate(-1.2deg); opacity: .94; }
@@ -1118,6 +1121,16 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   <linearGradient id="leafLight" x1="0" y1="1" x2=".4" y2="0">
     <stop offset="0" stop-color="#1d4227"/><stop offset=".6" stop-color="#3d7044"/><stop offset="1" stop-color="#63945f"/>
   </linearGradient>
+  <!-- B's plant gradients, ported with B's plant art. Ids are B's ids, so the
+       copied leaf paths resolve without renaming anything. -->
+  <linearGradient id="plLeaf" x1="0.15" y1="1" x2="0.7" y2="0">
+    <stop offset="0" stop-color="#12291a"/><stop offset=".5" stop-color="#2a5735"/>
+    <stop offset="1" stop-color="#4a7c4c"/>
+  </linearGradient>
+  <linearGradient id="plLeafHi" x1="0.1" y1="1" x2="0.6" y2="0">
+    <stop offset="0" stop-color="#1d4227"/><stop offset=".55" stop-color="#3f7346"/>
+    <stop offset="1" stop-color="#6b9c66"/>
+  </linearGradient>
   <linearGradient id="flameOuter" x1="0" y1="1" x2="0" y2="0">
     <stop offset="0" stop-color="#e86a18"/><stop offset=".55" stop-color="#ffab3d"/><stop offset="1" stop-color="#ffe39a"/>
   </linearGradient>
@@ -1350,7 +1363,9 @@ function makeInitial() {
     ['Ready Player One', 'Ernest Cline', 31, 222, 'plum', { fs: 10.3, wear: .55 }],
     ['I Am Pilgrim', 'Terry Hayes', 28, 232, 'brown', { fs: 10.9, wear: .5 }],
   ];
-  let bx = 58;
+  // B's 72px plant stands on the front plane now, and its rightmost ink is 62,
+  // so the row starts at 64: 2px of air past the pot. Book widths untouched.
+  let bx = 64;
   const books = defs.map(d => {
     const c = CLOTH[d[4]];
     const b = mkBook({ title: d[0], author: d[1], w: d[2], h: d[3], c1: c[0], c2: c[1], ink: c[2], dim: c[3] });
@@ -1379,9 +1394,9 @@ function makeInitial() {
     id: nid('o'), type: 'object', kind: 'frame', x: 484, depth: 'board', on: null,
     w: FRAME_SIZE.medium.w, h: FRAME_SIZE.medium.h, opts: { finish: 'black', size: 'medium', print: 'cat' },
   };
-  const plant = { id: nid('o'), type: 'object', kind: 'plant', x: 4, depth: 'board', on: null, w: 44, h: 114 };
+  const plant = { id: nid('o'), type: 'object', kind: 'plant', x: 0, depth: 'front', on: null, w: 72, h: 212 };
   const skull = { id: nid('o'), type: 'object', kind: 'skull', x: 0, depth: 'board', on: stackA.id, w: 128, h: 128 };
-  const candle = { id: nid('o'), type: 'object', kind: 'candle', x: 130, depth: 'front', on: null, w: 30, h: 98 };
+  const candle = { id: nid('o'), type: 'object', kind: 'candle', x: 441, depth: 'front', on: null, w: 46, h: 143.75 };
   const car = { id: nid('o'), type: 'object', kind: 'car', x: 292, depth: 'front', on: null, w: 74, h: 36 };
 
   return {
@@ -1649,25 +1664,37 @@ function render(reason, flashId) {
 
 /* ------------------------------------------------------------------ SVGs */
 function svgPlant() {
-  return '<svg viewBox="0 0 44 114" aria-hidden="true">'
-    + '<ellipse cx="22" cy="111" rx="16" ry="2.6" fill="#000" opacity=".55"/>'
-    + '<path d="M13.5 82 h17 l-2.4 26 q-.3 3-3 3 h-6.2 q-2.7 0-3-3z" fill="#151216" stroke="#2b242c" stroke-width=".8"/>'
-    + '<rect x="11.5" y="78" width="21" height="6.2" rx="1" fill="#1d181f" stroke="#3a3038" stroke-width=".7"/>'
-    + '<path d="M12.5 81.2 h19" stroke="#9a8058" stroke-width=".55" opacity=".55"/>'
-    + '<path d="M17.5 85 q2.2 10 1.3 22" stroke="#3a3038" stroke-width=".7" opacity=".7"/>'
-    + '<ellipse cx="22" cy="79.5" rx="9" ry="1.9" fill="#0a0708"/>'
-    + '<path d="M21 80 C20 64 19 50 17 32" stroke="#1d3a24" stroke-width="1.2" fill="none"/>'
-    + '<path d="M22 80 C23 62 24 48 25 36" stroke="#1d3a24" stroke-width="1.1" fill="none"/>'
-    + '<path d="M22 80 C21 66 23 54 27 44" stroke="#1d3a24" stroke-width="1" fill="none"/>'
-    + '<path d="M20 63 C12 58 7 50 7 42 C14 46 19 52 21 60 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M19 51 C11 46 6 38 7 30 C14 34 18 40 20 48 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M18 39 C12 33 10 25 12 17 C17 22 19 29 19 36 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M21 31 C19 21 20 12 23 5 C26 12 26 21 23 30 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M24 37 C27 27 31 20 36 16 C36 24 32 32 26 39 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M25 50 C30 42 35 38 40 36 C38 44 33 51 26 54 Z" fill="url(#leafLight)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M25 64 C31 58 36 55 41 54 C38 61 32 66 26 68 Z" fill="url(#leafGrad)" stroke="#0d2214" stroke-width=".5"/>'
-    + '<path d="M21 61 L15 47 M20 49 L13 37 M20 36 L21 19 M25 48 L35 40 M26 63 L36 57" stroke="#7fa477" stroke-width=".35" opacity=".45"/>'
-    + '</svg>';
+  // B's plant, ported verbatim (ordered.html plantSVG). 72x212 = 93% of a
+  // standing book, the same physical size as variant B: the box is B's box, the
+  // viewBox is B's viewBox, so the leaves land on the same scene pixels. The art
+  // is authored 62 units wide and stretched to the 72-wide box by scale(1.1613,1);
+  // its nine leaves are gradient planes filled from plLeaf / plLeafHi, which
+  // live in C's page-level <defs> under B's ids.
+  return '<svg viewBox="0 0 72 212" aria-hidden="true"><g transform="scale(1.1613,1)">'
+    + '<path d="M9 145h44l-1.4 7H10.4z" fill="#241c26" stroke="#8f7446" stroke-opacity=".35" stroke-width=".6"/>'
+    + '<path d="M12 151h38l-3.4 53c-.2 4.4-2.6 7-6.4 7H21.8c-3.8 0-6.2-2.6-6.4-7z" fill="#141017"/>'
+    + '<path d="M12 151h38l-.5 5.4H12.5z" fill="#2b212c"/>'
+    + '<path d="M12.6 152c-1.2 15-1 32 1.6 49" stroke="#3f3040" stroke-width="1.1" opacity=".5" fill="none"/>'
+    + '<path d="M49.4 153c1.2 15 1 31-1.4 47" stroke="#070509" stroke-width="1.8" opacity=".75" fill="none"/>'
+    + '<path d="M13 206h36" stroke="#000" stroke-width="2" opacity=".5"/>'
+    + '<ellipse cx="31" cy="149" rx="17" ry="3.2" fill="#090608"/>'
+    + '<path d="M31 149C29 116 27 92 23 58M31 149C33 114 34 90 35 68M31 149C30 122 32 100 39 84M30 149C27 124 23 108 18 94" stroke="#1b3a23" stroke-width="1.6" fill="none"/>'
+    + '<path d="M30 126C20 121 11 108 7 92C18 96 26 105 31 118Z" fill="url(#plLeaf)"/>'
+    + '<path d="M29 108C16 103 6 88 5 70C18 78 26 92 30 102Z" fill="url(#plLeafHi)"/>'
+    + '<path d="M27 88C14 80 8 63 10 45C22 54 27 68 28 80Z" fill="url(#plLeaf)"/>'
+    + '<path d="M27 66C16 55 13 37 18 20C28 31 30 47 29 60Z" fill="url(#plLeafHi)"/>'
+    + '<path d="M31 50C29 32 32 16 39 4C46 18 44 36 36 50Z" fill="url(#plLeaf)"/>'
+    + '<path d="M36 64C45 47 54 36 62 31C62 47 52 61 40 71Z" fill="url(#plLeafHi)"/>'
+    + '<path d="M38 88C48 74 56 66 62 63C59 78 50 90 40 97Z" fill="url(#plLeaf)"/>'
+    + '<path d="M38 112C46 101 54 95 61 93C57 106 49 115 39 121Z" fill="url(#plLeafHi)"/>'
+    + '<path d="M38 133C44 126 50 123 56 122C52 131 46 137 38 140Z" fill="url(#plLeaf)"/>'
+    + '<path d="M22 100C27 91 32 85 37 82" stroke="#7fa477" stroke-width=".45" opacity=".45" fill="none"/>'
+    + '<path d="M15 72C22 67 26 61 29 55" stroke="#7fa477" stroke-width=".45" opacity=".4" fill="none"/>'
+    + '<path d="M35 20C35 33 34 44 32 55" stroke="#93b78b" stroke-width=".45" opacity=".45" fill="none"/>'
+    + '<path d="M46 43C53 48 58 56 60 64" stroke="#93b78b" stroke-width=".45" opacity=".4" fill="none"/>'
+    + '<path d="M44 74C50 79 55 86 57 93" stroke="#93b78b" stroke-width=".4" opacity=".35" fill="none"/>'
+    + '<path d="M37 145h13" stroke="#8f7446" stroke-width=".6" opacity=".4"/>'
+    + '</g></svg>';
 }
 
 function svgCandle() {
@@ -1885,9 +1912,9 @@ const ADD_LABEL = { plant: 'potted plant', candle: 'pillar candle', frame: 'fram
 function addObject(kind) {
   let o;
   if (kind === 'plant') {
-    o = { id: nid('o'), type: 'object', kind, x: 236, depth: 'board', on: null, w: 44, h: 114 };
+    o = { id: nid('o'), type: 'object', kind, x: 236, depth: 'board', on: null, w: 72, h: 212 };
   } else if (kind === 'candle') {
-    o = { id: nid('o'), type: 'object', kind, x: 262, depth: 'front', on: null, w: 30, h: 98 };
+    o = { id: nid('o'), type: 'object', kind, x: 262, depth: 'front', on: null, w: 46, h: 143.75 };
   } else if (kind === 'skull') {
     o = { id: nid('o'), type: 'object', kind, x: 250, depth: 'board', on: null, w: 128, h: 128 };
   } else if (kind === 'car') {
