@@ -88,7 +88,7 @@ async function boot(
         state: "ready",
         folderName: "PocketLibrary",
         books: nextBooks,
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         enrichment: nextEnrichment,
         ...(nextCover ? { coverDataUrl: nextCover } : {}),
       };

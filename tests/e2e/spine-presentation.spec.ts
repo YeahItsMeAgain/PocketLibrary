@@ -97,7 +97,7 @@ async function boot(
         state: "ready",
         folderName: "PocketLibrary",
         books: seedBooks,
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         spine: {
           backfillPending: false,
           queueStartPaused: true,

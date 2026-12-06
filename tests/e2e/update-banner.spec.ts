@@ -35,7 +35,7 @@ async function boot(
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
-      shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       updates: config,
     };
   }, updates);
@@ -131,7 +131,7 @@ test("no banner appears when up to date or when the check fails", async ({
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
-      shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       updates: { scenario: "checkError", currentVersion: "0.1.7" },
     };
   });
@@ -182,7 +182,7 @@ test("a newer release raises the banner after an older one was dismissed", async
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
-      shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       updates: {
         scenario: "available",
         currentVersion: "0.1.7",

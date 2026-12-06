@@ -71,9 +71,12 @@ const ALLOWLIST = [
     // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
     // took the module from 2,665 to 1,899 lines. Narration pairing added its
     // candidates, merge and unpair bodies on 2026-11-29, the alignment command
-    // group now spreads its own module into the same object, and the text
+    // group now spreads its own module into the same object, the text
     // candidates command for connecting a text Book to an audio one joined on
     // 2026-11-30, and the background tidy request followed the same day.
+    // 2026-12-07: shelf capacity became room (ticket 06); the three shelf
+    // command bodies stayed in the closure and their room helpers moved to
+    // src/platform/mock/shelves.ts.
     baseline: 2083,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",

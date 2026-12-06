@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import type { Book, Label, MockConfig, Shelf } from "../../src/platform";
+import type { Book, Label, MockConfig } from "../../src/platform";
+import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockLabel(id: number, name: string, colour: string): Label {
   return { id, name, colour, createdAt: 1_700_000_000 + id };
@@ -32,10 +33,6 @@ function mockBook(
     readingStatus: "unread",
     labels,
   };
-}
-
-function mockShelf(id: number, ordinal: number, capacity: number): Shelf {
-  return { id, ordinal, capacity };
 }
 
 async function seed(
@@ -76,7 +73,7 @@ test("long-press dragging within a shelf reorders and persists in the wall", asy
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -116,7 +113,7 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -178,7 +175,7 @@ test("dragging a book into the middle inserts it before the next book", async ({
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -226,7 +223,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
     state: "ready",
     folderName: "PocketLibrary",
     moveDelayMs: 1200,
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -283,9 +280,9 @@ test("cross-shelf drag with edge auto-scroll lands on the next shelf", async ({
     state: "ready",
     folderName: "PocketLibrary",
     shelves: [
-      mockShelf(1, 0, 4),
-      mockShelf(2, 1, 4),
-      mockShelf(3, 2, 4),
+      mockShelf(1, 0),
+      mockShelf(2, 1),
+      mockShelf(3, 2),
     ],
     books: [
       mockBook(1, "Alpha", 1, 0),
@@ -335,7 +332,7 @@ test("an active filter dims books but never blocks or moves a drag", async ({
     state: "ready",
     folderName: "PocketLibrary",
     labels: [gothic, winter],
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0, [gothic]),
       mockBook(2, "Beta", 1, 1, [gothic]),
@@ -393,7 +390,7 @@ test("a short tap still opens the book detail", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [mockBook(1, "Alpha", 1, 0)],
   });
 
@@ -410,7 +407,7 @@ test("the drag hint appears once and stays dismissed", async ({ page }) => {
   }, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [mockBook(1, "Alpha", 1, 0)],
   } satisfies MockConfig);
   await page.goto("/");
@@ -430,7 +427,7 @@ test("dropping outside a shelf returns the book to its original slot", async ({
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6), mockShelf(2, 1, 6)],
+    shelves: [mockShelf(1, 0), mockShelf(2, 1)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),

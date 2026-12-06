@@ -1,10 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Book, MockConfig, Shelf } from "../../src/platform";
-
-function mockShelf(id: number, ordinal: number, capacity: number): Shelf {
-  return { id, ordinal, capacity };
-}
+import type { Book, MockConfig } from "../../src/platform";
+import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockBook(
   id: number,
@@ -81,7 +78,7 @@ test("moving a book changes its slot but not its binding", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),

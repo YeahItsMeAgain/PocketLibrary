@@ -26,8 +26,8 @@ function book(id: number, shelfId: number | null, slotIndex: number | null): Boo
 }
 
 const shelves: Shelf[] = [
-  { id: 10, ordinal: 0, capacity: 6 },
-  { id: 20, ordinal: 1, capacity: 6 },
+  { id: 10, ordinal: 0, widthPx: 640 },
+  { id: 20, ordinal: 1, widthPx: 640 },
 ];
 
 function placement(books: Book[]) {

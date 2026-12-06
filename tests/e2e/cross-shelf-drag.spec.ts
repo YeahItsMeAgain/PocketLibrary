@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Book, MockConfig, Shelf } from "../../src/platform";
+import type { Book, MockConfig } from "../../src/platform";
+import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockBook(
   id: number,
@@ -27,10 +28,6 @@ function mockBook(
     readingStatus: "unread",
     labels: [],
   };
-}
-
-function mockShelf(id: number, ordinal: number, capacity: number): Shelf {
-  return { id, ordinal, capacity };
 }
 
 async function seed(page: Page, config: MockConfig) {
@@ -70,7 +67,7 @@ async function touchInput(page: Page) {
 const twoShelves: MockConfig = {
   state: "ready",
   folderName: "PocketLibrary",
-  shelves: [mockShelf(1, 0, 6), mockShelf(2, 1, 6)],
+  shelves: [mockShelf(1, 0), mockShelf(2, 1)],
   books: [
     mockBook(1, "Alpha", 1, 0),
     mockBook(2, "Beta", 1, 1),

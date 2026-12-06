@@ -27,7 +27,7 @@ async function boot(page: Page, mock: Record<string, unknown> = {}) {
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
-      shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       diagnosticsSave: {
         fileName: "my-diagnostics.zip",
         bytes: 4096,

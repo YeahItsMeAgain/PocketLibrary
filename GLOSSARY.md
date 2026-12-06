@@ -25,11 +25,14 @@ The explicit Settings action that moves catalogue-known files into the library l
 _Avoid_: migration, reorganise, clean up
 
 **Shelf**:
-A physical board holding a fixed number of books in an order the user chose. It is furniture, not a query, and it is never reordered automatically.
+A physical board holding an order of books the user chose, within a width budget set by the reader. It is furniture, not a query, and it is never reordered automatically. A shelf is full when its spines and the gaps between them have spent its width; it refuses another book rather than squeezing one.
 _Avoid_: collection, category, list
 
 **Placement**:
-Putting a book on a shelf. New books go to the lowest shelf that still has room; after that, only the user moves them.
+Putting a book on a shelf. New books go to the lowest shelf that still has room; after that, only the user moves them. The reader can also add a shelf, which appends at the end of the wall.
+
+**Room**:
+How much of a shelf's width budget is spent or free, in CSS pixels: the sum of its spines plus one gap between each pair. The reader-facing word for what is left is "room", never a slot count.
 _Avoid_: sorting, filing
 
 **Label**:

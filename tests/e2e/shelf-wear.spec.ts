@@ -71,7 +71,7 @@ async function seedBooks(page: Page) {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
     books: books(),
   });
   await page.getByTestId("spine").first().waitFor();
