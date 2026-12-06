@@ -28,6 +28,28 @@ is who sets the number and that it is persisted.
 - Migration: `CREATE TABLE IF NOT EXISTS`, bump `SCHEMA_VERSION` to 9. Additive,
   no rebuild, no backfill.
 
+## Corrections from the code (2026-12-06)
+
+- **`skipNext = true`** (`dressing.ts:95-96`) is what forbids inward pairs today,
+  and `tests/unit/shelf-dressing.test.ts:78-86` pins it. Rewrite that test to the
+  clearance rule; do not delete it.
+- **The computed angle must stay the default.** `leanDegrees(id) = 4 + ((id * 7) % 5)`
+  and `tests/e2e/shelf-lean.spec.ts:347-359` asserts exactly that for every
+  leaning book. A reader-set angle is an override, not a replacement: an unposed
+  row must still scatter as it does today.
+- **There is no UI affordance for an angle.** The detail panel is already near
+  the structure budget; add the smallest honest control (a lean input in the
+  detail panel or the per-book edit form) and one `platform.setBookLean`. Do not
+  put a gesture on the spine — ticket 01 is splitting that pointer gesture.
+- **Three mirrors for the version:** `core/src/lib.rs`, the mock's
+  `MOCK_APP_INFO.schemaVersion`, and `tests/e2e/smoke.spec.ts:18`, or the docs
+  gate and the smoke test fail.
+- **Prefer not to change `Book`'s shape at all.** `book_from_row` is positional
+  against `BOOK_COLUMNS`, and `core/tests/command_api.rs:69-96` builds a `Book`
+  literal. Read the pose separately and merge it in the API layer.
+- **Backup:** `core/src/backup.rs` round-trips library state; a posed book must
+  survive it. Check and test.
+
 ## Turning the planner into a clamp
 
 The veto rules in `planLeans()` encode "a lean is a physical accident":

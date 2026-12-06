@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0908">
+<title>PocketLibrary — listen lab (PROTOTYPE)</title>
+<!--
+  THROWAWAY PROTOTYPE — not production code.
+
+  Question: how does listening live in the app when a narration and the text
+  share one position? Three structurally different answers to where the
+  transport lives, and how a text-less audiobook is opened:
+    A — the listening room: its own view + an ambient mini-bar everywhere.
+    B — the turntable dock: one bottom dock that lifts into a listening sheet.
+    C — immersion first: text is the page, audio is a ribbon; audio-only books
+        get a cover-forward chapter page.
+
+  Open directly (file:// works) or serve and visit
+    http://127.0.0.1:8772/prototype/design/listen-lab.html?variant=A&scene=shelf
+
+  URL params: variant=A|B|C, scene=shelf|flip|play|read, follow=0|1,
+              theme=paper|night, t=<sentence 0..35>
+
+  The narration is simulated: one sentence every 1.8 s of demo time, and the
+  audio clock is derived from the sentence index (1 sentence = 18m 24s of
+  "audio"), so autoscroll and the highlight are watchable. Tap any sentence in
+  the reader to resync — that is the resync path the spec assumes.
+-->
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Noto Serif", serif;
+  --body: "Iowan Old Style", Palatino, "Book Antiqua", Georgia, "Noto Serif", serif;
+
+  --room-0: #0b0908;
+  --room-1: #15100c;
+  --room-2: #211811;
+  --wood-0: #0d0805;
+  --wood-1: #1a110b;
+  --wood-2: #241810;
+  --wood-3: #332316;
+  --wood-4: #4a3521;
+
+  --brass: #b08d57;
+  --brass-hi: #c9a86a;
+  --brass-lo: #7d6238;
+  --paper: #e7dcc6;
+  --paper-dim: #c8b99e;
+  --ink: #2a2118;
+  --oxblood: #8b3a3a;
+
+  --paper-page: #f5eedc;
+  --ink-page: #2c2418;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-io: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html, body { margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; overflow-x: hidden; background: var(--room-0); }
+body {
+  min-height: 100vh; overflow-x: hidden;
+  font-family: var(--body); color: var(--paper);
+  background:
+    radial-gradient(90% 44% at 50% -4%, rgba(53, 37, 24, .75), transparent 66%),
+    linear-gradient(180deg, #0c0a08 0%, #080605 55%, #050403 100%);
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.sm { font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-lo); }
+.hidden { display: none !important; }
+
+/* ---------------- app frame ---------------- */
+.app {
+  position: relative; z-index: 1;
+  width: 390px; max-width: 100vw; margin: 0 auto;
+  min-height: 100vh; padding-bottom: 96px;
+}
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 44px; padding: 0 14px;
+  border-bottom: 1px solid rgba(176,141,87,.18);
+}
+.topbar h1 {
+  margin: 0; font-family: var(--display); font-weight: 400;
+  font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--brass-hi);
+}
+.topbar .back { width: 44px; height: 44px; display: grid; place-items: center; color: var(--brass); }
+.rule { height: 1px; background: linear-gradient(90deg, transparent, rgba(176,141,87,.5), transparent); }
+
+/* ---------------- shelf ---------------- */
+.shelf { padding: 18px 14px 6px; }
+.shelf .case { display: flex; gap: 6px; align-items: flex-end; justify-content: center; }
+.board { height: 9px; border-radius: 1px; background: linear-gradient(180deg, var(--wood-4), var(--wood-1) 60%, #0a0603); box-shadow: 0 1px 0 rgba(201,168,106,.16) inset, 0 6px 14px rgba(0,0,0,.6); }
+.shelf .gap { height: 26px; }
+
+.spine {
+  position: relative; flex: 0 0 auto; border-radius: 1px 1px 0 0;
+  background-size: cover; background-position: center;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.55) inset, 2px 0 6px rgba(0,0,0,.5);
+  overflow: hidden; cursor: pointer;
+}
+.spine::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(8,6,5,.35), rgba(8,6,5,.72));
+}
+.spine .t {
+  position: absolute; inset: 28px 4px 8px 4px; z-index: 2;
+  writing-mode: vertical-rl; text-orientation: mixed;
+  font-family: var(--display); font-size: 9px; line-height: 1.05;
+  letter-spacing: .03em; color: var(--brass-hi);
+  text-shadow: 0 1px 2px rgba(0,0,0,.85);
+  overflow: hidden;
+}
+.spine .ribbon {
+  position: absolute; top: 0; right: 3px; z-index: 3; width: 8px; height: 26px;
+  background: var(--oxblood);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+}
+.spine[data-status="finished"] .ribbon { background: var(--brass-hi); }
+.spine .audio {
+  position: absolute; top: 4px; left: 3px; z-index: 3;
+  font-size: 9px; line-height: 1; color: var(--brass-hi);
+  text-shadow: 0 0 6px rgba(0,0,0,.9);
+}
+.spine.playing { outline: 1px solid rgba(201,168,106,.65); outline-offset: 1px; }
+.spine .lift { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; height: 3px; background: var(--brass-hi); opacity: 0; }
+.spine.playing .lift { opacity: 1; }
+/* C pulls the listening spine forward */
+body[data-variant="C"] .spine.playing { transform: translateY(-6px); }
+
+.shelf-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 2px 10px; }
+.shelf-head .quiet { font-family: var(--display); font-style: italic; font-size: 11px; color: var(--paper-dim); }
+
+/* ---------------- mini-bar (A) ---------------- */
+.mini {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 66px; z-index: 40;
+  width: 362px; max-width: calc(100vw - 20px);
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 3px;
+  background: linear-gradient(180deg, #1d150f, #120c08);
+  border: 1px solid rgba(176,141,87,.35);
+  box-shadow: 0 10px 26px rgba(0,0,0,.6);
+}
+.mini .thumb { width: 34px; height: 34px; border-radius: 2px; background-size: cover; background-position: center; flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.mini .meta { min-width: 0; flex: 1; }
+.mini .meta .line1 { font-family: var(--display); font-size: 12px; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .meta .line2 { font-size: 8px; letter-spacing: .16em; text-transform: uppercase; color: var(--brass-lo); margin-top: 2px; }
+.mini .btn { width: 36px; height: 36px; display: grid; place-items: center; color: var(--brass-hi); font-size: 14px; }
+.mini .hair { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(201,168,106,.18); }
+.mini .hair i { display: block; height: 100%; background: var(--brass); }
+
+/* ---------------- dock (B) ---------------- */
+.dock {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 56px; z-index: 40;
+  width: 378px; max-width: calc(100vw - 12px);
+  background: linear-gradient(180deg, #241811, #150e09);
+  border: 1px solid rgba(176,141,87,.32);
+  border-radius: 4px 4px 2px 2px;
+  box-shadow: 0 -6px 30px rgba(0,0,0,.55);
+  padding: 10px 12px 12px;
+}
+.dock .felt { height: 3px; background: repeating-linear-gradient(90deg, rgba(201,168,106,.5) 0 2px, transparent 2px 6px); opacity: .5; }
+.dock .row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.dock .label { width: 30px; height: 30px; border-radius: 50%; background-size: cover; background-position: center; box-shadow: 0 0 0 1px rgba(201,168,106,.35); }
+.dock .meta { flex: 1; min-width: 0; }
+.dock .meta b { display: block; font-family: var(--display); font-weight: 400; font-size: 12px; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock .liftbtn { height: 30px; padding: 0 10px; border: 1px solid rgba(176,141,87,.4); border-radius: 2px; font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-hi); }
+
+/* ---------------- C chip ---------------- */
+.chip {
+  position: fixed; top: 54px; right: 10px; z-index: 45;
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px; border: 1px solid rgba(176,141,87,.3); border-radius: 999px;
+  background: rgba(20,14,10,.85); font-size: 8px; letter-spacing: .16em; text-transform: uppercase; color: var(--brass-hi);
+}
+.chip .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--brass-hi); }
+
+/* ---------------- flip ---------------- */
+.flip { padding: 22px 18px 8px; }
+.flip .jacket { width: 148px; height: 214px; margin: 0 auto; border-radius: 2px; background-size: cover; background-position: center; box-shadow: 0 18px 38px rgba(0,0,0,.7), 0 0 0 1px rgba(201,168,106,.22); }
+.flip h2 { margin: 18px 0 2px; font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.15; text-align: center; }
+.flip .by { text-align: center; font-family: var(--display); font-style: italic; font-size: 12px; color: var(--paper-dim); }
+.flip .facts { text-align: center; margin-top: 8px; font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-lo); }
+.flip .blurb { margin: 14px 2px 0; font-size: 12.5px; line-height: 1.6; color: var(--paper-dim); }
+.actions { display: flex; gap: 8px; margin-top: 16px; }
+.actions .primary, .actions .second {
+  flex: 1; height: 46px; border-radius: 2px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 9px; letter-spacing: .2em; text-transform: uppercase;
+}
+.actions .primary { background: linear-gradient(180deg, #8d6f42, #6e5430); color: #f6ecd8; box-shadow: 0 1px 0 rgba(255,240,210,.18) inset; }
+.actions .second { border: 1px solid rgba(176,141,87,.45); color: var(--brass-hi); }
+.actions .third { flex: 0 0 46px; border: 1px solid rgba(176,141,87,.28); border-radius: 2px; display: grid; place-items: center; color: var(--brass); }
+.flip .lever { margin: 16px 2px 0; padding: 12px; border: 1px solid rgba(176,141,87,.3); border-radius: 3px; display: flex; align-items: center; gap: 12px; }
+.flip .lever .arm { width: 3px; height: 26px; background: var(--brass); border-radius: 2px; transform: rotate(18deg); }
+.flip .lever p { margin: 0; font-size: 11px; color: var(--paper-dim); line-height: 1.45; }
+.flip .lever p b { color: var(--paper); font-family: var(--display); font-weight: 400; }
+
+/* ---------------- A: listening room ---------------- */
+.play { padding: 10px 18px 0; }
+.play .head { display: flex; align-items: center; justify-content: space-between; }
+.play .art { width: 230px; height: 230px; margin: 12px auto 0; border-radius: 2px; background-size: cover; background-position: center; box-shadow: 0 22px 44px rgba(0,0,0,.7), 0 0 0 1px rgba(201,168,106,.2); }
+.play h2 { margin: 18px 0 0; text-align: center; font-family: var(--display); font-weight: 400; font-size: 20px; }
+.play .by { text-align: center; font-family: var(--display); font-style: italic; font-size: 12px; color: var(--paper-dim); margin-top: 2px; }
+.play .chapter { text-align: center; margin-top: 10px; font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: var(--brass-lo); }
+.scrub { margin: 16px 0 4px; }
+.scrub .bar { position: relative; height: 3px; background: rgba(231,220,198,.16); border-radius: 2px; }
+.scrub .bar i { position: absolute; inset: 0 auto 0 0; background: var(--brass); border-radius: 2px; }
+.scrub .bar .tick { position: absolute; top: -2px; width: 1px; height: 7px; background: rgba(201,168,106,.45); }
+.scrub .times { display: flex; justify-content: space-between; margin-top: 6px; font-size: 9px; color: var(--brass-lo); letter-spacing: .06em; }
+.transport { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: 10px; }
+.transport .tbtn { width: 44px; height: 44px; display: grid; place-items: center; font-size: 15px; color: var(--paper-dim); }
+.transport .main { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; color: #1b120b; background: radial-gradient(circle at 35% 30%, var(--brass-hi), var(--brass) 55%, var(--brass-lo)); box-shadow: 0 8px 20px rgba(0,0,0,.5); }
+.rows { display: flex; gap: 8px; margin-top: 12px; }
+.rows .row { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; border: 1px solid rgba(176,141,87,.22); border-radius: 2px; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--paper-dim); }
+.rows .row b { color: var(--brass-hi); font-weight: 400; }
+.chapters { margin-top: 16px; }
+.chapters h3 { margin: 0 0 6px; font-family: var(--display); font-weight: 400; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--brass-lo); }
+.chapters ol { list-style: none; margin: 0; padding: 0; }
+.chapters li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid rgba(176,141,87,.12); font-size: 12px; color: var(--paper-dim); }
+.chapters li .n { width: 18px; font-size: 9px; color: var(--brass-lo); }
+.chapters li .d { margin-left: auto; font-size: 9px; color: var(--brass-lo); }
+.chapters li.now { color: var(--paper); }
+.chapters li.now .n { color: var(--brass-hi); }
+
+/* ---------------- B: lifted sheet ---------------- */
+.sheet {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; z-index: 50;
+  width: 390px; max-width: 100vw; height: 88vh;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(74,53,33,.5), transparent 60%),
+    linear-gradient(180deg, #1b120c, #0e0906);
+  border-top: 1px solid rgba(201,168,106,.4);
+  box-shadow: 0 -20px 60px rgba(0,0,0,.7);
+  border-radius: 12px 12px 0 0;
+  padding: 8px 18px 18px; overflow: auto;
+}
+.sheet .grip { width: 46px; height: 4px; border-radius: 2px; background: var(--brass); margin: 0 auto 10px; opacity: .7; }
+.turntable { position: relative; width: 240px; height: 200px; margin: 6px auto 0; }
+.record {
+  position: absolute; left: 34px; top: 0; width: 176px; height: 176px; border-radius: 50%;
+  background: #080605; box-shadow: 0 0 0 1px rgba(201,168,106,.25), 0 14px 30px rgba(0,0,0,.6);
+  display: grid; place-items: center;
+}
+.record .label { width: 86px; height: 86px; border-radius: 50%; background-size: cover; background-position: center; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.record .hole { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #0b0806; box-shadow: 0 0 0 1px rgba(201,168,106,.4); }
+.record.spin { animation: spin 14s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.arm { position: absolute; right: 8px; top: 14px; width: 5px; height: 96px; background: linear-gradient(180deg, var(--brass-hi), var(--brass-lo)); border-radius: 3px; transform-origin: 50% 4px; transform: rotate(24deg); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.arm::after { content: ""; position: absolute; bottom: -6px; left: -4px; width: 13px; height: 13px; border-radius: 2px; background: var(--brass); }
+.sheet h2 { margin: 12px 0 0; text-align: center; font-family: var(--display); font-weight: 400; font-size: 21px; }
+.sheet .by { text-align: center; font-family: var(--display); font-style: italic; font-size: 12px; color: var(--paper-dim); margin-top: 2px; }
+.sheet .groove { margin: 16px 0 0; }
+.sheet .groove .bar { position: relative; height: 4px; border-radius: 2px; background: repeating-linear-gradient(90deg, rgba(231,220,198,.13) 0 2px, rgba(231,220,198,.05) 2px 4px); }
+.sheet .groove .bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--brass-lo), var(--brass-hi)); border-radius: 2px; }
+.sheet .transport { margin-top: 14px; }
+.strips { margin-top: 18px; }
+.strips h3 { margin: 0 0 8px; font-family: var(--display); font-weight: 400; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-lo); }
+.strips .strip { display: flex; gap: 6px; overflow: auto; padding-bottom: 4px; }
+.strips .s { flex: 0 0 auto; width: 62px; padding: 8px 6px; border: 1px solid rgba(176,141,87,.2); border-radius: 2px; font-size: 9px; line-height: 1.35; color: var(--paper-dim); }
+.strips .s b { display: block; font-size: 8px; letter-spacing: .1em; color: var(--brass-lo); margin-bottom: 4px; }
+.strips .s.now { border-color: rgba(201,168,106,.65); color: var(--paper); }
+
+/* ---------------- C: cover page ---------------- */
+.coverpage { position: fixed; inset: 0; z-index: 30; background: #0b0908; }
+.coverpage .keyart { position: absolute; top: 0; left: 0; right: 0; height: 58%; background-size: cover; background-position: center top; }
+.coverpage .panel { position: absolute; left: 0; right: 0; bottom: 0; top: 48%; padding: 26px 20px 76px; background: #0b0908; box-shadow: 0 -26px 40px 6px #0b0908; }
+.coverpage h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 26px; line-height: 1.1; }
+.coverpage .by { font-family: var(--display); font-style: italic; font-size: 12px; color: var(--paper-dim); margin-top: 4px; }
+.coverpage .ring { position: relative; width: 76px; height: 76px; margin: 18px 0 6px; }
+.coverpage .ring svg { width: 76px; height: 76px; transform: rotate(-90deg); }
+.coverpage .ring .play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; color: var(--brass-hi); }
+.coverpage .next { margin-top: 10px; font-size: 11px; color: var(--paper-dim); }
+.ribbon-list { position: absolute; right: 0; top: 56px; width: 104px; max-height: 46%; display: flex; flex-direction: column; gap: 4px; overflow: auto; padding: 4px 10px; background: linear-gradient(90deg, rgba(8,6,5,0), rgba(8,6,5,.82) 34%); }
+.ribbon-list .r { flex: 0 0 auto; padding: 7px 8px; border-left: 1px solid rgba(201,168,106,.35); font-size: 9px; line-height: 1.3; color: rgba(231,220,198,.55); }
+.ribbon-list .r b { display: block; font-size: 8px; color: rgba(201,168,106,.6); margin-bottom: 3px; letter-spacing: .08em; }
+.ribbon-list .r.now { color: var(--paper); border-left-color: var(--brass-hi); background: linear-gradient(90deg, rgba(201,168,106,.12), transparent); }
+
+/* ---------------- reader + immersion ---------------- */
+.reader { position: fixed; inset: 0; z-index: 20; background: var(--paper-page); color: var(--ink-page); display: flex; flex-direction: column; }
+.reader .pagehead { display: flex; align-items: center; justify-content: space-between; padding: 0 12px; height: 44px; border-bottom: 1px solid rgba(44,36,24,.12); font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: #7a5b2c; }
+.reader .follow { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid rgba(122,91,44,.35); border-radius: 999px; }
+.reader .follow .dot { width: 6px; height: 6px; border-radius: 50%; background: #b9a887; }
+.reader .follow[data-on="1"] .dot { background: #8b3a3a; }
+.reader .prose { flex: 1; overflow-y: auto; padding: 16px 22px 200px; font-family: var(--display); font-size: 18px; line-height: 1.72; }
+.reader .prose p { margin: 0 0 0.9em; }
+.reader .prose .s { transition: background-color 240ms var(--ease-out), color 240ms var(--ease-out); border-radius: 2px; }
+.reader .prose .s.past { color: rgba(44,36,24,.52); }
+.reader .prose .s.now { background: rgba(176,141,87,.28); box-shadow: 0 0 0 4px rgba(176,141,87,.28); }
+.reader .ch { margin: 26px 0 10px; font-size: 9px; letter-spacing: .24em; text-transform: uppercase; color: #8a6a3e; }
+.reader .ribbonbar { position: absolute; left: 0; right: 0; bottom: 46px; padding: 10px 16px 14px; background: linear-gradient(180deg, rgba(245,238,220,.2), var(--paper-page) 40%); border-top: 1px solid rgba(122,91,44,.3); }
+.reader .ribbonbar .line { display: flex; align-items: center; gap: 10px; font-size: 10px; color: #6b5330; }
+.reader .ribbonbar .line b { font-family: var(--display); font-weight: 400; font-size: 12px; color: var(--ink-page); }
+.reader .ribbonbar .bar { margin-top: 8px; height: 3px; background: rgba(122,91,44,.2); border-radius: 2px; position: relative; }
+.reader .ribbonbar .bar i { position: absolute; inset: 0 auto 0 0; background: #8b3a3a; border-radius: 2px; }
+.reader[data-theme="night"] { background: #12100e; color: #d6c7aa; }
+.reader[data-theme="night"] .prose .s.past { color: rgba(214,199,170,.45); }
+.reader[data-theme="night"] .prose .s.now { background: rgba(201,168,106,.18); box-shadow: 0 0 0 4px rgba(201,168,106,.18); }
+.reader[data-theme="night"] .ribbonbar { background: linear-gradient(180deg, rgba(18,16,14,0), #12100e 40%); border-top-color: rgba(201,168,106,.2); }
+
+/* ---------------- bench ---------------- */
+.bench {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 8px; z-index: 100;
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: 999px;
+  background: rgba(10,8,6,.92); border: 1px solid rgba(201,168,106,.45);
+  box-shadow: 0 8px 24px rgba(0,0,0,.65);
+  font: 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cdbfa3;
+  max-width: calc(100vw - 16px);
+}
+.bench button { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: #e3d6ba; }
+.bench button:hover { background: rgba(201,168,106,.16); }
+.bench .v { padding: 0 4px; color: #f0e4c8; letter-spacing: .08em; }
+.bench .sep { width: 1px; height: 16px; background: rgba(201,168,106,.28); }
+.bench .state { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9c8d70; }
+.bench .scenes { display: flex; gap: 2px; }
+.bench .scenes button { width: auto; padding: 0 6px; border-radius: 3px; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+.bench .scenes button[aria-pressed="true"] { background: rgba(201,168,106,.22); color: #f6ecd8; }
+@media (prefers-reduced-motion: reduce) { .record.spin { animation: none; } .reader .prose .s { transition: none; } }
+</style>
+</head>
+<body data-variant="A" data-scene="shelf">
+
+<div class="app">
+  <header class="topbar">
+    <button class="back" aria-label="Back">←</button>
+    <h1>The Reading Room</h1>
+    <button class="back" aria-label="Search">⌕</button>
+  </header>
+  <div class="rule"></div>
+
+  <!-- ============ SHELF ============ -->
+  <section id="scene-shelf" class="shelf">
+    <div class="shelf-head">
+      <span class="quiet">Six titles, one on the turntable</span>
+      <span class="sm">30 shelves</span>
+    </div>
+    <div class="case" id="case1"></div>
+    <div class="board"></div>
+    <div class="gap"></div>
+    <div class="case" id="case2"></div>
+    <div class="board"></div>
+  </section>
+
+  <!-- ============ FLIP ============ -->
+  <section id="scene-flip" class="flip hidden">
+    <div class="jacket" id="flip-jacket"></div>
+    <h2 id="flip-title">The Hound of the Baskervilles</h2>
+    <div class="by">Arthur Conan Doyle</div>
+    <div class="facts" id="flip-facts">Narration · 5h 42m · 6 chapters · EPUB paired</div>
+    <p class="blurb">A curse, a moor, and a family that will not outlive it. The doctor keeps his notes in the pocket of his coat, and the fog keeps its own.</p>
+
+    <div class="actions" data-for="A">
+      <button class="primary" onclick="go('read')">Read</button>
+      <button class="second" onclick="go('play')">♪ Listen</button>
+    </div>
+    <div class="actions" data-for="A">
+      <button class="third" aria-label="Labels">◈</button>
+      <button class="third" aria-label="More">⋯</button>
+    </div>
+
+    <div class="lever" data-for="B" onclick="go('play')">
+      <span class="arm"></span>
+      <p><b>Put the record on.</b> Continues at <span id="lever-where">chapter 2, 0:00</span>. The dock stays up while you shelve.</p>
+    </div>
+
+    <div class="actions" data-for="C">
+      <button class="primary" onclick="go('read')">Open where the voice is</button>
+      <button class="third" aria-label="Listen">♪</button>
+    </div>
+  </section>
+
+  <!-- ============ A: LISTENING ROOM ============ -->
+  <section id="scene-play" class="play hidden">
+    <div data-for="A">
+      <div class="head">
+        <button class="back" style="width:32px;height:32px;color:var(--brass)" onclick="go('shelf')">⌄</button>
+        <span class="sm">Now listening</span>
+        <button class="back" style="width:32px;height:32px;color:var(--brass)" aria-label="More">⋯</button>
+      </div>
+      <div class="art" id="play-art"></div>
+      <h2 id="play-title">The Hound of the Baskervilles</h2>
+      <div class="by">Read by a voice you chose once</div>
+      <div class="chapter" id="play-chapter">Chapter 7 · The Stapletons of Merripit House</div>
+
+      <div class="scrub">
+        <div class="bar"><i id="play-fill" style="width:0%"></i><span id="play-ticks"></span></div>
+        <div class="times"><span id="play-pos">0:00</span><span id="play-left">−5:42:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="tbtn" aria-label="Back 30">↺</button>
+        <button class="main" id="play-toggle" onclick="toggle()">▶</button>
+        <button class="tbtn" aria-label="Forward 30">↻</button>
+      </div>
+      <div class="rows">
+        <button class="row">Speed <b>1.25×</b></button>
+        <button class="row">Sleep <b>30m</b></button>
+        <button class="row">Follow <b>on</b></button>
+      </div>
+      <div class="chapters">
+        <h3>Chapters</h3>
+        <ol id="play-chapters"></ol>
+      </div>
+    </div>
+
+    <!-- B: lifted sheet -->
+    <div data-for="B">
+      <div class="sheet">
+        <div class="grip"></div>
+        <div class="turntable">
+          <div class="record spin" id="record"><div class="label" id="record-label"></div><div class="hole"></div></div>
+          <div class="arm"></div>
+        </div>
+        <h2>The Hound of the Baskervilles</h2>
+        <div class="by">Arthur Conan Doyle · read by a voice you chose once</div>
+        <div class="groove">
+          <div class="bar"><i id="sheet-fill" style="width:0%"></i></div>
+          <div class="times" style="display:flex;justify-content:space-between;margin-top:6px;font-size:9px;color:var(--brass-lo)"><span id="sheet-pos">0:00</span><span id="sheet-left">−5:42:00</span></div>
+        </div>
+        <div class="transport">
+          <button class="tbtn" aria-label="Back 30">↺</button>
+          <button class="main" id="sheet-toggle" onclick="toggle()">▶</button>
+          <button class="tbtn" aria-label="Forward 30">↻</button>
+        </div>
+        <div class="strips">
+          <h3>Side two</h3>
+          <div class="strip" id="sheet-strips"></div>
+        </div>
+        <div class="rows" style="margin-top:16px">
+          <button class="row">Speed <b>1.25×</b></button>
+          <button class="row">Sleep <b>30m</b></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- C: cover page -->
+    <div data-for="C">
+      <div class="coverpage" id="coverpage">
+        <div class="keyart" id="cover-art"></div>
+        <div class="ribbon-list" id="cover-chapters"></div>
+        <div class="panel">
+          <h2>The Hound<br>of the Baskervilles</h2>
+          <div class="by">Arthur Conan Doyle</div>
+          <div class="ring">
+            <svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="34" fill="none" stroke="rgba(231,220,198,.18)" stroke-width="3"/><circle id="ring-fill" cx="38" cy="38" r="34" fill="none" stroke="#c9a86a" stroke-width="3" stroke-linecap="round" stroke-dasharray="214" stroke-dashoffset="214"/></svg>
+            <button class="play" onclick="toggle()">▶</button>
+          </div>
+          <div class="next" id="cover-next">Chapter 7 · 0:42 in</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ READER ============ -->
+  <section id="scene-read" class="reader hidden" data-theme="paper">
+    <div class="pagehead">
+      <button onclick="go('shelf')" style="color:#7a5b2c">← Shelf</button>
+      <span id="read-chapter">Chapter 7</span>
+      <button class="follow" id="follow" data-on="1" onclick="toggleFollow()"><span class="dot"></span>Follow</button>
+    </div>
+    <div class="prose" id="prose"></div>
+
+    <div class="ribbonbar" data-for="C">
+      <div class="line">
+        <button onclick="toggle()" id="read-toggle" style="width:30px;height:30px;color:#8b3a3a;font-size:13px">❚❚</button>
+        <b id="bar3-title">Listening · chapter 7</b>
+        <span style="margin-left:auto" id="bar3-pos">0:42</span>
+      </div>
+      <div class="bar"><i id="bar3-fill" style="width:0%"></i></div>
+    </div>
+  </section>
+</div>
+
+<!-- shelf overlays -->
+<div class="mini" id="mini" data-for="A" onclick="go('play')">
+  <div class="thumb" id="mini-thumb"></div>
+  <div class="meta">
+    <div class="line1">The Hound of the Baskervilles</div>
+    <div class="line2"><span id="mini-state">Chapter 7 · 0:42 · 1.25×</span></div>
+  </div>
+  <button class="btn" onclick="event.stopPropagation();toggle()" id="mini-toggle">❚❚</button>
+  <button class="btn" aria-label="Forward">↻</button>
+  <div class="hair"><i id="mini-fill" style="width:0%"></i></div>
+</div>
+
+<div class="dock" id="dock" data-for="B">
+  <div class="felt"></div>
+  <div class="row">
+    <div class="label" id="dock-label"></div>
+    <div class="meta">
+      <b>The Hound of the Baskervilles</b>
+      <span class="sm" id="dock-state">ch. 7 · 0:42</span>
+    </div>
+    <button class="liftbtn" onclick="go('play')">Lift</button>
+  </div>
+</div>
+
+<div class="chip" id="chip" data-for="C" onclick="go('read')">
+  <span class="dot"></span> Listening · ch. 7
+</div>
+
+<div class="bench">
+  <button onclick="cycleVariant(-1)" aria-label="Previous variant">‹</button>
+  <span class="v" id="bench-variant">A</span>
+  <button onclick="cycleVariant(1)" aria-label="Next variant">›</button>
+  <span class="sep"></span>
+  <div class="scenes">
+    <button onclick="go('shelf')">Shelf</button>
+    <button onclick="go('flip')">Flip</button>
+    <button onclick="go('play')">Play</button>
+    <button onclick="go('read')">Read</button>
+  </div>
+  <span class="sep"></span>
+  <button onclick="toggle()" id="bench-toggle" aria-label="Play or pause">▶</button>
+  <span class="state" id="bench-state">demo 20×</span>
+</div>
+
+<script>
+/* ------------------------------------------------------------------
+   Data
+   ------------------------------------------------------------------ */
+const BOOKS = [
+  { id:'ge',  title:'Great Expectations',        author:'Charles Dickens',         cover:'./covers/great-expectations.jpg', h:186, w:52, status:'finished', audio:'5h 12m', paired:true },
+  { id:'bh',  title:'Bleak House',               author:'Charles Dickens',         cover:'./covers/bleak-house.jpg',       h:196, w:56, status:'reading',  audio:null, paired:false },
+  { id:'dr',  title:'Dracula',                   author:'Bram Stoker',             cover:'./covers/dracula.jpg',           h:182, w:50, status:'unread',   audio:'12h 40m', paired:true },
+  { id:'fr',  title:'Frankenstein',              author:'Mary Shelley',            cover:'./covers/frankenstein.jpg',      h:172, w:46, status:'unread',   audio:'8h 05m', paired:false },
+  { id:'je',  title:'Jane Eyre',                 author:'Charlotte Brontë',        cover:'./covers/jane-eyre.jpg',         h:194, w:54, status:'reading',  audio:null, paired:false },
+  { id:'hw',  title:'The Hound of the Baskervilles', author:'Arthur Conan Doyle',  cover:'./covers/hound-of-the-baskervilles.jpg', h:178, w:50, status:'reading', audio:'5h 42m', paired:true, playing:true }
+];
+
+const CHAPTERS = [
+  'The Curse of the Baskervilles', 'A Visit to the Doctor', 'The Problem',
+  'The Stapletons of Merripit House', 'The Moor by Night', 'The Hound'
+];
+
+/* 36 sentences, six chapters. Written for the prototype. */
+const TEXT = [
+  'The lamp was lit before the rain began, and the room kept its heat like an old coat.',
+  'Doctor Mortimer turned his hat twice in his hands and chose to begin at the end.',
+  'I had come to the house with a question and found instead a whole family of them.',
+  'The papers were grey at the folds, and one corner had been burned by a candle.',
+  'He said the word “hound” as though it had four letters and all of them bitten.',
+  'Outside, the fog lay along the road like something that had been told to wait.',
+  'The first letter came on a Tuesday, and the second on a Wednesday, which was the trouble.',
+  'Neither was signed, and both had been cut from the same sheet of grey paper.',
+  'The ink, he said, was not the ink of a man in a hurry but of one who had all night.',
+  'I read it twice and could not decide whether it was a threat or a kindness.',
+  'He held the paper to the window and let the light come through the fibers.',
+  'There was nothing written between the lines, which is where the danger usually lives.',
+  'The moor is not empty, whatever the maps say; it is only too large for its furniture.',
+  'We walked an hour without a word, and the sound of our boots went away before us.',
+  'The doctor pointed at the hill and then at the sky, and the two agreed about the weather.',
+  'A lantern moved along the far side of the hollow, unhurried, and no one followed it.',
+  'At the gate there is a stone that is warm in the morning and cold in the afternoon.',
+  'The housekeeper met us with a tray and a sentence she had rehearsed since dawn.',
+  'The hall smelled of beeswax, and of a dog that had been let in once and never forgotten.',
+  'The portrait by the stair had been painted from a description rather than a sitting.',
+  'The face in it was the face in the letter, minus the years the painter had taken as payment.',
+  'Some families keep their tempers in the same drawer as the silver; both are counted every year.',
+  'By the kitchen fire the story was shorter, and everyone in it had a different name.',
+  'The girl from the village told it best, because she had no interest in being believed.',
+  'A hound, she said, but not a hound; and then she stopped, because my face had asked.',
+  'The doctor put his glass down and did not pick it up again for a quarter of an hour.',
+  'We crossed the yard where the dogs are killed and buried, a little apart from the wall.',
+  'The mud held the shape of a boot for two days, and of a hand for considerably longer.',
+  'That night I counted the windows from the garden, and one more was lit than the house allows.',
+  'In the morning the search was orderly, and it found nothing in the order it expected.',
+  'The stones on the hill are older than the story, and the story was built to fit them.',
+  'He asked me whether the family likeness could be a kind of confession, and I said nothing.',
+  'The fog came back at four, as if the day had been permitted only under supervision.',
+  'I heard the breathing before I heard the step, and both before I saw the light.',
+  'It is an easy thing to be brave at a distance, and the distance was ending.',
+  'By the time the house woke, the question had changed its clothes and left without me.'
+];
+
+const SENTS = 1.8;            // seconds of demo time per sentence
+const SENT_AUDIO = 570;       // 9m30s per sentence: 6 sentences = 57m, 36 = 5h42m
+const CHAPTER_SENTS = 6;
+const TOTAL_SENTS = TEXT.length;
+
+/* ------------------------------------------------------------------
+   State
+   ------------------------------------------------------------------ */
+const params = new URLSearchParams(location.search);
+const state = {
+  variant: (params.get('variant') || 'A').toUpperCase(),
+  scene: params.get('scene') || 'shelf',
+  pos: Number(params.get('t') || 6),   // float sentence index
+  playing: true,
+  follow: params.get('follow') !== '0',
+  theme: params.get('theme') || 'paper',
+  last: performance.now()
+};
+
+if (!['A','B','C'].includes(state.variant)) state.variant = 'A';
+if (!['shelf','flip','play','read'].includes(state.scene)) state.scene = 'shelf';
+
+/* ------------------------------------------------------------------
+   Render: shelf
+   ------------------------------------------------------------------ */
+function spineHtml(b) {
+  const style = `width:${b.w}px;height:${b.h}px;background-image:url('${b.cover}')`;
+  return `<div class="spine ${b.playing ? 'playing' : ''}" data-status="${b.status}" style="${style}" title="${b.title}" onclick="openBook('${b.id}')">
+    ${b.audio ? '<span class="audio" title="Narration paired">♪</span>' : ''}
+    <span class="t">${b.title}</span>
+    ${b.status !== 'unread' ? '<span class="ribbon"></span>' : ''}
+    <span class="lift"></span>
+  </div>`;
+}
+document.getElementById('case1').innerHTML = BOOKS.slice(0,3).map(spineHtml).join('');
+document.getElementById('case2').innerHTML = BOOKS.slice(3).map(spineHtml).join('');
+
+const HOUND = BOOKS.find(b => b.id === 'hw');
+document.getElementById('flip-jacket').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('play-art').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('record-label').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('mini-thumb').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('dock-label').style.backgroundImage = `url('${HOUND.cover}')`;
+document.getElementById('cover-art').style.backgroundImage = `url('${HOUND.cover}')`;
+
+/* ------------------------------------------------------------------
+   Render: chapters, prose
+   ------------------------------------------------------------------ */
+const tickHtml = Array.from({length: totalChapters() - 1}, (_, i) =>
+  `<span class="tick" style="left:${((i+1) / totalChapters()) * 100}%"></span>`).join('');
+function totalChapters() { return CHAPTERS.length; }
+document.getElementById('play-ticks').innerHTML = tickHtml;
+
+document.getElementById('play-chapters').innerHTML = CHAPTERS.map((c, i) =>
+  `<li class="${i === currentChapter() ? 'now' : ''}"><span class="n">${String(i+1).padStart(2,'0')}</span>${c}<span class="d">${hms(i*3420)}</span></li>`).join('');
+
+document.getElementById('sheet-strips').innerHTML = CHAPTERS.map((c, i) =>
+  `<div class="s ${i === currentChapter() ? 'now' : ''}"><b>${String(i+1).padStart(2,'0')}</b>${c}</div>`).join('');
+
+document.getElementById('cover-chapters').innerHTML = CHAPTERS.map((c, i) =>
+  `<div class="r ${i === currentChapter() ? 'now' : ''}"><b>${String(i+1).padStart(2,'0')}</b>${c}</div>`).join('');
+
+const prose = document.getElementById('prose');
+prose.innerHTML = TEXT.map((t, i) => {
+  const start = i % CHAPTER_SENTS === 0 ? `<p class="ch">Chapter ${Math.floor(i / CHAPTER_SENTS) + 1} · ${CHAPTERS[Math.floor(i / CHAPTER_SENTS)]}</p>` : '';
+  return `${start}<p><span class="s" data-i="${i}" onclick="seek(${i})">${t}</span></p>`;
+}).join('');
+
+/* ------------------------------------------------------------------
+   Time and position
+   ------------------------------------------------------------------ */
+const totalAudio = TOTAL_SENTS * SENT_AUDIO;
+function currentSentence() { return Math.min(TOTAL_SENTS - 1, Math.floor(state.pos)); }
+function currentChapter() { return Math.min(CHAPTERS.length - 1, Math.floor(currentSentence() / CHAPTER_SENTS)); }
+function audioSeconds() { return Math.min(totalAudio, state.pos * SENT_AUDIO); }
+function hms(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+function short(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}h ${String(m).padStart(2,'0')}m` : `${m}:${String(sec).padStart(2,'0')}`;
+}
+
+let lastSent = -1;
+function paint() {
+  const idx = currentSentence();
+  const ch = currentChapter();
+  const pct = (audioSeconds() / totalAudio) * 100;
+  const elapsed = audioSeconds();
+  const left = totalAudio - elapsed;
+
+  // prose
+  if (idx !== lastSent || !document.querySelector('.s.now')) {
+    document.querySelectorAll('.prose .s').forEach(el => {
+      const i = Number(el.dataset.i);
+      el.classList.toggle('now', i === idx);
+      el.classList.toggle('past', i < idx);
+    });
+    document.getElementById('read-chapter').textContent = `Chapter ${ch + 1}`;
+    if (state.follow) {
+      const el = document.querySelector(`.s[data-i="${idx}"]`);
+      if (el && state.scene === 'read') {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+    lastSent = idx;
+  }
+
+  // player A
+  document.getElementById('play-chapter').textContent = `Chapter ${ch + 1} · ${CHAPTERS[ch]}`;
+  document.getElementById('play-fill').style.width = pct + '%';
+  document.getElementById('play-pos').textContent = hms(elapsed);
+  document.getElementById('play-left').textContent = '−' + hms(left);
+  document.getElementById('play-chapters').querySelectorAll('li').forEach((li, i) => li.classList.toggle('now', i === ch));
+
+  // sheet B
+  document.getElementById('sheet-fill').style.width = pct + '%';
+  document.getElementById('sheet-pos').textContent = hms(elapsed);
+  document.getElementById('sheet-left').textContent = '−' + hms(left);
+  document.getElementById('sheet-strips').querySelectorAll('.s').forEach((s, i) => s.classList.toggle('now', i === ch));
+
+  // cover C
+  const ring = document.getElementById('ring-fill');
+  ring.setAttribute('stroke-dashoffset', String(214 * (1 - pct / 100)));
+  document.getElementById('cover-next').textContent = `Chapter ${ch + 1} · ${short(elapsed % 3420)} in`;
+  document.getElementById('cover-chapters').querySelectorAll('.r').forEach((r, i) => r.classList.toggle('now', i === ch));
+
+  // reader bars
+  document.getElementById('bar3-title').textContent = `Listening · chapter ${ch + 1}`;
+  document.getElementById('bar3-pos').textContent = short(elapsed % 3420);
+  document.getElementById('bar3-fill').style.width = pct + '%';
+
+  // overlays
+  const lw = document.getElementById('lever-where');
+  if (lw) lw.textContent = `chapter ${ch + 1}, ${short(elapsed % 3420)}`;
+  document.getElementById('mini-state').textContent = `Chapter ${ch + 1} · ${short(elapsed % 3420)} · 1.25×`;
+  document.getElementById('mini-fill').style.width = pct + '%';
+  document.getElementById('dock-state').textContent = `ch. ${ch + 1} · ${short(elapsed % 3420)}`;
+  document.getElementById('chip').innerHTML = `<span class="dot"></span> Listening · ch. ${ch + 1}`;
+
+  // bench state
+  document.getElementById('bench-state').textContent =
+    `${state.variant} · ${state.scene} · ${hms(elapsed)} / ${hms(totalAudio)} · s${idx + 1}/${TOTAL_SENTS} · 20×`;
+  const playing = state.playing;
+  ['play-toggle','sheet-toggle','mini-toggle','bench-toggle','read-toggle'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = playing ? '❚❚' : '▶';
+  });
+  document.querySelectorAll('.coverpage .ring .play').forEach(el => el.textContent = playing ? '❚❚' : '▶');
+  document.getElementById('record').classList.toggle('spin', playing);
+}
+
+/* ------------------------------------------------------------------
+   Clock: 1 sentence per 1.8 s of demo time (~20× a 18m24s sentence)
+   ------------------------------------------------------------------ */
+function frame(now) {
+  const dt = Math.min(0.25, (now - state.last) / 1000);
+  state.last = now;
+  if (state.playing) {
+    state.pos = Math.min(TOTAL_SENTS - 0.01, state.pos + dt / SENTS);
+    if (state.pos >= TOTAL_SENTS - 0.01) { state.playing = false; }
+    paint();
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------
+   Actions
+   ------------------------------------------------------------------ */
+function toggle() {
+  state.playing = !state.playing;
+  state.last = performance.now();
+  paint();
+}
+function seek(i) { state.pos = i; paint(); }
+function toggleFollow() {
+  state.follow = !state.follow;
+  document.getElementById('follow').dataset.on = state.follow ? '1' : '0';
+  setParams();
+  paint();
+}
+function openBook(id) {
+  const book = BOOKS.find(b => b.id === id) || HOUND;
+  go(book.audio && !book.paired ? 'play' : 'flip');
+}
+function go(scene) {
+  state.scene = scene;
+  document.body.dataset.scene = scene;
+  ['shelf','flip','play','read'].forEach(s => {
+    document.getElementById('scene-' + s).classList.toggle('hidden', s !== scene);
+  });
+  document.querySelectorAll('.bench .scenes button').forEach(b =>
+    b.setAttribute('aria-pressed', String(b.textContent.toLowerCase() === scene)));
+  // The ambient transport: A keeps the mini-bar everywhere but the full view;
+  // B keeps the dock; C has no ambient control at all (the page is the transport).
+  const ambient =
+    state.variant === 'C'
+      ? scene === 'shelf' || scene === 'flip'
+      : scene !== 'play';
+  document.getElementById('mini').classList.toggle('hidden', !(ambient && state.variant === 'A'));
+  document.getElementById('dock').classList.toggle('hidden', !(ambient && state.variant === 'B'));
+  document.getElementById('chip').classList.toggle('hidden', !(ambient && state.variant === 'C'));
+  lastSent = -1;
+  paint();
+  setParams();
+  document.querySelector('.app').scrollTop = 0;
+}
+function setParams() {
+  const p = new URLSearchParams({ variant: state.variant, scene: state.scene });
+  if (!state.follow) p.set('follow', '0');
+  if (state.theme !== 'paper') p.set('theme', state.theme);
+  p.set('t', String(Math.round(state.pos * 100) / 100));
+  try { history.replaceState(null, '', '?' + p.toString()); } catch { /* artifact frames may refuse */ }
+}
+function applyVariant(v) {
+  state.variant = v;
+  document.body.dataset.variant = v;
+  document.getElementById('bench-variant').textContent = v;
+  document.querySelectorAll('[data-for]').forEach(el => {
+    el.classList.toggle('hidden', el.dataset.for !== v);
+  });
+  document.getElementById('scene-read').dataset.theme = state.theme;
+  go(state.scene);
+}
+function cycleVariant(d) {
+  const order = ['A','B','C'];
+  const i = order.indexOf(state.variant);
+  applyVariant(order[(i + d + order.length) % order.length]);
+}
+
+document.addEventListener('keydown', e => {
+  const tag = (document.activeElement || {}).tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+  if (e.key === 'ArrowLeft') cycleVariant(-1);
+  if (e.key === 'ArrowRight') cycleVariant(1);
+  if (e.key === ' ') { e.preventDefault(); toggle(); }
+});
+
+applyVariant(state.variant);
+go(state.scene);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

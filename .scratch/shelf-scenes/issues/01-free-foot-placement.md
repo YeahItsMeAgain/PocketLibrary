@@ -37,6 +37,30 @@ Add to the book row:
   "move a book or widen a gap", and the UI should say so rather than silently
   stopping.
 
+## Corrections from the code (2026-12-06)
+
+These were measured against the real app, not the prototype. They win over the
+prose above where they differ.
+
+- **`foot_offset` must not be a margin.** `poseShelfLeans()` clears
+  `marginLeft`/`marginRight` before every re-plan (`shelfLeans.ts:37-42`), so a
+  margin-based offset is silently wiped on the next resize. Compose it into the
+  spine's paint transform instead — the lean is already `rotate(var(--lean))` on
+  `.spine` (`spines.css:49`), so the offset is a `translateX` in that same
+  transform.
+- **There is no foot/body split today.** `startPress` arms one long-press timer
+  anywhere in the spine (`useShelfDrag.ts:487-543`). The split is new work, and
+  the foot zone must be measured on the element's own box
+  (`ownRect`/`measureWithoutTransform`, `:96-98`), not `getBoundingClientRect`,
+  so a leaning book's zone stays its own.
+- **`shelfGeometry.slots[].center` is layout-only** (`shelfGeometry.ts:69-72`)
+  and deliberately ignores lean/FLIP transforms. The clamp needs *painted*
+  neighbour boxes, which that geometry does not give. Measure them separately;
+  do not change `shelfGeometry.ts`.
+- **The drag ghost resets `--lean` to `0deg`** (`LibraryWall.tsx:731-733`). If the
+  ghost is to show the book's own pose it needs the lean and the offset too,
+  while still painting inside its own ghost box.
+
 ## Constraints
 
 - `slot_index`, `capacity`, width and height are untouched by a pose drag.
