@@ -4,13 +4,20 @@
 **Blocked by:** 02, and the open question in `../stack-pose.md`
 
 > **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
-> show that stack misalignment is a **camera** problem before it is an
+> show that **stack angle** is a **camera** problem before it is an
 > interaction problem. At the shelf's current straight-on camera (φ = 0) the top
 > cover has zero visible area and a depth shift moves zero pixels, so the thing
 > the photos are about cannot be drawn at all. Three coherent answers are laid
 > out there with measured costs. Pick one before implementing anything about how
 > a pile is *posed*; the width/capacity question below is independent and can
 > proceed either way.
+>
+> The recommended answer, from the user's own settings: **about 8° of pitch, with
+> 20–30° of per-book yaw doing the work.** Yaw is cheap (paid only by the pile);
+> pitch is expensive (paid by every standing spine). At 8° and 25° yaw a pile
+> shows 19 px of cover for 12.9 px of cost — far better than 22° of pitch, which
+> buys 51 px for 35 px. Do **not** quote `D · sin φ` as the cover unless the book
+> is square; a turned book shows more.
 
 ## What to build
 
@@ -27,10 +34,14 @@ the shelf's current camera:
 
 | Move | At φ = 0 | Needs |
 |---|---|---|
-| turn in the shelf plane (yaw) | shows as a `D·sin θ` end sliver — **12.6 css px** at 8° | nothing new |
+| turn in the shelf plane (yaw) | an end sliver at φ = 0, and it **grows the visible cover** at φ > 0 | nothing new |
 | slide along the shelf (x) | shows fully | nothing new |
 | shift toward the room (depth) | **0.00 css px** | φ > 0 |
 | the top **cover** (top face) | **zero area** | φ > 0 |
+
+Yaw is the cheap axis: at 8° pitch a 25° yaw shows 19 px of cover, where a square
+book shows 12.6. Pitch is the expensive one, because every standing book in the
+library pays `150 · sin φ` for it.
 
 **Pose is per book, per stack** (user's correction, from their own photo: top and
 bottom the same angle, middle opposite). A band stores `pose = {yaw, dx, dz}`.

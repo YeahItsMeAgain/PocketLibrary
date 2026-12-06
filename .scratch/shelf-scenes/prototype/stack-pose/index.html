@@ -335,8 +335,13 @@ function draw(state){
 /* ---------- readout ---------- */
 function readout(state){
   const { phi, yaws } = state;
-  const coverCss = PILE[2].d * Math.sin(phi*D2R) * K;
-  const standCss = 150 * Math.sin(phi*D2R) * K;
+  // A TURNED book presents more depth to the camera, so its visible cover is
+  // bigger than D*sin(pitch). The extent along the viewing direction is
+  // L*|sin yaw| + D*|cos yaw|; that is what sin(pitch) projects.
+  const top = PILE[2];
+  const spread = y => top.w*Math.abs(Math.sin(y*D2R)) + top.d*Math.abs(Math.cos(y*D2R));
+  const coverCss = spread(yaws[2]) * Math.sin(phi*D2R) * K;
+  const standCss = 150 * Math.sin(phi*D2R) * K;   // uprights never turn, so this stays D*sin
 
   // the pile's real footprint: widest band after its own turn
   let foot = 0;

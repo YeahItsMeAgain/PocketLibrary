@@ -42,8 +42,9 @@ giving up the ordering:
 
 > **A book's foot can be moved freely along the board within its own slot.**
 
-That is the "misalignment" feature the user asked for, and it is also the answer
-to C's advantage. It changes a book's *pose*, never its *index*: the row stays
+That is **pose-by-hand** for *standing* books, and it is **not** the
+"misalignment" the user means — they mean the stacked one. See "Two different
+words" below. It changes a book's *pose*, never its *index*: the row stays
 ordered, packed and contiguous, but no longer reads as a diagram of identical
 uprights.
 
@@ -59,7 +60,22 @@ The row is still an ordered list. You just stop being forced upright and flush.
 
 ## What the prototypes established
 
-### Stack misalignment is a camera problem, not a drag problem
+### Two different words, and only one of them was being built
+
+These were being used interchangeably. They are not the same feature, and the
+user meant the second one:
+
+| Name | Books are | The change | Blocked by |
+|---|---|---|---|
+| **pose-by-hand** | **standing**, upright | foot slides along the board (`foot_offset`), or a lean (`book_pose.lean_deg`) | the ~10 px seam; `h·sin θ` of room |
+| **stack angle** | **lying in a pile** | each band's `yaw`, `dx`, `dz`, and the camera's `pitch` | a camera that can see covers at all |
+
+Collapsing them into "misalignment" produced real waste: the misalign prototype,
+ticket 01, ticket 05 and the per-book-lean page are all about *standing* books,
+while the photos the user sent were about *stacked* ones. Keep the two names
+apart everywhere.
+
+### Stack angle is a camera problem, not a drag problem
 
 The user's two photos of one real stacked pile — one shot from above, one almost
 level — are the clearest statement of the limit. The books did not move; only the
@@ -80,9 +96,9 @@ share reads as visibly wrong, and the prototype shows it.
 
 ### The room a pose drag actually has is the verdict on it
 
-The misalignment prototype (`misalign.html`) tried the "steal C's directness"
-idea on a packed row and measured the seam each book sits in, at 390 viewport
-(scale 0.6607):
+The **pose-by-hand** prototype (`misalign.html` — a standing row, *not* stacks)
+tried the "steal C's directness" idea on a packed row and measured the seam each
+book sits in, at 390 viewport (scale 0.6607):
 
 | Preset | Room on each side of a middle book |
 |---|---|

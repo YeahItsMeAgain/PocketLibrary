@@ -46,75 +46,53 @@ with a flat strip (5 px in B, 11 px in C) and neither is a surface.
 
 ## What a pitch would cost
 
-Visible cover on a stack, and the top edge a pitch adds to **every standing book
-in the library** — these are the same number, `depth · sin φ`, because a cover
-and a page-block are the same surface seen from the same camera:
+Two different numbers, and they are **not** the same one — an earlier draft of
+this doc said they were, which was wrong.
 
-| Pitch | Stack's cover | Standing-book top edge | Reads as |
-|---|---|---|---|
-| 0° | 0.0 | 0.0 | today |
-| 6° | 13.6 | 9.7 | cover still a smear |
-| 8° | 18.1 | 12.9 | cover starts to read |
-| 15° | 33.7 | 24.1 | cover clear; tops noticeable |
-| 22° | 48.8 | 34.8 | a real pile, but the case has changed |
-| 24° | 53.0 | 37.8 | **what the photos look like** |
+**The uprights never turn.** Every standing spine's page-block top is
+`D_standing · sin φ` = `150 · sin φ`.
+
+**A lying book does turn**, and a turned book presents *more* depth to the
+camera. The extent along the viewing direction is
+`spread = L·|sin yaw| + D·|cos yaw|`, and the visible cover is
+`spread · sin φ`. So a pile's cover grows with its own yaw, independently of the
+pitch:
+
+| Pitch | Cover, yaw 0° | Cover, yaw 25° | Upright top edge | Reads as |
+|---|---|---|---|---|
+| 0° | 0.0 | 0.0 | 0.0 | today |
+| 4° | 6.3 | 9.5 | 6.5 | nothing yet |
+| **8°** | **12.6** | **19.1** | **12.9** | **the user's choice: cover reads, uprights barely change** |
+| 15° | 23.4 | 35.6 | 24.1 | cover clear; tops noticeable |
+| 22° | 33.9 | 51.3 | 34.8 | a real pile, but the case has changed |
 
 All in css px at ×0.62 (390 viewport).
 
-**An earlier draft called 8° the sweet spot, and that was wrong — it was chosen
-from too small a pitch range.** 8° is merely the *smallest* pitch at which a
-cover begins to read; the pile still looks like a stack of slabs. The user's own
-verdict on the four panels was *"none of them are tilted enough"*, and they were
-right: the photos show roughly 20–25° of pitch, where the cover is a surface
-with real area and the stair-step of turns is legible.
+**This changes the recommended pitch.** An earlier version of this doc called
+8° "merely where a cover starts to read" and pushed 22–25°. That was measured on
+an **unturned** book, which is the worst case for a cover. The user set 8° pitch
+with 25–30° yaws and it reads as a hand-placed pile — at **19 px of visible
+cover for 13 px of cost on the uprights**. That ratio is far better than 22°,
+which buys 51 px of cover for 35 px of cost.
 
-The honest range is therefore **≈20–25°**, and at that pitch every standing spine
-in the library gains a ~35–38 px top edge. That is not a rounding error on the
-case; it is a different drawing of it.
+The yaw is the cheap axis. The pitch is the expensive one, because it is paid by
+every standing book in the library; the yaw is paid only by the pile and is
+mostly free at φ = 0 (it shows as an end sliver). **Turn the books, and pitch
+just enough.**
 
-## The pose is per book, not per pile
-
-The user's correction: *"my original photo had the upper and lower books the same
-angle and the middle one in another angle. I should be able to change it per book
-per stack."*
-
-That is the right model, and it is also a clean split between two different kinds
-of value:
-
-| Value | Scope | Where it lives |
-|---|---|---|
-| a band's **yaw** | **per book, per stack** | `pose.yaw` on that book inside that stack |
-| the **drift** (x/z stagger) | per book | `pose.dx`, `pose.dz` |
-| the **pitch** | **one per shelf view** | the camera, not the books |
-
-The pitch cannot be per book: it is a property of where the eye is, and two
-pitches in one frame would mean two rooms. A band that disagreed with the camera
-would be a drawing error, not a pose. So the prototype puts a slider on every
-band and exactly one on the camera, and labels them that way.
-
-Two measured consequences:
-
-- **Neighbour disagreement is what sells it.** With all three bands at the same
-  yaw the pile reads as one slab that slid sideways. The photo's pattern — top
-  and bottom alike, middle opposite — is a **27° disagreement** between
-  neighbours, and the readout reports that number directly. The prototype warns
-  when it drops below 6°.
-- **A pile is painted bottom-first by height, not by depth.** From a camera above
-  the board a higher book always covers a lower one, so sorting by depth puts the
-  books in the wrong order. This is why the first attempt hid the lower spines.
-
-The prototype's opening values are the photo's: **Whisper Man 18°, Collector
-−9°, Going Postal 18°**, drift 30 px, pitch 24°.
+**Do not quote `D · sin φ` as "the cover"** unless the book is square to the
+camera. For yaw ≠ 0 it understates the cover — the prototype's own readout had
+this bug and reported 12.6 px where the real figure was 19.1 px.
 
 ## Why this is a decision, not a task
 
 There are three coherent answers and they lead to different products:
 
-1. **Give the whole case a ~22° pitch.** Stacks can then be genuinely posed, and
-   every standing book is drawn from above. Honest and consistent; the largest
-   change, and it re-decides the case ADR by implication. At 22° the uprights
-   gain ~35 px of page-block top, which is the price of admission. The pose
-   itself is per book (see above), so this option also needs `pose` on the band.
+1. **Give the case a small pitch — about 8° — and let per-book yaw do the work.**
+   Measured: 19 px of cover for 12.9 px on the uprights at 25° yaw. The uprights
+   gain a thin page-block edge, which is a modest change to the case, not a
+   redraw. This is the option the user's own settings point at, and it is the
+   cheapest way to get the look in their photos.
 2. **Keep φ = 0 and model stack pose in the plane only.** Yaw + slide are
    expressible; depth and cover are not. A pile can be staggered side to side and
    turned, but it will always look like overlapping bands — which is what B and C
