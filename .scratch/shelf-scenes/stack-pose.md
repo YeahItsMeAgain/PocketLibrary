@@ -84,6 +84,46 @@ just enough.**
 camera. For yaw ≠ 0 it understates the cover — the prototype's own readout had
 this bug and reported 12.6 px where the real figure was 19.1 px.
 
+## The stack and the uprights can have different cameras
+
+An earlier version of this doc insisted on "one camera for the whole case" and
+treated pitching only the pile as a dishonest shortcut. **The user rejected
+both parts of that, and they are right:**
+
+> "the pitch shouldn't be the same for the upright and stack. why can't you use
+> the prototype I liked?"
+
+Two facts make this correct rather than a cheat:
+
+1. **A standing book's spine is a flat rectangle facing the room.** Its job is to
+   show a title at 27–34 px wide. Pitching it adds only a 13–21 px strip of page
+   block, and at 22° it turns every spine into a cream-headed slab — a visibly
+   worse shelf, for no gain in legibility.
+2. **A lying book is a box whose *top* is the thing you want to see.** The cover
+   only exists above φ = 0, so the pile needs a camera the uprights do not.
+
+There is no physical law that a shelf must be drawn from one viewpoint. The
+"inconsistency" is only a problem if the two look like they belong to different
+rooms, and at 8–24° over a pile they do not — `two-pitch.html` shows the pile
+pitched with the uprights at 0°, and it reads as a pile sitting on a shelf.
+
+So the model becomes:
+
+| Part | Camera | Why |
+|---|---|---|
+| **stack** | pitched, ~8–24° | the cover is the point; without pitch there is no pile |
+| **uprights** | 0°, straight on | the spine is a flat title; pain, no gain |
+| **board** | follows the uprights | it is the shelf's own surface |
+
+This also **removes the whole trade-off** that dominated the previous sections:
+there is no "cost to every standing book" if the standing books are not pitched.
+The problem was self-inflicted by insisting on one camera.
+
+The prototype is `prototype/stack-pose/two-pitch.html` — the page the user liked,
+with a second slider. The pile still uses `place()`, unchanged: same colours, same
+stagger, same per-band yaw. **Do not rebuild that renderer.** The one change is
+that `place()` takes an optional per-object camera.
+
 ## Why this is a decision, not a task
 
 There are three coherent answers and they lead to different products:

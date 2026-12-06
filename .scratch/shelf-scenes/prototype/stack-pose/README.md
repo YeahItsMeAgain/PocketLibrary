@@ -12,6 +12,10 @@ python3 -m http.server 8833 --directory .scratch/shelf-scenes/prototype/stack-po
   *Your photo* (18 / −9 / 18, drift 30, pitch 24), *Flat*, *Fan*, *Too far*.
 - **`panels.html` — the four fixed cases (A–D).** The original argument: flat,
   photo-pose-flat, stack-only pitched, whole-case pitched.
+- **`two-pitch.html`** — **the one to use.** `index.html` plus a second slider:
+  the pile keeps its own pitched camera while the uprights and board stay straight
+  on. This is the separation the user asked for, and it removes the "cost to every
+  upright" trade-off entirely.
 - **`turnup.html`** — the earlier single-yaw version, kept because its readout
   shows the sweep from 0° upward.
 
@@ -52,5 +56,11 @@ python3 -m http.server 8833 --directory .scratch/shelf-scenes/prototype/stack-po
 - **Draw each object's faces and its label as one unit**, sorted between objects,
   never as globally sorted faces — otherwise a book's own nearer side face paints
   over its spine.
+- **A turned book's END face is dark cover board, not cream pages.** Painting it
+  page-coloured turns a lie-flat pile into a stack of pale slabs and is the fastest
+  way to make it look wrong. The prototype gets this right; a rewrite did not.
+- **Extend this page, do not rewrite it.** Two separate rewrites each discarded a
+  behaviour that had already been settled here (the end-face colour, and drawing
+  uprights through the same camera). Copy `two-pitch.html` and change sliders.
 - **A shelf board is deeper than a book** (216 vs 150), or the books' front faces
   hide its edge.
