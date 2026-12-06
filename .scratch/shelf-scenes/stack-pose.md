@@ -142,44 +142,20 @@ Values to build against:
 | per-band yaw | stored per book, the photo's row is 18 / -9 / 18 |
 | upright top edge | **0 px** — the uprights are not pitched, so nothing is paid |
 
-That last line is why the earlier "22 degrees" recommendation in this file is
-superseded: it existed only because one camera was forced on both. See the
-section above.
-
-## Why this is a decision, not a task
-
-There are three coherent answers and they lead to different products:
-
-1. **Give the case a small pitch — about 8° — and let per-book yaw do the work.**
-   Measured: 19 px of cover for 12.9 px on the uprights at 25° yaw. The uprights
-   gain a thin page-block edge, which is a modest change to the case, not a
-   redraw. This is the option the user's own settings point at, and it is the
-   cheapest way to get the look in their photos.
-2. **Keep φ = 0 and model stack pose in the plane only.** Yaw + slide are
-   expressible; depth and cover are not. A pile can be staggered side to side and
-   turned, but it will always look like overlapping bands — which is what B and C
-   already are. Cheap, and it delivers roughly half the photo.
-3. **Draw the top cover as art, not as geometry.** Give the top band a
-   pre-rendered cover image (the app already stores `cover_url`) at a fixed
-   foreshortening, and accept that it is an illustration rather than a
-   projection. Cannot be turned or lifted consistently, but it makes the pile
-   read at φ = 0.
-
-**Do not** solve this by pitching only the stack (prototype panel C). A pile lit
-and shaped by a camera the shelf does not share is visibly wrong next to its
-neighbours — the prototype makes that obvious.
+The three answers below are kept for the record, not because the question is
+still open: option 1's reasoning was right, the user's 10° is option 1 narrowed
+once the uprights stopped paying for it.
 
 ## What this changes in the other tickets
 
 - **Ticket 01 (foot placement)** is unaffected. It is yaw-and-slide in the shelf
   plane, which the table above shows *does* survive φ = 0.
-- **Ticket 03 (stacks)** cannot specify a target appearance until this is
-  decided. Its data-model question (capacity as width) is independent and can
-  proceed.
+- **Ticket 03 (stacks)** is unblocked: pitch 10°, uprights 0° (separate
+  cameras), per-band yaw stored per book. It builds to those numbers.
 - **Ticket 02 (depth)** is unaffected: front/behind is z-ordering, not depth
   projection.
-- If option 1 is chosen, the `planLeans` work and `spineWear` need a pitch-aware
-  re-check, because a leaned spine's painted box changes shape.
+- The uprights stay unpitched, so the shipped `planLeans` / `spineWear` work
+  needs **no** pitch-aware re-check. That is what the split camera buys.
 
 ## Reproducing the measurement
 
@@ -203,10 +179,11 @@ Two things are worth checking rather than trusting:
   different, and an early draft wrongly drew both from the photo's numbers;
 - the standing-book figure is a book's **depth (150 px)**, not its spine width.
   Using the spine width understates the cost by a factor of five.
-- **the cover and the standing top edge are the same number**, `depth · sin φ`.
-  They are the same surface seen by the same camera, so a pitch cannot buy one
-  without paying the other. Any draft that quotes different figures for them is
-  wrong.
+- **the cover and the standing top edge are the same number** *when both are
+  seen by one camera* — `depth · sin φ`. Under the decided split camera, the
+  uprights are not pitched, so their top edge is 0 and only the pile's cover
+  exists. A draft that quotes any upright cost is measuring the retired
+  one-camera model.
 - the projection's z sign matters: `screenY = -(y·cos φ) + (z·sin φ)` puts a
   nearer point lower. Flipping it turns the board's top face inside out and the
   slab reads as two disconnected boards.
