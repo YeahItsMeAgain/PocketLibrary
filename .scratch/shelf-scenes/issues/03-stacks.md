@@ -1,7 +1,7 @@
 # 03: Stacks — books lying flat, and objects on top
 
 **Status:** queued — camera and capacity decided; after 02, 06 and the pose work
-**Blocked by:** 02, 06 (done), 01/04/05 (pose storage)
+**Blocked by:** 02 (schema 11 objects), 06 and 05 (landed).
 
 > **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
 > show that **stack angle** is a **camera** problem before it is an
@@ -76,6 +76,25 @@ the camera question is answered.
 - Dragging a band sideways *inside* its pile places it (overhang allowed against
   real neighbours); dragging it up/down reorders it. One lean per pile, and the
   overhang may cross the pile's nominal box only into genuinely free board.
+
+## The build plan, now that everything it needs exists
+
+1. **Storage first** (schema 12): `stack_member(book_id PK, stack_id, position,
+   yaw_deg, dx_px, dz_px)` plus a `stack_id` notion for `slot_index`. Copy
+   `core/src/service/pose.rs` for the side-table wiring.
+2. **Pure geometry, no DOM**: a module that takes a list of bands
+   `{width, thickness, depth, yaw, dx, dz}` and returns the projected polygons
+   (port `project`/`yawNormal` from `two-pitch.html`) plus a bottom-first paint
+   order. Unit-test it without a browser: the projection, the visible-face test
+   (`n · eye > 0`), the paint order, and the footprint (the union of the layers'
+   x-extents — `s.x`/`s.w` are not the footprint).
+3. **Render**: a stack layer inside `.v4-cavity` above the board and under the
+   front-object layer, drawing SVG polygons. Uprights stay flat DOM spines.
+4. **The gesture**: a deliberate vertical lift forms a stack; a sideways drag
+   only reorders. Refuse with numbers when the pile's footprint plus the row
+   does not fit the shelf's `widthPx`.
+5. **On-top objects**: enable ticket 02's disabled option once a stack exists,
+   and seat the object on the painted top face, not the declared box.
 
 ## Decision: capacity is room, not slots
 
