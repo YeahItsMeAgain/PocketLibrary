@@ -1,0 +1,318 @@
+/**
+ * The camera and the pure geometry of a pile of books lying flat.
+ *
+ * A stack is drawn with its own orthographic camera, pitched 10° above the
+ * board, while the standing spines stay straight on (`stack-pose.md`). This
+ * module is the port of the sixty lines in `prototype/stack-pose/two-pitch.html`
+ * that two rewrites lost — `project()`, `yawNormal()` and the bottom-first paint
+ * order — and the numbers the room rule needs. It has no DOM in it, so the
+ * wall, the drag and the unit tests all ask one question.
+ *
+ * `core/src/stack_pose.rs` carries the same table for the Rust side; change
+ * both.
+ */
+
+/** The pile's camera pitch. The uprights have their own camera and stay at 0. */
+export const STACK_PITCH_DEG = 10;
+
+/** A lying book's depth as a fraction of its length. */
+export const STACK_DEPTH_RATIO = 0.7;
+
+/** The tallest a pile may paint: the cavity's 264 px less a little air. */
+export const STACK_MAX_HEIGHT_PX = 256;
+
+/** The turn a hand-placed pile uses, in the order the reader stacks it. */
+export const STACK_YAW_STEPS = [18, -9, 18] as const;
+
+/** The furthest a band may be turned from the shelf's own axis. */
+export const MAX_BAND_YAW_DEG = 45;
+
+/** The furthest a band may slide sideways inside its pile, CSS pixels. */
+export const MAX_BAND_DX_PX = 80;
+
+/** The furthest a band may be pushed into or out of the room, CSS pixels. */
+export const MAX_BAND_DZ_PX = 160;
+
+const D2R = Math.PI / 180;
+
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Point2 {
+  x: number;
+  y: number;
+  /** Bigger is nearer, for sorting faces. */
+  depth: number;
+}
+
+/** One band's physical facts, as the geometry and the room rule need them. */
+export interface Band {
+  /** The book's length along the shelf: its standing spine's height. */
+  width: number;
+  /** Its thickness: its standing spine's width. */
+  thickness: number;
+  /** Its depth into the room. */
+  depth: number;
+  /** Turn in the shelf plane, signed degrees. */
+  yaw: number;
+  /** Sideways slide inside the pile. */
+  dx: number;
+  /** Toward or away from the room. */
+  dz: number;
+}
+
+/** The eight corners of a box, in the prototype's own order. */
+const CORNERS: ReadonlyArray<readonly [number, number, number]> = [
+  [-1, -1, -1],
+  [1, -1, -1],
+  [1, 1, -1],
+  [-1, 1, -1],
+  [-1, -1, 1],
+  [1, -1, 1],
+  [1, 1, 1],
+  [-1, 1, 1],
+];
+
+/** Each face by the corner indices in the prototype's winding. */
+export const FACES: Record<FaceName, readonly number[]> = {
+  front: [4, 5, 6, 7],
+  back: [1, 0, 3, 2],
+  left: [0, 4, 7, 3],
+  right: [5, 1, 2, 6],
+  top: [3, 7, 6, 2],
+  bottom: [0, 1, 5, 4],
+};
+
+export type FaceName = "front" | "back" | "left" | "right" | "top" | "bottom";
+
+/** Each face's outward normal, before any yaw. */
+const NORMALS: Record<FaceName, readonly [number, number, number]> = {
+  front: [0, 0, 1],
+  back: [0, 0, -1],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  top: [0, 1, 0],
+  bottom: [0, -1, 0],
+};
+
+/**
+ * A band's eight world points: its box centred on (`dx`, `thickness/2`, `dz`)
+ * and turned by its own yaw about its centre.
+ */
+export function corners(band: Band): Point3[] {
+  const turn = band.yaw * D2R;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const hx = band.width / 2;
+  const hy = band.thickness / 2;
+  const hz = band.depth / 2;
+  return CORNERS.map(([sx, sy, sz]) => {
+    const x = sx * hx;
+    const y = sy * hy;
+    const z = sz * hz;
+    return {
+      x: x * cos + z * sin + band.dx,
+      y: y + band.thickness / 2,
+      z: -x * sin + z * cos + band.dz,
+    };
+  });
+}
+
+/** A face normal turned with its band. */
+export function yawNormal(
+  normal: readonly [number, number, number],
+  yaw: number,
+): Point3 {
+  const turn = yaw * D2R;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return {
+    x: normal[0] * cos + normal[2] * sin,
+    y: normal[1],
+    z: -normal[0] * sin + normal[2] * cos,
+  };
+}
+
+/**
+ * The orthographic projection: `screenY = -(y·cos φ) + (z·sin φ)`, nearer
+ * points lower, and `depth = y·sin φ + z·cos φ`. Flipping the z sign turns the
+ * board's top face inside out and the slab reads as two disconnected boards —
+ * the prototype's own warning.
+ */
+export function project(point: Point3, pitchDeg: number = STACK_PITCH_DEG): Point2 {
+  const cos = Math.cos(pitchDeg * D2R);
+  const sin = Math.sin(pitchDeg * D2R);
+  return {
+    x: point.x,
+    y: -(point.y * cos) + point.z * sin,
+    depth: point.y * sin + point.z * cos,
+  };
+}
+
+/** The eye direction for a camera pitched `pitchDeg` above the board. */
+export function eye(pitchDeg: number = STACK_PITCH_DEG): Point3 {
+  return { x: 0, y: Math.sin(pitchDeg * D2R), z: Math.cos(pitchDeg * D2R) };
+}
+
+/** A face is drawn only when it faces the eye: `n · eye > 0`. */
+export function faceVisible(
+  normal: Point3,
+  view: Point3 = eye(),
+): boolean {
+  return normal.x * view.x + normal.y * view.y + normal.z * view.z > 0.0001;
+}
+
+export interface ProjectedFace {
+  name: FaceName;
+  /** Corner points in screen space, in the face's winding. */
+  points: Point2[];
+  /** Mean depth: bigger is nearer, so a nearer face paints later. */
+  depth: number;
+}
+
+export interface ProjectedBand {
+  /** The band's own index, bottom-first. */
+  index: number;
+  /** The faces the camera can see, in this band's own paint order. */
+  faces: ProjectedFace[];
+}
+
+/**
+ * One band's projected, visible faces.
+ *
+ * A band's faces sort by mean depth so a nearer face covers a farther one on
+ * the same book. Bands themselves sort bottom-first by height, separate from
+ * this: from above, a higher band always covers a lower one.
+ */
+export function projectBand(band: Band, index: number): ProjectedBand {
+  const points = corners(band);
+  const projected = points.map((point) => project(point));
+  const normalTurn = band.yaw;
+  const view = eye();
+  const faces: ProjectedFace[] = [];
+  for (const name of Object.keys(FACES) as FaceName[]) {
+    const indices = FACES[name];
+    const normal = yawNormal(NORMALS[name], normalTurn);
+    if (!faceVisible(normal, view)) continue;
+    const facePoints = indices.map((at) => projected[at]);
+    faces.push({
+      name,
+      points: facePoints,
+      depth: facePoints.reduce((sum, point) => sum + point.depth, 0) / facePoints.length,
+    });
+  }
+  faces.sort((left, right) => left.depth - right.depth);
+  return { index, faces };
+}
+
+/**
+ * The paint order for a pile: **bottom-first by height**, not by depth.
+ *
+ * From a camera above the board a higher band always covers a lower one, so
+ * the top book must paint last. Depth only breaks a tie between two bands at
+ * the same height. This is the rule the prototype's `place()` got right and the
+ * rewrites lost.
+ */
+export function paintOrder(bands: readonly Band[]): number[] {
+  return bands
+    .map((band, index) => ({
+      index,
+      // The base of each band sits on the running thickness below it.
+      base: bands
+        .slice(0, index)
+        .reduce((sum, lower) => sum + lower.thickness, 0),
+      dz: band.dz,
+    }))
+    .sort((left, right) => left.base - right.base || left.dz - right.dz)
+    .map((entry) => entry.index);
+}
+
+/** Half the width a band paints when turned `yaw` about its own centre. */
+export function bandHalfExtent(band: Band): number {
+  const turn = band.yaw * D2R;
+  return (
+    (band.width * Math.abs(Math.cos(turn)) + band.depth * Math.abs(Math.sin(turn))) /
+    2
+  );
+}
+
+/**
+ * The width a pile occupies on the board: the union of its bands' x-extents,
+ * never the first band's own box. This is the bug the memory note records.
+ */
+export function pileFootprint(bands: readonly Band[]): number {
+  if (bands.length === 0) return 0;
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  for (const band of bands) {
+    const half = bandHalfExtent(band);
+    left = Math.min(left, band.dx - half);
+    right = Math.max(right, band.dx + half);
+  }
+  return Math.ceil(right - left);
+}
+
+/** How tall a pile paints, in CSS pixels: its bands' projected thicknesses
+ * plus the top band's visible cover. */
+export function pileHeight(bands: readonly Band[]): number {
+  const cos = Math.cos(STACK_PITCH_DEG * D2R);
+  const sin = Math.sin(STACK_PITCH_DEG * D2R);
+  const thickness = bands.reduce((sum, band) => sum + band.thickness, 0);
+  const topDepth = bands.length > 0 ? bands[bands.length - 1].depth : 0;
+  return thickness * cos + topDepth * sin;
+}
+
+/**
+ * The painted height of the pile's **top face**: the height an object's chin
+ * must touch. It is the bands' projected thicknesses and nothing more; the
+ * cover paints above this line.
+ */
+export function pileTopFace(bands: readonly Band[]): number {
+  const cos = Math.cos(STACK_PITCH_DEG * D2R);
+  return bands.reduce((sum, band) => sum + band.thickness, 0) * cos;
+}
+
+/** Whether a pile fits under the case's head. */
+export function pileFitsHeight(heightPx: number): boolean {
+  return heightPx <= STACK_MAX_HEIGHT_PX;
+}
+
+/** The turn the default pile gives the band at one position. */
+export function defaultYawDeg(position: number): number {
+  return STACK_YAW_STEPS[position % STACK_YAW_STEPS.length];
+}
+
+/** A lying book's length: the same number as its standing spine's height. */
+export function bandLength(heightPx: number): number {
+  return heightPx;
+}
+
+/** A lying book's depth into the room. */
+export function bandDepth(lengthPx: number): number {
+  return Math.round(lengthPx * STACK_DEPTH_RATIO);
+}
+
+/**
+ * The index a band takes when another band is dropped above or below it.
+ *
+ * `position` is bottom-first, so a list rendered top-first (or a drag measured
+ * from the top) must mirror. The prototype shipped a one-directional test that
+ * passed while this mirror was broken, so both directions live here, side by
+ * side, and the unit tests call both.
+ */
+export function toBottomFirst(topFirstIndex: number, count: number): number {
+  return count - 1 - topFirstIndex;
+}
+
+/** The inverse of {@link toBottomFirst}. */
+export function toTopFirst(bottomFirstIndex: number, count: number): number {
+  return count - 1 - bottomFirstIndex;
+}
+
+/** Clamp a proposed position to the pile the band is about to join. */
+export function clampPosition(position: number, count: number): number {
+  return Math.max(0, Math.min(count, position));
+}

@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  FACES,
+  STACK_MAX_HEIGHT_PX,
+  STACK_PITCH_DEG,
+  bandDepth,
+  bandHalfExtent,
+  clampPosition,
+  corners,
+  defaultYawDeg,
+  eye,
+  faceVisible,
+  paintOrder,
+  pileFitsHeight,
+  pileFootprint,
+  pileHeight,
+  pileTopFace,
+  project,
+  projectBand,
+  toBottomFirst,
+  toTopFirst,
+  type Band,
+  type FaceName,
+} from "../../src/library/stackPose.ts";
+
+/**
+ * The pile's projection is a straight port of `two-pitch.html`; these tests pin
+ * the maths against a worked example computed by hand, not against the code's
+ * own arithmetic, so a rewrite that agrees with itself still fails.
+ */
+
+const pitch = (STACK_PITCH_DEG * Math.PI) / 180;
+const cos = Math.cos(pitch);
+const sin = Math.sin(pitch);
+
+function band(overrides: Partial<Band> = {}): Band {
+  return {
+    width: 210,
+    thickness: 28,
+    depth: 147,
+    yaw: 0,
+    dx: 0,
+    dz: 0,
+    ...overrides,
+  };
+}
+
+function round(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+test("projection puts a nearer point lower and agrees with the formula", () => {
+  // Worked example: (1, 2, 3) at 10° → screenY = -(2·cos10) + 3·sin10.
+  const point = project({ x: 1, y: 2, z: 3 });
+  assert.equal(point.x, 1);
+  assert.equal(round(point.y), round(-(2 * cos) + 3 * sin));
+  assert.equal(round(point.depth), round(2 * sin + 3 * cos));
+  // A point further into the room (bigger z) sits lower on screen.
+  assert.ok(project({ x: 0, y: 0, z: 5 }).y > project({ x: 0, y: 0, z: 1 }).y);
+});
+
+test("the projection round-trips a point at every pitch", () => {
+  // Upside-down of project(): screenY and depth are a rotation of (y, z), so
+  // recovering the world point must give the original back every time.
+  for (const pitchDeg of [0, 10, 22, 45]) {
+    const rad = (pitchDeg * Math.PI) / 180;
+    for (const point of [
+      { x: 3, y: -2, z: 7 },
+      { x: -11, y: 4, z: -6 },
+    ]) {
+      const screen = project(point, pitchDeg);
+      const y = screen.depth * Math.sin(rad) - screen.y * Math.cos(rad);
+      const z = screen.depth * Math.cos(rad) + screen.y * Math.sin(rad);
+      assert.equal(round(y), round(point.y), `y at ${pitchDeg}°`);
+      assert.equal(round(z), round(point.z), `z at ${pitchDeg}°`);
+      assert.equal(screen.x, point.x, `x at ${pitchDeg}°`);
+    }
+  }
+});
+
+test("a face is drawn only when its normal faces the eye", () => {
+  const view = eye();
+  // A front face (normal +z) faces a camera in front of the shelf.
+  assert.ok(faceVisible({ x: 0, y: 0, z: 1 }, view));
+  // A back face looks away from it.
+  assert.ok(!faceVisible({ x: 0, y: 0, z: -1 }, view));
+  // At 10° the camera is above the board, so a top face is visible...
+  assert.ok(faceVisible({ x: 0, y: 1, z: 0 }, view));
+  // ...and a bottom face is not.
+  assert.ok(!faceVisible({ x: 0, y: -1, z: 0 }, view));
+  // At φ = 0 the top face is exactly edge-on and shows no area.
+  assert.ok(!faceVisible({ x: 0, y: 1, z: 0 }, eye(0)));
+});
+
+test("a visible band shows its front, its top, and one turned side", () => {
+  const straight = projectBand(band(), 0);
+  // A band square to the camera shows exactly its front and its top: the
+  // flanks are edge-on (dot product zero) and the back faces away.
+  assert.deepEqual(
+    straight.faces.map((face) => face.name).sort(),
+    ["front", "top"],
+  );
+
+  const turned = projectBand(band({ yaw: 30 }), 1);
+  const turnedNames = turned.faces.map((face) => face.name);
+  assert.ok(turnedNames.includes("top"));
+  // Positive yaw turns x into −z at the right flank (`yawNormal`:
+  // x·cos + z·sin, −x·sin + z·cos), so the left flank swings out to the camera
+  // and the right one turns away.
+  const left = turned.faces.find((face) => face.name === "left");
+  assert.ok(left, "a turned band shows its left flank");
+  assert.ok(!turnedNames.includes("right"));
+  // The mirror image shows the other flank.
+  const mirror = projectBand(band({ yaw: -30 }), 1);
+  assert.ok(mirror.faces.some((face) => face.name === "right"));
+  assert.ok(!mirror.faces.some((face) => face.name === "left"));
+});
+
+test("faces on one band sort by depth, so nearer covers farther", () => {
+  const projected = projectBand(band({ yaw: 18 }), 0);
+  const depths = projected.faces.map((face) => face.depth);
+  const sorted = [...depths].sort((left, right) => left - right);
+  assert.deepEqual(depths, sorted);
+});
+
+test("the paint order is bottom-first by height, not by depth", () => {
+  // Three bands, each lifted by the running thickness below it.
+  const bands = [
+    band({ thickness: 28, dz: 0 }),
+    band({ thickness: 34, dz: 40 }),
+    band({ thickness: 30, dz: -20 }),
+  ];
+  assert.deepEqual(paintOrder(bands), [0, 1, 2]);
+  // A deep band in the middle does not jump the pile: height wins.
+  const deep = [band({ thickness: 28 }), band({ thickness: 28, dz: 100 })];
+  assert.deepEqual(paintOrder(deep), [0, 1]);
+  // A thicker base than the band above still paints first.
+  assert.deepEqual(paintOrder([band({ thickness: 34 }), band({ thickness: 28 })]), [0, 1]);
+});
+
+test("the footprint is the union of the layers, never the first band", () => {
+  const bands = [
+    band({ width: 210, depth: 147, yaw: 0, dx: 0 }),
+    band({ width: 150, depth: 105, yaw: 40, dx: 60 }),
+  ];
+  const first = 2 * bandHalfExtent(bands[0]);
+  assert.equal(first, 210);
+  // ±(75·cos40 + 52.5·sin40) + 60 → −31.2 … 151.2; union with ±105 is 257.
+  assert.equal(pileFootprint(bands), 257);
+  assert.ok(pileFootprint(bands) > first, "the shifted band widens the pile");
+});
+
+test("a pile is taller than its bands' flat sum only by the top cover", () => {
+  const bands = [band({ thickness: 28 }), band({ thickness: 28 }), band({ thickness: 28 })];
+  const height = pileHeight(bands);
+  assert.ok(Math.abs(height - (3 * 28 * cos + 147 * sin)) < 1e-9);
+  assert.ok(pileTopFace(bands) < height, "the cover paints above the top face");
+  assert.ok(Math.abs(pileTopFace(bands) - 3 * 28 * cos) < 1e-9);
+});
+
+test("the tallest legal pile fits the cavity and one more band refuses", () => {
+  // Six 34 px bands with the deepest top cover: 238·cos + 167·sin.
+  const legal = Array.from({ length: 6 }, () => band({ thickness: 34, depth: 167 }));
+  const illegal = Array.from({ length: 7 }, () => band({ thickness: 34, depth: 167 }));
+  assert.ok(pileFitsHeight(pileHeight(legal)));
+  assert.ok(!pileFitsHeight(pileHeight(illegal)));
+  assert.ok(pileHeight(legal) < 264, "the legal pile fits the 264 px cavity");
+  assert.ok(STACK_MAX_HEIGHT_PX < 264);
+});
+
+test("index conversion round-trips in both directions", () => {
+  // The prototype's one-directional test passed while the mirror was broken.
+  for (const count of [2, 3, 4, 7]) {
+    for (let top = 0; top < count; top += 1) {
+      const bottom = toBottomFirst(top, count);
+      assert.equal(toTopFirst(bottom, count), top, `round trip at ${top}/${count}`);
+      assert.equal(bottom, count - 1 - top);
+    }
+  }
+  // A four-band pile: the top band in DOM order is the last stored position.
+  assert.equal(toBottomFirst(0, 4), 3);
+  assert.equal(toTopFirst(3, 4), 0);
+});
+
+test("a drop position clamps to the pile instead of throwing", () => {
+  assert.equal(clampPosition(-2, 3), 0);
+  assert.equal(clampPosition(9, 3), 3);
+  assert.equal(clampPosition(2, 3), 2);
+});
+
+test("the default pile turns 18, then −9, then 18 again", () => {
+  assert.equal(defaultYawDeg(0), 18);
+  assert.equal(defaultYawDeg(1), -9);
+  assert.equal(defaultYawDeg(2), 18);
+  assert.equal(defaultYawDeg(3), 18);
+  assert.equal(bandDepth(220), 154);
+});
+
+test("a band's corners sit on its own box and turn with its yaw", () => {
+  const straight = corners(band({ thickness: 30 }));
+  assert.equal(straight.length, 8);
+  const xs = straight.map((point) => point.x);
+  assert.equal(Math.min(...xs), -105);
+  assert.equal(Math.max(...xs), 105);
+  const ys = straight.map((point) => point.y);
+  assert.equal(Math.min(...ys), 0, "the band rests on the board");
+  assert.equal(Math.max(...ys), 30);
+
+  // Turning about the centre leaves the centre where it was.
+  const turned = corners(band({ yaw: 45, dx: 20 }));
+  const centreX = turned.reduce((sum, point) => sum + point.x, 0) / turned.length;
+  assert.ok(Math.abs(centreX - 20) < 1e-9);
+});
+
+test("every face name has four corners", () => {
+  for (const name of Object.keys(FACES) as FaceName[]) {
+    assert.equal(FACES[name].length, 4, name);
+  }
+});
