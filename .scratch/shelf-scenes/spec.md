@@ -266,8 +266,13 @@ Prior art: `tests/e2e/shelf-lean.spec.ts` (geometry, `minGap`),
 
 ## Further notes
 
-- The prototypes are kept as a primary source, not merged: they answer a
-  look-and-feel question, and their code is throwaway vanilla JS.
+- The prototypes are kept as a primary source, not merged as code: they answer a
+  look-and-feel question, and their code is throwaway vanilla JS. The exception
+  worth reusing is the pile renderer's *projection*, not its DOM: `project()`,
+  `yawNormal()` and the bottom-first paint order in
+  `prototype/stack-pose/two-pitch.html` are ~60 lines of real geometry that two
+  earlier rewrites got wrong more than once (see the memory notes on the stack
+  renderer). Port the algorithm, not the page.
 - Every prototype finding that cost work is recorded in
   `docs/agents/prototype-testing.md` and `docs/agents/shelf-object-art.md`.
 - The lean geometry warning is in the `shelf-lean-wear` spec: read it before
