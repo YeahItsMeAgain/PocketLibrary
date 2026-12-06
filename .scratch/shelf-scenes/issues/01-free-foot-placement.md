@@ -1,6 +1,6 @@
 # 01: Free foot placement (pose, not order)
 
-**Status:** claimed — `feat/shelf-scenes-01`
+**Status:** resolved — merged as `feat/shelf-scenes-01`
 **Blocked by:** None (leans and wear already ship)
 
 ## What to build
@@ -88,3 +88,30 @@ prose above where they differ.
 The prototype that proves the feel is `misalign.html` (built alongside this
 spec). Read its report before starting; if it found a geometry problem this
 ticket does not mention, update the ticket rather than working around it.
+
+
+## What it actually delivered, measured
+
+The ticket predicted ~±15 scene px of seam on a packed row, quoting the
+prototype. The shipped row is different, and the difference is the finding:
+
+| Row | Gap | Seam on a middle book |
+|---|---|---|
+| prototype, 390 viewport | authored 10–30 | ~10 css px |
+| shipped `.v4-books` | **1 px** (`gap: 1px`) | **0–1 px** |
+| shipped, 4 books on the 352 px strip | 1 px | ~64 px (free room at the end) |
+
+So on a *packed* shelf a foot nudge is almost always a refusal, and the honest
+message is the one the ticket asked for: move a book or make room. That is
+correct, not a bug — a full shelf has no seam — but it means the hand-placed
+look on a full shelf comes from the **scatter** (the lean planner) and from
+stacks (ticket 03), not from nudging.
+
+Raised rule the ticket did not fix: **a leaning book is never nudged** ("a
+leaning book has already spent its seam"), and the row-wide settle scales every
+stored offset by one common factor so a reflow can never overflow.
+
+The `.spine` transform is now
+`translateX(var(--foot)) rotate(var(--lean))` — one composition point in
+`src/library/spine/footPaint.ts`, because the planner clears transforms and
+margins on every re-plan and a separate offset would be wiped.
