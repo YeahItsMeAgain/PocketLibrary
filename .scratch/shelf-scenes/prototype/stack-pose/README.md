@@ -64,3 +64,11 @@ python3 -m http.server 8833 --directory .scratch/shelf-scenes/prototype/stack-po
   uprights through the same camera). Copy `two-pitch.html` and change sliders.
 - **A shelf board is deeper than a book** (216 vs 150), or the books' front faces
   hide its edge.
+- **A pile needs a board FOOTPRINT, or it paints over its neighbours.** Painting
+  the pile in its own group (for the separate camera) means it is always drawn
+  after the standing row, so any overlap in screen space is an overlap in paint
+  order too. Compute the pile's real footprint from its turned bands
+  (`w·cos yaw + d·sin yaw`, plus drift), place the runs outside it with a few px of
+  air, and the overlap cannot happen. Reordering the groups only hides it.
+- **Do not draw two boards.** The case draws the shelf; a projected board slab in
+  the content group as well makes a stepped edge where the two disagree.
