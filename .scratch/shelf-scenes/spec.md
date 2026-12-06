@@ -87,12 +87,11 @@ camera did. At the shelf's current straight-on camera:
 - a **depth** shift moves exactly **0.00 css px**;
 - the **top cover** — the subject of the photo — has **zero area**.
 
-The foot-placement prototype below is yaw-and-slide, so it is unaffected by
-this. But **stacks (Layer 3) cannot be specified until the camera is decided**:
-a ~22° pitch exposes a real cover and costs every standing book a ~35 px top
-edge. `stack-pose.md` lays out the three coherent answers with measured
-costs. Do not pitch the stack alone; a pile lit by a camera the shelf does not
-share reads as visibly wrong, and the prototype shows it.
+That is the problem the photos posed, and it is now answered: **the pile and the
+uprights get separate cameras** (user decision, `stack-pose.md`). The pile is
+pitched **10°**, the uprights stay at **0°** and pay nothing, so there is no
+trade-off to weigh. The foot-placement prototype below is yaw-and-slide and was
+never affected by any of this.
 
 ### The room a pose drag actually has is the verdict on it
 
@@ -173,8 +172,8 @@ otherwise:
 | Leans + wear | prototype only | **shipped** (`planLeans`, `poseShelfLeans`, `spineWear`) |
 
 So this feature is **not** "port the prototype". It is three separable layers,
-in dependency order, and only the first two are needed to get the feel the user
-asked for.
+in dependency order. The user asked for the third one — the stack — so all three
+ship; the order only says what can land first.
 
 ## The three layers
 
@@ -207,20 +206,30 @@ The mechanism B already proved, but with its usability defects fixed:
 
 ### Layer 3 — Stacks (books lying flat) and on-top objects
 
-The largest piece and the least certain. Its data-model question is now
-**answered**: capacity becomes a width and the reader can create shelves
-(`capacity.md`, ticket 06), which is scheduled *before* this.
+The largest piece and the least certain, and now fully decided:
 
-**It also cannot be specified until the camera is decided.** The user's photos
-show that a pile's hand-placed look lives in its top cover and its depth shift,
-and both are invisible at φ = 0. See `stack-pose.md` for the three answers and
-their measured cost (a ~22° pitch gives a real cover and puts ~35 px of top edge
-on every standing book). Do not pitch the stack alone.
+- **Capacity is room** (`capacity.md`, ticket 06), scheduled *before* this, so a
+  stack simply spends its width.
+- **The camera is split** (`stack-pose.md`): the pile is pitched **10°**, the
+  uprights stay at **0°**. Because the uprights are not pitched they pay nothing,
+  which retires the old "22° for the whole case" trade-off.
+- Per-band yaw is stored per book; the reference row is 18 / −9 / 18.
 
 - A stack is an ordered list of books lying flat, occupying the row as one
   width. A stack's height is limited by the shelf head.
 - Objects may rest `on-top` of a stack.
-- `slot_index` cannot express this; see the ticket for the migration question.
+- `slot_index` cannot express this; stack membership and per-band pose live in
+  `stack_member(book_id, stack_id, position, yaw_deg, dx_px, dz_px)`, so
+  bottom-first order is a stored fact rather than a DOM convention.
+
+### Units: the prototypes are scene px, the app is css px
+
+Every number quoted from the prototypes (560 px board, ×0.61–0.64 scale, ~228 px
+spine, ~241 px book length) is in **scene units**. The real app has **no scale
+layer**: a spine is 27–34 css px wide inside a strip of `strip.clientWidth`
+(~352 css px at the 390 viewport). Translate before building — a "560 px board"
+is the strip's measured width, and a nudge measured as 15 scene px is about 10
+css px. Tickets 02 and 03 are the ones this bites.
 
 ## Out of scope
 
@@ -248,7 +257,8 @@ scales ~0.61–0.64):
   the grabbed point, and keeps its lift.
 - **Depth targets are hit-testable.** Every depth option is reachable by a touch
   from the shelf without the finger leaving the case, and no option overlaps the
-  books it is describing.
+  books it is describing. (The prototype's control was 127–147 px from the grab
+  point and 76.7 × 24 px; the budget is ~60 px travel and 44 × 44 targets.)
 
 Prior art: `tests/e2e/shelf-lean.spec.ts` (geometry, `minGap`), 
 `tests/unit/shelf-dressing.test.ts` (pure planner), `tests/e2e/rearrange.spec.ts`
