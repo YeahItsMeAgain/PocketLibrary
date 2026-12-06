@@ -1,6 +1,6 @@
 # 06: Shelves are room — create them, and move books by width
 
-**Status:** claimed — `feat/shelf-scenes-06`
+**Status:** resolved — merged as `feat/shelf-scenes-06` (schema 9)
 **Decision:** `../capacity.md`
 **Blocked by:** nothing. Do this **before** ticket 03.
 

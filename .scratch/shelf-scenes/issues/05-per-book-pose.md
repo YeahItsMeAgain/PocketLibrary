@@ -1,6 +1,6 @@
 # 05: Per-book pose — a reader-set lean
 
-**Status:** claimed — `feat/shelf-scenes-05`
+**Status:** resolved — merged as `feat/shelf-scenes-05` (schema 10)
 **Blocked by:** nothing. Ships independently of 01, 02 and 03.
 **Mechanics:** read `../per-book-pose.md` first. It has the numbers this ticket
 depends on.
