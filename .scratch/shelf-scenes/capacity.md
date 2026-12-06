@@ -83,6 +83,12 @@ without a number is what made the old behaviour feel arbitrary.
 
 ## Migration
 
+> **Correction (2026-12-06).** The SQL sketch below is wrong on two counts: there
+> is no `width_of()` function, and SQLite cannot correlate a `FROM` subquery to
+> the outer `shelves.id`. Compute each shelf's width in Rust from the same FNV-1a
+> / `27 + seed % 8` rule the UI uses, then write `width_px`. The rest of the plan
+> below holds.
+
 Existing libraries cannot lose books, so:
 
 1. Add `width_px` with a default.

@@ -31,21 +31,22 @@ new shelf appends at the end.
 
 ## Migration
 
-For each shelf, before dropping the column:
+> **Correction (2026-12-06, from a survey of the real code).** The SQL originally
+> sketched here is not valid SQLite: `width_of(book)` is a pseudo-function and a
+> `FROM` subquery cannot correlate to the outer `shelves.id` (SQLite has no
+> LATERAL). Do the arithmetic **in Rust**: for each shelf, select its books,
+> compute each spine width in Rust, then `UPDATE shelves SET width_px = ?`.
 
-```sql
-UPDATE shelves SET width_px = MAX(1,
-  (SELECT COALESCE(SUM(w), 0) + MAX(0, COUNT(*) - 1) FROM (
-     SELECT width_of(book) AS w FROM books WHERE shelf_id = shelves.id
-  ))
-);
-```
+For each shelf, before dropping the column: `width_px = Σ spineWidth(book) +
+(books - 1)` gaps, floored at 1.
 
 The width a book occupies is the one the UI already draws: 27–34 px derived from
-its seed in `src/library/spine.ts:shelfSpineStyle()`. The Rust side needs the same
-number, so **derive it from the same inputs** (book id / content hash), not from a
-second copy of the formula — or an old shelf's "full" will not match what the row
-draws.
+its seed in `src/library/spine.ts:shelfSpineStyle()` — FNV-1a over
+`contentHash || title|authors`, then `27 + (seed % 8)`. **No Rust code computes a
+spine width today**, so this formula has to be ported (u32 wrapping multiply, not
+`Math.imul`; unsigned shift). Pin the port with a test whose expected values come
+from the TypeScript, not from a second copy of the same arithmetic — otherwise an
+old shelf's "full" will not match what the row draws.
 
 Result: every existing shelf comes back **exactly full**, with all its books, in
 order. Checked on a 12-book shelf: 358 px of spines + 11 gaps → `width_px` 369,
