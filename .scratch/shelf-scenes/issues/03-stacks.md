@@ -1,7 +1,7 @@
 # 03: Stacks — books lying flat, and objects on top
 
-**Status:** blocked — needs a camera decision before it can be specified
-**Blocked by:** 02, and the open question in `../stack-pose.md`
+**Status:** queued — camera and capacity decided; after 02, 06 and the pose work
+**Blocked by:** 02, 06 (done), 01/04/05 (pose storage)
 
 > **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
 > show that **stack angle** is a **camera** problem before it is an
@@ -97,6 +97,38 @@ Full analysis in `../capacity.md`. The points that change this ticket:
 
 Capacity is therefore **not** a blocker any more. What remains here is the drawing
 and interaction work below.
+
+## Corrections from the code (2026-12-06)
+
+- **The app has no camera.** The only transform on a shelf is
+  `rotate(var(--lean))` (`src/styles/spines.css:49`); there is no
+  `rotateX`, no `perspective`, no scale layer. A 10° pitched pile is therefore a
+  **new renderer**, not a tweak: plan for a stack to be drawn as its own
+  projection (SVG polygons, as the prototype does) laid over the board, while the
+  uprights stay the flat DOM spines they are today. That split is the whole point
+  of the separate-camera decision.
+- **Port the geometry, not the page.** `prototype/stack-pose/two-pitch.html` has
+  `project()` (~:159), `yawNormal()` (~:152) and a bottom-first paint order inside
+  `place()` (~:189). Those ~60 lines are the part two rewrites lost. The
+  projection is orthographic: `screenY = -(y·cos φ) + (z·sin φ)`,
+  `depth = y·sin φ + z·cos φ`, and a face is drawn only when
+  `n · eye > 0`, sorted by mean depth. Reuse the maths; do not rebuild the look
+  from scratch.
+- **Units.** The prototype's `PILE` books are ~210–218 wide × 28–34 thick ×
+  146–150 deep in **scene px**. The app's spine is 27–34 css px wide and the
+  strip is ~352 css px at 390. A pile ~7 spines wide is therefore ~200 css px of
+  shelf, not 560. Convert every number before using it in the app.
+- **`slot_index` cannot hold a stack**, and the migration for it is ticket 06's
+  `width_px` plus this ticket's `stack_member` table
+  (`book_id PK, stack_id, position, yaw_deg, dx_px, dz_px`). Bottom-first order
+  is `position`, not DOM order — the prototype's most expensive bug.
+- **Forming a stack needs a deliberate gesture.** A sideways drag must never
+  stack a book; the prototype silently stacked on a 24 px nudge and inflated the
+  row to 740 px. Require a vertical lift and show the refusal with numbers.
+- **`on-top` objects depend on this ticket** and must stay disabled in 02 until
+  the stack exists. The object's chin must touch the painted top face, not its
+  declared box (the skull floated ~11.8 scene px until its viewBox matched its
+  ink bbox).
 
 ## Constraints
 

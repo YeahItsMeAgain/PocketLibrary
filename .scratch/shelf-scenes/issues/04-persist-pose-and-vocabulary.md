@@ -1,12 +1,43 @@
 # 04: Persist pose, and the vocabulary
 
-**Status:** ready-for-agent
+**Status:** queued — starts when 01 has landed `foot_offset`
 **Blocked by:** 01 (needs `foot_offset` to exist)
 
 ## What to build
 
 Store the pose the reader set, and make the project's words agree with the shelf
 it now has.
+
+## Corrections from the code (2026-12-06)
+
+These were checked against the real app and win over the prose below.
+
+- **Two documents disagree about where `foot_offset` lives.** This ticket says
+  "add it to the book's row"; `../per-book-pose.md` argues pose must **not** ride
+  on `books`, because that table has been rebuilt twice (v5, v7). Both are cited
+  as authority, so settle it explicitly in a comment: an added column is
+  additive and does not itself force a rebuild, but it does put pose on the
+  table that gets rebuilt. Prefer a `book_pose` side table if ticket 05 (which
+  adds `lean_deg`) has already shipped one — `foot_offset` is the same kind of
+  value and belongs beside it. Say which you chose and why.
+- **`book_from_row` is positional** (`core/src/service/catalog.rs:607-641`) and
+  `BOOK_COLUMNS` (`:19-24`) is its projection. If you do add a `books` column it
+  must be **appended** in both, and `core/tests/command_api.rs:69-96` builds a
+  `Book` literal that will fail to compile until updated.
+- **ADR 0003 says "a fixed number of books"** (`docs/adr/0003-fixed-manual-shelves.md`)
+  and `GLOSSARY.md:19-21` repeats it. Ticket 06 makes capacity a width, so this
+  ADR and the glossary entry are now wrong. `docs/agents/domain.md:34-39`
+  requires an ADR conflict to be surfaced, not silently overridden: update the
+  ADR (or add a superseding note) as part of this ticket, and say so in your
+  report.
+- **The docs gate couples three files**: any schema bump must land in
+  `core/src/lib.rs`, `src/platform/mock/fixtures.ts` (`MOCK_APP_INFO`) and
+  `tests/e2e/smoke.spec.ts:18` together, or `check-docs`/smoke fail. That will
+  already be true when you start; do not un-do it.
+- **`scripts/check-docs.mjs` scans a fixed doc list** (`README.md`, `AGENTS.md`,
+  `CONTRIBUTING.md`, `GLOSSARY.md`, `docs/*.md`, `docs/agents/*.md`). A stale
+  claim in any of those fails the gate; a stale claim in `.scratch/**` is
+  advisory only.
 
 ## Persistence
 

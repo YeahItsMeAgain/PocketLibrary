@@ -1,6 +1,6 @@
 # 02: Shelf objects with a reachable depth control
 
-**Status:** ready-for-agent
+**Status:** queued — after 01 and 06
 **Blocked by:** 01 (shares the pose/clamp seam and the board-line work)
 
 ## What to build
@@ -8,6 +8,33 @@
 Objects standing on the shelf — plant, candle, frame, skull, car — with the depth
 mechanism from variant B, whose **usability defects are fixed** rather than
 copied.
+
+## Corrections from the code (2026-12-06)
+
+- **Nothing about shelf objects exists in the app.** No model, no component, no
+  CSS, no assets: they live only in `.scratch/shelf-alive/prototype/ordered.html`
+  (`objectSVG` builders ~:823, sizes ~:808-815, `<symbol id="skullArt">` ~:643).
+  So this ticket is "build objects from scratch, using B's mechanism", not
+  "fix B's control".
+- **The insertion point is a new layer inside `.v4-cavity`**, a sibling of
+  `ul.spines.v4-books` (`src/library/Shelf.tsx:531-559`). Existing z-order there:
+  `.v4-back` 0, `.v4-pil`/`.v4-lamp` 1, `.v4-books` 2, plate/full badge 3.
+  `.v4-cavity` is `overflow: hidden` (`wall.css:198`), which clips both leaning
+  spines and any object art that leaves the case — the prototype's front objects
+  have to live inside that clip or the case has to change deliberately.
+- **The art style is already written down**: read
+  `docs/agents/shelf-object-art.md` before drawing anything. The case's
+  luminance is 22–42 and a near-black body at ~20 is invisible; the form lives in
+  speculars, a drag lift is a `drop-shadow` and never an outline.
+- **Units:** the ticket's "560 scene px" is the prototype's board. The real strip
+  is `strip.clientWidth` (~352 css px at the 390 viewport) and a spine is 27–34
+  css px. Objects must take width from that budget, not from scene units.
+- **`on-top` stays disabled**, as the ticket says, until ticket 03 exists. Do not
+  ship a dead option that silently becomes `front` — that was B's measured defect
+  (a 147 px trip to a control that did nothing).
+- **A board object spends room**, so it needs ticket 06's width budget. If 06 has
+  not landed when you start, use the shelf's measured `strip.clientWidth` and
+  leave a single clearly-marked seam for the room check.
 
 ## The mechanism to keep (B's)
 
