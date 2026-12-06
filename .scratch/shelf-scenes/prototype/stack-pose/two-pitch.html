@@ -97,8 +97,8 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radiu
   <div class="panel">
     <h2>Pitch</h2>
     <div class="ctl">
-      <label>Pile <b id="lbPitch">24°</b></label>
-      <input type="range" id="pitch" min="0" max="52" step="1" value="24">
+      <label>Pile <b id="lbPitch">10°</b></label>
+      <input type="range" id="pitch" min="0" max="52" step="1" value="10">
     </div>
     <div class="ctl">
       <label>Uprights <b id="lbUp">0°</b></label>
@@ -485,6 +485,16 @@ rows.innerHTML = PILE.map((p,i)=>`
     <input type="range" class="yaw" data-i="${i}" min="-45" max="45" step="1" value="${p.yaw}">
   </div>`).join("");
 
+/* The four named arrangements. One table: the chip's "on" state and its click
+   both read from here, so they cannot disagree.
+   "photo" is the user's chosen pose - pile at 10 degrees, uprights flat. */
+const PRESETS = {
+  photo:{ y:[18,-9,18], d:30, p:10 },
+  flat: { y:[0,0,0],    d:0,  p:0  },
+  fan:  { y:[24,-14,8], d:22, p:10 },
+  wild: { y:[38,-28,32],d:52, p:10 },
+};
+
 function current(){
   const yaws = [...document.querySelectorAll(".yaw")].map(el=>+el.value);
   return { yaws, drift:+document.getElementById("drift").value,
@@ -499,14 +509,8 @@ function update(){
   s.yaws.forEach((y,i)=>{ const el=document.getElementById("lbYaw"+i); if(el) el.textContent = y + "°"; });
   draw(s);
   const r = readout(s);
-  const sets = {
-    photo:{y:[18,-9,18], d:30, p:24},
-    flat:{ y:[0,0,0],     d:0,  p:0  },
-    fan:{  y:[24,-14,8],  d:22, p:24 },
-    wild:{ y:[38,-28,32], d:52, p:40 },
-  };
   document.querySelectorAll(".chip").forEach(el=>{
-    const q = sets[el.dataset.set];
+    const q = PRESETS[el.dataset.set];
     const on = q && s.phi===q.p && s.drift===q.d && q.y.every((v,i)=>v===s.yaws[i]);
     el.classList.toggle("on", !!on);
   });
@@ -515,8 +519,7 @@ function update(){
 document.querySelectorAll("input[type=range]").forEach(el=>el.addEventListener("input", update));
 document.querySelectorAll(".chip").forEach(el=>{
   el.addEventListener("click", ()=>{
-    const q = { photo:{y:[18,-9,18], d:30, p:24}, flat:{y:[0,0,0], d:0, p:0},
-                fan:{y:[24,-14,8], d:22, p:24}, wild:{y:[38,-28,32], d:52, p:40} }[el.dataset.set];
+    const q = PRESETS[el.dataset.set];
     document.querySelectorAll(".yaw").forEach((s,i)=>{ s.value = q.y[i]; });
     document.getElementById("drift").value = q.d;
     document.getElementById("pitch").value = q.p;

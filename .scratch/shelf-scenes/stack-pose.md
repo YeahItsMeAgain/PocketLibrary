@@ -124,6 +124,28 @@ with a second slider. The pile still uses `place()`, unchanged: same colours, sa
 stagger, same per-band yaw. **Do not rebuild that renderer.** The one change is
 that `place()` takes an optional per-object camera.
 
+## Decision: pile 10 degrees, uprights 0
+
+**Taken by the user on 2026-12-06: the pile angle is 10 degrees.**
+
+With the cameras split, this costs the standing row nothing — `upright top edge
+0.0 css px` at every pile pitch — so the only question is whether the pile reads,
+and at 10 degrees it does: 21.9 css px of visible cover on the top band, with the
+per-book yaw doing the turning (18 / -9 / 18, a 27-degree neighbour spread).
+
+Values to build against:
+
+| | Value |
+|---|---|
+| stack pitch | **10°** |
+| upright pitch | **0°** (their own camera; the shelf stays flat) |
+| per-band yaw | stored per book, the photo's row is 18 / -9 / 18 |
+| upright top edge | **0 px** — the uprights are not pitched, so nothing is paid |
+
+That last line is why the earlier "22 degrees" recommendation in this file is
+superseded: it existed only because one camera was forced on both. See the
+section above.
+
 ## Why this is a decision, not a task
 
 There are three coherent answers and they lead to different products:

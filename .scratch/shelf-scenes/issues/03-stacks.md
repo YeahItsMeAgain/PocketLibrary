@@ -12,12 +12,12 @@
 > a pile is *posed*; the width/capacity question below is independent and can
 > proceed either way.
 >
-> The recommended answer, from the user's own settings: **about 8° of pitch, with
-> 20–30° of per-book yaw doing the work.** Yaw is cheap (paid only by the pile);
-> pitch is expensive (paid by every standing spine). At 8° and 25° yaw a pile
-> shows 19 px of cover for 12.9 px of cost — far better than 22° of pitch, which
-> buys 51 px for 35 px. Do **not** quote `D · sin φ` as the cover unless the book
-> is square; a turned book shows more.
+> **Decided 2026-12-06: stack pitch 10°, uprights 0°.** The two have their own
+> cameras, so the uprights pay **0 px** — there is no trade-off. At 10° the pile
+> shows 21.9 px of visible cover. Per-band yaw is stored per book; the reference
+> row is 18 / −9 / 18. Build to these values. (The earlier "22° for the whole
+> case" recommendation is superseded: it existed only because one camera was
+> forced on both the pile and the uprights.)
 
 ## What to build
 
@@ -39,9 +39,10 @@ the shelf's current camera:
 | shift toward the room (depth) | **0.00 css px** | φ > 0 |
 | the top **cover** (top face) | **zero area** | φ > 0 |
 
-Yaw is the cheap axis: at 8° pitch a 25° yaw shows 19 px of cover, where a square
-book shows 12.6. Pitch is the expensive one, because every standing book in the
-library pays `150 · sin φ` for it.
+The pile and the uprights have **separate cameras** (decided), so the stack's
+pitch is free to be whatever makes the pile read — 10° — and the uprights stay at
+0° and pay nothing. Do **not** quote `D · sin φ` as a cover unless the book is
+square; a turned book shows more.
 
 **Pose is per book, per stack** (user's correction, from their own photo: top and
 bottom the same angle, middle opposite). A band stores `pose = {yaw, dx, dz}`.
