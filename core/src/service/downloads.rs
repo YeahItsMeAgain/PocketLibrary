@@ -374,9 +374,12 @@ impl Service {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let mut shelves = load_shelf_slots(&tx)?;
-        let width_px = spine_width_px(&content_hash, parsed.title.as_deref().unwrap_or(""), &parsed.authors);
-        let (shelf_id, slot_index, shelf_ordinal, _) =
-            allocate_slot(&tx, &mut shelves, width_px)?;
+        let width_px = spine_width_px(
+            &content_hash,
+            parsed.title.as_deref().unwrap_or(""),
+            &parsed.authors,
+        );
+        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, width_px)?;
         insert_book(
             &tx,
             NewBook {

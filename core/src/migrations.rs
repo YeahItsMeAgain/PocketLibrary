@@ -771,9 +771,7 @@ fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
             for row in rows {
                 let (hash, title, authors) = row?;
                 let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
-                widths.push(crate::spine_width::spine_width_px(
-                    &hash, &title, &authors,
-                ));
+                widths.push(crate::spine_width::spine_width_px(&hash, &title, &authors));
             }
             widths
         };
@@ -790,5 +788,4 @@ fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "migrations_tests.rs"]
 mod tests;

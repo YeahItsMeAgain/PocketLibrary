@@ -155,7 +155,10 @@ fn widening_and_tightening_to_exactly_the_contents_both_succeed() {
     api.move_book(books[1].id, shelf.id, 1).expect("move two");
 
     let used = api.shelf_room(shelf.id).expect("room").used_px;
-    assert_eq!(api.set_shelf_width(shelf.id, used).expect("fit exactly"), used);
+    assert_eq!(
+        api.set_shelf_width(shelf.id, used).expect("fit exactly"),
+        used
+    );
     assert_eq!(api.shelf_room(shelf.id).expect("room").free_px, 0);
     assert!(api.set_shelf_width(shelf.id, used + 100).is_ok());
 }
@@ -169,13 +172,17 @@ fn a_full_shelf_appends_a_new_one_for_the_next_scan() {
     api.scan(&first).expect("first book");
     let shelf = api.list_shelves().expect("shelves")[0].clone();
     let used = api.shelf_room(shelf.id).expect("room").used_px;
-    api.set_shelf_width(shelf.id, used).expect("tighten to full");
+    api.set_shelf_width(shelf.id, used)
+        .expect("tighten to full");
 
     let more = source(3);
     let report = api.scan(&more).expect("scan more");
     assert_eq!(report.added, 2);
     assert!(
-        report.placements.iter().any(|placement| placement.appended_shelf),
+        report
+            .placements
+            .iter()
+            .any(|placement| placement.appended_shelf),
         "the first book that did not fit appended a shelf"
     );
     let shelves = api.list_shelves().expect("shelves");

@@ -153,7 +153,8 @@ fn a_full_target_shelf_rejects_a_cross_shelf_move() {
     // other's book.
     for shelf in &shelves {
         let used = api.shelf_room(shelf.id).expect("room").used_px;
-        api.set_shelf_width(shelf.id, used).expect("tighten to full");
+        api.set_shelf_width(shelf.id, used)
+            .expect("tighten to full");
     }
     let before = api.list_books().expect("books");
     let moved = book(&before, "book-0").id;

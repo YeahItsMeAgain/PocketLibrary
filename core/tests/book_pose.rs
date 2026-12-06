@@ -67,7 +67,8 @@ fn a_lean_is_a_property_of_the_binding_not_the_shelf() {
     let shelves = api.list_shelves().expect("shelves");
     let target = shelves.last().expect("a second shelf").id;
 
-    api.move_book(alpha, target, 0).expect("move to another shelf");
+    api.move_book(alpha, target, 0)
+        .expect("move to another shelf");
 
     assert_eq!(api.book_lean(alpha).expect("pose"), 7.0);
 }
@@ -80,10 +81,7 @@ fn a_lean_beyond_the_fixed_maximum_is_refused_not_clamped() {
 
     api.set_book_lean(alpha, MAX_BOOK_LEAN_DEGREES)
         .expect("the maximum is legal");
-    assert_eq!(
-        api.book_lean(alpha).expect("pose"),
-        MAX_BOOK_LEAN_DEGREES
-    );
+    assert_eq!(api.book_lean(alpha).expect("pose"), MAX_BOOK_LEAN_DEGREES);
 
     let error = api
         .set_book_lean(alpha, MAX_BOOK_LEAN_DEGREES + 0.5)

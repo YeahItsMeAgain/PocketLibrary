@@ -26,7 +26,11 @@ pub fn used_px(widths: impl IntoIterator<Item = i64>) -> i64 {
 
 /// The gaps a row of `books` spines spends, zero for an empty or single row.
 pub fn gaps_for(books: i64) -> i64 {
-    if books <= 0 { 0 } else { (books - 1) * SPINE_GAP_PX }
+    if books <= 0 {
+        0
+    } else {
+        (books - 1) * SPINE_GAP_PX
+    }
 }
 
 /// What is left of a shelf's budget, never negative.

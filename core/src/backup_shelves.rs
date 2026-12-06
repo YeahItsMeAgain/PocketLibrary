@@ -179,4 +179,3 @@ pub(crate) fn ensure_shelves_fit(tx: &Transaction<'_>) -> Result<()> {
     }
     Ok(())
 }
-

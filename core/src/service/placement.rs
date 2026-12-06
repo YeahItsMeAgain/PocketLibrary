@@ -16,7 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::error::{Error, Result};
 use crate::metadata;
 use crate::models::{CoverSource, Room, ShelfObjectKind, object_size_px};
-use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, free_px, fits, needed_px, used_px};
+use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, fits, free_px, needed_px, used_px};
 use crate::source::ScannedBook;
 use crate::spine_width::spine_width_px;
 
@@ -254,9 +254,11 @@ pub(super) fn book_spine_width(conn: &Connection, book_id: i64) -> Result<i64> {
 /// The board width and how much of it the books spend, as the wire sees it.
 pub(super) fn room_of(conn: &Connection, shelf_id: i64) -> Result<Room> {
     let width_px: i64 = conn
-        .query_row("SELECT width_px FROM shelves WHERE id = ?1", [shelf_id], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT width_px FROM shelves WHERE id = ?1",
+            [shelf_id],
+            |row| row.get(0),
+        )
         .optional()?
         .ok_or(Error::ShelfNotFound { id: shelf_id })?;
     // Room includes board objects: they are part of the row the reader sees.
