@@ -11,7 +11,7 @@ use super::{LABEL_PALETTE, Service, unix_timestamp};
 use crate::error::{Error, Result};
 use crate::models::{
     Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationChapter,
-    NarrationShape, ReadingStatus, Shelf, SpineStyle, StoredNarrationChapter,
+    NarrationShape, ReadingStatus, SpineStyle, StoredNarrationChapter,
 };
 use crate::shelf_room::{free_px, needed_px};
 use crate::source::{FileSource, collect_books};

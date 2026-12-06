@@ -7,8 +7,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
-} from "react";
-import {
+} from "react";import {
   SPINE_GOLD,
   SPINE_INK,
   STATUS_LABELS,
@@ -25,6 +24,7 @@ import {
   type TitlePlan,
 } from "./spine/layout";
 import { spineWear } from "./spine/dressing";
+import { freePx, shelfUsedPx } from "./shelfRoom";
 import { poseShelfLeans } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
@@ -511,7 +511,13 @@ export const ShelfCase = memo(function ShelfCase({
 }: ShelfCaseProps) {
   const mark = shelfMark(shelf.ordinal);
   const empty = books.length === 0;
-  const full = books.length >= shelf.capacity && shelf.ordinal > 0;
+  // Room, not slots: a shelf is full when its spines have spent its width.
+  const used = shelfUsedPx(books);
+  const free = freePx(shelf.widthPx, used);
+  const full = free < 27 && books.length > 0 && shelf.ordinal > 0;
+  const space = full
+    ? `Full · ${used}/${shelf.widthPx} px`
+    : `${free} px free`;
   const stripRef = useRef<HTMLUListElement>(null);
 
   // Lean is planned from the laid-out row, never from a book's identity. A
@@ -580,11 +586,13 @@ export const ShelfCase = memo(function ShelfCase({
         <div className="v4-lip" aria-hidden="true" />
         <div className="v4-board">
           <span className="v4-plate">Shelf {mark}</span>
-          {full ? (
-            <span className="v4-full">
-              Full · {books.length}/{shelf.capacity}
-            </span>
-          ) : null}
+          <span
+            className={`v4-full${full ? "" : " is-room"}`}
+            data-testid="shelf-room"
+            data-full={full || undefined}
+          >
+            {space}
+          </span>
         </div>
         <div className="v4-plinth" aria-hidden="true" />
       </div>

@@ -11,8 +11,11 @@ import {
 import {
   isApiError,
   platform,
+  type Book,
   type Download,
   type LibraryStatus,
+  type Room,
+  type Shelf,
 } from "./platform";
 import { useLayerExit } from "./navigation";
 import { ReportAction } from "./Diagnostics";
@@ -117,7 +120,9 @@ function AppShell() {
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeFailed, setNoticeFailed] = useState(false);
   const [diagnosticsHint, setDiagnosticsHint] = useState(false);
-  const [shelfCapacity, setShelfCapacity] = useState<number | null>(null);
+  const [shelves, setShelves] = useState<Shelf[] | null>(null);
+  const [shelfBooks, setShelfBooks] = useState<Book[]>([]);
+  const [shelfRooms, setShelfRooms] = useState<Record<number, Room>>({});
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusBookId, setFocusBookId] = useState<number | null>(null);
@@ -562,18 +567,29 @@ function AppShell() {
   useDownloadService(downloads);
   const activeDownloads = downloadActiveCount(downloads);
 
-  useEffect(() => {
-    let alive = true;
-    platform
-      .getShelfCapacity()
-      .then((next) => {
-        if (alive) setShelfCapacity(next);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
+  const refreshShelfRoom = useCallback(async () => {
+    try {
+      const [nextShelves, nextBooks] = await Promise.all([
+        platform.listShelves(),
+        platform.listBooks(),
+      ]);
+      const rooms = await Promise.all(
+        nextShelves.map((shelf) => platform.shelfRoom(shelf.id)),
+      );
+      setShelves(nextShelves);
+      setShelfBooks(nextBooks);
+      setShelfRooms(
+        Object.fromEntries(rooms.map((room) => [room.shelfId, room])),
+      );
+    } catch {
+      // The shelf list is informative; the wall owns its own load.
+    }
   }, []);
+
+  useEffect(() => {
+    if (view !== "settings" || status?.state !== "ready") return;
+    void refreshShelfRoom();
+  }, [view, status?.state, reloadKey, refreshShelfRoom]);
 
   const chooseFolder = useCallback(async () => {
     setBusy(true);
@@ -633,27 +649,29 @@ function AppShell() {
     }
   }, [enqueueSpines]);
 
-  const saveCapacity = useCallback(async (capacity: number) => {
-    setBusy(true);
-    setNotice(null);
-    setNoticeFailed(false);
-    try {
-      const applied = await platform.setShelfCapacity(capacity);
-      setShelfCapacity(applied);
-      setReloadKey((key) => key + 1);
-      setNotice(`Shelf capacity set to ${applied}.`);
-    } catch (error) {
-      noteFailure();
-      setNoticeFailed(true);
-      setNotice(
-        isApiError(error)
-          ? error.message
-          : "Shelf capacity could not be saved. Please try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const addShelf = useCallback(
+    async (widthPx: number) => {
+      setBusy(true);
+      setNotice(null);
+      setNoticeFailed(false);
+      try {
+        const shelf = await platform.createShelf(widthPx);
+        setReloadKey((key) => key + 1);
+        setNotice(`Added a ${shelf.widthPx} px shelf at the end of the wall.`);
+      } catch (error) {
+        noteFailure();
+        setNoticeFailed(true);
+        setNotice(
+          isApiError(error)
+            ? error.message
+            : "The shelf could not be added. Please try again.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -705,12 +723,14 @@ function AppShell() {
           status={status}
           busy={busy}
           notice={notice}
-          shelfCapacity={shelfCapacity}
+          shelves={shelves}
+          books={shelfBooks}
+          shelfRooms={shelfRooms}
           update={update}
           updateFocusRequest={updateFocusRequest}
           onRescan={rescan}
           onChoose={chooseFolder}
-          onSetCapacity={saveCapacity}
+          onAddShelf={addShelf}
           onLibraryChanged={() => setReloadKey((key) => key + 1)}
           onBack={closeView}
         />

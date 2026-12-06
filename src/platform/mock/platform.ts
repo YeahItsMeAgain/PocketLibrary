@@ -10,6 +10,16 @@ import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
 import { DEFAULT_DOWNLOAD_NAMING, LABEL_PALETTE } from "../types";
 import { previewMock } from "./preview";
+import {
+  DEFAULT_SHELF_WIDTH_PX,
+  downloadBookWidth,
+  findShelfWithRoom,
+  noRoomError,
+  shelfRoomOf,
+  shelfWidthError,
+  tooNarrowError,
+} from "./shelves";
+import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
 import type {
   Annotation,
   Book,
@@ -88,7 +98,6 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   let books = seedBooks(config.books);
   let labels = seedLabels(config, books);
   let shelves = initialShelves(config, books);
-  let capacity = config.shelfCapacity ?? 12;
   let downloadNaming = readStored(
     MOCK_DOWNLOAD_NAMING_KEY,
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
@@ -670,15 +679,10 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   }
 
   function addDownloadedBook(download: Download): number {
-    let shelf = shelves.find(
-      (candidate) => books.filter((book) => book.shelfId === candidate.id).length < candidate.capacity,
-    );
+    const bookWidth = downloadBookWidth(download);
+    let shelf = findShelfWithRoom(shelves, books, bookWidth);
     if (!shelf) {
-      shelf = {
-        id: nextShelfId++,
-        ordinal: shelves.length,
-        capacity,
-      };
+      shelf = appendShelf(DEFAULT_SHELF_WIDTH_PX);
       shelves = [...shelves, shelf];
     }
     const used = new Set(
@@ -890,6 +894,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     return books.filter((book) => book.shelfId === shelfId);
   }
 
+  /** A shelf appended at the wall's end, which is where a new one goes. */
+  function appendShelf(widthPx: number): Shelf {
+    return { id: nextShelfId++, ordinal: shelves.length, widthPx };
+  }
+
   function rescan(): ScanReport {
     const report: ScanReport = {
       total: books.length,
@@ -907,14 +916,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         report.relinked += 1;
         continue;
       }
-      let shelf = shelves.find(
-        (candidate) =>
-          booksOnShelf(candidate.id).length < candidate.capacity,
-      );
+      const width = bookWidthPx(add);
+      let shelf = findShelfWithRoom(shelves, books, width);
       let appendedShelf = false;
       if (!shelf) {
-        const ordinal = shelves.length;
-        shelf = { id: nextShelfId++, ordinal, capacity };
+        shelf = appendShelf(DEFAULT_SHELF_WIDTH_PX);
         shelves = [...shelves, shelf];
         appendedShelf = true;
       }
@@ -1485,14 +1491,34 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     },
     rescanLibrary: async () => rescan(),
     tidyLibraryQuietly: async () => {},
-    getShelfCapacity: async () => capacity,
-    setShelfCapacity: async (next) => {
-      if (!Number.isInteger(next) || next < 1) {
-        throw { code: "invalid_capacity", message: "Shelf capacity must be at least one book." };
+    createShelf: async (widthPx) => {
+      const invalid = shelfWidthError(widthPx);
+      if (invalid) throw invalid;
+      const shelf = appendShelf(widthPx);
+      shelves = [...shelves, shelf];
+      return { ...shelf };
+    },
+    setShelfWidth: async (shelfId, widthPx) => {
+      const invalid = shelfWidthError(widthPx);
+      if (invalid) throw invalid;
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+
       }
-      capacity = next;
-      shelves = shelves.map((shelf) => ({ ...shelf, capacity: next }));
-      return capacity;
+      const used = shelfUsedPx(booksOnShelf(shelfId));
+      if (widthPx < used) throw tooNarrowError(used, widthPx);
+      shelves = shelves.map((candidate) =>
+        candidate.id === shelfId ? { ...candidate, widthPx } : candidate,
+      );
+      return widthPx;
+    },
+    shelfRoom: async (shelfId) => {
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+      }
+      return shelfRoomOf(shelf, booksOnShelf(shelfId));
     },
     getDownloadNaming: async () => downloadNaming,
     setDownloadNaming: async (pattern) => {
@@ -1523,18 +1549,22 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
       const sameShelf = book.shelfId === shelfId;
-      const targetCount = books.filter(
+      const targetBooks = books.filter(
         (candidate) => candidate.shelfId === shelfId && candidate.id !== bookId,
-      ).length;
+      );
       if (
         !Number.isInteger(slotIndex) ||
         slotIndex < 0 ||
-        slotIndex > targetCount
+        slotIndex > targetBooks.length
       ) {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
-      if (!sameShelf && targetCount >= shelf.capacity) {
-        throw { code: "shelf_full", message: "That shelf is already full." };
+      if (!sameShelf) {
+        const used = shelfUsedPx(targetBooks);
+        const width = bookWidthPx(book);
+        if (!fits(shelf.widthPx, targetBooks.length, used, width)) {
+          throw noRoomError(targetBooks.length, width, shelf.widthPx, used);
+        }
       }
       books = applyMove(books, shelves, bookId, shelfId, slotIndex);
     },

@@ -712,8 +712,10 @@ impl Service {
             // No certain match: the narration is an Audiobook of its own and
             // the Flip will offer Pair narration against it.
             let cover = cover::ensure(&self.cover_dir, hash, None, CoverSource::Generated);
+            let audio_title = parsed.title.clone().unwrap_or_default();
+            let audio_width = spine_width_px(&hash, &audio_title, &parsed.authors);
             let (shelf_id, slot_index, shelf_ordinal, appended_shelf) =
-                allocate_slot(&tx, &mut shelves, capacity)?;
+                allocate_slot(&tx, &mut shelves, audio_width)?;
             insert_book(
                 &tx,
                 NewBook {

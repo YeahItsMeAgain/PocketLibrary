@@ -406,3 +406,9 @@
   right: 13px;
   color: #efd9a6;
 }
+
+/* Room is ordinary furniture information, dimmer than a full shelf's notice. */
+.v4-full.is-room {
+  color: #b9a888;
+  border-color: rgba(201, 168, 106, 0.28);
+}

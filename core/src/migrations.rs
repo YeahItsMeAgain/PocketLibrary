@@ -743,3 +743,5 @@ fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "migrations_tests.rs"]
+mod tests;

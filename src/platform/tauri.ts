@@ -55,6 +55,7 @@ import type {
   ReadingState,
   ReadingStatus,
   ResultCover,
+  Room,
   ScanReport,
   SearchPage,
   Shelf,
@@ -183,9 +184,10 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<LibraryStatus>("choose_library_folder"),
     rescanLibrary: () => call<ScanReport>("rescan_library"),
     tidyLibraryQuietly: () => call<void>("tidy_library_quietly"),
-    getShelfCapacity: () => call<number>("get_shelf_capacity"),
-    setShelfCapacity: (capacity) =>
-      call<number>("set_shelf_capacity", { capacity }),
+    createShelf: (widthPx) => call<Shelf>("create_shelf", { widthPx }),
+    setShelfWidth: (shelfId, widthPx) =>
+      call<number>("set_shelf_width", { shelfId, widthPx }),
+    shelfRoom: (shelfId) => call<Room>("shelf_room", { shelfId }),
     getDownloadNaming: () => call<string>("get_download_naming"),
     setDownloadNaming: (pattern) =>
       call<string>("set_download_naming", { pattern }),

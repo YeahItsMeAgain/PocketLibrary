@@ -1201,6 +1201,44 @@ fn find_book(conn: &Connection, hash: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
+fn book_has_narration(conn: &Connection, book_id: i64) -> Result<bool> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM narrations WHERE book_id = ?1",
+        [book_id],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarration) -> Result<()> {
+    let chapters = serde_json::to_string(&narration.chapters).map_err(json_error)?;
+    let added_at = if narration.added_at > 0 {
+        narration.added_at
+    } else {
+        unix_timestamp()
+    };
+    conn.execute(
+        "INSERT INTO narrations (
+             book_id, path, content_hash, shape, duration_ms, source, missing,
+             added_at, auto_pair, quick_key, chapters
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            book_id,
+            narration.path,
+            narration.content_hash,
+            narration.shape.as_str(),
+            narration.duration_ms,
+            narration.source,
+            i64::from(narration.missing as u8),
+            added_at,
+            i64::from(narration.auto_pair as u8),
+            narration.quick_key,
+            chapters,
+        ],
+    )?;
+    Ok(())
+}
+
 fn insert_book(
     conn: &Connection,
     book: &ManifestBook,

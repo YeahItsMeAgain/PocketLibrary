@@ -21,9 +21,9 @@ use pocketlibrary_core::diagnostics::{
 use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
-    DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
+    DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
-    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
+    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
     TextCandidate,
 };
 
@@ -1560,13 +1560,22 @@ async fn delete_book(app: AppHandle, book_id: i64, delete_file: bool) -> Result<
 }
 
 #[tauri::command]
-fn get_shelf_capacity(api: tauri::State<'_, Api>) -> Result<i64, ApiError> {
-    api.shelf_capacity()
+fn create_shelf(api: tauri::State<'_, Api>, width_px: i64) -> Result<Shelf, ApiError> {
+    api.create_shelf(width_px)
 }
 
 #[tauri::command]
-fn set_shelf_capacity(api: tauri::State<'_, Api>, capacity: i64) -> Result<i64, ApiError> {
-    api.set_shelf_capacity(capacity)
+fn set_shelf_width(
+    api: tauri::State<'_, Api>,
+    shelf_id: i64,
+    width_px: i64,
+) -> Result<i64, ApiError> {
+    api.set_shelf_width(shelf_id, width_px)
+}
+
+#[tauri::command]
+fn shelf_room(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<Room, ApiError> {
+    api.shelf_room(shelf_id)
 }
 
 #[tauri::command]
@@ -1865,8 +1874,9 @@ pub fn run() {
             library_tidy::tidy_library_quietly,
             move_book,
             delete_book,
-            get_shelf_capacity,
-            set_shelf_capacity,
+            create_shelf,
+            set_shelf_width,
+            shelf_room,
             get_download_naming,
             set_download_naming,
             label_usage,

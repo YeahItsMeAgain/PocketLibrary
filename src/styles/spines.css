@@ -9,7 +9,9 @@
 .spine {
   position: relative;
   display: block;
-  flex: 0 1 var(--w);
+  /* Room is a budget: a spine always keeps its declared width. An over-full
+     row refuses a move in the model; it is never squeezed to fit. */
+  flex: 0 0 var(--w);
   width: var(--w);
   min-width: 0;
   height: var(--h);

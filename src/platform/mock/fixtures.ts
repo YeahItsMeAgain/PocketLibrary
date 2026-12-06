@@ -40,8 +40,8 @@ import type {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-  appVersion: "0.3.0",
-  schemaVersion: 15,
+<  appVersion: "0.3.0",
+  schemaVersion: 16,
 };
 
 export const MOCK_COVER =
@@ -235,7 +235,8 @@ export interface MockConfig extends MockCoverConfig {
   state?: LibraryState;
   folderName?: string | null;
   books?: Book[];
-  shelfCapacity?: number;
+  /** Width for a shelf the mock has to create; defaults to 640 px. */
+  shelfWidth?: number;
   /** Initial download naming pattern; defaults to `DEFAULT_DOWNLOAD_NAMING`. */
   downloadNaming?: string;
   shelves?: Shelf[];
@@ -659,16 +660,18 @@ export function mockConfig(): MockConfig {
   return (window as MockWindow).__POCKETLIBRARY_MOCK__ ?? {};
 }
 
+export const DEFAULT_SHELF_WIDTH_PX = 640;
+
 export function initialShelves(config: MockConfig, books: Book[]): Shelf[] {
   if (config.shelves && config.shelves.length > 0) {
     return config.shelves.map((shelf) => ({ ...shelf }));
   }
-  const capacity = config.shelfCapacity ?? 12;
+  const widthPx = config.shelfWidth ?? DEFAULT_SHELF_WIDTH_PX;
   const ids = new Set(books.map((book) => book.shelfId ?? 1));
   ids.add(1);
   return [...ids]
     .sort((left, right) => left - right)
-    .map((id, ordinal) => ({ id, ordinal, capacity }));
+    .map((id, ordinal) => ({ id, ordinal, widthPx }));
 }
 
 export function orderBooks(books: Book[], shelves: Shelf[]): Book[] {  const rank = new Map(shelves.map((shelf, index) => [shelf.id, index]));

@@ -512,7 +512,19 @@ export interface ScanIssue {
 export interface Shelf {
   id: number;
   ordinal: number;
-  capacity: number;
+  /** The board's width budget in CSS pixels; a shelf is full when it is spent. */
+  widthPx: number;
+}
+
+/** Mirrors `pocketlibrary_core::Room`. */
+export interface Room {
+  shelfId: number;
+  /** The board's budget. */
+  widthPx: number;
+  /** What the books currently on it spend, gaps included. */
+  usedPx: number;
+  /** What is left of the budget, never negative. */
+  freePx: number;
 }
 
 /** Mirrors `pocketlibrary_core::Placement`. */
@@ -882,8 +894,9 @@ export interface Platform {
   rescanLibrary(): Promise<ScanReport>;
   /** Ask the shell to file the library while the app is in the background. */
   tidyLibraryQuietly(): Promise<void>;
-  getShelfCapacity(): Promise<number>;
-  setShelfCapacity(capacity: number): Promise<number>;
+  createShelf(widthPx: number): Promise<Shelf>;
+  setShelfWidth(shelfId: number, widthPx: number): Promise<number>;
+  shelfRoom(shelfId: number): Promise<Room>;
   getDownloadNaming(): Promise<string>;
   setDownloadNaming(pattern: string): Promise<string>;
   moveBook(bookId: number, shelfId: number, slotIndex: number): Promise<void>;

@@ -19,6 +19,7 @@ import {
   type SpineSnapshot,
 } from "./dragFlip";
 import { moveBookInList } from "./placement";
+import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import {
   measureShelfGeometry,
   type ShelfGeometry,
@@ -227,12 +228,20 @@ export function useShelfDrag({
       ? shelvesRef.current.find((shelf) => shelf.id === shelfId)
       : undefined;
     const sameShelf = moving.shelfId === shelfId;
-    const targetCount = shelfId
+    const rowOnTarget = shelfId
       ? booksRef.current.filter(
           (book) => book.shelfId === shelfId && book.id !== moving.id,
-        ).length
-      : 0;
-    const full = !!targetShelf && !sameShelf && targetCount >= targetShelf.capacity;
+        )
+      : [];
+    const full =
+      !!targetShelf &&
+      !sameShelf &&
+      !fits(
+        targetShelf.widthPx,
+        rowOnTarget.length,
+        shelfUsedPx(rowOnTarget),
+        bookWidthPx(moving),
+      );
     const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
 
     if (shelfId === null || full || !geometry) {
@@ -466,13 +475,19 @@ export function useShelfDrag({
       return;
     }
     const sameShelf = moving.shelfId === shelfId;
-    const targetCount = booksRef.current.filter(
+    const rowOnTarget = booksRef.current.filter(
       (book) => book.shelfId === shelfId && book.id !== moving.id,
-    ).length;
-    if (!sameShelf && targetCount >= targetShelf.capacity) {
-      setMoveNotice("That shelf is already full.");
-      returnBook(gesture);
-      return;
+    );
+    if (!sameShelf) {
+      const used = shelfUsedPx(rowOnTarget);
+      const width = bookWidthPx(moving);
+      if (!fits(targetShelf.widthPx, rowOnTarget.length, used, width)) {
+        setMoveNotice(
+          `That shelf has no room left: it needs ${neededPx(rowOnTarget.length, width)} px and has ${freePx(targetShelf.widthPx, used)} px free.`,
+        );
+        returnBook(gesture);
+        return;
+      }
     }
     // The preview is what the user is aiming at, so commit exactly there.
     // Only fall back to a fresh hit test if the pointer ended on a different
