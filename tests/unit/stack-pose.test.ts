@@ -7,6 +7,7 @@ import {
   STACK_PITCH_DEG,
   bandDepth,
   bandHalfExtent,
+  bandSpread,
   clampPosition,
   corners,
   defaultYawDeg,
@@ -152,7 +153,7 @@ test("the footprint is the union of the layers, never the first band", () => {
   assert.ok(pileFootprint(bands) > first, "the shifted band widens the pile");
 });
 
-test("a pile is taller than its bands' flat sum only by the top cover", () => {
+test("a pile is taller than its bands' flat sum by the top cover", () => {
   const bands = [band({ thickness: 28 }), band({ thickness: 28 }), band({ thickness: 28 })];
   const height = pileHeight(bands);
   assert.ok(Math.abs(height - (3 * 28 * cos + 147 * sin)) < 1e-9);
@@ -160,10 +161,25 @@ test("a pile is taller than its bands' flat sum only by the top cover", () => {
   assert.ok(Math.abs(pileTopFace(bands) - 3 * 28 * cos) < 1e-9);
 });
 
-test("the tallest legal pile fits the cavity and one more band refuses", () => {
-  // Six 34 px bands with the deepest top cover: 238·cos + 167·sin.
-  const legal = Array.from({ length: 6 }, () => band({ thickness: 34, depth: 167 }));
-  const illegal = Array.from({ length: 7 }, () => band({ thickness: 34, depth: 167 }));
+test("a turned band paints taller than its declared thicknesses", () => {
+  const straight = band({ width: 238, depth: 167, thickness: 34 });
+  const turned = band({ width: 238, depth: 167, thickness: 34, yaw: 45 });
+  assert.ok(pileHeight([turned]) > pileHeight([straight]));
+  // The spread is the depth axis's share of the same turn.
+  assert.ok(Math.abs(bandSpread(straight) - 167) < 1e-9);
+  assert.ok(Math.abs(bandSpread(band({ width: 200, depth: 0, yaw: 90 })) - 200) < 1e-9);
+  // A depth shift moves the whole pile, so it cannot change its height.
+  const shifted = band({ width: 238, depth: 167, thickness: 34, dz: 160 });
+  assert.ok(Math.abs(pileHeight([shifted]) - pileHeight([straight])) < 1e-9);
+});
+
+test("the tallest legal pile fits the cavity even fully turned", () => {
+  // The worst legal turn and the widest legal binding. Six 34 px bands fit;
+  // the seventh is refused, and the guard is on the projection so a turned
+  // pile cannot secretly paint past the 264 px cavity.
+  const shape = { width: 238, depth: 167, thickness: 34, yaw: 45, dz: 160 };
+  const legal = Array.from({ length: 6 }, () => band(shape));
+  const illegal = Array.from({ length: 7 }, () => band(shape));
   assert.ok(pileFitsHeight(pileHeight(legal)));
   assert.ok(!pileFitsHeight(pileHeight(illegal)));
   assert.ok(pileHeight(legal) < 264, "the legal pile fits the 264 px cavity");

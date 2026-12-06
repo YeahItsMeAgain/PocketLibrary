@@ -338,6 +338,19 @@ export function bandHalfExtent(band: Band): number {
 }
 
 /**
+ * The full extent a turned band presents along the room's depth axis.
+ *
+ * The same turn that widens the footprint on x also folds part of the book's
+ * length into z: `width·|sin θ| + depth·|cos θ|`. This is the depth the pitched
+ * camera sees as the band's cover, and the number the height guard must use —
+ * a turned band paints taller than a square one.
+ */
+export function bandSpread(band: Band): number {
+  const turn = band.yaw * D2R;
+  return band.width * Math.abs(Math.sin(turn)) + band.depth * Math.abs(Math.cos(turn));
+}
+
+/**
  * The width a pile occupies on the board: the union of its bands' x-extents,
  * never the first band's own box. This is the bug the memory note records.
  */
@@ -353,24 +366,61 @@ export function pileFootprint(bands: readonly Band[]): number {
   return Math.ceil(right - left);
 }
 
-/** How tall a pile paints, in CSS pixels: its bands' projected thicknesses
- * plus the top band's visible cover. */
-export function pileHeight(bands: readonly Band[]): number {
+/**
+ * The pile's screen-space extents in the projection's own down-positive `y`:
+ * `[lowest, highest]`. Every band is lifted by the thicknesses below it, then
+ * projected; a turned band's near corner hangs lower, which is the part a sum
+ * of declared thicknesses misses. A depth shift moves every band together, so
+ * it cancels in the height but matters to the lower/upper edges themselves.
+ */
+export function pileScreenExtents(bands: readonly Band[]): [number, number] {
   const cos = Math.cos(STACK_PITCH_DEG * D2R);
   const sin = Math.sin(STACK_PITCH_DEG * D2R);
-  const thickness = bands.reduce((sum, band) => sum + band.thickness, 0);
-  const topDepth = bands.length > 0 ? bands[bands.length - 1].depth : 0;
-  return thickness * cos + topDepth * sin;
+  let lowest = Number.NEGATIVE_INFINITY;
+  let highest = Number.POSITIVE_INFINITY;
+  let base = 0;
+  for (const band of bands) {
+    const spread = bandSpread(band);
+    lowest = Math.max(lowest, -(base * cos) + (spread / 2 + band.dz) * sin);
+    highest = Math.min(
+      highest,
+      -((base + band.thickness) * cos) - (spread / 2 - band.dz) * sin,
+    );
+    base += band.thickness;
+  }
+  return [lowest, highest];
 }
 
 /**
- * The painted height of the pile's **top face**: the height an object's chin
- * must touch. It is the bands' projected thicknesses and nothing more; the
- * cover paints above this line.
+ * How tall a pile paints, in CSS pixels: from its lowest painted pixel to its
+ * highest. This is the honest version of the sum of thicknesses — the pitch,
+ * every band's turn and the depth shift all count.
+ */
+export function pileHeight(bands: readonly Band[]): number {
+  if (bands.length === 0) return 0;
+  const [lowest, highest] = pileScreenExtents(bands);
+  return lowest - highest;
+}
+
+/**
+ * The painted height of the pile's **top face's near edge**, measured up from
+ * the pile's lowest painted pixel.
+ *
+ * This is the surface an object's chin must touch. The cover paints above and
+ * behind this line, so seating at the near edge puts the chin on the front lip
+ * of the paper rather than floating over the declared box.
  */
 export function pileTopFace(bands: readonly Band[]): number {
+  if (bands.length === 0) return 0;
+  const top = bands[bands.length - 1];
   const cos = Math.cos(STACK_PITCH_DEG * D2R);
-  return bands.reduce((sum, band) => sum + band.thickness, 0) * cos;
+  const sin = Math.sin(STACK_PITCH_DEG * D2R);
+  const [lowest] = pileScreenExtents(bands);
+  const base = bands.slice(0, -1).reduce((sum, band) => sum + band.thickness, 0);
+  const spread = bandSpread(top);
+  const nearEdge =
+    -((base + top.thickness) * cos) + (spread / 2 + top.dz) * sin;
+  return lowest - nearEdge;
 }
 
 /** Whether a pile fits under the case's head. */
