@@ -859,17 +859,21 @@ fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
 #[test]
 fn a_stack_round_trips_through_an_archive_in_its_stored_order() {
     let (_dir, api) = database();
-    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
     let alpha = book(&api, "alpha").id;
     let beta = book(&api, "beta").id;
     let gamma = book(&api, "gamma").id;
     let gamma_hash = book(&api, "gamma").content_hash;
     api.form_stack(&[gamma, alpha, beta]).expect("pile");
-    api.pose_stack_band(alpha, -9.0, 5.0, -3.0).expect("pose a band");
+    api.pose_stack_band(alpha, -9.0, 5.0, -3.0)
+        .expect("pose a band");
 
     let bytes = api.export_backup().expect("export");
     let manifest_json = manifest(&bytes);
-    let stacks = manifest_json["stacks"].as_array().expect("stacks in manifest");
+    let stacks = manifest_json["stacks"]
+        .as_array()
+        .expect("stacks in manifest");
     assert_eq!(stacks.len(), 1);
     assert_eq!(
         stacks[0]["base"].as_str(),

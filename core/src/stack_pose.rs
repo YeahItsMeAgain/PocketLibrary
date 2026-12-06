@@ -22,8 +22,8 @@ pub const STACK_PITCH_DEG: f64 = 10.0;
 /// spine height is 198–238, so a pile reads at the same proportions.
 pub const STACK_DEPTH_RATIO: f64 = 0.70;
 
-/// The tallest a pile may paint: the case's cavity, less a little air so the
-/// top band never touches the cavity's clip.
+/// The tallest a pile may paint: the case's cavity (264 px), less a little air
+/// so the top band never touches the cavity's clip.
 pub const STACK_MAX_HEIGHT_PX: f64 = 256.0;
 
 /// The turn a hand-placed pile uses, in the order the reader stacks them. The
@@ -70,13 +70,25 @@ pub fn band_half_extent_px(length_px: f64, depth_px: f64, yaw_deg: f64) -> f64 {
     (length_px * turn.cos().abs() + depth_px * turn.sin().abs()) / 2.0
 }
 
-/// One band's physical facts, as the room rule needs them.
+/// The full extent a turned band presents along the room's depth axis.
+///
+/// The same turn that widens the footprint on x also folds part of the book's
+/// length into z: `L·|sin θ| + D·|cos θ|`. This is the depth the pitched camera
+/// sees as the band's cover, and the number the height guard must use.
+pub fn band_spread_px(length_px: f64, depth_px: f64, yaw_deg: f64) -> f64 {
+    let turn = yaw_deg.to_radians();
+    length_px * turn.sin().abs() + depth_px * turn.cos().abs()
+}
+
+/// One band's physical facts, as the room rule and the camera need them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BandShape {
     pub length_px: f64,
     pub depth_px: f64,
+    pub thickness_px: f64,
     pub yaw_deg: f64,
     pub dx_px: f64,
+    pub dz_px: f64,
 }
 
 /// The width a pile occupies on the board: the union of its bands' x-extents,
@@ -96,23 +108,59 @@ pub fn pile_footprint_px(bands: &[BandShape]) -> f64 {
     }
 }
 
-/// How tall a pile paints, in CSS pixels.
-///
-/// Each band paints `thickness·cos φ`, and the top band's cover adds
-/// `depth·sin φ`; nothing is clipped. `thicknesses` are bottom-first.
-pub fn pile_height_px(thicknesses: &[f64], top_depth_px: f64) -> f64 {
+/// The pile's screen-space extents in the projection's own down-positive `y`:
+/// `(lowest, highest)`. Every band is lifted by the thicknesses below it, then
+/// projected. A turned band's near corner hangs lower, which is the part the
+/// declared thickness sum misses.
+pub fn pile_screen_extents_px(bands: &[BandShape]) -> (f64, f64) {
     let cos = STACK_PITCH_DEG.to_radians().cos();
     let sin = STACK_PITCH_DEG.to_radians().sin();
-    thicknesses.iter().sum::<f64>() * cos + top_depth_px * sin
+    let mut lowest = f64::NEG_INFINITY;
+    let mut highest = f64::INFINITY;
+    let mut base = 0.0;
+    for band in bands {
+        let spread = band_spread_px(band.length_px, band.depth_px, band.yaw_deg);
+        // The nearest corner of the bottom face paints lowest...
+        lowest = lowest.max(-(base * cos) + (spread / 2.0 + band.dz_px) * sin);
+        // ...and the farthest corner of the top face paints highest.
+        highest =
+            highest.min(-((base + band.thickness_px) * cos) - (spread / 2.0 - band.dz_px) * sin);
+        base += band.thickness_px;
+    }
+    (lowest, highest)
 }
 
-/// The height of the top band's painted top face's front edge, from the board.
+/// How tall a pile paints, in CSS pixels, from its lowest painted pixel to its
+/// highest. A depth shift moves every band together, so it cancels here; a turn
+/// does not, because it changes the spread each band presents.
+pub fn pile_height_px(bands: &[BandShape]) -> f64 {
+    if bands.is_empty() {
+        return 0.0;
+    }
+    let (lowest, highest) = pile_screen_extents_px(bands);
+    lowest - highest
+}
+
+/// The painted height of the pile's top face's **near edge**, measured up from
+/// the pile's lowest painted pixel.
 ///
-/// This is the surface an object rests on: the bands' projected thicknesses
-/// and nothing else. A cover paints *above* this line, so seating an object at
-/// this height is what makes its chin touch the paper rather than float.
-pub fn pile_top_face_px(thicknesses: &[f64]) -> f64 {
-    thicknesses.iter().sum::<f64>() * STACK_PITCH_DEG.to_radians().cos()
+/// This is the surface an object's chin must touch. The cover paints above and
+/// behind this line, so seating at the near edge puts the chin on the front lip
+/// of the paper rather than floating over the declared box.
+pub fn pile_top_face_px(bands: &[BandShape]) -> f64 {
+    let Some(top) = bands.last() else {
+        return 0.0;
+    };
+    let cos = STACK_PITCH_DEG.to_radians().cos();
+    let sin = STACK_PITCH_DEG.to_radians().sin();
+    let (lowest, _) = pile_screen_extents_px(bands);
+    let base = bands[..bands.len() - 1]
+        .iter()
+        .map(|band| band.thickness_px)
+        .sum::<f64>();
+    let spread = band_spread_px(top.length_px, top.depth_px, top.yaw_deg);
+    let near_edge = -((base + top.thickness_px) * cos) + (spread / 2.0 + top.dz_px) * sin;
+    lowest - near_edge
 }
 
 /// Whether a pile fits under the case's head.
@@ -128,18 +176,17 @@ mod tests {
         BandShape {
             length_px: length,
             depth_px: depth,
+            thickness_px: 30.0,
             yaw_deg: yaw,
             dx_px: dx,
+            dz_px: 0.0,
         }
     }
 
     #[test]
     fn the_footprint_is_the_union_not_the_first_band() {
         // A wide band at the bottom, a narrower one turned and pushed right.
-        let bands = [
-            band(210.0, 147.0, 0.0, 0.0),
-            band(150.0, 105.0, 40.0, 60.0),
-        ];
+        let bands = [band(210.0, 147.0, 0.0, 0.0), band(150.0, 105.0, 40.0, 60.0)];
         let first = 2.0 * band_half_extent_px(210.0, 147.0, 0.0);
         let footprint = pile_footprint_px(&bands);
         assert!(
@@ -158,30 +205,97 @@ mod tests {
         let half = band_half_extent_px(200.0, 140.0, 45.0);
         assert!((half - (200.0 + 140.0) * std::f64::consts::FRAC_1_SQRT_2 / 2.0).abs() < 1e-9);
         assert!((band_half_extent_px(200.0, 140.0, 0.0) - 100.0).abs() < 1e-9);
-        assert!((band_half_extent_px(200.0, 140.0, -18.0)
-            - band_half_extent_px(200.0, 140.0, 18.0))
-        .abs()
-            < 1e-9);
+        assert!(
+            (band_half_extent_px(200.0, 140.0, -18.0) - band_half_extent_px(200.0, 140.0, 18.0))
+                .abs()
+                < 1e-9
+        );
+        // The spread is the depth axis's share of the same turn.
+        assert!((band_spread_px(200.0, 140.0, 0.0) - 140.0).abs() < 1e-9);
+        assert!((band_spread_px(200.0, 140.0, 90.0) - 200.0).abs() < 1e-9);
     }
 
     #[test]
     fn a_pile_grows_by_its_thicknesses_plus_the_top_cover() {
-        let one = pile_height_px(&[30.0], 140.0);
-        let three = pile_height_px(&[30.0, 30.0, 30.0], 140.0);
+        let one = pile_height_px(&[band(210.0, 147.0, 0.0, 0.0)]);
+        let three = pile_height_px(&[
+            band(210.0, 147.0, 0.0, 0.0),
+            band(210.0, 147.0, 0.0, 0.0),
+            band(210.0, 147.0, 0.0, 0.0),
+        ]);
         assert!(three > one);
-        assert!((three - one - 2.0 * 30.0 * STACK_PITCH_DEG.to_radians().cos()).abs() < 1e-9);
-        assert!(pile_fits_height(pile_height_px(&[30.0; 6], 140.0)));
-        assert!(!pile_fits_height(pile_height_px(&[34.0; 9], 160.0)));
+        let declared = 3.0 * 30.0 * STACK_PITCH_DEG.to_radians().cos()
+            + 147.0 * STACK_PITCH_DEG.to_radians().sin();
+        assert!(
+            (three - declared).abs() < 1e-9,
+            "square bands paint their thicknesses plus the top cover: {three} vs {declared}"
+        );
+        assert!(pile_fits_height(pile_height_px(
+            &[band(210.0, 147.0, 0.0, 0.0); 6]
+        )));
+        assert!(!pile_fits_height(pile_height_px(
+            &[band(210.0, 147.0, 0.0, 0.0); 9]
+        )));
     }
 
     #[test]
-    fn the_top_face_is_the_top_bands_front_edge() {
-        // Three 30 px bands paint their projection; the cover is above it.
-        let thicknesses = [30.0; 3];
-        let face = pile_top_face_px(&thicknesses);
+    fn a_turn_paints_taller_than_the_declared_thicknesses() {
+        let straight = band(238.0, 167.0, 0.0, 0.0);
+        let mut turned = straight;
+        turned.yaw_deg = MAX_BAND_YAW_DEG;
+        assert!(
+            pile_height_px(&[turned]) > pile_height_px(&[straight]),
+            "a turned band's near corner hangs lower than a square band's"
+        );
+        // A depth shift moves the whole pile, so it cannot change its height.
+        let mut shifted = straight;
+        shifted.dz_px = MAX_BAND_DZ_PX;
+        assert!((pile_height_px(&[shifted]) - pile_height_px(&[straight])).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_top_face_is_the_top_bands_near_edge() {
+        // Three 30 px bands, square to the camera: the near edge is exactly the
+        // projected thicknesses above the pile's lowest pixel.
+        let bands = [
+            band(210.0, 147.0, 0.0, 0.0),
+            band(210.0, 147.0, 0.0, 0.0),
+            band(210.0, 147.0, 0.0, 0.0),
+        ];
+        let face = pile_top_face_px(&bands);
         let front = 3.0 * 30.0 * STACK_PITCH_DEG.to_radians().cos();
         assert!((face - front).abs() < 1e-9);
-        assert!(pile_height_px(&thicknesses, 140.0) > face);
+        assert!(pile_height_px(&bands) > face, "the cover paints above it");
+        assert!(face > 0.0);
+    }
+
+    #[test]
+    fn the_tallest_legal_pile_fits_the_cavity_even_fully_turned() {
+        // The worst legal turn and the widest binding the app draws: seven
+        // 34 px bands paint past the cavity, six do not. The guard is on the
+        // projection, so a turned pile is not quietly taller than its budget.
+        let mut bands = vec![
+            BandShape {
+                length_px: 238.0,
+                depth_px: 167.0,
+                thickness_px: 34.0,
+                yaw_deg: MAX_BAND_YAW_DEG,
+                dx_px: 0.0,
+                dz_px: MAX_BAND_DZ_PX,
+            };
+            7
+        ];
+        assert!(
+            !pile_fits_height(pile_height_px(&bands)),
+            "seven fully turned bands are refused"
+        );
+        bands.remove(0);
+        let legal = pile_height_px(&bands);
+        assert!(pile_fits_height(legal), "six bands fit: {legal}");
+        assert!(
+            legal < 264.0,
+            "a legal pile fits the 264 px cavity: {legal}"
+        );
     }
 
     #[test]

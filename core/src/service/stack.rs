@@ -127,6 +127,95 @@ impl Service {
             .ok_or(Error::StackNotFound { id: stack_id })
     }
 
+    /// Lay a standing book onto an existing pile at `position`.
+    ///
+    /// This is what a deliberate vertical lift that lands on a pile commits:
+    /// the book becomes a band, the pile's *new* footprint is re-checked
+    /// against the row, and a pile that would no longer fit is refused with the
+    /// numbers. A sideways drag never reaches here.
+    pub fn add_to_stack(&self, book_id: i64, stack_id: i64, position: i64) -> Result<ShelfStack> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let shelf_id: i64 = tx
+            .query_row(
+                "SELECT shelf_id FROM books WHERE id = ?1",
+                [stack_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten()
+            .ok_or(Error::StackNotFound { id: stack_id })?;
+        let book_shelf: Option<i64> = tx
+            .query_row(
+                "SELECT shelf_id FROM books WHERE id = ?1",
+                [book_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        if book_shelf != Some(shelf_id) {
+            return Err(Error::StackNeedsOneShelf);
+        }
+        let is_base: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM stack_member WHERE book_id = ?1 AND stack_id = ?1)",
+            [stack_id],
+            |row| row.get(0),
+        )?;
+        if !is_base {
+            return Err(Error::StackNotFound { id: stack_id });
+        }
+        if stack_of_book_opt(&tx, book_id)?.is_some() {
+            return Err(Error::AlreadyStacked { book_id });
+        }
+        let len = member_count(&tx, stack_id)?;
+        if position < 0 || position > len {
+            return Err(Error::InvalidTarget {
+                book_id,
+                shelf_id,
+                slot_index: position,
+            });
+        }
+
+        let mut grown = stack_shapes(&tx, stack_id)?;
+        let shape = shape_of_book(&tx, book_id, position as usize)?;
+        grown.insert(position as usize, shape);
+        let width_px = shelf_width(&tx, shelf_id)?;
+        ensure_pile_room(&tx, shelf_id, width_px, stack_id, &grown, &[book_id])?;
+
+        // Park the existing bands out of the way, insert the new one parked as
+        // well (a make-believe far position), then write the final order. Every
+        // write is inside one transaction, so no reader sees a half order and
+        // UNIQUE(stack_id, position) never collides.
+        let mut order = ordered_band_ids(&tx, stack_id)?;
+        order.insert(position as usize, book_id);
+        for id in &order {
+            tx.execute(
+                "UPDATE stack_member SET position = position + 1000 WHERE book_id = ?1",
+                [id],
+            )
+            .or_else(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => Ok(0),
+                other => Err(other),
+            })?;
+        }
+        tx.execute(
+            "INSERT INTO stack_member (book_id, stack_id, position, yaw_deg, dx_px, dz_px)
+             VALUES (?1, ?2, 5000, ?3, 0, 0)",
+            params![book_id, stack_id, default_yaw_deg(position as usize)],
+        )?;
+        for (at, id) in order.iter().enumerate() {
+            tx.execute(
+                "UPDATE stack_member SET position = ?1 WHERE book_id = ?2",
+                params![at as i64, id],
+            )?;
+        }
+        tx.commit()?;
+        load_stacks(&conn, Some(stack_id))?
+            .into_iter()
+            .next()
+            .ok_or(Error::StackNotFound { id: stack_id })
+    }
+
     /// Set one band's own turn and stagger. Values beyond the camera's range
     /// are refused rather than clamped, so a stored pose always draws honestly.
     pub fn pose_stack_band(
@@ -145,12 +234,36 @@ impl Service {
         if !dz_px.is_finite() || dz_px.abs() > MAX_BAND_DZ_PX {
             return Err(Error::InvalidBandPose);
         }
-        let conn = self.connection()?;
-        stack_of_book(&conn, book_id)?;
-        conn.execute(
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let stack_id = stack_of_book(&tx, book_id)?;
+        // A turn or stagger widens the pile's footprint, so the row must still
+        // take it. Refusing here keeps the room meter honest after a pose.
+        let shelf_id: i64 = tx
+            .query_row(
+                "SELECT shelf_id FROM books WHERE id = ?1",
+                [stack_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten()
+            .ok_or(Error::StackNotFound { id: stack_id })?;
+        let mut grown = stack_shapes(&tx, stack_id)?;
+        let mut statement = tx.prepare("SELECT position FROM stack_member WHERE book_id = ?1")?;
+        let position: i64 = statement.query_row([book_id], |row| row.get(0))?;
+        drop(statement);
+        if let Some(band) = grown.get_mut(position as usize) {
+            band.yaw_deg = yaw_deg;
+            band.dx_px = dx_px;
+            band.dz_px = dz_px;
+        }
+        let width_px = shelf_width(&tx, shelf_id)?;
+        ensure_pile_room(&tx, shelf_id, width_px, stack_id, &grown, &[])?;
+        tx.execute(
             "UPDATE stack_member SET yaw_deg = ?1, dx_px = ?2, dz_px = ?3 WHERE book_id = ?4",
             params![yaw_deg, dx_px, dz_px, book_id],
         )?;
+        tx.commit()?;
         conn.query_row(
             "SELECT book_id, position, yaw_deg, dx_px, dz_px FROM stack_member WHERE book_id = ?1",
             [book_id],
@@ -222,10 +335,7 @@ pub(super) fn before_delete(conn: &Connection, book_id: i64) -> Result<()> {
                 "UPDATE stack_member SET stack_id = ?1 WHERE stack_id = ?2",
                 params![next, stack_id],
             )?;
-            conn.execute(
-                "DELETE FROM stack_member WHERE book_id = ?1",
-                [book_id],
-            )?;
+            conn.execute("DELETE FROM stack_member WHERE book_id = ?1", [book_id])?;
             conn.execute(
                 "UPDATE stack_member SET position = position - 1 WHERE stack_id = ?1",
                 [next],
@@ -329,6 +439,56 @@ fn ensure_not_stacked(conn: &Connection, book_ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
+/// Refuse a pile that would paint past the case's head.
+///
+/// This is the projection's own height (`pile_height_px`), not the sum of the
+/// declared thicknesses: a turned band's near corner hangs lower, so a pile
+/// that "adds up" to 250 px can still paint past the 264 px cavity. The guard
+/// is one place so forming, adding and re-posing a band cannot disagree.
+fn ensure_pile_height(bands: &[BandShape]) -> Result<()> {
+    let height = pile_height_px(bands);
+    if !pile_fits_height(height) {
+        return Err(Error::StackTooTall {
+            height_px: height.ceil() as i64,
+            max_px: STACK_MAX_HEIGHT_PX as i64,
+        });
+    }
+    Ok(())
+}
+
+/// Refuse a pile change that would no longer fit the row.
+///
+/// `grown` is the pile's new set of bands and `joining` the books that stop
+/// spending a standing spine. The row is read with those spines taken out, the
+/// pile's old footprint removed and its new one put in once, so the refusal and
+/// the room meter cannot disagree about what the pile costs.
+fn ensure_pile_room(
+    conn: &Connection,
+    shelf_id: i64,
+    width_px: i64,
+    stack_id: i64,
+    grown: &[BandShape],
+    joining: &[i64],
+) -> Result<()> {
+    ensure_pile_height(grown)?;
+    let footprint = pile_footprint_px(grown) as i64;
+    let old = super::placement::stack_footprint_px(conn, stack_id)?;
+    let mut widths = super::placement::row_widths_excluding(conn, shelf_id, joining)?;
+    if let Some(at) = widths.iter().position(|width| *width == old) {
+        widths.remove(at);
+    }
+    let used_without = crate::shelf_room::used_px(widths.iter().copied());
+    let needed = needed_px(widths.len() as i64, footprint);
+    if used_without + needed > width_px {
+        return Err(Error::ShelfFull {
+            id: shelf_id,
+            needs_px: needed,
+            free_px: free_px(width_px, used_without),
+        });
+    }
+    Ok(())
+}
+
 /// A pile's footprint must fit where its lifted spines were, counting it once.
 ///
 /// `used` already spends every lifted book's standing spine and gap. Taking
@@ -341,27 +501,8 @@ fn ensure_stack_room(
     book_ids: &[i64],
 ) -> Result<()> {
     let shapes = shapes_of(conn, book_ids)?;
-    let footprint = pile_footprint_px(
-        &shapes
-            .iter()
-            .map(|shape| BandShape {
-                length_px: shape.length_px,
-                depth_px: shape.depth_px,
-                yaw_deg: shape.yaw_deg,
-                dx_px: shape.dx_px,
-            })
-            .collect::<Vec<_>>(),
-    );
-    let height = pile_height_px(
-        &shapes.iter().map(|shape| shape.thickness_px).collect::<Vec<_>>(),
-        shapes.last().map(|shape| shape.depth_px).unwrap_or(0.0),
-    );
-    if !pile_fits_height(height) {
-        return Err(Error::StackTooTall {
-            height_px: height.ceil() as i64,
-            max_px: STACK_MAX_HEIGHT_PX as i64,
-        });
-    }
+    let footprint = pile_footprint_px(&shapes);
+    ensure_pile_height(&shapes)?;
 
     // The pile becomes one row item spending its footprint. Read the row with
     // the lifted spines taken out, so the refusal names what the pile needs and
@@ -380,17 +521,8 @@ fn ensure_stack_room(
     Ok(())
 }
 
-
-struct BandShapePx {
-    length_px: f64,
-    depth_px: f64,
-    thickness_px: f64,
-    yaw_deg: f64,
-    dx_px: f64,
-}
-
 /// The physical bands one pile's books make, bottom-first.
-fn shapes_of(conn: &Connection, book_ids: &[i64]) -> Result<Vec<BandShapePx>> {
+fn shapes_of(conn: &Connection, book_ids: &[i64]) -> Result<Vec<BandShape>> {
     book_ids
         .iter()
         .enumerate()
@@ -403,15 +535,71 @@ fn shapes_of(conn: &Connection, book_ids: &[i64]) -> Result<Vec<BandShapePx>> {
             let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
             let seed = spine_identity_seed(&hash, &title, &authors);
             let length_px = band_length_px(seed);
-            Ok(BandShapePx {
+            Ok(BandShape {
                 length_px,
                 depth_px: band_depth_px(length_px),
                 thickness_px: band_thickness_px(seed),
                 yaw_deg: default_yaw_deg(position),
                 dx_px: 0.0,
+                dz_px: 0.0,
             })
         })
         .collect()
+}
+
+/// A pile's bands in physical terms, from its stored rows.
+fn stack_shapes(conn: &Connection, stack_id: i64) -> Result<Vec<BandShape>> {
+    let mut statement = conn.prepare(
+        "SELECT b.content_hash, b.title, b.authors, m.yaw_deg, m.dx_px, m.dz_px
+         FROM stack_member m JOIN books b ON b.id = m.book_id
+         WHERE m.stack_id = ?1 ORDER BY m.position",
+    )?;
+    let rows = statement.query_map([stack_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, f64>(3)?,
+            row.get::<_, f64>(4)?,
+            row.get::<_, f64>(5)?,
+        ))
+    })?;
+    let mut shapes = Vec::new();
+    for row in rows {
+        let (hash, title, authors, yaw_deg, dx_px, dz_px) = row?;
+        let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+        let seed = spine_identity_seed(&hash, &title, &authors);
+        let length_px = band_length_px(seed);
+        shapes.push(BandShape {
+            length_px,
+            depth_px: band_depth_px(length_px),
+            thickness_px: band_thickness_px(seed),
+            yaw_deg,
+            dx_px,
+            dz_px,
+        });
+    }
+    Ok(shapes)
+}
+
+/// One standing book as a band at `position`, before it is stored.
+fn shape_of_book(conn: &Connection, book_id: i64, position: usize) -> Result<BandShape> {
+    let (hash, title, authors): (String, String, String) = conn.query_row(
+        "SELECT content_hash, title, authors FROM books WHERE id = ?1",
+        [book_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+    let seed = spine_identity_seed(&hash, &title, &authors);
+    let length_px = band_length_px(seed);
+    Ok(BandShape {
+        length_px,
+        depth_px: band_depth_px(length_px),
+        thickness_px: band_thickness_px(seed),
+        yaw_deg: default_yaw_deg(position),
+        dx_px: 0.0,
+        dz_px: 0.0,
+    })
 }
 
 fn insert_member(
@@ -419,7 +607,7 @@ fn insert_member(
     book_id: i64,
     stack_id: i64,
     position: i64,
-    shape: &BandShapePx,
+    shape: &BandShape,
 ) -> Result<()> {
     conn.execute(
         "INSERT INTO stack_member (book_id, stack_id, position, yaw_deg, dx_px, dz_px)

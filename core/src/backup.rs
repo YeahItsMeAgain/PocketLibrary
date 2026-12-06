@@ -20,8 +20,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::backup_objects::ManifestShelfObject;
-use crate::backup_stacks::ManifestStack;
 use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
+use crate::backup_stacks::ManifestStack;
 use crate::cover;
 use crate::error::{Error, Result};
 use crate::models::{

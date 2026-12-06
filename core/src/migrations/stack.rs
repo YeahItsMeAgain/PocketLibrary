@@ -71,7 +71,10 @@ mod tests {
     #[test]
     fn version_thirteen_stores_a_bottom_first_pile_and_allows_on_top() {
         let mut conn = Connection::open_in_memory().expect("in-memory database");
-        version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1), ("beta", "Beta", &[], 1)]);
+        version_eight_with_books(
+            &conn,
+            &[("alpha", "Alpha", &[], 1), ("beta", "Beta", &[], 1)],
+        );
         migrate(&mut conn).expect("migrate to the current version");
 
         // Bottom-first order is the stored `position`, not an implicit order.
@@ -143,9 +146,11 @@ mod tests {
             .expect("count members");
         assert_eq!(left, 0, "a pile whose base is gone is gone");
         let top: i64 = conn
-            .query_row("SELECT COUNT(*) FROM shelf_object WHERE depth = 'top'", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM shelf_object WHERE depth = 'top'",
+                [],
+                |row| row.get(0),
+            )
             .expect("count top objects");
         assert_eq!(top, 0, "an object on top follows the pile it rested on");
     }

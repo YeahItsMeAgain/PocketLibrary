@@ -1662,6 +1662,17 @@ fn form_stack(api: tauri::State<'_, Api>, book_ids: Vec<i64>) -> Result<ShelfSta
     api.form_stack(&book_ids)
 }
 
+/// Lay a standing book onto an existing pile.
+#[tauri::command]
+fn add_to_stack(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    stack_id: i64,
+    position: i64,
+) -> Result<ShelfStack, ApiError> {
+    api.add_to_stack(book_id, stack_id, position)
+}
+
 /// Move one band to a new bottom-first position in its pile.
 #[tauri::command]
 fn move_stack_band(
@@ -1995,6 +2006,7 @@ pub fn run() {
             remove_shelf_object,
             list_stacks,
             form_stack,
+            add_to_stack,
             move_stack_band,
             pose_stack_band,
             lift_stack_band,

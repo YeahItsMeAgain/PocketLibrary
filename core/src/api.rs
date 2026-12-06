@@ -741,6 +741,18 @@ impl Api {
         self.service.form_stack(book_ids).map_err(ApiError::from)
     }
 
+    /// Lay a standing book onto an existing pile at `position`.
+    pub fn add_to_stack(
+        &self,
+        book_id: i64,
+        stack_id: i64,
+        position: i64,
+    ) -> ApiResult<ShelfStack> {
+        self.service
+            .add_to_stack(book_id, stack_id, position)
+            .map_err(ApiError::from)
+    }
+
     /// Move one band to a new bottom-first position in its pile.
     pub fn move_stack_band(&self, book_id: i64, position: i64) -> ApiResult<ShelfStack> {
         self.service

@@ -228,7 +228,7 @@ fn stack_base_of(conn: &Connection, book_id: i64) -> Result<Option<i64>> {
 pub(super) fn stack_footprint_px(conn: &Connection, stack_id: i64) -> Result<i64> {
     let mut bands = Vec::new();
     let mut statement = conn.prepare(
-        "SELECT b.content_hash, b.title, b.authors, m.yaw_deg, m.dx_px
+        "SELECT b.content_hash, b.title, b.authors, m.yaw_deg, m.dx_px, m.dz_px
          FROM stack_member m JOIN books b ON b.id = m.book_id
          WHERE m.stack_id = ?1 ORDER BY m.position",
     )?;
@@ -239,18 +239,21 @@ pub(super) fn stack_footprint_px(conn: &Connection, stack_id: i64) -> Result<i64
             row.get::<_, String>(2)?,
             row.get::<_, f64>(3)?,
             row.get::<_, f64>(4)?,
+            row.get::<_, f64>(5)?,
         ))
     })?;
     for row in rows {
-        let (hash, title, authors, yaw_deg, dx_px) = row?;
+        let (hash, title, authors, yaw_deg, dx_px, dz_px) = row?;
         let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
         let seed = spine_identity_seed(&hash, &title, &authors);
         let length_px = crate::stack_pose::band_length_px(seed);
         bands.push(crate::stack_pose::BandShape {
             length_px,
             depth_px: crate::stack_pose::band_depth_px(length_px),
+            thickness_px: crate::stack_pose::band_thickness_px(seed),
             yaw_deg,
             dx_px,
+            dz_px,
         });
     }
     Ok(crate::stack_pose::pile_footprint_px(&bands) as i64)
