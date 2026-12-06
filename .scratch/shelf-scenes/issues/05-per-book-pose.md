@@ -40,8 +40,21 @@ The veto rules in `planLeans()` encode "a lean is a physical accident":
 reader wants it to. The planner's job becomes: given the stored angle and the
 row's real slack, apply the largest angle that fits, and say so when it is less.
 
-Two books leaning toward each other must still refuse — their heads would cross.
-That is a geometric fact, not a taste rule.
+### Two books leaning toward each other are legal, but cost double
+
+An earlier draft of this ticket said they must always refuse. **That is wrong,
+and the prototype disproves it**: a 6-book row with four inward-leaning adjacent
+pairs fits with **0.00 px of painted overlap**.
+
+The geometry: a book leaning right pivots on its right foot and throws its head
+right; its neighbour leaning left throws its head left. Both heads end up in the
+**same** inter-book gap. So the pair is legal *if and only if* that one gap can
+hold **both** `footOut`s — the cost doubles, it does not become infinite.
+
+What must still refuse is a pair whose combined heads exceed the gap between
+them, and any pair where one head would pass *through* the other's body. Encode
+it as room, not as a prohibition: give the gap the sum of the two reserves and
+let the clamp decide, rather than banning the arrangement.
 
 ## The constraint that will bite
 
@@ -68,7 +81,8 @@ refusal must say "move a book or make room", not fail silently.
 - **Foot on the board.** Lowest painted pixel within 1.5 px of the board line; no
   corner dips below it.
 - **No paint over a neighbour.** `minGap >= 0.9` across a 30-seed sweep,
-  *including two adjacent books leaning toward each other* (which must refuse).
+  *including two adjacent books leaning toward each other* — these are legal
+  when the shared gap holds both wedges, so assert clearance, not refusal.
 - **Round-trip.** A signed angle survives reload, and moving the book to another
   shelf keeps its pose — it is a property of the binding, like width and wear.
 - **Refusal is honest.** When the row cannot afford `footOut`, the reader is told
@@ -76,6 +90,10 @@ refusal must say "move a book or make room", not fail silently.
 - **Reduced motion.** No transition on the pose write.
 - Unit: the clamp is a pure function of `(lean_deg, spine height, row slack)`;
   test it without a browser.
+- **Clamp the whole row, not just the book being dragged.** A per-book clamp lets
+  a stored preset overflow the case while each book looks individually legal —
+  the prototype did exactly this (row used 416 of 376 px). Scale every lean by
+  one common factor until the row fits.
 
 ## Notes
 

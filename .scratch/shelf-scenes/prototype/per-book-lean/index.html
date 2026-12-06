@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Per-book lean — at the app's real size</title>
+<style>
+:root{
+  --brass:#c9a86a; --brass-bright:#ecd6a6; --brass-dim:#8f7446; --cream:#d9cbb2;
+  --display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,"Hoefler Text",Georgia,"Noto Serif",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  background:
+    radial-gradient(ellipse 76% 50% at 50% 0%, rgba(126,82,124,.20), transparent 64%),
+    linear-gradient(180deg,#140c18 0%,#0d0711 62%,#08040a 100%);
+  color:var(--cream);font-family:var(--display);-webkit-font-smoothing:antialiased;
+  padding:20px 14px 40px;
+}
+header{max-width:840px;margin:0 auto 14px}
+.eyebrow{font-family:var(--sans);font-size:9px;letter-spacing:.26em;text-transform:uppercase;color:var(--brass-dim)}
+h1{margin:5px 0 7px;font-size:24px;font-weight:500;color:#eadcc0;line-height:1.2}
+h1 em{font-style:italic;color:var(--brass)}
+.note{max-width:800px;margin:0;font-family:var(--sans);font-size:11.5px;line-height:1.65;color:#a2917a}
+.note b{color:#d8c39a;font-weight:500}
+
+.wrap{max-width:840px;margin:0 auto}
+.stage{position:relative;max-width:100%;margin:0 auto;border:1px solid rgba(201,168,106,.16);border-radius:3px;
+  background:radial-gradient(ellipse 84% 74% at 50% 22%,rgba(70,44,78,.34),transparent 72%),linear-gradient(180deg,#120a16,#08040a);
+  padding:10px 0 0;overflow-x:auto;box-shadow:inset 0 1px 0 rgba(236,214,166,.06)}
+
+/* ---- the case, at the app's real proportions ---- */
+.case{position:relative;margin:0 auto;padding:0 7px}
+.cavity{position:relative;height:300px;border-radius:2px 2px 0 0;
+  background:
+    linear-gradient(180deg,rgba(10,6,14,.9),rgba(26,15,32,.55) 26%,rgba(20,12,26,.75)),
+    radial-gradient(ellipse 70% 60% at 50% 20%,rgba(86,56,96,.32),transparent 72%);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),inset 0 10px 22px rgba(0,0,0,.6);
+  overflow:hidden}
+.row{position:absolute;left:0;right:0;bottom:0;height:0}
+.lip{position:relative;height:9px;margin:0 -1px;
+  background:linear-gradient(180deg,rgba(230,207,160,.3),transparent 26%),linear-gradient(180deg,#4a3052 0%,#2f1d39 48%,#1b1022 100%);
+  box-shadow:inset 0 1px 0 rgba(240,220,180,.26),0 2px 3px rgba(0,0,0,.6)}
+.board{position:relative;height:18px;margin:0 1px;
+  background:linear-gradient(180deg,rgba(230,207,160,.18),transparent 20%),linear-gradient(180deg,#3d2846 0%,#2a1832 46%,#180d20 100%);
+  box-shadow:inset 0 1px 0 rgba(240,222,184,.22),0 14px 22px rgba(0,0,0,.72),0 3px 0 #0b060e}
+
+/* ---- a spine, at real size ---- */
+.spine{position:absolute;bottom:0;border-radius:1px 1px 0 0;cursor:pointer;
+  transform-origin:var(--o,100% 100%);
+  transform:rotate(var(--lean,0deg));
+  transition:transform .22s cubic-bezier(.22,1,.36,1);
+  box-shadow:inset 0 1px 0 rgba(255,235,190,.18),inset -1px 0 0 rgba(0,0,0,.5),0 6px 8px -3px rgba(0,0,0,.55);
+  overflow:hidden}
+.spine .t{position:absolute;inset:6px 2px 16px;writing-mode:vertical-rl;text-orientation:mixed;
+  font-family:var(--display);font-size:9.6px;font-weight:600;line-height:1.02;letter-spacing:.01em;
+  color:var(--ink,#f1dfbb);overflow:hidden;text-shadow:0 1px 1px rgba(0,0,0,.6)}
+.spine .a{position:absolute;left:2px;right:2px;bottom:4px;font-family:var(--sans);font-size:5.6px;
+  letter-spacing:.05em;text-transform:uppercase;text-align:center;color:var(--ink-dim,#d8bf95);opacity:.9;white-space:nowrap;overflow:hidden}
+.spine.sel{box-shadow:inset 0 1px 0 rgba(255,235,190,.22),inset -1px 0 0 rgba(0,0,0,.5),0 0 0 1px rgba(236,214,166,.5),0 6px 8px -3px rgba(0,0,0,.55)}
+.spine.sel::after{content:"";position:absolute;left:1px;right:1px;bottom:0;height:3px;background:var(--brass-bright);opacity:.85}
+
+/* the room a lean reserves */
+.reserve{position:absolute;bottom:0;height:8px;border-top:1.5px dotted rgba(236,214,166,.7);
+  background:linear-gradient(0deg,rgba(201,168,106,.16),rgba(201,168,106,.03) 70%,transparent)}
+.reserve.refused{border-top-color:rgba(217,107,102,.8);background:linear-gradient(0deg,rgba(217,107,102,.15),transparent)}
+
+/* ---- readouts ---- */
+.panel{border:1px solid rgba(201,168,106,.18);border-radius:3px;
+  background:linear-gradient(180deg,rgba(26,16,32,.86),rgba(12,7,16,.9));padding:11px 13px 13px;margin-top:14px}
+.panel h2{margin:0 0 9px;font-family:var(--sans);font-size:8px;letter-spacing:.22em;
+  text-transform:uppercase;color:var(--brass);font-weight:600;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.panel h2 span{font-size:7.5px;letter-spacing:.12em;color:#7d6d59;text-transform:none;font-weight:400}
+.ctl{margin-bottom:10px}
+.ctl:last-child{margin-bottom:0}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--sans);
+  font-size:10px;color:#b8a68c;margin-bottom:3px;gap:8px}
+.ctl label b{color:var(--brass-bright);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:17px;background:transparent;cursor:grab;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-moz-range-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);box-shadow:0 1px 3px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,245,220,.5)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);box-shadow:0 1px 3px rgba(0,0,0,.7)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.chip{font-family:var(--sans);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 8px;border:1px solid rgba(201,168,106,.28);border-radius:2px;
+  background:rgba(201,168,106,.05);color:#c2b096;cursor:pointer;transition:.13s}
+.chip:hover{background:rgba(201,168,106,.14);color:#e6d3ae}
+.chip.on{background:rgba(201,168,106,.22);border-color:rgba(236,214,166,.6);color:#f2e2c0}
+.hr{height:1px;background:linear-gradient(90deg,rgba(201,168,106,.22),transparent);margin:12px 0}
+
+.readout{font-family:var(--sans);font-size:10px;line-height:1.7;color:#93826a}
+.readout div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid rgba(201,168,106,.07)}
+.readout div:last-child{border-bottom:0}
+.readout .k{color:#a2917a}
+.readout .v{color:#d8c39a;font-variant-numeric:tabular-nums;font-weight:500}
+.readout .v.bad{color:#d97a72}
+.readout .v.ok{color:#9fbf87}
+.verdict{margin-top:10px;padding:8px 10px;border-left:2px solid rgba(217,122,114,.6);
+  background:rgba(217,122,114,.06);font-family:var(--sans);font-size:10.5px;line-height:1.6;color:#c9a89f}
+.verdict.good{border-left-color:rgba(159,191,135,.6);background:rgba(159,191,135,.06);color:#b3c9a4}
+.verdict b{color:#e8d7ab;font-weight:500}
+
+.legend{margin-top:14px;padding:11px 14px;border-left:2px solid rgba(201,168,106,.4);
+  font-family:var(--sans);font-size:11px;line-height:1.7;color:#a2917a}
+.legend b{color:#d8c39a;font-weight:500}
+.legend code{font-family:ui-monospace,monospace;font-size:10.5px;color:#c9a86a}
+table.nums{width:100%;border-collapse:collapse;margin:8px 0 0;font-family:var(--sans);font-size:10px;color:#a2917a}
+table.nums th{text-align:left;font-weight:500;color:#8f7c62;padding:3px 6px 3px 0;border-bottom:1px solid rgba(201,168,106,.14)}
+table.nums td{padding:3px 6px 3px 0;border-bottom:1px solid rgba(201,168,106,.07);font-variant-numeric:tabular-nums}
+table.nums td:first-child{color:#cbb891}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Shelf study · per-book pose</div>
+  <h1>One lean, per book <em>—</em> at the app's real size</h1>
+  <p class="note">This is not the prototype's wide shelf. Every spine here is the size the app
+  actually draws (27–34 × 198–238 px, 1 px gaps, 12 to a shelf). Tap a book, then lean it.
+  The dotted strip is the room the lean needs — <b>and the shelf has to give it up</b>.</p>
+</header>
+
+<div class="wrap">
+  <div class="stage">
+    <div class="case">
+      <div class="cavity">
+        <div class="row" id="row"></div>
+      </div>
+      <div class="lip"></div>
+      <div class="board"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>The shelf <span>capacity 12</span></h2>
+    <div class="ctl">
+      <label>Books on it <b id="lbN">12</b></label>
+      <input type="range" id="n" min="4" max="12" step="1" value="12">
+    </div>
+
+    <div class="hr"></div>
+
+    <h2>The selected book <span id="selName">tap one</span></h2>
+    <div class="ctl">
+      <label>Lean <b id="lbLean">0°</b></label>
+      <input type="range" id="lean" min="-14" max="14" step="1" value="0">
+    </div>
+
+    <div class="chips" style="margin-top:10px">
+      <button class="chip" data-set="packed">Packed 12</button>
+      <button class="chip" data-set="ten">10 books</button>
+      <button class="chip" data-set="six">6 books, dramatic</button>
+      <button class="chip" id="noMargin">No margin (the bug)</button>
+    </div>
+
+    <div class="hr"></div>
+
+    <h2>What it costs</h2>
+    <div class="readout" id="readout"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+
+  <div class="legend">
+    <b>Two numbers, and they disagree.</b> A lean reserves <code>footOut = h · sin θ</code> of
+    room, but the sparkline above is what you actually feel: on a packed shelf there is no
+    room, so the angle is clamped to whatever fits — often nothing.
+    <table class="nums">
+      <tr><th>Lean</th><th>Room needed</th><th>In books</th></tr>
+      <tr><td>2°</td><td>7–9 px</td><td>0.26</td></tr>
+      <tr><td>4°</td><td>14–17 px</td><td>0.52</td></tr>
+      <tr><td>6°</td><td>21–25 px</td><td>0.78</td></tr>
+      <tr><td>8°</td><td>28–34 px</td><td>~1.04</td></tr>
+      <tr><td>14°</td><td>48–58 px</td><td>~1.8</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+const RAD = Math.PI / 180;
+const SHELF_W = 376;           // the app's inner row width at 390 viewport
+const MAX = 12;
+
+/* Real sizes: w = 27 + seed%8, h in 198..238. Titles are the app's own. */
+const SEEDS = [
+  ["Rock Paper Scissors","FEENEY","#5b2026","#2b0e12"],
+  ["The Whisper Man","NORTH","#23364f","#101b2b"],
+  ["You Will Never Be Found","ALSTERDAL","#2d4131","#152319"],
+  ["The Collector","FOWLES","#37333b","#1a171e"],
+  ["Ready Player One","CLINE","#4c2842","#261326"],
+  ["I Am Pilgrim","HAYES","#4d3426","#28180f"],
+  ["Needless Things","KING","#20333f","#0f1c25"],
+  ["Hex","HEUVELT","#2c2b31","#141318"],
+  ["The Family Upstairs","JEWELL","#4b2a2f","#251114"],
+  ["The Night House","NESBØ","#23364f","#101b2b"],
+  ["Killing Kate","LAKE","#2d4131","#152319"],
+  ["Kings of the Wyld","EAMES","#3d2a45","#1d1024"],
+];
+const BOOKS = SEEDS.map(([t,a,c1,c2],i)=>({
+  title:t, author:a, c1, c2, ink:"#f1dfbb", inkDim:"#d8bf95",
+  w: 27 + (i % 8),
+  h: 198 + ((i*37 + 11) % 41),
+}));
+
+const state = { n: 12, sel: 5, leans: new Array(MAX).fill(0), noMargin: false };
+
+const el = id => document.getElementById(id);
+
+/* ---------- layout ---------- */
+function layout(){
+  let x = 0;
+  const items = [];
+  for (let i = 0; i < state.n; i++){
+    const b = BOOKS[i];
+    const lean = state.leans[i];
+    const need = Math.ceil(Math.abs(Math.sin(lean * RAD)) * b.h);   // footOut
+    const reserved = state.noMargin ? 0 : need;
+    let boxLeft;
+    if (lean >= 0){ boxLeft = x; x += b.w + reserved; }
+    else { boxLeft = x + reserved; x += reserved + b.w; }
+    items.push({ b, i, lean, need, reserved, boxLeft, sel: i === state.sel });
+  }
+  return { items, used: x, spare: SHELF_W - x };
+}
+
+/* Painted box of a rotated spine, by rotating its four corners about the pivot. */
+function painted(it){
+  const { b, boxLeft, lean } = it;
+  const ox = boxLeft + (lean >= 0 ? b.w : 0);
+  const oy = b.h;
+  const pts = [[0,0],[b.w,0],[b.w,b.h],[0,b.h]].map(([px,py])=>{
+    const dx = px - (ox - boxLeft), dy = py - oy;
+    const c = Math.cos(lean*RAD), s = Math.sin(lean*RAD);
+    return { x: ox + dx*c - dy*s, y: oy + dx*s + dy*c };
+  });
+  return { left: Math.min(...pts.map(p=>p.x)), right: Math.max(...pts.map(p=>p.x)) };
+}
+
+/* Scale every lean down by one common factor until the row fits. The shelf is
+   shared, so one book's wedge competes with the next book's; clamping only the
+   dragged book lets a preset overflow the case while each book looks fine. */
+function clampAll(){
+  const want = state.leans.slice();
+  let lo = 0, hi = 1;
+  const fits = f => {
+    state.leans = want.map(v => v * f);
+    return layout().used <= SHELF_W;
+  };
+  if (fits(1)) return fits(1);
+  for (let k = 0; k < 24; k++){
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid; else hi = mid;
+  }
+  state.leans = want.map(v => Math.abs(v * lo) < 0.5 ? 0 : v * lo);
+  return layout().used <= SHELF_W;
+}
+
+/* the largest |angle| for the selected book that still fits */
+function fitAngle(){
+  const want = state.leans[state.sel];
+  const sign = want >= 0 ? 1 : -1;
+  let lo = 0, hi = Math.abs(want);
+  for (let k = 0; k < 20; k++){
+    const mid = (lo + hi) / 2;
+    state.leans[state.sel] = sign * mid;
+    if (layout().used <= SHELF_W) lo = mid; else hi = mid;
+  }
+  state.leans[state.sel] = sign * lo;
+  return sign * lo;
+}
+
+/* ---------- render ---------- */
+function render(){
+  const row = el("row");
+  const L = layout();
+  const parts = [];
+
+  // the room meter behind everything
+  const pct = Math.min(100, (L.used / SHELF_W) * 100);
+  parts.push(`<div style="position:absolute;left:0;bottom:-2px;height:1px;width:${SHELF_W}px;background:rgba(201,168,106,.18)"></div>`);
+  parts.push(`<div style="position:absolute;left:0;bottom:-2px;height:1px;width:${(L.used/SHELF_W*SHELF_W).toFixed(1)}px;background:${L.spare<0?'#d97a72':'rgba(236,214,166,.6)'}"></div>`);
+
+  for (const it of L.items){
+    const b = it.b;
+    // reserve strip
+    if (it.reserved > 0 || (it.need > 0 && state.noMargin)){
+      const left = it.lean >= 0 ? it.boxLeft + b.w : it.boxLeft;
+      const w = it.reserved > 0 ? it.reserved : it.need;
+      const cls = state.noMargin ? "reserve refused" : "reserve";
+      parts.push(`<div class="${cls}" style="left:${left.toFixed(1)}px;width:${w}px"></div>`);
+    }
+    const origin = it.lean >= 0 ? "100% 100%" : "0% 100%";
+    parts.push(`<div class="spine${it.sel?" sel":""}" data-i="${it.i}"
+      style="left:${it.boxLeft.toFixed(1)}px;width:${b.w}px;height:${b.h}px;
+             --lean:${it.lean}deg;--o:${origin};--ink:${b.ink};--ink-dim:${b.inkDim};
+             background:linear-gradient(90deg,rgba(0,0,0,.6),rgba(0,0,0,.14) 9%,rgba(255,255,255,.13) 27%,rgba(255,255,255,.02) 45%,rgba(0,0,0,.14) 72%,rgba(0,0,0,.58) 96%,rgba(0,0,0,.75)),
+                        linear-gradient(180deg,${b.c1},${b.c2})">
+      <span class="t">${b.title}</span><span class="a">${b.author}</span></div>`);
+  }
+  row.style.width = SHELF_W + "px";
+  row.innerHTML = parts.join("");
+  row.querySelectorAll(".spine").forEach(node=>{
+    node.addEventListener("click", ()=>{
+      state.sel = +node.dataset.i;
+      el("lean").value = state.leans[state.sel];
+      render();
+    });
+  });
+
+  /* readout */
+  const it = L.items[state.sel];
+  const want = +el("lean").value;
+  const applied = state.leans[state.sel];
+  const clamped = Math.abs(applied - want) > 0.5;
+
+  el("lbN").textContent = state.n;
+  el("lbLean").textContent = (applied>0?"+":"") + applied.toFixed(0) + "°";
+  el("selName").textContent = it ? BOOKS[state.sel].title : "—";
+
+  // measured overlap between neighbours' PAINTED boxes
+  let worst = 0;
+  for (let k = 1; k < L.items.length; k++){
+    const a = painted(L.items[k-1]), c = painted(L.items[k]);
+    worst = Math.max(worst, c.left - a.right < 0 ? Math.min(a.right,c.right)-Math.max(a.left,c.left) : 0);
+  }
+
+  el("readout").innerHTML = [
+    ["room needed", `${it?it.need:0} px`, (it&&it.need>0)?"":"ok"],
+    ["room on the shelf", `${Math.max(0,L.spare).toFixed(0)} px`, L.spare<0?"bad":(L.spare<10?"bad":"ok")],
+    ["row used", `${L.used.toFixed(0)} / ${SHELF_W} px`, L.spare<0?"bad":"ok"],
+    ["painted overlap", `${worst.toFixed(1)} px`, worst>0.5?"bad":"ok"],
+  ].map(([k,v,c])=>`<div><span class="k">${k}</span><span class="v ${c}">${v}</span></div>`).join("");
+
+  const v = el("verdict");
+  if (state.noMargin && worst > 0.5){
+    v.className = "verdict";
+    v.innerHTML = `<b>This is the bug.</b> Without a one-sided margin the transform reserves
+      nothing, so ${worst.toFixed(0)}px of the leaning book paints over its neighbour.`;
+  } else if (clamped){
+    v.className = "verdict";
+    v.innerHTML = `<b>Clamped from ${want}° to ${applied.toFixed(0)}°.</b> The shelf is full;
+      there is no room for the wedge. Remove a book, or make a gap.`;
+  } else if (Math.abs(applied) < 0.5){
+    v.className = "verdict";
+    v.innerHTML = `<b>Upright.</b> Tap a book, then drag its lean. Watch the spare-room figure
+      fall as you go.`;
+  } else {
+    v.className = "verdict good";
+    v.innerHTML = `<b>${applied.toFixed(0)}° fits.</b> It costs ${it.need}px — about
+      ${(it.need/30).toFixed(1)} of a book's width — and ${Math.max(0,L.spare).toFixed(0)}px is left.`;
+  }
+}
+
+/* ---------- wiring ---------- */
+el("n").addEventListener("input", e=>{ state.n = +e.target.value; clampAll(); render(); });
+el("lean").addEventListener("input", e=>{
+  const want = +e.target.value;
+  state.leans[state.sel] = want;
+  if (layout().used > SHELF_W) fitAngle();
+  render();
+});
+
+// after a preset or a book count change, the whole row must be re-clamped
+function reclamp(){ clampAll(); el("lean").value = Math.round(state.leans[state.sel]); render(); }
+el("noMargin").addEventListener("click", ()=>{
+  state.noMargin = !state.noMargin;
+  el("noMargin").classList.toggle("on", state.noMargin);
+  render();
+});
+document.querySelectorAll(".chip[data-set]").forEach(c=>{
+  c.addEventListener("click", ()=>{
+    const s = c.dataset.set;
+    if (s === "packed"){ state.n = 12; state.leans.fill(0); state.sel = 5; }
+    if (s === "ten"){ state.n = 10; state.leans.fill(0); state.sel = 4; }
+    if (s === "six"){ state.n = 6; state.leans.fill(0); state.sel = 3; }
+    state.noMargin = false; el("noMargin").classList.remove("on");
+    el("n").value = state.n;
+    el("lean").value = 0;
+    if (s === "six"){
+      // a dramatic hand-placed row: alternate, as in the photos
+      const want = [10,-14,8,14,-10,6];
+      want.forEach((d,i)=>state.leans[i]=d);
+    }
+    reclamp();
+  });
+});
+render();
+window.__state = state;
+</script>
+</body>
+</html>
