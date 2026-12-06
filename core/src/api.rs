@@ -23,7 +23,7 @@ use crate::error::{ApiError, ApiResult, Result};
 use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
-    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
+    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration, Room,
     ReadingState, ReadingStatus, ScanReport, Shelf, SpineStyle,
 };
 use crate::service::Service;
@@ -673,16 +673,21 @@ impl Api {
         self.service.scan(source).map_err(ApiError::from)
     }
 
-    /// The configured shelf capacity.
-    pub fn shelf_capacity(&self) -> ApiResult<i64> {
-        self.service.shelf_capacity().map_err(ApiError::from)
+    /// Add a shelf at the end of the wall.
+    pub fn create_shelf(&self, width_px: i64) -> ApiResult<Shelf> {
+        self.service.create_shelf(width_px).map_err(ApiError::from)
     }
 
-    /// Persist and apply a new shelf capacity.
-    pub fn set_shelf_capacity(&self, capacity: i64) -> ApiResult<i64> {
+    /// Resize one shelf. A width smaller than its contents is refused.
+    pub fn set_shelf_width(&self, shelf_id: i64, width_px: i64) -> ApiResult<i64> {
         self.service
-            .set_shelf_capacity(capacity)
+            .set_shelf_width(shelf_id, width_px)
             .map_err(ApiError::from)
+    }
+
+    /// How much of one shelf its books have spent.
+    pub fn shelf_room(&self, shelf_id: i64) -> ApiResult<Room> {
+        self.service.shelf_room(shelf_id).map_err(ApiError::from)
     }
 
     /// The pattern used to name downloaded files.

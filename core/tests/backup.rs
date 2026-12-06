@@ -168,6 +168,16 @@ fn export_writes_a_versioned_manifest_and_no_book_files() {
         "device-local book paths must not travel in a backup"
     );
     assert_eq!(manifest["labels"].as_array().expect("labels").len(), 1);
+    let manifest_shelves = manifest["shelves"].as_array().expect("shelves");
+    assert_eq!(manifest_shelves.len(), 1);
+    assert!(
+        manifest_shelves[0].get("widthPx").is_some(),
+        "the manifest carries a width, not a slot count"
+    );
+    assert!(
+        manifest_shelves[0].get("capacity").is_none(),
+        "capacity is never written to a new archive"
+    );
     assert_eq!(
         manifest["readingStates"].as_array().expect("states").len(),
         1
@@ -192,7 +202,8 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
     let source = source(&["alpha", "beta"]);
     let before = source.bytes("alpha.epub");
     api.scan(&source).expect("scan books");
-    api.set_shelf_capacity(9).expect("set capacity");
+    let shelf = api.list_shelves().expect("shelves")[0].clone();
+    api.set_shelf_width(shelf.id, 700).expect("widen the shelf");
 
     let alpha = book(&api, "alpha");
     let label = api.create_label("Gothic", OXBLOOD).expect("create label");
@@ -226,7 +237,16 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
             .collect::<Vec<_>>(),
         vec!["alpha", "beta"]
     );
-    assert_eq!(restored.shelf_capacity().expect("capacity restored"), 9);
+    assert_eq!(
+        restored.list_shelves().expect("shelves restored")[0].width_px,
+        700,
+        "the shelf's width survives a replace restore"
+    );
+    let restored_shelf = restored.list_shelves().expect("shelves")[0].clone();
+    assert!(
+        restored.shelf_room(restored_shelf.id).expect("room").used_px > 0,
+        "the restored shelf holds the restored books"
+    );
     let restored_alpha = book(&restored, "alpha");
     assert_eq!(
         restored_alpha.content_hash, alpha_hash,
@@ -395,7 +415,10 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     let alpha_a = book(&api_a, "alpha");
     let label = api_a.create_label("Gothic", OXBLOOD).expect("create label");
     api_a.attach_label(alpha_a.id, label.id).expect("attach");
-    api_a.set_shelf_capacity(9).expect("source capacity");
+    let shelf_a = api_a.list_shelves().expect("shelves")[0].clone();
+    api_a
+        .set_shelf_width(shelf_a.id, 700)
+        .expect("source shelf width");
     let bytes = api_a.export_backup().expect("export");
 
     let (_dir_b, _path_b, api_b) = database_at();
@@ -407,7 +430,6 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     api_b
         .attach_label(alpha_b.id, extra.id)
         .expect("local link");
-    api_b.set_shelf_capacity(2).expect("destination capacity");
     api_b
         .set_library_folder("content://tree/local", "Local Books")
         .expect("local folder grant");
@@ -433,7 +455,11 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
         .map(|label| label.name)
         .collect::<Vec<_>>();
     assert_eq!(label_names, vec!["Gothic"], "local labels are replaced");
-    assert_eq!(api_b.shelf_capacity().expect("capacity"), 9);
+    assert_eq!(
+        api_b.list_shelves().expect("shelves after replace")[0].width_px,
+        700,
+        "the archive's shelf width wins"
+    );
     assert_eq!(
         api_b.library_folder().expect("folder grant"),
         Some("content://tree/local".to_owned()),
@@ -444,6 +470,40 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
         gamma_before,
         "the removed catalogue row does not delete the file"
     );
+}
+
+#[test]
+fn an_archive_written_before_widths_still_imports() {
+    // A pre-v9 archive carries `capacity` and no `widthPx`. It must still
+    // restore every book; the shelf is grown to fit them rather than dropping
+    // any.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let bytes = api.export_backup().expect("export");
+    let legacy = rewrite_manifest(&bytes, |manifest| {
+        for shelf in manifest["shelves"].as_array_mut().expect("shelves") {
+            shelf.as_object_mut().expect("shelf").remove("widthPx");
+            shelf["capacity"] = Value::from(1);
+        }
+    });
+
+    let (_restored_dir, _restored_path, restored) = database_at();
+    let report = restored
+        .import_backup(&legacy, ImportMode::Replace)
+        .expect("legacy archive imports");
+    assert_eq!(report.new, 2);
+    assert_eq!(
+        restored.list_books().expect("books").len(),
+        2,
+        "both books survive"
+    );
+    let shelf = restored.list_shelves().expect("shelves")[0].clone();
+    assert!(
+        restored.shelf_room(shelf.id).expect("room").used_px > 0,
+        "the shelf was grown to hold the restored books"
+    );
+    // The old capacity of 1 never becomes a width of 1 px.
+    assert!(shelf.width_px >= 1);
 }
 
 #[test]

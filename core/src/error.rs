@@ -35,8 +35,8 @@ pub enum Error {
     #[error("book {id} does not exist")]
     BookNotFound { id: i64 },
 
-    #[error("shelf capacity must be greater than zero")]
-    InvalidCapacity,
+    #[error("a shelf width must be greater than zero")]
+    InvalidShelfWidth,
 
     #[error("a download naming pattern cannot be empty")]
     InvalidDownloadNaming,
@@ -48,8 +48,22 @@ pub enum Error {
         slot_index: i64,
     },
 
-    #[error("shelf {id} has no room for another book")]
-    ShelfFull { id: i64 },
+    #[error("shelf {id} does not exist")]
+    ShelfNotFound { id: i64 },
+
+    #[error("shelf {id} is out of room: {needs_px} px is needed and {free_px} px is free")]
+    ShelfFull {
+        id: i64,
+        needs_px: i64,
+        free_px: i64,
+    },
+
+    #[error("shelf {id} holds {used_px} px of books, which does not fit {requested_px} px")]
+    ShelfTooNarrow {
+        id: i64,
+        used_px: i64,
+        requested_px: i64,
+    },
 
     #[error("label {id} does not exist")]
     LabelNotFound { id: i64 },
@@ -191,10 +205,12 @@ impl Error {
             Self::SourceUnavailable { .. } => "library_unavailable",
             Self::LockPoisoned => "lock",
             Self::BookNotFound { .. } => "book_not_found",
-            Self::InvalidCapacity => "invalid_capacity",
+            Self::InvalidShelfWidth => "invalid_shelf_width",
             Self::InvalidDownloadNaming => "invalid_download_naming",
             Self::InvalidTarget { .. } => "invalid_target",
+            Self::ShelfNotFound { .. } => "shelf_not_found",
             Self::ShelfFull { .. } => "shelf_full",
+            Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
             Self::LabelNotFound { .. } => "label_not_found",
             Self::LabelExists { .. } => "label_exists",
             Self::InvalidLabelName => "invalid_label_name",
@@ -268,10 +284,14 @@ impl Error {
             }
             Self::LockPoisoned => "The library is busy. Please try again.",
             Self::BookNotFound { .. } => "That book could not be found.",
-            Self::InvalidCapacity => "Shelf capacity must be at least one book.",
+            Self::InvalidShelfWidth => "A shelf needs a width of at least one pixel.",
             Self::InvalidDownloadNaming => "Choose a pattern for downloaded file names.",
             Self::InvalidTarget { .. } => "That book cannot be placed there.",
-            Self::ShelfFull { .. } => "That shelf is already full.",
+            Self::ShelfNotFound { .. } => "That shelf could not be found.",
+            Self::ShelfFull { .. } => "That shelf has no room left for this book.",
+            Self::ShelfTooNarrow { .. } => {
+                "That shelf is too narrow for the books already on it."
+            }
             Self::LabelNotFound { .. } => "That label could not be found.",
             Self::LabelExists { .. } => "A label with that name already exists.",
             Self::InvalidLabelName => "A label needs a name.",
@@ -365,12 +385,27 @@ pub struct ApiError {
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         let code = error.code();
-        // Keep the detailed cause (SAF text, paths, SQL) in logs, never on the wire.
+        // Keep the detailed cause (SAF text, paths, SQL) in logs, never on the
+        // wire. A room refusal is the one exception: its numbers are part of
+        // the answer ("needs 34 px, 12 px free"), and "full" on its own is what
+        // made the old behaviour feel arbitrary. Pixels are not private.
         eprintln!("pocketlibrary error ({code}): {error}");
-        Self {
-            code,
-            message: error.user_message().to_owned(),
-        }
+        let message = match error {
+            Error::ShelfFull {
+                needs_px, free_px, ..
+            } => format!(
+                "That shelf has no room left: it needs {needs_px} px and has {free_px} px free."
+            ),
+            Error::ShelfTooNarrow {
+                used_px,
+                requested_px,
+                ..
+            } => format!(
+                "That shelf already holds {used_px} px of books, more than the {requested_px} px asked for."
+            ),
+            other => other.user_message().to_owned(),
+        };
+        Self { code, message }
     }
 }
 

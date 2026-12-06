@@ -21,10 +21,12 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::cover;
 use crate::error::{Error, Result};
+use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
 use crate::models::{
     BookFormat, CoverSource, DownloadState, NarrationShape, ReadingStatus, SpineStyle,
     StoredNarrationChapter,
 };
+use crate::shelf_room::DEFAULT_SHELF_WIDTH_PX;
 
 /// Marker stored in `manifest.json` so another zip cannot be mistaken for one.
 pub const BACKUP_KIND: &str = "pocketlibrary-backup";
@@ -40,7 +42,6 @@ pub const BACKUP_EXTENSION: &str = "pocketlibrary";
 
 const MANIFEST_NAME: &str = "manifest.json";
 const COVERS_DIR: &str = "covers";
-const DEFAULT_SHELF_CAPACITY: i64 = 12;
 
 /// Device-local settings that must never travel between devices: the SAF
 /// grant, and an unfinished tidy plan whose paths belong to this device.
@@ -111,7 +112,26 @@ struct BackupManifest {
 #[serde(rename_all = "camelCase")]
 struct ManifestShelf {
     ordinal: i64,
-    capacity: i64,
+    /// The board's width budget. Archives written before v9 carry `capacity`
+    /// (a slot count) instead; those restore at the default width, repaired to
+    /// fit by [`ensure_shelves_fit`].
+    #[serde(default)]
+    width_px: Option<i64>,
+    /// Legacy slot count from a pre-v9 archive. Accepted so an older archive
+    /// still imports; the value is ignored because a slot count is not a
+    /// width, and the books themselves decide each shelf's width.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    capacity: Option<i64>,
+}
+
+impl ManifestShelf {
+    /// The width this shelf should be created at.
+    fn width(&self) -> i64 {
+        self.width_px
+            .filter(|width| *width > 0)
+            .unwrap_or(DEFAULT_SHELF_WIDTH_PX)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,11 +387,12 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
     let mut shelves = Vec::new();
     {
         let mut statement =
-            conn.prepare("SELECT ordinal, capacity FROM shelves ORDER BY ordinal")?;
+            conn.prepare("SELECT ordinal, width_px FROM shelves ORDER BY ordinal")?;
         let rows = statement.query_map([], |row| {
             Ok(ManifestShelf {
                 ordinal: row.get(0)?,
-                capacity: row.get(1)?,
+                width_px: row.get(1)?,
+                capacity: None,
             })
         })?;
         for row in rows {
@@ -709,8 +730,8 @@ fn read_archive(bytes: &[u8]) -> Result<(BackupManifest, HashMap<String, Vec<u8>
 fn validate(manifest: &BackupManifest) -> Result<()> {
     let mut ordinals = HashSet::new();
     for shelf in &manifest.shelves {
-        if shelf.ordinal < 0 || shelf.capacity <= 0 {
-            return Err(corrupt("a shelf has an invalid ordinal or capacity"));
+        if shelf.ordinal < 0 || shelf.width() <= 0 {
+            return Err(corrupt("a shelf has an invalid ordinal or width"));
         }
         if !ordinals.insert(shelf.ordinal) {
             return Err(corrupt("two shelves share an ordinal"));
@@ -834,7 +855,7 @@ fn merge(
     };
 
     // Add shelves the archive has and this library does not. Existing shelves
-    // keep their capacity.
+    // keep their width.
     for shelf in &manifest.shelves {
         let exists: Option<i64> = tx
             .query_row(
@@ -845,8 +866,8 @@ fn merge(
             .optional()?;
         if exists.is_none() {
             tx.execute(
-                "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-                params![shelf.ordinal, shelf.capacity],
+                "INSERT INTO shelves (ordinal, width_px) VALUES (?1, ?2)",
+                params![shelf.ordinal, shelf.width()],
             )?;
         }
     }
@@ -873,7 +894,6 @@ fn merge(
         label_ids.insert(label.name.to_ascii_lowercase(), id);
     }
 
-    let default_capacity = read_shelf_capacity(tx)?;
     let mut spaces = load_spaces(tx)?;
     let mut book_ids: HashMap<String, i64> = HashMap::new();
 
@@ -904,9 +924,11 @@ fn merge(
         let (shelf_id, slot_index) = place_book(
             tx,
             &mut spaces,
-            default_capacity,
             book.shelf_ordinal,
             book.slot_index,
+            &book.content_hash,
+            &book.title,
+            &book.authors,
         )?;
         let cover_path = install_cover(cover_dir, &book.content_hash, book, covers);
         let file_cover_path = install_file_cover(cover_dir, &book.content_hash, book, covers)
@@ -1010,6 +1032,8 @@ fn merge(
         }
     }
 
+    ensure_shelves_fit(tx)?;
+
     Ok(report)
 }
 
@@ -1049,15 +1073,15 @@ fn replace(
 
     if manifest.shelves.is_empty() {
         tx.execute(
-            "INSERT INTO shelves (ordinal, capacity) VALUES (0, ?1)",
-            [DEFAULT_SHELF_CAPACITY],
+            "INSERT INTO shelves (ordinal, width_px) VALUES (0, ?1)",
+            [DEFAULT_SHELF_WIDTH_PX],
         )?;
     }
     let mut shelf_ids: HashMap<i64, i64> = HashMap::new();
     for shelf in &manifest.shelves {
         tx.execute(
-            "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-            params![shelf.ordinal, shelf.capacity],
+            "INSERT INTO shelves (ordinal, width_px) VALUES (?1, ?2)",
+            params![shelf.ordinal, shelf.width()],
         )?;
         shelf_ids.insert(shelf.ordinal, tx.last_insert_rowid());
     }
@@ -1175,141 +1199,6 @@ fn find_book(conn: &Connection, hash: &str) -> Result<Option<i64>> {
             |row| row.get(0),
         )
         .optional()?)
-}
-
-fn read_shelf_capacity(conn: &Connection) -> Result<i64> {
-    let value: Option<String> = conn
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'shelf_capacity'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(value
-        .and_then(|value| value.parse().ok())
-        .filter(|capacity| *capacity > 0)
-        .unwrap_or(DEFAULT_SHELF_CAPACITY))
-}
-
-struct ShelfSpace {
-    id: i64,
-    ordinal: i64,
-    capacity: i64,
-    used: HashSet<i64>,
-}
-
-fn load_spaces(conn: &Connection) -> Result<Vec<ShelfSpace>> {
-    let mut spaces = Vec::new();
-    {
-        let mut statement =
-            conn.prepare("SELECT id, ordinal, capacity FROM shelves ORDER BY ordinal")?;
-        let rows = statement.query_map([], |row| {
-            Ok(ShelfSpace {
-                id: row.get(0)?,
-                ordinal: row.get(1)?,
-                capacity: row.get(2)?,
-                used: HashSet::new(),
-            })
-        })?;
-        for row in rows {
-            spaces.push(row?);
-        }
-    }
-    let mut statement =
-        conn.prepare("SELECT shelf_id, slot_index FROM books WHERE shelf_id IS NOT NULL")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
-    for row in rows {
-        let (shelf_id, slot) = row?;
-        if let Some(space) = spaces.iter_mut().find(|space| space.id == shelf_id) {
-            space.used.insert(slot);
-        }
-    }
-    Ok(spaces)
-}
-
-fn place_book(
-    conn: &Connection,
-    spaces: &mut Vec<ShelfSpace>,
-    default_capacity: i64,
-    preferred_ordinal: Option<i64>,
-    preferred_slot: Option<i64>,
-) -> Result<(i64, i64)> {
-    if let (Some(ordinal), Some(slot)) = (preferred_ordinal, preferred_slot)
-        && slot >= 0
-        && let Some(space) = spaces.iter_mut().find(|space| space.ordinal == ordinal)
-        && slot < space.capacity
-        && !space.used.contains(&slot)
-    {
-        space.used.insert(slot);
-        return Ok((space.id, slot));
-    }
-
-    for space in spaces.iter_mut() {
-        if (space.used.len() as i64) < space.capacity {
-            let mut slot = 0;
-            while space.used.contains(&slot) {
-                slot += 1;
-            }
-            space.used.insert(slot);
-            return Ok((space.id, slot));
-        }
-    }
-
-    let ordinal: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(ordinal), -1) + 1 FROM shelves",
-        [],
-        |row| row.get(0),
-    )?;
-    conn.execute(
-        "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-        params![ordinal, default_capacity],
-    )?;
-    let id = conn.last_insert_rowid();
-    spaces.push(ShelfSpace {
-        id,
-        ordinal,
-        capacity: default_capacity,
-        used: HashSet::from([0]),
-    });
-    Ok((id, 0))
-}
-
-fn book_has_narration(conn: &Connection, book_id: i64) -> Result<bool> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM narrations WHERE book_id = ?1",
-        [book_id],
-        |row| row.get(0),
-    )?;
-    Ok(count > 0)
-}
-
-fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarration) -> Result<()> {
-    let chapters = serde_json::to_string(&narration.chapters).map_err(json_error)?;
-    let added_at = if narration.added_at > 0 {
-        narration.added_at
-    } else {
-        unix_timestamp()
-    };
-    conn.execute(
-        "INSERT INTO narrations (
-             book_id, path, content_hash, shape, duration_ms, source, missing,
-             added_at, auto_pair, quick_key, chapters
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        params![
-            book_id,
-            narration.path,
-            narration.content_hash,
-            narration.shape.as_str(),
-            narration.duration_ms,
-            narration.source,
-            i64::from(narration.missing as u8),
-            added_at,
-            i64::from(narration.auto_pair as u8),
-            narration.quick_key,
-            chapters,
-        ],
-    )?;
-    Ok(())
 }
 
 fn insert_book(

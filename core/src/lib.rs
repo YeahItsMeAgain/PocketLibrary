@@ -12,6 +12,7 @@ pub mod align_text;
 mod api;
 mod audio_chapters;
 mod backup;
+mod backup_shelves;
 mod cover;
 pub mod diagnostics;
 mod download;
@@ -24,9 +25,11 @@ mod migrations;
 mod models;
 mod service;
 mod source;
+pub mod shelf_room;
 pub mod spine_cache;
 pub mod spine_queue;
 pub mod spine_strip;
+pub mod spine_width;
 pub mod updates;
 
 pub use acquisition::{
@@ -65,7 +68,7 @@ pub use models::{
     EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
     MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationFile,
-    NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome, Placement,
+    NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome, Placement, Room,
     ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf, SpineStyle,
     TextCandidate,
 };
@@ -73,7 +76,7 @@ pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";

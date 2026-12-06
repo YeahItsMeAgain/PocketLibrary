@@ -557,12 +557,28 @@ pub struct ScanIssue {
 }
 
 /// A fixed shelf (furniture, not a query).
+///
+/// A shelf holds a width, not a number of books: `width_px` is the board's
+/// budget and a shelf is full when its spines spend all of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shelf {
     pub id: i64,
     pub ordinal: i64,
-    pub capacity: i64,
+    pub width_px: i64,
+}
+
+/// How much of one shelf its books have already spent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Room {
+    pub shelf_id: i64,
+    /// The board's budget.
+    pub width_px: i64,
+    /// What the books currently on it spend, gaps included.
+    pub used_px: i64,
+    /// What is left of the budget, never negative.
+    pub free_px: i64,
 }
 
 /// Where one newly imported book landed, so append behavior can be observed.

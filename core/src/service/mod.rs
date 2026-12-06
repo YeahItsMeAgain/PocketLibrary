@@ -16,6 +16,7 @@ mod relink;
 mod scan;
 mod settings;
 mod tidy;
+mod shelf;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,6 @@ use crate::{APP_NAME, SCHEMA_VERSION};
 
 pub(crate) use downloads::LandedAudioFile;
 pub use settings::DEFAULT_DOWNLOAD_NAMING;
-
 /// The fixed eight-colour label palette. Every colour clears 5.56:1 against
 /// the cream label text, so the UI never needs a free colour picker.
 pub const LABEL_PALETTE: &[&str] = &[
@@ -46,9 +46,6 @@ pub const LABEL_PALETTE: &[&str] = &[
     "#214d4c", // teal
     "#333336", // charcoal
 ];
-
-const SHELF_CAPACITY: &str = "shelf_capacity";
-const DEFAULT_SHELF_CAPACITY: i64 = 12;
 
 /// Handle to an open library database.
 ///
@@ -219,13 +216,6 @@ fn read_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
         })
         .optional()?;
     Ok(value)
-}
-
-pub(super) fn shelf_capacity(conn: &Connection) -> Result<i64> {
-    Ok(read_setting(conn, SHELF_CAPACITY)?
-        .and_then(|value| value.parse().ok())
-        .filter(|capacity| *capacity > 0)
-        .unwrap_or(DEFAULT_SHELF_CAPACITY))
 }
 
 pub(super) fn unix_timestamp() -> i64 {

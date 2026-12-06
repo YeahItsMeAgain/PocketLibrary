@@ -1090,7 +1090,6 @@ fn a_second_book_lands_on_the_next_shelf_when_the_first_is_full() {
     });
     let (_dir, path) = database();
     let api = api(&path);
-    api.set_shelf_capacity(1).expect("capacity");
     let sink = FakeSink::default();
 
     // The fake mirror serves EPUB for both md5s; use a PDF-only mirror path
@@ -1098,6 +1097,12 @@ fn a_second_book_lands_on_the_next_shelf_when_the_first_is_full() {
     api.enqueue_download(request(&server, "epub", BookFormat::Epub))
         .expect("enqueue epub");
     run(&api, &sink);
+    // Tighten the shelf that holds the first book to exactly its width, so the
+    // second download has no room and must append a shelf.
+    let shelves = api.list_shelves().expect("shelves");
+    let used = api.shelf_room(shelves[0].id).expect("room").used_px;
+    api.set_shelf_width(shelves[0].id, used)
+        .expect("tighten to full");
     let mut pdf_request = request(&server, "pdf", BookFormat::Pdf);
     // Point the second download at a PDF-specific CDN path.
     let pdf_server = TestServer::start(|request| {

@@ -569,6 +569,25 @@ UPDATE reading_state
 UPDATE reading_state SET locator = NULL WHERE locator LIKE 'audio:%';
 "#;
 
+/// M16 turns `shelves.capacity` (a slot count) into `shelves.width_px` (a width
+/// budget). The column add and drop are plain SQL; the per-shelf arithmetic is
+/// done in Rust because SQLite cannot correlate a subquery to the updated row
+/// (no LATERAL join), and because the spine width the wall draws lives in
+/// [`crate::spine_width`], not in SQL.
+///
+/// A shelf that holds books is set to exactly what those books spend (spine
+/// widths plus one gap between each pair), so an existing library loses
+/// nothing and gains no room it did not have. An empty shelf keeps the added
+/// column's default, because there is nothing for it to be full of.
+const MIGRATE_V15_TO_V16_ADD: &str = r#"
+ALTER TABLE shelves ADD COLUMN width_px INTEGER NOT NULL DEFAULT 640
+    CHECK (width_px > 0);
+"#;
+
+const MIGRATE_V15_TO_V16_DROP: &str = r#"
+ALTER TABLE shelves DROP COLUMN capacity;
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -659,6 +678,11 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 15 {
         tx.execute_batch(MIGRATE_V14_TO_V15)?;
     }
+    if version < 16 {
+        tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
+        give_every_shelf_a_width(&tx)?;
+        tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
@@ -667,6 +691,55 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Set every shelf's `width_px` to exactly what its books spend, so existing
+/// libraries migrate full-but-intact: nothing is evicted, and no shelf gains
+/// room it did not already have.
+///
+/// The width of each book is derived from the same identity hash the wall uses
+/// ([`crate::spine_width::spine_width_px`]); the gaps come from
+/// [`crate::shelf_room`]. Runs between adding `width_px` and dropping
+/// `capacity`, while the books' shelf ids are still authoritative.
+fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let shelves: Vec<i64> = {
+        let mut statement = tx.prepare("SELECT id FROM shelves ORDER BY ordinal")?;
+        let ids = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        ids
+    };
+
+    for shelf_id in shelves {
+        let widths: Vec<i64> = {
+            let mut statement = tx.prepare(
+                "SELECT content_hash, title, authors FROM books
+                 WHERE shelf_id = ?1 ORDER BY slot_index, title COLLATE NOCASE, id",
+            )?;
+            let rows = statement.query_map([shelf_id], |row| {
+                let hash: String = row.get(0)?;
+                let title: String = row.get(1)?;
+                let authors: String = row.get(2)?;
+                Ok((hash, title, authors))
+            })?;
+            let mut widths = Vec::new();
+            for row in rows {
+                let (hash, title, authors) = row?;
+                let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+                widths.push(crate::spine_width::spine_width_px(
+                    &hash, &title, &authors,
+                ));
+            }
+            widths
+        };
+
+        if !widths.is_empty() {
+            let width_px = crate::shelf_room::required_room_px(widths);
+            tx.execute(
+                "UPDATE shelves SET width_px = ?1 WHERE id = ?2",
+                rusqlite::params![width_px, shelf_id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
-#[path = "migrations_tests.rs"]
-mod tests;

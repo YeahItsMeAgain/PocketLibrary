@@ -6,13 +6,14 @@ use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::placement::{ordered_book_ids, reassign_slots};
-use super::{LABEL_PALETTE, SHELF_CAPACITY, Service, shelf_capacity, unix_timestamp};
+use super::placement::{book_spine_width, ordered_book_ids, reassign_slots, used_px_of_books};
+use super::{LABEL_PALETTE, Service, unix_timestamp};
 use crate::error::{Error, Result};
 use crate::models::{
     Book, BookDetail, BookFormat, CoverSource, Label, LabelUsage, Narration, NarrationChapter,
     NarrationShape, ReadingStatus, Shelf, SpineStyle, StoredNarrationChapter,
 };
+use crate::shelf_room::{free_px, needed_px};
 use crate::source::{FileSource, collect_books};
 use crate::{cover, metadata};
 
@@ -220,50 +221,6 @@ impl Service {
         Ok(books)
     }
 
-    /// Every shelf in ordinal order.
-    pub fn list_shelves(&self) -> Result<Vec<Shelf>> {
-        let conn = self.connection()?;
-        let mut statement =
-            conn.prepare("SELECT id, ordinal, capacity FROM shelves ORDER BY ordinal")?;
-
-        let shelves = statement
-            .query_map([], |row| {
-                Ok(Shelf {
-                    id: row.get(0)?,
-                    ordinal: row.get(1)?,
-                    capacity: row.get(2)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(shelves)
-    }
-
-    /// The configured capacity for every shelf. Defaults to 12.
-    pub fn shelf_capacity(&self) -> Result<i64> {
-        let conn = self.connection()?;
-        shelf_capacity(&conn)
-    }
-
-    /// Persist a new shelf capacity and apply it to every shelf.
-    ///
-    /// Shelves holding more books than the new capacity keep those books; they
-    /// simply have no room for another. New shelves inherit this capacity.
-    pub fn set_shelf_capacity(&self, capacity: i64) -> Result<i64> {
-        if capacity < 1 {
-            return Err(Error::InvalidCapacity);
-        }
-        let mut conn = self.connection()?;
-        let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-            params![SHELF_CAPACITY, capacity.to_string(), unix_timestamp()],
-        )?;
-        tx.execute("UPDATE shelves SET capacity = ?1", [capacity])?;
-        tx.commit()?;
-        Ok(capacity)
-    }
-
     /// Persist how a book's generated spine is presented. The database column
     /// stays nullable; writing an explicit style is always allowed.
     pub fn set_spine_style(&self, book_id: i64, style: SpineStyle) -> Result<()> {
@@ -280,7 +237,9 @@ impl Service {
     ///
     /// The target slot is the book's final position on that shelf. Moving a
     /// book compacts the source shelf and shifts the target shelf so both stay
-    /// contiguous; a cross-shelf move needs one free slot on the target.
+    /// contiguous; a cross-shelf move needs room on the target for the moving
+    /// spine and its gap. A shelf with no room refuses and names the numbers,
+    /// never squeezing or dropping a book.
     /// Only the book's placement changes: status, labels, progress and locator
     /// stay untouched.
     pub fn move_book(&self, book_id: i64, shelf_id: i64, slot_index: i64) -> Result<()> {
@@ -303,11 +262,11 @@ impl Service {
             .optional()?
             .ok_or(Error::BookNotFound { id: book_id })?;
 
-        let capacity: i64 = tx
+        let target = tx
             .query_row(
-                "SELECT capacity FROM shelves WHERE id = ?1",
+                "SELECT width_px FROM shelves WHERE id = ?1",
                 [shelf_id],
-                |row| row.get(0),
+                |row| row.get::<_, i64>(0),
             )
             .optional()?
             .ok_or(Error::InvalidTarget {
@@ -318,8 +277,18 @@ impl Service {
 
         let same_shelf = source_shelf == Some(shelf_id);
         let mut target_ids = ordered_book_ids(&tx, shelf_id)?;
-        if !same_shelf && target_ids.len() as i64 >= capacity {
-            return Err(Error::ShelfFull { id: shelf_id });
+        if !same_shelf {
+            let moving_width = book_spine_width(&tx, book_id)?;
+            let used = used_px_of_books(&tx, shelf_id)?;
+            let books = target_ids.len() as i64;
+            let needed = needed_px(books, moving_width);
+            if used + needed > target {
+                return Err(Error::ShelfFull {
+                    id: shelf_id,
+                    needs_px: needed,
+                    free_px: free_px(target, used),
+                });
+            }
         }
 
         // Remove from the source list first so indices are final positions
