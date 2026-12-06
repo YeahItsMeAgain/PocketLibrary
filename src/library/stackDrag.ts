@@ -1,5 +1,3 @@
-import type { ShelfStack } from "../platform";
-
 /**
  * The stack gesture's decisions, kept out of the drag hook so they can be
  * tested without a browser.
@@ -182,12 +180,4 @@ export function planStackDrop(args: {
   }
   if (target.bookId === source.bookId) return NONE;
   return { action: "form", baseBookId: target.bookId };
-}
-
-/** The pile on a shelf with this id, if any. */
-export function stackById(
-  stacks: readonly ShelfStack[],
-  stackId: number,
-): ShelfStack | undefined {
-  return stacks.find((stack) => stack.stackId === stackId);
 }
