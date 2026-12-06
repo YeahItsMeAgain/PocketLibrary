@@ -1,6 +1,6 @@
 # 04: Persist pose, and the vocabulary
 
-**Status:** resolved — `feat/shelf-scenes-04` (schema 12)
+**Status:** claimed — `feat/shelf-scenes-04`, schema 12
 **Blocked by:** 01 (needs `foot_offset` to exist)
 
 ## What to build
@@ -84,21 +84,6 @@ spine lean is stale — leans shipped on 2026-11-30 in commits `91c46b4`,
   and renders the identical flush row.
 - `node scripts/check-docs.mjs` passes, and no doc still says the shelf cannot
   lean.
-
-## Where it lives (decided 2026-12-06)
-
-`book_pose.foot_offset`, not `books.foot_offset`. `book_pose` already exists
-(ticket 05) with `lean_deg`, keyed by book id and `ON DELETE CASCADE`, and is
-already wired through the service, the command API, the wire type, the mock and
-the backup manifest. A foot offset is the same kind of value as a lean — a pose
-the reader set — so it belongs beside it; `books` has been rebuilt twice and
-pose must not ride on the table that gets rebuilt. The migration is one additive
-`ALTER TABLE book_pose ADD COLUMN … DEFAULT 0`, so an upgraded library reads
-every book flush with no backfill. It survives a move to another shelf, a
-metadata refresh and a re-scan because none of those touch the pose row; it is
-dropped with the book by the foreign key's cascade.
-
-Schema version: **12** (ticket 06 took 9, ticket 05 took 10, ticket 02 holds 11).
 
 ## Notes
 
