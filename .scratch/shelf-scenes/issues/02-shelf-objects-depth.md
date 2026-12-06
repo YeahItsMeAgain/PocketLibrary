@@ -1,6 +1,6 @@
 # 02: Shelf objects with a reachable depth control
 
-**Status:** claimed — `feat/shelf-scenes-02`
+**Status:** resolved — merged as `feat/shelf-scenes-02` (schema 11)
 **Blocked by:** 06 (room), landed. Ticket 01 owns the spine gesture; this ticket owns the object layer, so they proceed in parallel.
 
 ## What to build

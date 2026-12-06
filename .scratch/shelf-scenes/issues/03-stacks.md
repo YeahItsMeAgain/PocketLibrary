@@ -1,7 +1,7 @@
 # 03: Stacks — books lying flat, and objects on top
 
-**Status:** queued — camera and capacity decided; after 02, 06 and the pose work
-**Blocked by:** 02 (schema 11 objects), 06 and 05 (landed).
+**Status:** claimed — `feat/shelf-scenes-03`, schema 13
+**Blocked by:** nothing. 01, 02, 04, 05, 06 have merged; this is the last ticket.
 
 > **Read `../stack-pose.md` first.** The user's own photos of a real stacked pile
 > show that **stack angle** is a **camera** problem before it is an
@@ -144,10 +144,18 @@ and interaction work below.
 - **Forming a stack needs a deliberate gesture.** A sideways drag must never
   stack a book; the prototype silently stacked on a 24 px nudge and inflated the
   row to 740 px. Require a vertical lift and show the refusal with numbers.
-- **`on-top` objects depend on this ticket** and must stay disabled in 02 until
-  the stack exists. The object's chin must touch the painted top face, not its
-  declared box (the skull floated ~11.8 scene px until its viewBox matched its
-  ink bbox).
+- **`on-top` objects are blocked in two places now**, not one: the
+  `shelf_object.depth` CHECK rejects `'on-top'` in SQL, and
+  `shelfObjectPlan.depthPlan` withholds it with a reason. Enabling on-top means
+  a migration that extends the CHECK *and* the plan change, together — offering
+  an option the database refuses is the same dead-end the prototype had. The
+  object's chin must touch the pile's painted top face, not its declared box
+  (the skull floated ~11.8 scene px until its viewBox matched its ink bbox).
+- **`.v4-cavity` is `height: 264px; overflow: hidden`** (`wall.css:195`). A
+  pitched pile is taller on screen than the sum of its band thicknesses. The
+  tallest legal pile must fit inside that box, or the case has to change
+  deliberately — and `SHELF_UNIT_PX = 358` (`src/library/window.ts`) drives the
+  windowing arithmetic, so a taller shelf is not a one-line change.
 
 ## Constraints
 
