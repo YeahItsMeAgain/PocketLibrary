@@ -96,7 +96,7 @@ The narrow strip a book shows when it sits on a shelf: either the generated spin
 _Avoid_: side, edge
 
 **Lean**:
-A decorative tilt of a spine onto an adjacent neighbour at least 8px taller, planned from the row as laid out rather than from the book's identity. It is 4–8°, tipped toward the taller neighbour (right on a tie), pivots on its foot corner, and reserves `ceil(height × sin(angle))` on the lean side so its head rests on the neighbour without crossing it. A book that holds a lean never leans itself, and a book with no tall enough neighbour stays upright. The angle comes from the book's id, so the same row leans the same way every time. The wedge under the lifted foot is the lean's space. Lean changes no book's width, height, order or drag behaviour.
+A tilt of a spine in the shelf's own plane. A reader can set one per book (a signed angle, positive tips right, at most ±10°), and the row keeps it: the whole row is clamped by one common factor until the wedges fit, so a stored preset never overflows the case. An unposed book still tips onto an adjacent neighbour at least 8px taller (4–8°, right on a tie); a reader's angle is an override, not a new default. Either way a lean pivots on its foot corner, keeps its declared layout width, and reserves `ceil(height × sin(angle))` as a one-sided margin, so its head rests without crossing the neighbour. Two adjacent books leaning toward each other are legal: both heads share one gap, which then holds both wedges. A lean the row cannot afford is refused with the room it needs and the room it has, never silently shrunk. The wedge under the lifted foot is the lean's space. Lean changes no book's width, height, order or drag behaviour, and a posed book keeps its lean when moved to another shelf.
 _Avoid_: tilt, rotation, slant, skew
 
 **Wear**:
@@ -104,7 +104,7 @@ The age a binding shows on the shelf: a pale dust cap and grit on its head, dirt
 _Avoid_: grime, texture, dirt effect
 
 **Shelf dressing**:
-The two decorative layers a shelf applies to the row it has actually laid out: Lean and Wear. The shelf plans both before paint, from the measured spines and from each binding's identity. Shelf dressing never changes a book's binding, width, height, order or hit area, and stores nothing on the book.
+The two decorative layers a shelf applies to the row it has actually laid out: Lean and Wear. The shelf plans both before paint, from the measured spines and from each binding's identity. A reader-set lean is the one stored input (`book_pose`, keyed by book id); the row then clamps it. Shelf dressing never changes a book's binding, width, height, order or hit area.
 _Avoid_: decoration, flourish, ornament
 
 **Spine engine**:
