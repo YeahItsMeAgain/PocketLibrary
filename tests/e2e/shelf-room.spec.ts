@@ -46,6 +46,14 @@ async function seed(page: Page, config: MockConfig) {
   await page.waitForTimeout(120);
 }
 
+/** The board's drawn width: the room a shelf really has on this screen. */
+async function boardWidthPx(page: Page): Promise<number> {
+  return page
+    .locator(".v4-cavity .spines")
+    .first()
+    .evaluate((element) => element.clientWidth);
+}
+
 /** Press a spine's layout centre until the lift fires. */
 async function longPressAt(page: Page, point: { x: number; y: number }) {
   await page.mouse.move(point.x, point.y);
@@ -67,9 +75,13 @@ test("the shelf plate shows room, not a slot count", async ({ page }) => {
     books,
   });
 
+  // The stored 640 is a scene-space floor plan; the phone draws the board at
+  // ~352 css px, and room is what the case actually is.
+  const board = await boardWidthPx(page);
+  expect(board).toBeLessThan(640);
   const plate = page.getByTestId("shelf-room").first();
   await expect(plate).toContainText("px free");
-  await expect(plate).toContainText(`${640 - used} px free`);
+  await expect(plate).toContainText(`${board - used} px free`);
   await expect(plate).not.toContainText("/2");
 });
 
@@ -221,6 +233,7 @@ test("the wall's + button adds a shelf without a numeric prompt", async ({
     books: [only],
   });
 
+  const board = await boardWidthPx(page);
   const addButton = page.getByTestId("add-shelf");
   await expect(addButton).toBeVisible();
   await addButton.tap();
@@ -232,7 +245,8 @@ test("the wall's + button adds a shelf without a numeric prompt", async ({
   );
   const notice = page.getByTestId("library-notice");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("Added a 640 px shelf");
+  // The new shelf is as wide as the drawn case, not the prototype's 640.
+  await expect(notice).toContainText(`Added a ${board} px shelf`);
 
   // The new case is mounted at the end of the wall, not a placeholder.
   await expect(

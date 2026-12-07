@@ -584,18 +584,26 @@ export const ShelfCase = memo(function ShelfCase({
     }
     return items;
   }, [books, stacks, stacked, booksById]);
+  const stripRef = useRef<HTMLUListElement>(null);
+  // How wide the board actually is, in css px. A stored `widthPx` is a floor
+  // plan the reader can narrow, but a shelf can never be wider than the case
+  // it is drawn in: the prototype's 640 was a scene-space number, and the
+  // wall draws that scene at ~352 css px on a phone. Without this clamp the
+  // room plate counted room the case did not have, so a new object or book
+  // was accepted and then painted past the case's right edge.
+  const [boardPx, setBoardPx] = useState(0);
+  const roomPx = boardPx > 0 ? Math.min(shelf.widthPx, boardPx) : shelf.widthPx;
   // Room, not slots: a shelf is full when its spines, its piles and its board
   // objects have spent its width.
   const used = shelfItemsUsedPx(
     row.map((item) => item.width),
     objects,
   );
-  const free = freePx(shelf.widthPx, used);
+  const free = freePx(roomPx, used);
   const full = free < 27 && (books.length > 0 || objects.length > 0) && shelf.ordinal > 0;
   const space = full
-    ? `Full · ${used}/${shelf.widthPx} px`
+    ? `Full · ${used}/${roomPx} px`
     : `${free} px free`;
-  const stripRef = useRef<HTMLUListElement>(null);
   const objectLayerRef = useRef<HTMLDivElement>(null);
   const stackBases = useMemo(() => stacks.map((stack) => stack.stackId), [stacks]);
   // Each pile's painted top face, from the pure geometry. The preview and the
@@ -611,7 +619,7 @@ export const ShelfCase = memo(function ShelfCase({
   }, [stacks, booksById]);
   const objectDrag = useShelfObjectDrag({
     objects,
-    roomPx: shelf.widthPx,
+    roomPx,
     stackBases,
     stackTopFaces,
     onChanged: onObjectChanged,
@@ -649,13 +657,20 @@ export const ShelfCase = memo(function ShelfCase({
 
   // A shelf case can be recycled at a new width (rotation, a window resize);
   // the row re-settles then, but never on scroll. The foot seam changes with
-  // the width, so the offsets are settled again after the re-plan.
+  // the width, so the offsets are settled again after the re-plan. The same
+  // measurement is the board's real room, which the plate and the object plan
+  // clamp to.
   useLayoutEffect(() => {
     const strip = stripRef.current;
-    if (!strip || typeof ResizeObserver === "undefined") return;
+    if (!strip) return;
+    const measured = strip.clientWidth;
+    if (measured > 0) setBoardPx(measured);
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const current = stripRef.current;
-      if (current) settle(current, booksRef.current);
+      if (!current) return;
+      if (current.clientWidth > 0) setBoardPx(current.clientWidth);
+      settle(current, booksRef.current);
     });
     observer.observe(strip);
     return () => observer.disconnect();

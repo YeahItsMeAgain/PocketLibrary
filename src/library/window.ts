@@ -13,10 +13,25 @@ export const EAGER_SHELF_LIMIT = 12;
 
 /**
  * The width a new shelf gets when the reader does not pick a number. Both
- * entry points — the wall's + button and Settings' numeric form — must agree,
- * so a shelf added either way is the same shelf.
+ * entry points — the wall's + button and Settings' numeric form — start from
+ * this, so a shelf added either way is the same shape.
+ *
+ * 352 is the phone's drawn board (390 viewport, the case's 19 px frame each
+ * side). The wall measures its own board for the + button, so a wider window
+ * creates a wider shelf; this is the fallback for Settings, which has no case
+ * to measure, and for a layout that has not run yet.
+ *
+ * The prototype's 640 was a scene-space number and never fit the drawn case.
  */
-export const NEW_SHELF_WIDTH_PX = 640;
+export const NEW_SHELF_WIDTH_PX = 352;
+
+/** How wide the board is drawn, in css px, or the phone default. */
+export function measuredBoardWidthPx(): number {
+  if (typeof document === "undefined") return NEW_SHELF_WIDTH_PX;
+  const strip = document.querySelector<HTMLElement>(".v4-cavity .spines");
+  const width = strip?.clientWidth ?? 0;
+  return width > 0 ? width : NEW_SHELF_WIDTH_PX;
+}
 
 /**
  * One case of lead on each side, as the wall design asks for. The engine's

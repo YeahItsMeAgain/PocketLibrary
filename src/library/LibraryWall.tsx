@@ -43,6 +43,8 @@ import {
 import { ObjectTray } from "./ObjectTray";
 import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
+import { OBJECT_SIZES } from "./shelfObjectPlan";
+import { SPINE_GAP_PX } from "./shelfRoom";
 import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
@@ -54,9 +56,9 @@ import {
 } from "./useShelfDrag";
 import {
   EAGER_SHELF_LIMIT,
-  NEW_SHELF_WIDTH_PX,
   SHELF_UNIT_PX,
   computeShelfRange,
+  measuredBoardWidthPx,
   mountedShelves,
   placeholderRanges,
   type ShelfRange,
@@ -666,6 +668,19 @@ export function LibraryWall({
   const addObject = useCallback(
     async (shelf: Shelf, kind: ShelfObject["kind"]) => {
       try {
+        // The stored width is a floor plan; the case can be narrower. Ask the
+        // model what the row already spends, then compare it with the drawn
+        // board: an object accepted against a wider plan paints past the case.
+        const room = await platform.shelfRoom(shelf.id);
+        const board = Math.min(room.widthPx, measuredBoardWidthPx());
+        const needed =
+          OBJECT_SIZES[kind].width + (room.usedPx > 0 ? SPINE_GAP_PX : 0);
+        if (room.usedPx + needed > board) {
+          setObjectNotice(
+            `The board needs ${needed} px and has ${Math.max(0, board - room.usedPx)} px free.`,
+          );
+          return;
+        }
         const created = await platform.placeShelfObject(shelf.id, kind, "board", null, 0);
         setShelfObjects((current) => [...current, created]);
         setObjectNotice(null);
@@ -822,7 +837,9 @@ export function LibraryWall({
           disabled={busy}
           onClick={() => {
             if (busy) return;
-            onAddShelf(NEW_SHELF_WIDTH_PX);
+            // A shelf is as wide as the case it will be drawn in, measured at
+            // the tap. The stored plan can be narrower, never wider.
+            onAddShelf(measuredBoardWidthPx());
           }}
         >
           <span className="wall-add-shelf-mark" aria-hidden="true">

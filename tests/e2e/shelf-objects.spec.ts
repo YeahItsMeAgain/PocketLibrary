@@ -17,6 +17,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig, ShelfObject } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import {
   OBJECT_SIZES,
   REACH_BUDGET_PX,
@@ -354,7 +355,12 @@ test("a board object spends room and the shelf plate counts it", async ({
 
   const plate = page.getByTestId("shelf-room").first();
   await expect(plate).toContainText("px free");
-  // Two books and a skull are three row items with two 1px gaps.
+  // The stored 640 is a floor plan; the phone paints the board at ~352.
+  const board = await page
+    .locator(".v4-cavity .spines")
+    .first()
+    .evaluate((element) => element.clientWidth);
+  // Two books and a skull are three row items with two hand-placed seams.
   const objects = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     return platform.listShelfObjects();
@@ -374,7 +380,7 @@ test("a board object spends room and the shelf plate counts it", async ({
     ).map((spine) => spine.offsetWidth),
   );
   const used = bookWidths.reduce((sum, width) => sum + width, 0);
-  expect(free).toBe(640 - (used + 2 + skullWidth));
+  expect(free).toBe(board - (used + 2 * SPINE_GAP_PX + skullWidth));
 });
 
 test("an anchored object stands on the strip floor beside its book", async ({
@@ -480,9 +486,54 @@ test("the add tray stands an object on the board and names a refusal", async ({
     return platform.shelfRoom(shelf.id);
   });
   expect(after?.usedPx).toBe(
-    (before?.usedPx ?? 0) + OBJECT_SIZES.skull.width + 1,
+    (before?.usedPx ?? 0) + OBJECT_SIZES.skull.width + SPINE_GAP_PX,
   );
   expect(await page.getByTestId("shelf-object").count()).toBe(2);
+});
+
+test("a stored width wider than the case cannot put an object past the edge", async ({
+  page,
+}) => {
+  // A shelf created at the prototype's 640 px is wider than the phone's drawn
+  // board. The room plate must speak for the board, and an object that would
+  // paint past the case's right edge must be refused, not accepted and drawn
+  // off the shelf.
+  const books = Array.from({ length: 8 }, (_, index) =>
+    mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+  );
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books,
+  });
+
+  await page.getByTestId("add-object-button").click();
+  await page.getByTestId("add-object-skull").click();
+
+  // The skull needs more room than the drawn board has left.
+  await expect(page.getByTestId("shelf-object")).toHaveCount(0);
+  const notice = page.getByTestId("object-tray-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("px free");
+
+  // Nothing painted (spine or object) runs past the board's right edge.
+  const overflow = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(".v4-cavity .spines");
+    if (!strip) return null;
+    const edge = strip.getBoundingClientRect().right + 0.5;
+    const painted = [
+      ...document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
+      ...document.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
+    ];
+    return painted
+      .map((element) => ({
+        testid: element.dataset.testid ?? "spine",
+        right: element.getBoundingClientRect().right,
+      }))
+      .filter((box) => box.right > edge);
+  });
+  expect(overflow).toEqual([]);
 });
 
 test("taking an object off the shelf removes it and frees its room", async ({

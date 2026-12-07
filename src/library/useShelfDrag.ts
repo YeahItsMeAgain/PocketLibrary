@@ -489,16 +489,23 @@ export function useShelfDrag({
           (book) => book.shelfId === shelfId && book.id !== moving.id,
         )
       : [];
+    const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
+    // The stored width is a floor plan; the case can be narrower. Room is
+    // what the board actually is, or the preview promises a drop the row
+    // cannot paint inside the case.
+    const roomOnTarget = targetShelf && geometry
+      ? Math.min(targetShelf.widthPx, geometry.boardWidth)
+      : targetShelf?.widthPx;
     const full =
       !!targetShelf &&
+      roomOnTarget !== undefined &&
       !sameShelf &&
       !fits(
-        targetShelf.widthPx,
+        roomOnTarget,
         rowOnTarget.length,
         shelfUsedPx(rowOnTarget),
         bookWidthPx(moving),
       );
-    const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
 
     if (shelfId === null || full || !geometry) {
       if (gesture.previewShelfId !== null) {
@@ -898,9 +905,10 @@ export function useShelfDrag({
     if (!sameShelf) {
       const used = shelfUsedPx(rowOnTarget);
       const width = bookWidthPx(moving);
-      if (!fits(targetShelf.widthPx, rowOnTarget.length, used, width)) {
+      const room = Math.min(targetShelf.widthPx, geometry.boardWidth);
+      if (!fits(room, rowOnTarget.length, used, width)) {
         setMoveNotice(
-          `That shelf has no room left: it needs ${neededPx(rowOnTarget.length, width)} px and has ${freePx(targetShelf.widthPx, used)} px free.`,
+          `That shelf has no room left: it needs ${neededPx(rowOnTarget.length, width)} px and has ${freePx(room, used)} px free.`,
         );
         returnBook(gesture);
         return;

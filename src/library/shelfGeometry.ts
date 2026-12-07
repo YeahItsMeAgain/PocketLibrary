@@ -6,6 +6,11 @@ export interface ShelfGeometry {
   top: number;
   right: number;
   bottom: number;
+  /**
+   * The drawn board's width, in css px (the flex row's own box). A stored
+   * shelf width can be wider than the case, so room checks clamp to this.
+   */
+  boardWidth: number;
   slots: Array<{ bookId: number; center: number }>;
   /** Every row item, standing spine or pile, in row order. */
   items: Array<{
@@ -88,6 +93,7 @@ export function measureShelfGeometry(
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
+      boardWidth: stripRect.width,
       slots,
       items: items.map((entry) => ({
         kind: entry.kind,
