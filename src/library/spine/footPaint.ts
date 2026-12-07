@@ -59,11 +59,15 @@ export interface PaintedSpan {
  * on the lean's side (the planner writes that origin), so its painted box is
  * the four rotated corners' bounding box — the box a nudged neighbour must not
  * cross.
+ *
+ * `withFoot` re-includes the book's own offset: the *neighbour* boxes a clamp
+ * measures against are where the paint actually is, offset foot included.
  */
 export function layoutPaintedSpan(
   element: HTMLElement,
   stripLeft: number,
   stripTop: number,
+  withFoot = false,
 ): PaintedSpan {
   const width = element.offsetWidth;
   const height = element.offsetHeight;
@@ -71,9 +75,10 @@ export function layoutPaintedSpan(
   const boxLeft = stripLeft + element.offsetLeft;
   const degrees = spineLeanDegrees(element);
   if (degrees === 0) {
+    const offset = withFoot ? readFootOffset(element) : 0;
     return {
-      left: boxLeft,
-      right: boxLeft + width,
+      left: boxLeft + offset,
+      right: boxLeft + offset + width,
       top,
       bottom: top + height,
     };
@@ -94,8 +99,9 @@ export function layoutPaintedSpan(
   ];
   const xs: number[] = [];
   const ys: number[] = [];
+  const offset = withFoot ? readFootOffset(element) : 0;
   for (const [x, y] of corners) {
-    xs.push(boxLeft + ox + (x - ox) * cos - (y - oy) * sin);
+    xs.push(boxLeft + offset + ox + (x - ox) * cos - (y - oy) * sin);
     ys.push(top + oy + (x - ox) * sin + (y - oy) * cos);
   }
   return {

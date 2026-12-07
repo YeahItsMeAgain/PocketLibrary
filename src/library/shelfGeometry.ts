@@ -21,6 +21,11 @@ export interface ShelfGeometry {
     right: number;
     /** The item's painted top, in client coordinates. */
     top: number;
+    /**
+     * The item's painted bottom, in client coordinates. The drop rule reads
+     * the vertical midline off it (`droppedOnUpperHalf`).
+     */
+    bottom: number;
   }>;
 }
 
@@ -102,6 +107,7 @@ export function measureShelfGeometry(
         left: entry.left,
         right: entry.right,
         top: entry.top,
+        bottom: stripRect.bottom,
       })),
     });
   }
@@ -133,6 +139,7 @@ export function rowsOf(
         left: stripRect.left + element.offsetLeft,
         right: stripRect.left + element.offsetLeft + element.offsetWidth,
         top: stripRect.bottom - element.offsetHeight,
+        bottom: stripRect.bottom,
       });
       continue;
     }
@@ -144,6 +151,7 @@ export function rowsOf(
         left: stripRect.left + element.offsetLeft,
         right: stripRect.left + element.offsetLeft + element.offsetWidth,
         top: stripRect.bottom - element.offsetHeight,
+        bottom: stripRect.bottom,
       });
     }
   }

@@ -11,10 +11,13 @@
  *    upward travel never reaches {@link STACK_LIFT_PX}, so a 24 px nudge can
  *    only reorder and can never quietly lay a book flat.
  * 3. **Stack** — a long-press then a *deliberate vertical lift* (the peak, not
- *    the finger's final y, so lowering the hand onto the target still counts).
- *    A standing book dropped over another book forms a pile; dropped over a
- *    pile it joins at the seam under the finger. A band dragged out of its pile
- *    stands up; dragged within its pile it reorders.
+ *    the finger's final y, so lowering the hand onto the target still counts),
+ *    **or** a release that lands on a neighbouring book's upper half (the
+ *    grab-and-lay feel: pick a book up, put it on another, done). A standing
+ *    book dropped over another book forms a pile; dropped over a pile it joins
+ *    at the seam under the finger. A band dragged out of its pile stands up;
+ *    dragged sideways inside its pile it *places* (stores its own pose); dragged
+ *    up or down it reorders.
  *
  * A band is already lying flat, so it needs no vertical intent: leaving its
  * pile's span stands it up. It is never silently moved to another pile — the
@@ -25,6 +28,21 @@
  * How far the finger must rise above its press point to count as a lift.
  */
 export const STACK_LIFT_PX = 40;
+
+/**
+ * How far a gesture must travel in one axis before the direction means
+ * anything: below this the finger tapped, and the safe default (reorder)
+ * stands.
+ */
+export const STACK_TRAVEL_PX = 8;
+
+/**
+ * The stagger a sideways lay may command, in CSS pixels. Mirrors
+ * `pose_stack_band`'s `dx_px` limit in Rust and the mock; a gesture that
+ * travels further is clamped rather than refused, so the reader always gets
+ * the furthest legal stagger.
+ */
+export const STACK_DX_LIMIT_PX = 80;
 
 /** The peak upward travel of a gesture: the highest point, not the last one. */
 export function peakLiftPx(startY: number, peakY: number): number {
@@ -59,7 +77,27 @@ export function wantsStack(
   );
 }
 
-/** One row item that a lifted book can be laid onto. */
+/**
+ * Whether the release point names the target book's **upper half**.
+ *
+ * This is the grab-and-lay path: the prototype's feel was "pick a book up, put
+ * it on another", with no hold and no measurable lift. A release on the upper
+ * half of a neighbour (above its painted vertical midline) is putting the book
+ * down *onto* it; a release on the lower half is putting it down *beside* it,
+ * which stays an ordinary reorder. Books stand 198–238 px tall, so the halves
+ * are ~100 px each: the boundary sits far enough inside a target that a hand
+ * aiming at the head cannot miss into "reorder" by a few px, and a hand aiming
+ * at the row's body cannot accidentally stack.
+ *
+ * `y` is the release point in client y; `target.top`/`target.height` are the
+ * painted box `rowItemAt` measured.
+ */
+export function droppedOnUpperHalf(target: RowItem, y: number): boolean {
+  if (target.top === undefined || target.height === undefined) return false;
+  return y <= target.top + target.height / 2;
+}
+
+/** One row item that a lifted or dropped book can be laid onto. */
 export interface RowItem {
   kind: "spine" | "stack";
   /** A spine's book id, or a pile's base book id (its `stackId`). */
@@ -70,6 +108,10 @@ export interface RowItem {
   left: number;
   /** Layout right edge inside the strip. */
   right: number;
+  /** The item's painted top, in client y (`rowItemAt` fills it). */
+  top?: number;
+  /** The item's painted height, in client px (`rowItemAt` fills it). */
+  height?: number;
 }
 
 /**
@@ -121,14 +163,28 @@ export type DragSource =
 
 /**
  * The action a stack gesture commits. `none` means "not a stack gesture" and
- * leaves the ordinary reorder/home path to run.
+ * leaves the ordinary reorder/home path to run; `place` poses one band inside
+ * its own pile (ticket 03's overhang gap, carried by `poseStackBand`).
  */
 export type StackPlan =
   | { action: "none" }
   | { action: "form"; baseBookId: number }
   | { action: "add"; stackId: number; position: number }
   | { action: "lift"; bookId: number }
+  | { action: "place"; bookId: number; stackId: number; yawDeg: number; dxPx: number }
+  | { action: "liftThenForm"; bookId: number; baseBookId: number }
   | { action: "reorder"; position: number };
+
+/**
+ * What the gesture did vertically, told apart on release:
+ *
+ * - `"lift"`: the peak cleared {@link STACK_LIFT_PX} above the source's own
+ *   head — the deliberate "pick this up";
+ * - `"droppedOn"`: no lift, but the finger came down on a neighbour's upper
+ *   half — the grab-and-lay path;
+ * - `"none"`: a sideways nudge, which can only ever reorder.
+ */
+export type StackIntent = "lift" | "droppedOn" | "none";
 
 const NONE: StackPlan = { action: "none" };
 
@@ -145,14 +201,36 @@ const NONE: StackPlan = { action: "none" };
 export function planStackDrop(args: {
   source: DragSource;
   target: RowItem | null;
-  /** The peak lift passed {@link STACK_LIFT_PX}. */
-  stackIntent: boolean;
+  /**
+   * How the gesture meant to stack. A sideways drag (`"none"`) never forms,
+   * adds or places: that guarantee is tested, and the prototype broke it once.
+   */
+  stackIntent: StackIntent;
   /** A band's finger is still inside its own pile's span. */
   withinSourceSpan: boolean;
   /** The seam under the finger in the target, bottom-first. */
   position: number;
   /** The target sits on the source shelf. */
   sameShelf: boolean;
+  /**
+   * The release point's client y. The book branch reads it against the
+   * target's painted midline when the intent is `"droppedOn"`, so the rule and
+   * the numbers live in one place.
+   */
+  clientY?: number;
+  /**
+   * The band gesture's travel: the release's offset from the press, in client
+   * px. The `withinSourceSpan` branch reads its direction — the larger of the
+   * two was the finger's intent — and its horizontal part becomes the placed
+   * band's stagger, clamped to {@link STACK_DX_LIMIT_PX}.
+   */
+  travel?: { dx: number; dy: number };
+  /**
+   * The dragged band's stored yaw, when the caller can read it. A place keeps
+   * the band's turn: the gesture only staggers it sideways, so resetting the
+   * yaw would silently flatten a band the reader had already turned.
+   */
+  bandYawDeg?: number;
 }): StackPlan {
   const {
     source,
@@ -161,16 +239,68 @@ export function planStackDrop(args: {
     withinSourceSpan,
     position,
     sameShelf,
+    clientY,
+    travel,
+    bandYawDeg,
   } = args;
 
   if (source.kind === "band") {
-    // A band leaving its pile stands up. Sideways travel is enough: the book is
-    // already lying flat, so no lift is needed to say "take it out".
-    if (!withinSourceSpan) return { action: "lift", bookId: source.bookId };
+    // A band leaving its pile stands up — unless the release named a standing
+    // book's upper half, which is the grab-and-lay path: the band joins that
+    // book as a new pile, without a second gesture. Storage has no direct
+    // band-to-standing-book command, so the caller composes lift + form; the
+    // plan just names it.
+    if (!withinSourceSpan) {
+      const onUpperHalf =
+        !!target &&
+        droppedOnUpperHalf(target, clientY ?? Number.NEGATIVE_INFINITY) &&
+        sameShelf;
+      if (onUpperHalf && target.kind === "spine" && target.bookId !== source.bookId) {
+        return { action: "liftThenForm", baseBookId: target.bookId, bookId: source.bookId };
+      }
+      if (onUpperHalf && target.kind === "stack") {
+        return {
+          action: "add",
+          stackId: target.stackId ?? target.bookId,
+          position,
+        };
+      }
+      return { action: "lift", bookId: source.bookId };
+    }
+    // Inside the pile, the travel direction decides: more sideways than
+    // vertical was a *place* (turn or stagger one band, the ticket's
+    // overhang-against-real-neighbours case); more vertical was a lift and
+    // drop, which reorders exactly as before.
+    if (travel) {
+      const sideways =
+        Math.abs(travel.dx) > Math.abs(travel.dy) &&
+        Math.abs(travel.dx) >= STACK_TRAVEL_PX;
+      if (sideways) {
+        return {
+          action: "place",
+          bookId: source.bookId,
+          stackId: source.stackId,
+          yawDeg: bandYawDeg ?? 0,
+          dxPx: Math.max(
+            -STACK_DX_LIMIT_PX,
+            Math.min(STACK_DX_LIMIT_PX, travel.dx),
+          ),
+        };
+      }
+    }
     return { action: "reorder", position };
   }
 
-  if (!stackIntent || !target || !sameShelf) return NONE;
+  if (stackIntent === "none" || !target || !sameShelf) return NONE;
+  if (
+    stackIntent === "droppedOn" &&
+    (clientY === undefined || !droppedOnUpperHalf(target, clientY))
+  ) {
+    // The grab-and-lay path never fires without the midline under the finger:
+    // a release on the lower half is putting the book down beside it, which
+    // stays an ordinary reorder.
+    return NONE;
+  }
   if (target.kind === "stack") {
     return {
       action: "add",

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
+import { FOOT_SEPARATION } from "../../src/library/footPlacement.ts";
 import { installLayoutHelpers } from "./layout-helpers";
 
 /**
@@ -50,9 +51,10 @@ const FLUSH: Array<[number, string]> = [
 ];
 
 /**
- * A row wide enough to leave real seam. Four narrow spines on the 352px strip
- * sit about 200px clear at the end, and the identical binding keeps every
- * height equal, so the lean planner stays out of the way.
+ * A row wide enough to leave real seam. Four narrow spines on the ~340px
+ * strip (the 352px strip less its 11px seams) sit about 200px clear at the
+ * end, and the identical binding keeps every height equal, so the lean
+ * planner stays out of the way.
  */
 const ROOM: Array<[number, string]> = [
   [1, "The Collector"],
@@ -62,12 +64,13 @@ const ROOM: Array<[number, string]> = [
 ];
 
 /**
- * A packed row: ten equal spines fill the 352px strip, leaving a middle book
- * about a pixel of seam. This is the shipped shelf's real verdict, and the
- * clamp must say so rather than squeeze or overlap.
+ * A packed row: nine equal spines with the 11px hand-placed seam fill the
+ * ~340px strip, leaving a middle book about its seam of spendable travel.
+ * This is the shipped shelf's real verdict, and the clamp must say so rather
+ * than squeeze or overlap.
  */
 const PACKED: Array<[number, string]> = Array.from(
-  { length: 10 },
+  { length: 9 },
   (_, index): [number, string] => [index + 1, `Packed ${index + 1}`],
 );
 
@@ -258,7 +261,8 @@ test("a packed row refuses the extra travel with the numbers", async ({
 }) => {
   await seedRow(page, PACKED);
   const before = await readRow(page);
-  // Drag a middle book's foot far right: the seam is about a pixel.
+  // Drag a middle book's foot far right: the hand-placed seam is spent in a
+  // few px, so a 120px ask is refused with the seam it actually had.
   const point = await footPoint(page, 5);
   await touchDrag(page, point, { x: point.x + 120, y: point.y });
   await page.waitForTimeout(150);
@@ -456,17 +460,44 @@ test("a foot drag works with touch, and never lifts a ghost", async ({
   expect(book(after, 4).slot).toBe(book(before, 4).slot);
 });
 
-test("a middle book on a packed row has no seam and refuses, not squeezes", async ({
+test("a middle book on a flush row has no seam and refuses, not squeezes", async ({
   page,
 }) => {
-  await seedRow(page, ROOM);
+  // Flush means every painted box already sits FOOT_SEPARATION from its
+  // neighbour, so the seam is spent before the finger moves. Stored offsets
+  // make the row flush: three books sit FOOT_SEPARATION apart around the
+  // middle one, closing its seam exactly.
+  const flush = FOOT_SEPARATION;
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    // The 11px flex seam minus FOOT_SEPARATION is the spendable slack: book 2
+    // spends it rightward (flush against book 3's left edge), book 4 spends
+    // it leftward (flush against book 3's right edge). Stored offsets ride
+    // the mock's own spine config, like the reader's real ones do.
+    books: ROOM.map(([id, title]) => mockBook(id, title, "one-binding", false)),
+    spine: { footOffsets: { 2: 10, 4: -10 } },
+  });
+  await page.getByTestId("spine").first().waitFor();
+  await page.waitForTimeout(200);
   const before = await readRow(page);
+  const middle = book(before, 3);
+  const left = book(before, 2);
+  const right = book(before, 4);
+  // The neighbours are parked flush on both sides: no seam left to spend.
+  expect(gap(left, middle), "left seam is spent").toBeLessThanOrEqual(
+    flush + 0.01,
+  );
+  expect(gap(middle, right), "right seam is spent").toBeLessThanOrEqual(
+    flush + 0.01,
+  );
   const point = await footPoint(page, 3);
   await touchDrag(page, point, { x: point.x + 40, y: point.y });
   await page.waitForTimeout(150);
 
   const after = await readRow(page);
-  // The 1px stylesheet gap is already spent, so the book cannot move.
+  // A flush seam is already spent, so the book cannot move.
   expect(book(after, 3).foot, "the seam is already closed").toBe(0);
   expect(book(after, 3).slot).toBe(book(before, 3).slot);
   expect(visualOrder(after)).toEqual(visualOrder(before));

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import type { ShelfObject, ShelfObjectKind } from "../../src/platform/index.ts";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import {
   DEPTH_ORDER,
   OBJECT_SIZES,
@@ -34,7 +35,7 @@ function object(
   return { id, shelfId: 1, kind, depth, bookId: anchorBookId, x: 0 };
 }
 
-/** Seven 30 px spines: 7 * 30 + 6 gaps = 216 px of a 352 px board. */
+/** Seven 30 px spines with the hand-placed seam: 7 * 30 + 6 * 11 = 276 px. */
 const SPINES = Array.from({ length: 7 }, () => 30);
 
 describe("objectSize", () => {
@@ -67,12 +68,12 @@ describe("shelfItemsUsedPx", () => {
   test("board objects take width and front objects take none", () => {
     const board = shelfItemsUsedPx(SPINES, [object(1, "skull", "board")]);
     const front = shelfItemsUsedPx(SPINES, [object(2, "candle", "front", 1)]);
-    // 216 spines + 1 gap + 128 skull.
-    assert.equal(board, 216 + 1 + 128);
-    assert.equal(front, 216, "a front object spends no row width");
+    // 276 spines + one seam + 128 skull.
+    assert.equal(board, 276 + SPINE_GAP_PX + 128);
+    assert.equal(front, 276, "a front object spends no row width");
     assert.equal(
       shelfItemsUsedPx(SPINES, [object(3, "frame", "behind", 1)]),
-      216,
+      276,
       "a behind object spends no row width",
     );
   });
@@ -80,10 +81,13 @@ describe("shelfItemsUsedPx", () => {
   test("a board object between books counts its gaps once", () => {
     assert.equal(
       shelfItemsUsedPx([30, 30], [object(1, "car", "board")]),
-      30 + 1 + 74 + 1 + 30,
+      30 + SPINE_GAP_PX + 74 + SPINE_GAP_PX + 30,
     );
   });
 });
+
+/** The room seven 30px spines spend with the hand-placed seam. */
+const SPINES_USED = shelfItemsUsedPx(SPINES, []);
 
 describe("depthPlan", () => {
   test("a lone book offers behind, board and front — but never on top", () => {
@@ -91,7 +95,7 @@ describe("depthPlan", () => {
       objects: [object(1, "candle", "front", 3)],
       moving: object(1, "candle", "front", 3),
       anchorBookId: 3,
-      roomPx: 352,
+      roomPx: SPINES_USED + 140,
       bookWidths: SPINES,
     });
     assert.deepEqual(plan.options, ["behind", "board", "front"]);
@@ -107,7 +111,7 @@ describe("depthPlan", () => {
       objects: [],
       moving: object(1, "skull", "board"),
       anchorBookId: 3,
-      roomPx: 352,
+      roomPx: SPINES_USED + 140,
       bookWidths: SPINES,
       stackBases: [3],
     });
@@ -121,7 +125,7 @@ describe("depthPlan", () => {
       objects: [],
       moving: object(1, "skull", "board"),
       anchorBookId: 4,
-      roomPx: 352,
+      roomPx: SPINES_USED + 140,
       bookWidths: SPINES,
       stackBases: [3],
     });
@@ -129,7 +133,8 @@ describe("depthPlan", () => {
   });
 
   test("a full board drops the board option and says how short it is", () => {
-    // 351 px of width on a 352 px board: the car needs 75 px with its gap.
+    // The board is exactly as wide as its row spends: the car needs its 74 px
+    // plus one seam, and has none of it.
     const tight = [...SPINES];
     const used = shelfItemsUsedPx(tight, []);
     const roomPx = used;
@@ -142,7 +147,10 @@ describe("depthPlan", () => {
     });
     assert.ok(!plan.options.includes("board"));
     assert.ok(plan.options.includes("front"));
-    assert.ok(plan.withheld?.includes("75 px"), plan.withheld ?? "no reason");
+    assert.ok(
+      plan.withheld?.includes(`${74 + SPINE_GAP_PX} px`),
+      plan.withheld ?? "no reason",
+    );
     assert.ok(plan.withheld?.includes("0 px"), plan.withheld ?? "no reason");
   });
 
@@ -151,7 +159,7 @@ describe("depthPlan", () => {
       objects: [],
       moving: object(1, "plant", "board"),
       anchorBookId: null,
-      roomPx: 352,
+      roomPx: SPINES_USED + 140,
       bookWidths: [],
     });
     assert.deepEqual(plan.options, ["board"]);
@@ -167,8 +175,8 @@ describe("depthPlan", () => {
       bookWidths: SPINES,
     };
     const used = shelfItemsUsedPx(SPINES, [occupant]);
-    // One 30 px gap short of the plant's 72 px plus its gap.
-    const roomy = depthPlan({ ...tight, roomPx: used + 73 });
+    // One seam short of the plant's 72 px plus its gap.
+    const roomy = depthPlan({ ...tight, roomPx: used + 72 + SPINE_GAP_PX });
     assert.ok(roomy.options.includes("behind"), "the bump fits");
 
     const cramped = depthPlan({ ...tight, roomPx: used + 72 });
@@ -217,8 +225,8 @@ describe("clampObjectX", () => {
 describe("boardFreePx", () => {
   test("the moving object's own width is not counted against it", () => {
     const skull = object(1, "skull", "board");
-    const free = boardFreePx(352, SPINES, [skull], skull.id);
-    assert.equal(free, 352 - 216, "its own width and gap come out of the sum");
+    const free = boardFreePx(SPINES_USED, SPINES, [skull], skull.id);
+    assert.equal(free, 0, "its own width and gap come out of the sum");
   });
 });
 

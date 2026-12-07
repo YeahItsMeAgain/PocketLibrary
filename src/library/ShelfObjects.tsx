@@ -33,6 +33,7 @@ import {
   type DepthFan,
   type Rect,
 } from "./shelfObjectPlan";
+import { SPINE_GAP_PX } from "./shelfRoom";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
 /** How far a finger may move before it counts as travel, not a still release. */
@@ -580,7 +581,13 @@ function previewFor(
     let right = 0;
     for (const item of items) right = Math.max(right, item.offsetLeft + item.offsetWidth);
     return {
-      left: stripRect.left + (items.length > 0 ? right + 1 : 0) - origin.left,
+      // The board object is one more item in the row: its gap after the last
+      // item is the same seam the row draws (SPINE_GAP_PX), or the preview and
+      // the committed drop would disagree by the seam's width.
+      left:
+        stripRect.left +
+        (items.length > 0 ? right + SPINE_GAP_PX : 0) -
+        origin.left,
       top: stripRect.bottom - height - origin.top,
       width: size.width,
       height,

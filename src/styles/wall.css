@@ -316,7 +316,10 @@
   display: flex;
   align-items: flex-end;
   justify-content: flex-start;
-  gap: 1px;
+  /* The hand-placed seam: the prototype's Flush preset (16 scene px on a 560
+     scene-px case) at the phone's ~0.6607 scale ≈ 11 css px. The row-spend
+     mirror is SPINE_GAP_PX in src/library/shelfRoom.ts. */
+  gap: 11px;
 }
 
 .v4-lip {

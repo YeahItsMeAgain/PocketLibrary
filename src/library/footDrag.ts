@@ -66,18 +66,20 @@ export function footNeighbours(
     left: stripBox.left,
     right: stripBox.left + strip.clientWidth,
   };
-  const span = (element: HTMLElement) =>
+  const neighbourSpan = (element: HTMLElement) =>
+    layoutPaintedSpan(element, stripBox.left, stripBox.top, true);
+  const ownSpan = (element: HTMLElement) =>
     layoutPaintedSpan(element, stripBox.left, stripBox.top);
   if (index < 0) {
     return { neighbours: {}, shelf, baseLeft: 0, baseRight: 0 };
   }
   const previous = index > 0 ? spines[index - 1] : null;
   const next = index < spines.length - 1 ? spines[index + 1] : null;
-  const own = span(spines[index]);
+  const own = ownSpan(spines[index]);
   return {
     neighbours: {
-      left: previous ? span(previous) : undefined,
-      right: next ? span(next) : undefined,
+      left: previous ? neighbourSpan(previous) : undefined,
+      right: next ? neighbourSpan(next) : undefined,
     },
     shelf,
     baseLeft: own.left,

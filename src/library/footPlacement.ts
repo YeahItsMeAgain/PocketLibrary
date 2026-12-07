@@ -5,19 +5,19 @@
  * This is pose, never placement: the row keeps its order and every spine keeps
  * its declared width. The only thing that moves is the book's own paint.
  *
- * Measured at 390 viewport the shipped row leaves a middle book ~1 px of seam
- * (the stylesheet gap), not the prototypes' 12-23 px. The clamp therefore
- * reports what is really there and refuses the rest with the numbers, so the
- * reader is told to move a book or widen a gap instead of being quietly
- * squeezed.
+ * The shipped row's seam is the hand-placed one (`SPINE_GAP_PX` in
+ * `src/library/shelfRoom.ts`, 11 px at the phone viewport, the prototype's
+ * Flush preset converted), so a middle book has about half a spine of
+ * spendable travel per side. The clamp reports what is really there and
+ * refuses the rest with the numbers, so the reader is told to move a book or
+ * widen a gap instead of being quietly squeezed.
  */
 
 /**
- * The closest two painted boxes may come: the same 1 px the row's own
- * stylesheet gap leaves (`.v4-books`), so a nudge may never make a seam
- * tighter than the shelf already draws it. (The lean tests assert a 0.9 px
- * floor; keeping a full pixel here leaves room for the browser's subpixel
- * placement.)
+ * The closest two painted boxes may come: the same one px floor the row's own
+ * seam never falls to (`.v4-books` draws 11 px), so a nudge may never paint
+ * across a neighbour. (The lean tests assert a 0.9 px floor; keeping a full
+ * pixel here leaves room for the browser's subpixel placement.)
  */
 export const FOOT_SEPARATION = 1;
 

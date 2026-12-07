@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  STACK_DX_LIMIT_PX,
   STACK_LIFT_PX,
+  STACK_TRAVEL_PX,
   bandPositionAt,
+  droppedOnUpperHalf,
   itemAtX,
   peakLiftPx,
   planStackDrop,
@@ -71,7 +74,7 @@ test("a lifted book dropped on another book forms a pile of that base", () => {
   const plan = planStackDrop({
     source: { kind: "book", bookId: 1 },
     target: item("spine", 2, 100, 30),
-    stackIntent: true,
+    stackIntent: "lift",
     withinSourceSpan: false,
     position: 0,
     sameShelf: true,
@@ -94,11 +97,11 @@ test("a lifted book dropped on a pile joins at the seam under the finger", () =>
 test("a lifted book over nothing, over itself, or on another shelf only moves", () => {
   const base = {
     source: { kind: "book", bookId: 1 } as const,
-    stackIntent: true,
+    stackIntent: "lift",
     withinSourceSpan: false,
     position: 0,
     sameShelf: true,
-  };
+  } as const;
   assert.deepEqual(planStackDrop({ ...base, target: null }), { action: "none" });
   assert.deepEqual(
     planStackDrop({ ...base, target: item("spine", 1, 100, 30) }),
@@ -111,22 +114,79 @@ test("a lifted book over nothing, over itself, or on another shelf only moves", 
     "a pile is books on one shelf; a cross-shelf drop is an ordinary move",
   );
   assert.deepEqual(
-    planStackDrop({ ...base, target: item("spine", 2, 100, 30), stackIntent: false }),
+    planStackDrop({ ...base, target: item("spine", 2, 100, 30), stackIntent: "none" }),
     { action: "none" },
     "no lift, no stack",
   );
 });
 
+test("a release on a neighbour's upper half forms without a lift", () => {
+  // Grab-and-lay: no hold, no 40px rise, but the finger came down on the
+  // target's head. Books stand 198–238px, so the halves are ~100px each.
+  const target = {
+    ...item("spine", 2, 100, 30),
+    top: 300,
+    height: 210,
+  };
+  const base = {
+    source: { kind: "book", bookId: 1 } as const,
+    stackIntent: "droppedOn" as const,
+    withinSourceSpan: false,
+    position: 0,
+    sameShelf: true,
+  };
+  // Above the midline (300 + 105): onto the book.
+  assert.deepEqual(
+    planStackDrop({ ...base, target, clientY: 380 }),
+    { action: "form", baseBookId: 2 },
+  );
+  // At the midline exactly: still the upper half.
+  assert.deepEqual(
+    planStackDrop({ ...base, target, clientY: 405 }),
+    { action: "form", baseBookId: 2 },
+  );
+  // Below it: beside the book, an ordinary reorder — never a pile.
+  assert.deepEqual(
+    planStackDrop({ ...base, target, clientY: 480 }),
+    { action: "none" },
+  );
+});
+
+test("droppedOnUpperHalf is false without geometry and true above the midline", () => {
+  assert.equal(droppedOnUpperHalf(item("spine", 2, 100, 30), 10), false);
+  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 149), true);
+  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 151), false);
+  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 150), true);
+});
+
+test("a droppedOn book dropped on a pile joins it at the seam", () => {
+  assert.deepEqual(
+    planStackDrop({
+      source: { kind: "book", bookId: 1 },
+      target: { ...item("stack", 9, 200, 210), top: 300, height: 120 },
+      stackIntent: "droppedOn",
+      withinSourceSpan: false,
+      position: 2,
+      sameShelf: true,
+      clientY: 320,
+    }),
+    { action: "add", stackId: 9, position: 2 },
+  );
+});
+
 test("a band dragged inside its pile reorders, and out of it stands up", () => {
   const source = { kind: "band", bookId: 4, stackId: 3 } as const;
+  // Vertical travel dominates (110px down against 20px across): a lift and
+  // drop, which reorders exactly as before.
   assert.deepEqual(
     planStackDrop({
       source,
-      target: item("stack", 3, 100, 210),
-      stackIntent: false,
+      target: null,
+      stackIntent: "none",
       withinSourceSpan: true,
       position: 1,
       sameShelf: true,
+      travel: { dx: 20, dy: 110 },
     }),
     { action: "reorder", position: 1 },
   );
@@ -134,13 +194,207 @@ test("a band dragged inside its pile reorders, and out of it stands up", () => {
     planStackDrop({
       source,
       target: item("spine", 8, 400, 30),
-      stackIntent: false,
+      stackIntent: "none",
       withinSourceSpan: false,
       position: 0,
       sameShelf: true,
     }),
     { action: "lift", bookId: 4 },
     "leaving the pile stands the band up; it is never silently re-piled",
+  );
+});
+
+test("a band released on a standing book's upper half lays itself onto that book", () => {
+  const source = { kind: "band", bookId: 2, stackId: 1 } as const;
+  const target = { ...item("spine", 8, 400, 30), top: 300, height: 210 };
+  // The band is out of its pile and the finger came down on the book's head:
+  // the grab-and-lay path. Storage has no direct band-to-standing-book
+  // command, so the plan names the lift-then-form composition the hook runs.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target,
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 0,
+      sameShelf: true,
+      clientY: 380,
+    }),
+    { action: "liftThenForm", bookId: 2, baseBookId: 8 },
+  );
+  // On the lower half it stands up instead — the deliberate move.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target,
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 0,
+      sameShelf: true,
+      clientY: 480,
+    }),
+    { action: "lift", bookId: 2 },
+  );
+  // Cross-shelf is never a silent re-pile.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target,
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 0,
+      sameShelf: false,
+      clientY: 380,
+    }),
+    { action: "lift", bookId: 2 },
+  );
+});
+
+test("a sideways travel inside its pile places the band with that travel", () => {
+  const source = { kind: "band", bookId: 4, stackId: 3 } as const;
+  // Sideways travel dominates (60px across against 5px down): the band places
+  // (ticket 03's gap), and the stagger is the gesture's own travel.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: null,
+      stackIntent: "none",
+      withinSourceSpan: true,
+      position: 0,
+      sameShelf: true,
+      travel: { dx: 60, dy: 5 },
+    }),
+    { action: "place", bookId: 4, stackId: 3, yawDeg: 0, dxPx: 60 },
+  );
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: null,
+      stackIntent: "none",
+      withinSourceSpan: true,
+      position: 0,
+      sameShelf: true,
+      travel: { dx: -35, dy: 2 },
+    }),
+    { action: "place", bookId: 4, stackId: 3, yawDeg: 0, dxPx: -35 },
+  );
+});
+
+test("a place keeps the band's stored yaw and clamps its stagger", () => {
+  const source = { kind: "band", bookId: 4, stackId: 3 } as const;
+  // The command's dx limit is ±80: a longer drag lands at the furthest legal
+  // stagger, and the turn the band already had is never flattened to 0.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: null,
+      stackIntent: "none",
+      withinSourceSpan: true,
+      position: 0,
+      sameShelf: true,
+      travel: { dx: 140, dy: 3 },
+      bandYawDeg: 12.5,
+    }),
+    {
+      action: "place",
+      bookId: 4,
+      stackId: 3,
+      yawDeg: 12.5,
+      dxPx: STACK_DX_LIMIT_PX,
+    },
+  );
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: null,
+      stackIntent: "none",
+      withinSourceSpan: true,
+      position: 0,
+      sameShelf: true,
+      travel: { dx: -140, dy: -3 },
+      bandYawDeg: -20,
+    }),
+    {
+      action: "place",
+      bookId: 4,
+      stackId: 3,
+      yawDeg: -20,
+      dxPx: -STACK_DX_LIMIT_PX,
+    },
+  );
+});
+
+test("a tiny sideways travel below the threshold still reorders", () => {
+  const source = { kind: "band", bookId: 4, stackId: 3 } as const;
+  const base = {
+    source,
+    target: null,
+    stackIntent: "none" as const,
+    withinSourceSpan: true,
+    sameShelf: true,
+  };
+  // A tap's jitter names no direction: the safe default (reorder) stands.
+  assert.deepEqual(
+    planStackDrop({ ...base, position: 1, travel: { dx: 4, dy: 0 } }),
+    { action: "reorder", position: 1 },
+  );
+  assert.deepEqual(
+    planStackDrop({
+      ...base,
+      position: 1,
+      travel: { dx: STACK_TRAVEL_PX - 1, dy: 0 },
+    }),
+    { action: "reorder", position: 1 },
+  );
+  assert.deepEqual(
+    planStackDrop({
+      ...base,
+      position: 1,
+      travel: { dx: STACK_TRAVEL_PX, dy: 0 },
+    }),
+    {
+      action: "place",
+      bookId: 4,
+      stackId: 3,
+      yawDeg: 0,
+      dxPx: STACK_TRAVEL_PX,
+    },
+  );
+  // Without travel (geometry not measured) nothing places: the seam the old
+  // plan names is the safe default.
+  assert.deepEqual(
+    planStackDrop({ ...base, position: 1 }),
+    { action: "reorder", position: 1 },
+  );
+});
+test("a vertical travel with no lift still does not place or form", () => {
+  // A band dragged up or down inside its pile is a lift-and-drop: it reorders
+  // and never stores a pose.
+  const source = { kind: "band", bookId: 4, stackId: 3 } as const;
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: null,
+      stackIntent: "none",
+      withinSourceSpan: true,
+      position: 1,
+      sameShelf: true,
+      travel: { dx: 3, dy: 60 },
+    }),
+    { action: "reorder", position: 1 },
+  );
+  // A standing book with no lift never forms a pile, however it travelled.
+  assert.deepEqual(
+    planStackDrop({
+      source: { kind: "book", bookId: 1 },
+      target: item("spine", 2, 100, 30),
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 0,
+      sameShelf: true,
+      travel: { dx: 2, dy: 70 },
+    }),
+    { action: "none" },
   );
 });
 

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { installLayoutHelpers } from "./layout-helpers";
 
 function mockBook(
@@ -392,14 +393,16 @@ function expectPosedRow(row: RowMeasurement) {
     expect(lowest).toBeLessThanOrEqual(row.stripBottom + 0.5);
   }
 
-  // The planned row, including every lean's reserve, fits the strip.
+  // The planned row, including every lean's reserve, fits the strip. The
+  // seams count the hand-placed gap the stylesheet draws (SPINE_GAP_PX = 11),
+  // not a fixed one.
   const widths = row.spines.reduce(
     (sum, spine) => sum + spine.declaredWidth,
     0,
   );
-  expect(widths + (row.spines.length - 1) + footOutTotal).toBeLessThanOrEqual(
-    row.stripWidth,
-  );
+  expect(
+    widths + (row.spines.length - 1) * SPINE_GAP_PX + footOutTotal,
+  ).toBeLessThanOrEqual(row.stripWidth);
 
   // No spine paints across its neighbour.
   for (let index = 1; index < row.spines.length; index += 1) {
@@ -434,10 +437,19 @@ test("a narrower shelf keeps every width and drops leans", async ({ page }) => {
   ).length;
   expect(wideLeans).toBeGreaterThan(0);
 
+  // The 320 viewport's strip (~282px) is too narrow for the full seven-book
+  // row with the hand-placed seam (291px upright), so the narrow row is
+  // seeded with the last six books: 247px upright still affords a lean.
+  // addInitScript runs before the reload re-mounts the wall.
+  await page.addInitScript(() => {
+    const raw = window.__POCKETLIBRARY_MOCK__;
+    if (raw && Array.isArray(raw.books)) {
+      raw.books = raw.books.slice(1);
+    }
+  });
   await page.setViewportSize({ width: 320, height: 844 });
-  await expect
-    .poll(() => measureRow(page).then((row) => row.stripWidth))
-    .toBeLessThan(wide.stripWidth);
+  await page.reload();
+  await page.getByTestId("spine").first().waitFor();
   await page.waitForTimeout(100);
 
   const narrow = await measureRow(page);

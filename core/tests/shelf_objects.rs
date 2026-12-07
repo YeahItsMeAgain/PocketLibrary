@@ -9,6 +9,7 @@
 mod common;
 
 use common::{FakeDir, database, database_at};
+use pocketlibrary_core::shelf_room::SPINE_GAP_PX;
 use pocketlibrary_core::{Api, ShelfObjectDepth, ShelfObjectKind, object_size_px};
 
 fn source(titles: &[&str]) -> FakeDir {
@@ -58,7 +59,7 @@ fn a_board_object_spends_room_and_a_front_object_does_not() {
     let after = api.shelf_room(shelf).expect("room").used_px;
     assert_eq!(
         after - before,
-        object_size_px(ShelfObjectKind::Skull).width + 1,
+        object_size_px(ShelfObjectKind::Skull).width + SPINE_GAP_PX,
         "a board object spends its width and one gap"
     );
 
@@ -107,7 +108,10 @@ fn a_board_object_on_a_full_shelf_refuses_with_numbers_and_never_becomes_front()
         .expect_err("no room on the board");
     assert_eq!(error.code, "shelf_full");
     assert!(
-        error.message.contains("129 px"),
+        error.message.contains(&format!(
+            "{} px",
+            object_size_px(ShelfObjectKind::Skull).width + SPINE_GAP_PX
+        )),
         "needs the object's width plus its gap: {}",
         error.message
     );
@@ -306,7 +310,7 @@ fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
     // Exactly enough for the skull on the board, with no slack for a second.
     let spine = api.shelf_room(shelf).expect("room").used_px;
     let skull_width = object_size_px(ShelfObjectKind::Skull).width;
-    api.set_shelf_width(shelf, spine + skull_width + 1)
+    api.set_shelf_width(shelf, spine + skull_width + SPINE_GAP_PX)
         .expect("tight fit");
     let object = api
         .place_shelf_object(
@@ -326,7 +330,7 @@ fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
     assert_eq!(in_front.depth, ShelfObjectDepth::Front);
     assert_eq!(
         api.shelf_room(shelf).expect("room").free_px,
-        skull_width + 1
+        skull_width + SPINE_GAP_PX
     );
 
     // And back to the board, because its own width is free again.

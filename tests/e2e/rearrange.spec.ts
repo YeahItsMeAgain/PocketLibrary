@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import type { Book, Label, MockConfig } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockLabel(id: number, name: string, colour: string): Label {
@@ -149,15 +150,16 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
   expect(layout.spines).toHaveLength(5);
   // The first book sits against the left of the shelf, not its centre.
   expect(layout.spines[0].left).toBeLessThanOrEqual(1);
-  // Spines are separated by the normal gap, not stretched over the board.
-  // A leaning book also reserves the wedge its head needs on the lean side,
-  // so an adjacent gap may be that reserve instead of the ordinary 1px.
+  // Spines are separated by the hand-placed seam, not stretched over the
+  // board. A leaning book also reserves the wedge its head needs on the lean
+  // side, so an adjacent gap may be that reserve instead of the ordinary
+  // seam (SPINE_GAP_PX = 11).
   for (let index = 1; index < layout.spines.length; index += 1) {
     const previous = layout.spines[index - 1];
     const current = layout.spines[index];
     const gap = current.left - (previous.left + previous.width);
     const leanSpace = Math.max(previous.marginRight, current.marginLeft);
-    expect(gap).toBeLessThanOrEqual(4 + leanSpace + 0.01);
+    expect(gap).toBeLessThanOrEqual(SPINE_GAP_PX + leanSpace + 0.01);
   }
   const last = layout.spines[layout.spines.length - 1];
   const emptyRight = layout.stripWidth - (last.left + last.width);

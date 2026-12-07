@@ -5,12 +5,15 @@ import { shelfSpineStyle } from "./spine.ts";
  * How much of a shelf a row of books spends, in CSS pixels.
  *
  * A shelf's `widthPx` is a budget, not a slot count, and the wall packs spines
- * left with a 1px gap between them (`.v4-books` in `src/styles/wall.css`). The
- * Rust side (`core/src/shelf_room.rs`) applies the same rule when it decides
- * whether a move fits; keeping this module pure means the wall, the drag and
- * the unit tests all ask one question without a browser.
+ * left with the hand-placed seam between them (`.v4-books` in
+ * `src/styles/wall.css`). The seam is the prototype's Flush preset converted to
+ * css px: 16 scene px on the prototype's 560 scene-px case, at the phone's
+ * ~0.6607 scale (README, "a packed row leaves ~10px of seam"), which lands at
+ * 10.57 ≈ 11 css px. The Rust side (`core/src/shelf_room.rs`) applies the same
+ * rule when it decides whether a move fits; keeping this module pure means the
+ * wall, the drag and the unit tests all ask one question without a browser.
  */
-export const SPINE_GAP_PX = 1;
+export const SPINE_GAP_PX = 11;
 
 /** The gaps a row of `books` spines spends. */
 export function gapsFor(books: number): number {

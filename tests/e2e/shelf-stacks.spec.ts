@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { shelf as mockShelf } from "./shelf-helpers";
 import { installLayoutHelpers } from "./layout-helpers";
 
@@ -127,7 +128,9 @@ test("a deliberate vertical lift forms a pile, which is one row item spending it
       document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
     ).map((spine) => spine.offsetWidth),
   );
-  const rowBefore = before.reduce((sum, width) => sum + width, 0) + before.length - 1;
+  const rowBefore =
+    before.reduce((sum, width) => sum + width, 0) +
+    (before.length - 1) * SPINE_GAP_PX;
 
   // Lift book 1 and hold it well above the row, then lay it onto book 2.
   const source = await longPress(page, 1);
@@ -193,11 +196,12 @@ test("a sideways drag only reorders; it never stacks", async ({ page }) => {
 });
 
 test("a refused pile names both numbers and forms nothing", async ({ page }) => {
-  // A board exactly as wide as its two spines: a ~200 px pile cannot fit.
+  // A board exactly as wide as its two spines plus their seam: a ~200 px pile
+  // cannot fit. 31px per spine, one 11px seam.
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 60)],
+    shelves: [mockShelf(1, 0, 31 * 2 + SPINE_GAP_PX)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -641,4 +645,218 @@ test("a pile paints over no standing spine at pitch 10", async ({ page }) => {
     return overlaps;
   });
   expect(overlaps).toBe(0);
+});
+
+test("a band's sideways drag inside its pile places its pose, not reorder", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+
+  const bands = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-testid="stack-band"][data-book-id]',
+        ),
+      )
+        .sort(
+          (left, right) =>
+            Number(left.dataset.position) - Number(right.dataset.position),
+        )
+        .map((band) => ({
+          id: Number(band.dataset.bookId),
+          position: Number(band.dataset.position),
+        })),
+    );
+  expect(await bands()).toEqual([
+    { id: 1, position: 0 },
+    { id: 2, position: 1 },
+    { id: 3, position: 2 },
+  ]);
+
+  // Drag the top band sideways but stay level with the pile: the travel is
+  // horizontal, so the band places (stores its pose) instead of reordering.
+  const band = page.locator('[data-testid="stack-band"][data-book-id="3"]');
+  const bandBox = await band.boundingBox();
+  expect(bandBox).not.toBeNull();
+  if (!bandBox) return;
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2,
+    bandBox.y + bandBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await page.mouse.move(bandBox.x + bandBox.width / 2 + 40, bandBox.y + bandBox.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  // The pose command ran; the order is untouched.
+  expect(await bands()).toEqual([
+    { id: 1, position: 0 },
+    { id: 2, position: 1 },
+    { id: 3, position: 2 },
+  ]);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+});
+
+test("a band's vertical drag inside its pile still reorders", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+
+  // Drag the middle band down and to the pile's bottom seam: vertical travel
+  // dominates, so the band reorders below the base.
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  const pile = await page.getByTestId("stack").first().boundingBox();
+  expect(bandBox).not.toBeNull();
+  expect(pile).not.toBeNull();
+  if (!bandBox || !pile) return;
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2,
+    bandBox.y + bandBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await page.mouse.move(
+    pile.x + pile.width / 2,
+    pile.y + pile.height * 0.85,
+    { steps: 10 },
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  const bands = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="stack-band"][data-book-id]',
+      ),
+    )
+      .sort(
+        (left, right) =>
+          Number(left.dataset.position) - Number(right.dataset.position),
+      )
+      .map((band) => Number(band.dataset.bookId)),
+  );
+  // Beta moved below Alpha: bottom-first order changed.
+  expect(bands[0]).toBe(2);
+  expect(bands.length).toBe(3);
+});
+
+test("a band dropped onto a neighbouring spine's upper half forms without a lift", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+
+  // The top band leaves its pile and is released on Delta's upper half: the
+  // grab-and-lay path forms a pile of [Delta, Beta] without a hold-and-lift.
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  expect(bandBox).not.toBeNull();
+  if (!bandBox) return;
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2,
+    bandBox.y + bandBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  const delta = page.locator('[data-testid="spine"][data-book-id="4"]');
+  const deltaBox = await delta.boundingBox();
+  expect(deltaBox).not.toBeNull();
+  if (!deltaBox) return;
+  await page.mouse.move(
+    deltaBox.x + deltaBox.width / 2,
+    deltaBox.y + deltaBox.height * 0.25,
+    { steps: 10 },
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+
+  const bands = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="stack-band"][data-book-id]',
+      ),
+    )
+      .sort(
+        (left, right) =>
+          Number(left.dataset.position) - Number(right.dataset.position),
+      )
+      .map((band) => Number(band.dataset.bookId)),
+  );
+  // Delta is the base (the book under the finger), Beta lies on top. Alpha
+  // dissolved from its own pile when Beta left it (a pile of one dissolves),
+  // so it stands again.
+  expect(bands).toEqual([4, 2]);
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="1"]'),
+  ).toHaveCount(1);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
 });

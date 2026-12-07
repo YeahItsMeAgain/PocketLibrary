@@ -39,11 +39,13 @@ import { moveBookInList } from "./placement";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import {
   bandPositionAt,
+  droppedOnUpperHalf,
   itemAtX,
   planStackDrop,
   wantsStack,
   type DragSource,
   type RowItem,
+  type StackIntent,
 } from "./stackDrag";
 import {
   measureShelfGeometry,
@@ -208,7 +210,10 @@ export function inFootZone(element: HTMLElement, y: number): boolean {
  *
  * `shelfGeometry` is deliberately layout-only, so this measures the neighbours'
  * painted spans itself: a leaning neighbour's rotated bounding box is wider
- * than its layout box, and that is the box a nudged foot must not cross.
+ * than its layout box, and that is the box a nudged foot must not cross. A
+ * neighbour's own foot offset is part of where its paint is, so the neighbour
+ * boxes include it; the dragged book's own span stays at offset 0, which is
+ * what `clampFootOffset`'s arithmetic expects.
  */
 function footNeighbours(
   strip: HTMLElement,
@@ -230,18 +235,20 @@ function footNeighbours(
     left: stripBox.left,
     right: stripBox.left + strip.clientWidth,
   };
-  const span = (element: HTMLElement) =>
+  const neighbourSpan = (element: HTMLElement) =>
+    layoutPaintedSpan(element, stripBox.left, stripBox.top, true);
+  const ownSpan = (element: HTMLElement) =>
     layoutPaintedSpan(element, stripBox.left, stripBox.top);
   if (index < 0) {
     return { neighbours: {}, shelf, baseLeft: 0, baseRight: 0 };
   }
   const previous = index > 0 ? spines[index - 1] : null;
   const next = index < spines.length - 1 ? spines[index + 1] : null;
-  const own = span(spines[index]);
+  const own = ownSpan(spines[index]);
   return {
     neighbours: {
-      left: previous ? span(previous) : undefined,
-      right: next ? span(next) : undefined,
+      left: previous ? neighbourSpan(previous) : undefined,
+      right: next ? neighbourSpan(next) : undefined,
     },
     shelf,
     baseLeft: own.left,
@@ -378,7 +385,8 @@ export function useShelfDrag({
   /**
    * The row item under a client x on a measured shelf, ignoring the book being
    * dragged. A live preview may have moved that book under the finger already;
-   * it is never its own target.
+   * it is never its own target. The painted `top`/`height` travel with the item
+   * so the drop can tell "laid onto" (upper half) from "placed beside" (lower).
    */
   function rowItemAt(
     geometry: ShelfGeometry,
@@ -396,6 +404,8 @@ export function useShelfDrag({
         stackId: item.stackId,
         left: item.left,
         right: item.right,
+        top: item.top,
+        height: item.bottom - item.top,
       }));
     return itemAtX(items, x);
   }
@@ -714,9 +724,11 @@ export function useShelfDrag({
 
   /**
    * The stack plan for this pointer's drop, with the shelf it resolved to.
-   * Decided from the **peak** lift and the source's own head, so a book raised
-   * clear then lowered onto a neighbour is "laid down" while a sideways nudge
-   * — even one that rises to a taller neighbour's head — stays a reorder.
+   * Decided from the **peak** lift and the source's own head, or from the
+   * release landing on a target's upper half (the grab-and-lay path), so a
+   * book raised clear then lowered onto a neighbour is "laid down" while a
+   * sideways nudge — even one that rises to a taller neighbour's head — stays
+   * a reorder.
    */
   function stackPlanFor(gesture: DragGesture): {
     plan: ReturnType<typeof planStackDrop>;
@@ -740,29 +752,50 @@ export function useShelfDrag({
     const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
 
     if (gesture.source.kind === "band") {
-      // A band only ever reorders or stands up, so it never needs a target
-      // book. Leaving the pile's span — including leaving the shelf — lifts
-      // it out.
+      const sourceStackId = gesture.source.stackId;
+      // A band reorders, places its own pose, stands up, or — the grab-and-lay
+      // path — is laid onto a standing book. Leaving the pile's span onto
+      // nothing lifts it out; onto a book's upper half it forms a pile with
+      // that book. Inside the span the *travel direction* decides: more
+      // sideways than vertical was a sideways lay (place), more vertical was
+      // a lift and drop (reorder).
       const withinSourceSpan =
         !!geometry &&
-        withinPile(geometry, gesture.source.stackId, gesture.lastX);
+        withinPile(geometry, sourceStackId, gesture.lastX);
       const position =
         geometry && withinSourceSpan
           ? stackSeam(
               geometry,
-              gesture.source.stackId,
+              sourceStackId,
               gesture.lastY,
               gesture.book.id,
             )
           : 0;
+      const target = geometry
+        ? rowItemAt(geometry, gesture.lastX, gesture.book.id)
+        : null;
+      const sameShelf = gesture.book.shelfId !== null && gesture.book.shelfId === shelfId;
+      // A place only staggers the band; its stored turn must survive, so the
+      // committed `poseStackBand` reads the yaw the pile currently paints.
+      const band = stackBand(
+        stacksRef.current,
+        sourceStackId,
+        gesture.book.id,
+      );
       return {
         plan: planStackDrop({
           source: gesture.source,
-          target: null,
-          stackIntent: lifted,
+          target,
+          stackIntent: lifted ? "lift" : "none",
           position,
           withinSourceSpan,
-          sameShelf: true,
+          sameShelf,
+          clientY: gesture.lastY,
+          travel: {
+            dx: gesture.lastX - gesture.startX,
+            dy: gesture.lastY - gesture.startY,
+          },
+          bandYawDeg: band?.yawDeg,
         }),
         shelfId,
       };
@@ -778,11 +811,20 @@ export function useShelfDrag({
       target?.kind === "stack"
         ? stackSeam(geometry, target.stackId ?? target.bookId, gesture.lastY)
         : 0;
+    // No lift, but the release lands on a neighbour's upper half: the
+    // grab-and-lay path names the target without the hold-and-lift cost.
+    const droppedOn =
+      !lifted && !!target && droppedOnUpperHalf(target, gesture.lastY);
+    const intent: StackIntent = lifted
+      ? "lift"
+      : droppedOn
+        ? "droppedOn"
+        : "none";
     return {
       plan: planStackDrop({
         source: gesture.source,
         target,
-        stackIntent: lifted,
+        stackIntent: intent,
         position,
         withinSourceSpan: false,
         sameShelf,
@@ -820,6 +862,27 @@ export function useShelfDrag({
       case "lift":
         void commitStack(gesture, () => platform.liftStackBand(plan.bookId));
         return true;
+      case "liftThenForm":
+        // The grab-and-lay path for a band: stand it up, then lay it onto the
+        // book under the finger as one pile. Storage has no direct
+        // band-to-standing-book command; the two commands compose it, and the
+        // band ends lying on the book the reader dropped it on.
+        void commitStack(gesture, async () => {
+          await platform.liftStackBand(plan.bookId);
+          await platform.formStack([plan.baseBookId, plan.bookId]);
+        });
+        return true;
+      case "place": {
+        // Optimistic paint: the band keeps its pose in place while the command
+        // runs, so the finger's release reads as the pose landing. The
+        // command's own limits (yaw ±45°, dx ±80 px, dz ±160 px) and the pile
+        // room re-check refuse; a refusal re-reads the wall so the shelf tells
+        // the truth, and the notice says what was refused.
+        void commitStack(gesture, () =>
+          platform.poseStackBand(plan.bookId, plan.yawDeg, plan.dxPx, 0),
+        );
+        return true;
+      }
       case "reorder":
         void commitStack(gesture, () =>
           platform.moveStackBand(gesture.book.id, Math.max(0, plan.position)),
