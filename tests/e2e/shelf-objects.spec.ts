@@ -472,6 +472,10 @@ test("the add tray stands an object on the board and counts its room", async ({
     "data-depth",
     "board",
   );
+  // The add is acknowledged, not silent; the note times out on its own.
+  await expect(page.getByTestId("object-tray-notice")).toContainText(
+    "Skull added.",
+  );
   // The skull spends room, so the plate's free count drops by its width + gap.
   const before = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
