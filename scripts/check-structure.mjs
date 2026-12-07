@@ -79,7 +79,9 @@ const ALLOWLIST = [
     path: "src/library/LibraryWall.tsx",
     // 2026-12-07: stacks joined the wall: stack state, refresh and the
     // drag hook's stack wiring are one more concern beside the windowing.
-    baseline: 1001,
+    // 2026-12-08: the add tray's success note/flash, the crisp depth/stack
+    // hint and the lean-mode wiring are the same composition, not new seams.
+    baseline: 1148,
     reason: "The wall owns windowing, drag wiring, stacks and shelf composition in one component.",
     followUp: "Extract the windowing arithmetic into src/library/wallWindow.ts.",
   },
@@ -87,7 +89,9 @@ const ALLOWLIST = [
     path: "src/library/useShelfDrag.ts",
     // 2026-12-07: the pile gesture (form / add / reorder / lift-out) and the
     // band ghost joined the foot and reorder gestures in one hook.
-    baseline: 1172,
+    // 2026-12-08: the direct lift (no hold) and the drawn-board refusal for a
+    // pile that the stored floor plan would accept.
+    baseline: 1309,
     reason: "Every spine gesture shares one pointer lifecycle; splitting mid-gesture would fork the cleanup rules.",
     followUp: "Move the stack drop planner's UI calls into a thin adapter the hook consumes.",
   },

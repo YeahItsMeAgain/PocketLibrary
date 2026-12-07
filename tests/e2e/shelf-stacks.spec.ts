@@ -73,6 +73,18 @@ function sixBooks(): MockConfig {
   };
 }
 
+/** Four books: enough row for a pile inside the drawn 352 px case. */
+function fourBooks(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+  };
+}
+
 function spine(page: Page, id: number) {
   return page.locator(`[data-testid="spine"][data-book-id="${id}"]`).first();
 }
@@ -122,7 +134,7 @@ async function touchInput(page: Page) {
 test("a deliberate vertical lift forms a pile, which is one row item spending its footprint", async ({
   page,
 }) => {
-  await seed(page, sixBooks());
+  await seed(page, fourBooks());
   const before = await page.evaluate(() =>
     Array.from(
       document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
@@ -429,7 +441,7 @@ test("an object can be lifted onto a pile through the depth control", async ({
 });
 
 test("a band dragged out of its pile stands up again", async ({ page }) => {
-  await seed(page, sixBooks());
+  await seed(page, fourBooks());
   // Form a pile first, with real touch, as a reader would.
   const touch = await touchInput(page);
   const one = await layoutBox(page, 1);
@@ -945,4 +957,46 @@ test("a band dropped onto a neighbouring spine's upper half forms without a lift
     page.locator('[data-testid="spine"][data-book-id="1"]'),
   ).toHaveCount(1);
   await expect(page.getByTestId("move-notice")).toHaveCount(0);
+});
+
+test("a pile the drawn case cannot paint is refused, not clipped", async ({
+  page,
+}) => {
+  // A stored 640 px shelf is wider than the phone's drawn case (~352). Six
+  // books fit that floor plan, but a pile's footprint replaces two spines with
+  // one long lying book and no longer fits the case. The refusal must come
+  // before the command, with the numbers, and nothing may paint past the edge.
+  await seed(page, sixBooks());
+  const source = await layoutBox(page, 1);
+  const target = await layoutBox(page, 4);
+  expect(source).not.toBeNull();
+  expect(target).not.toBeNull();
+  if (!source || !target) return;
+
+  const touch = await touchInput(page);
+  await touch("touchStart", { x: source.x, y: source.y });
+  // A direct drag that rises: no hold, and the rise is what makes a lay legal.
+  await touch("touchMove", { x: source.x + 40, y: source.y - 30 });
+  await page.waitForTimeout(40);
+  await touch("touchMove", { x: target.x, y: target.top + target.height * 0.3 });
+  await page.waitForTimeout(60);
+  await touch("touchEnd");
+
+  const notice = page.getByTestId("move-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("no room left");
+  await expect(notice).toContainText("px free");
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+
+  const overflow = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(".v4-cavity .spines");
+    if (!strip) return null;
+    const edge = strip.getBoundingClientRect().right + 0.5;
+    return Array.from(
+      document.querySelectorAll<HTMLElement>(".v4-books > .spine"),
+    )
+      .map((spine) => spine.getBoundingClientRect().right)
+      .filter((right) => right > edge).length;
+  });
+  expect(overflow).toBe(0);
 });

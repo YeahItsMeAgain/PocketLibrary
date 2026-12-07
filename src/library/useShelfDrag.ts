@@ -16,6 +16,7 @@ import {
   platform,
   type Book,
   type Shelf,
+  type ShelfObject,
   type ShelfStack,
 } from "../platform";
 import { measureWithoutTransform } from "./domLayout";
@@ -37,6 +38,7 @@ import {
 } from "./dragFlip";
 import { moveBookInList } from "./placement";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
+import { stackBoardFit } from "./stackBoardFit";
 import {
   bandPositionAt,
   itemAtX,
@@ -178,6 +180,9 @@ interface UseShelfDragOptions {
   /** The piles on the wall, so a drop can join one and a band can be lifted. */
   stacks: ShelfStack[];
   stacksRef: RefObject<ShelfStack[]>;
+  /** The objects on the wall: a board object spends row width, so a pile
+   * that would share its row must leave room for it. */
+  objectsRef: RefObject<ShelfObject[]>;
   wallRef: RefObject<HTMLElement | null>;
   setBooks: Dispatch<SetStateAction<Book[]>>;
   /** Ask the wall to re-read every pile after a stack mutation. */
@@ -273,6 +278,7 @@ export function useShelfDrag({
   booksRef,
   stacks,
   stacksRef,
+  objectsRef,
   wallRef,
   setBooks,
   refreshStacks,
@@ -851,8 +857,43 @@ export function useShelfDrag({
 
   /** Commit whatever `stackPlanFor` decided. Returns whether it did. */
   function commitStackPlan(gesture: DragGesture): boolean {
-    const { plan } = stackPlanFor(gesture);
+    const { plan, shelfId } = stackPlanFor(gesture);
     if (plan.action === "none") return false;
+    // The service measures the stored floor plan; the case is what the reader
+    // sees. A pile the drawn board cannot paint is refused here with the same
+    // numbers the plate shows, before the command makes the row overflow.
+    const geometry = shelfId ? geometryRef.current.get(shelfId) : undefined;
+    if (
+      geometry &&
+      shelfId !== null &&
+      (plan.action === "form" ||
+        plan.action === "add" ||
+        plan.action === "liftThenForm")
+    ) {
+      const shelf = shelvesRef.current.find(
+        (candidate) => candidate.id === shelfId,
+      );
+      const boardPx = Math.min(
+        geometry.boardWidth,
+        shelf?.widthPx ?? geometry.boardWidth,
+      );
+      const fit = stackBoardFit({
+        plan,
+        movingBookId: gesture.book.id,
+        shelfId,
+        boardPx,
+        books: booksRef.current,
+        stacks: stacksRef.current,
+        objects: objectsRef.current,
+      });
+      if (fit && !fit.fits) {
+        settleStack(gesture);
+        setMoveNotice(
+          `That shelf has no room left: it needs ${fit.neededPx} px and has ${fit.freePx} px free.`,
+        );
+        return true;
+      }
+    }
     switch (plan.action) {
       case "form": {
         const base = booksRef.current.find(

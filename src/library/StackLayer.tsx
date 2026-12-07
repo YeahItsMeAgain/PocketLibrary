@@ -4,7 +4,7 @@ import type { Book, ShelfStack } from "../platform";
 import { shelfSpineStyle } from "./spine";
 import {
   STACK_PITCH_DEG,
-  bandDepth,
+  bandOf,
   layoutPile,
   pileFootprint,
   pileHeight,
@@ -50,18 +50,7 @@ function bandColours(book: Book | undefined): Record<FaceName, string> {
   };
 }
 
-/** The standing spine's own height, which is the book's length lying flat. */
-export function bandOf(book: Book | undefined, band: ShelfStack["bands"][number]): Band {
-  const style = book ? shelfSpineStyle(book) : { width: 30, height: 220 };
-  return {
-    width: style.height,
-    thickness: style.width,
-    depth: bandDepth(style.height),
-    yaw: band.yawDeg,
-    dx: band.dxPx,
-    dz: band.dzPx,
-  };
-}
+export { bandOf } from "./stackPose";
 
 /** A pile's bands, bottom-first, in the physical terms the geometry needs. */
 export function stackBands(

@@ -12,6 +12,9 @@
  * both.
  */
 
+import type { Book, ShelfStack } from "../platform";
+import { shelfSpineStyle } from "./spine.ts";
+
 /** The pile's camera pitch. The uprights have their own camera and stay at 0. */
 export const STACK_PITCH_DEG = 10;
 
@@ -452,6 +455,27 @@ export function bandLength(heightPx: number): number {
 /** A lying book's depth into the room. */
 export function bandDepth(lengthPx: number): number {
   return Math.round(lengthPx * STACK_DEPTH_RATIO);
+}
+
+/**
+ * One stored band in the physical terms the geometry needs. The book's
+ * standing height is its length lying flat, and its spine width is the
+ * thickness. Shared with the mock's room arithmetic, so a footprint the wall
+ * paints and a footprint the service charges cannot drift.
+ */
+export function bandOf(
+  book: Book | undefined,
+  band: ShelfStack["bands"][number],
+): Band {
+  const style = book ? shelfSpineStyle(book) : { width: 30, height: 220 };
+  return {
+    width: style.height,
+    thickness: style.width,
+    depth: bandDepth(style.height),
+    yaw: band.yawDeg,
+    dx: band.dxPx,
+    dz: band.dzPx,
+  };
 }
 
 /**

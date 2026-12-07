@@ -173,6 +173,7 @@ export function LibraryWall({
   const scrollFrameRef = useRef(0);
   const booksRef = useRef<Book[]>(books);
   const stacksRef = useRef<ShelfStack[]>(stacks);
+  const objectsRef = useRef<ShelfObject[]>(shelfObjects);
   const filterRef = useRef<{
     selected: number[];
     status: ReadingStatus | null;
@@ -181,6 +182,7 @@ export function LibraryWall({
   const focusedBookRef = useRef<number | null>(null);
   booksRef.current = books;
   stacksRef.current = stacks;
+  objectsRef.current = shelfObjects;
 
   /**
    * Re-read every pile after a stack mutation. Forming, adding, lifting and
@@ -219,6 +221,7 @@ export function LibraryWall({
     booksRef,
     stacks,
     stacksRef,
+    objectsRef,
     wallRef,
     setBooks,
     refreshStacks,
