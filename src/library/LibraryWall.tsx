@@ -1032,7 +1032,7 @@ export function LibraryWall({
           data-testid="drag-hint"
           onClick={dismissHint}
         >
-          Press and hold a book to move it
+          Drag a book onto another to stack it · drag along the shelf to move
         </button>
       ) : null}
       {lift ? (

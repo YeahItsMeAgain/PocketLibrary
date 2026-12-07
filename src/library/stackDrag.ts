@@ -7,12 +7,13 @@
  *
  * 1. **Foot** — a press in the bottom sliver of a spine slides that book's
  *    foot (`footDrag.ts`). Decided before any of this runs.
- * 2. **Reorder** — a long-press then a *sideways* drag. Chosen when the peak
- *    upward travel never reaches {@link STACK_LIFT_PX}, so a 24 px nudge can
- *    only reorder and can never quietly lay a book flat.
- * 3. **Stack** — a long-press then a *deliberate vertical lift* (the peak, not
- *    the finger's final y, so lowering the hand onto the target still counts),
- *    **or** a release that lands on a neighbouring book's upper half (the
+ * 2. **Reorder** — a sideways drag. Chosen when the gesture never rose
+ *    {@link STACK_TRAVEL_PX} and its peak upward travel never reached
+ *    {@link STACK_LIFT_PX}, so a 24 px nudge can only reorder and can never
+ *    quietly lay a book flat.
+ * 3. **Stack** — a *deliberate vertical lift* (the peak, not the finger's final
+ *    y, so lowering the hand onto the target still counts), **or** a release
+ *    that lands on a neighbouring book's upper half after the drag rose (the
  *    grab-and-lay feel: pick a book up, put it on another, done). A standing
  *    book dropped over another book forms a pile; dropped over a pile it joins
  *    at the seam under the finger. A band dragged out of its pile stands up;
@@ -180,11 +181,55 @@ export type StackPlan =
  *
  * - `"lift"`: the peak cleared {@link STACK_LIFT_PX} above the source's own
  *   head — the deliberate "pick this up";
- * - `"droppedOn"`: no lift, but the finger came down on a neighbour's upper
- *   half — the grab-and-lay path;
+ * - `"droppedOn"`: the finger rose a little and came down on a neighbour's
+ *   upper half — the grab-and-lay path;
  * - `"none"`: a sideways nudge, which can only ever reorder.
  */
 export type StackIntent = "lift" | "droppedOn" | "none";
+
+/** The three intent names, so callers never spell one wrong. */
+export const STACK_INTENT = {
+  lift: "lift",
+  droppedOn: "droppedOn",
+  none: "none",
+} as const satisfies Record<StackIntent, StackIntent>;
+
+/**
+ * Classify a finished standing-book drag.
+ *
+ * A sideways drag stays a reorder even when the row's heights put the release
+ * point inside the target's upper half: the finger must also have **risen**
+ * by at least {@link STACK_TRAVEL_PX} at some point, which is what "lift this
+ * up and lay it on that" looks like. Without that rise the gesture never meant
+ * to stack, and this is the rule the "a sideways drag only reorders" spec
+ * pins.
+ */
+export function stackIntentFor(args: {
+  startY: number;
+  peakY: number;
+  sourceTop: number;
+  releaseY: number;
+  target: RowItem | null;
+  /**
+   * Whether the first sideways movement lifted the book (a direct drag) rather
+   * than the long hold. A hold means "move this"; only a direct drag may lay
+   * the book onto a neighbour without a measurable lift.
+   */
+  direct: boolean;
+}): StackIntent {
+  if (wantsStack(args.startY, args.peakY, args.sourceTop)) {
+    return STACK_INTENT.lift;
+  }
+  if (
+    args.direct &&
+    args.target &&
+    peakLiftPx(args.startY, args.peakY) >= STACK_TRAVEL_PX &&
+    droppedOnUpperHalf(args.target, args.releaseY)
+  ) {
+    return STACK_INTENT.droppedOn;
+  }
+  return STACK_INTENT.none;
+}
 
 const NONE: StackPlan = { action: "none" };
 

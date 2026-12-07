@@ -195,6 +195,92 @@ test("a sideways drag only reorders; it never stacks", async ({ page }) => {
   expect(titles[titles.length - 1]).toBe("Volume 1");
 });
 
+test("a quick sideways drag only reorders; it never stacks", async ({ page }) => {
+  await seed(page, sixBooks());
+  const first = await layoutBox(page, 1);
+  const last = await layoutBox(page, 6);
+  expect(first).not.toBeNull();
+  expect(last).not.toBeNull();
+  if (!first || !last) return;
+  const touch = await touchInput(page);
+  // No hold: the press moves sideways at once and the book lifts.
+  await touch("touchStart", { x: first.x, y: first.y });
+  await touch("touchMove", { x: first.x + 20, y: first.y });
+  await page.waitForTimeout(20);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  // Aim past the last spine's right edge, but low in the row: the lower half
+  // is "beside", not "onto", so this stays an ordinary reorder.
+  await touch("touchMove", {
+    x: last.x + 40,
+    y: last.top + last.height * 0.8,
+  });
+  await page.waitForTimeout(20);
+  await touch("touchEnd");
+
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+  const titles = await page.getByTestId("spine").allTextContents();
+  expect(titles[titles.length - 1]).toBe("Volume 1");
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+});
+
+test("a standing spine dragged with no hold onto another's upper half forms a pile", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+  });
+  const source = await layoutBox(page, 1);
+  const target = await layoutBox(page, 2);
+  expect(source).not.toBeNull();
+  expect(target).not.toBeNull();
+  if (!source || !target) return;
+
+  // Real touch, no wait at all: the first sideways movement lifts Alpha.
+  const touch = await touchInput(page);
+  await touch("touchStart", { x: source.x, y: source.y });
+  await touch("touchMove", { x: source.x + 20, y: source.y });
+  await page.waitForTimeout(20);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  // Released over Beta's head (its upper half), so it is laid onto Beta.
+  await touch("touchMove", {
+    x: target.x,
+    y: target.top + target.height * 0.25,
+  });
+  await page.waitForTimeout(20);
+  await touch("touchEnd");
+
+  const pile = page.getByTestId("stack").first();
+  await expect(pile).toBeVisible();
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="1"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="spine"][data-book-id="2"]'),
+  ).toHaveCount(0);
+  const bands = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="stack-band"][data-book-id]',
+      ),
+    )
+      .sort(
+        (left, right) =>
+          Number(left.dataset.position) - Number(right.dataset.position),
+      )
+      .map((band) => Number(band.dataset.bookId)),
+  );
+  expect(bands).toEqual([2, 1]);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+});
+
 test("a refused pile names both numbers and forms nothing", async ({ page }) => {
   // A board exactly as wide as its two spines plus their seam: a ~200 px pile
   // cannot fit. 31px per spine, one 11px seam.

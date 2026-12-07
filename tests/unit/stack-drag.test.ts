@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   STACK_DX_LIMIT_PX,
+  STACK_INTENT,
   STACK_LIFT_PX,
   STACK_TRAVEL_PX,
   bandPositionAt,
@@ -10,6 +11,7 @@ import {
   itemAtX,
   peakLiftPx,
   planStackDrop,
+  stackIntentFor,
   wantsStack,
   type RowItem,
 } from "../../src/library/stackDrag.ts";
@@ -157,6 +159,86 @@ test("droppedOnUpperHalf is false without geometry and true above the midline", 
   assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 149), true);
   assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 151), false);
   assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 150), true);
+});
+
+test("a sideways drag is no stack intent even over a target's upper half", () => {
+  // The rows' heights can put a purely sideways release inside a neighbour's
+  // upper half. With no rise at any point the gesture still means "reorder",
+  // which is the guarantee the shelf-stacks spec pins.
+  const target = { ...item("spine", 2, 100, 30), top: 300, height: 210 };
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380,
+      sourceTop: 320,
+      releaseY: 380,
+      target,
+      direct: true,
+    }),
+    STACK_INTENT.none,
+  );
+  // Below the slop is hand jitter, not an upward intent.
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380 - (STACK_TRAVEL_PX - 1),
+      sourceTop: 320,
+      releaseY: 380,
+      target,
+      direct: true,
+    }),
+    STACK_INTENT.none,
+  );
+  // A direct drag that rose and released on the upper half is the grab-and-lay
+  // path.
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380 - STACK_TRAVEL_PX,
+      sourceTop: 320,
+      releaseY: 380,
+      target,
+      direct: true,
+    }),
+    STACK_INTENT.droppedOn,
+  );
+  // A held drag means "move this": even over an upper half it only reorders.
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380 - STACK_TRAVEL_PX,
+      sourceTop: 320,
+      releaseY: 380,
+      target,
+      direct: false,
+    }),
+    STACK_INTENT.none,
+  );
+  // The same rise released on the lower half is "beside": still a reorder.
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380 - STACK_TRAVEL_PX,
+      sourceTop: 320,
+      releaseY: 480,
+      target,
+      direct: true,
+    }),
+    STACK_INTENT.none,
+  );
+  // Clearing the source's own head is the deliberate lift, which the plan
+  // accepts for any target half (and with or without a direct start).
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 300,
+      sourceTop: 320,
+      releaseY: 480,
+      target,
+      direct: false,
+    }),
+    STACK_INTENT.lift,
+  );
 });
 
 test("a droppedOn book dropped on a pile joins it at the seam", () => {

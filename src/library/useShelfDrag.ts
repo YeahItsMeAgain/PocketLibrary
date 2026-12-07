@@ -39,9 +39,9 @@ import { moveBookInList } from "./placement";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import {
   bandPositionAt,
-  droppedOnUpperHalf,
   itemAtX,
   planStackDrop,
+  stackIntentFor,
   wantsStack,
   type DragSource,
   type RowItem,
@@ -98,16 +98,21 @@ interface FootGesture {
  *
  * - **foot**: the press landed in the bottom sliver, so `startFootDrag` owns it
  *   and none of this runs;
- * - **reorder**: a long-press followed by a mostly sideways drag, i.e. the peak
- *   upward travel stayed below `STACK_LIFT_PX`; the ordinary row preview and
- *   `moveBook` follow;
- * - **stack**: a long-press followed by a deliberate vertical lift, or a press
- *   on a band of a pile. `stackDrag.planStackDrop` decides form / add / lift /
- *   reorder, and this gesture calls the stack command instead of `moveBook`.
+ * - **reorder**: a sideways drag, i.e. the peak upward travel stayed below
+ *   `STACK_LIFT_PX`; the ordinary row preview and `moveBook` follow;
+ * - **stack**: a deliberate vertical lift, or a release on another book's upper
+ *   half. `stackDrag.planStackDrop` decides form / add / lift / reorder, and
+ *   this gesture calls the stack command instead of `moveBook`.
  *
- * The distinction is checked on **release** from the gesture's peak lift, never
- * on a single frame, so a hand that rises and then lowers onto the target still
- * means "lay this down" and a 24 px sideways nudge never does.
+ * A drag is direct, like the prototype: the first real horizontal movement
+ * lifts the book at once, with no hold. A long press still lifts a still finger
+ * so a deliberate vertical lift (and a band's up/down reorder) stays reachable;
+ * a vertical swipe before any lift belongs to the wall's scroll.
+ *
+ * The reorder/stack distinction is checked on **release** from the gesture's
+ * peak lift and the target's midline, never on a single frame, so a hand that
+ * rises and then lowers onto the target still means "lay this down" and a
+ * 24 px sideways nudge never does.
  */
 interface DragGesture {
   book: Book;
@@ -127,6 +132,12 @@ interface DragGesture {
   timer: number;
   raf: number;
   lifted: boolean;
+  /**
+   * True when the first sideways movement lifted this book, rather than the
+   * 380 ms hold. A hold means "pick up and move"; a direct drag can also lay
+   * the book onto another's upper half.
+   */
+  direct: boolean;
   movedPre: boolean;
   previewShelfId: number | null;
   previewIndex: number;
@@ -547,8 +558,9 @@ export function useShelfDrag({
     setPreview({ bookId: moving.id, shelfId, index });
   }
 
-  function beginLift(gesture: DragGesture) {
+  function beginLift(gesture: DragGesture, direct = false) {
     if (gesture.lifted) return;
+    gesture.direct = direct;
     measureWall();
     const rect = ownRect(gesture.element);
     const shelfBooks = booksRef.current
@@ -724,9 +736,9 @@ export function useShelfDrag({
 
   /**
    * The stack plan for this pointer's drop, with the shelf it resolved to.
-   * Decided from the **peak** lift and the source's own head, or from the
-   * release landing on a target's upper half (the grab-and-lay path), so a
-   * book raised clear then lowered onto a neighbour is "laid down" while a
+   * Decided from the **peak** lift and the source's own head, or from a drag
+   * that rose and released on a target's upper half (the grab-and-lay path), so
+   * a book raised clear then lowered onto a neighbour is "laid down" while a
    * sideways nudge — even one that rises to a taller neighbour's head — stays
    * a reorder.
    */
@@ -811,15 +823,18 @@ export function useShelfDrag({
       target?.kind === "stack"
         ? stackSeam(geometry, target.stackId ?? target.bookId, gesture.lastY)
         : 0;
-    // No lift, but the release lands on a neighbour's upper half: the
-    // grab-and-lay path names the target without the hold-and-lift cost.
-    const droppedOn =
-      !lifted && !!target && droppedOnUpperHalf(target, gesture.lastY);
-    const intent: StackIntent = lifted
-      ? "lift"
-      : droppedOn
-        ? "droppedOn"
-        : "none";
+    // No full lift, but the drag rose and came down on a neighbour's upper
+    // half: the grab-and-lay path names the target without the hold-and-lift
+    // cost. A pure sideways drag rises by nothing and stays a reorder, even
+    // when the rows' heights put its release point inside an upper half.
+    const intent: StackIntent = stackIntentFor({
+      startY: gesture.startY,
+      peakY: gesture.peakY,
+      sourceTop: gesture.sourceTop,
+      releaseY: gesture.lastY,
+      target,
+      direct: gesture.direct,
+    });
     return {
       plan: planStackDrop({
         source: gesture.source,
@@ -828,6 +843,7 @@ export function useShelfDrag({
         position,
         withinSourceSpan: false,
         sameShelf,
+        clientY: gesture.lastY,
       }),
       shelfId,
     };
@@ -898,16 +914,24 @@ export function useShelfDrag({
     gesture.lastY = event.clientY;
     gesture.peakY = Math.min(gesture.peakY, event.clientY);
     if (!gesture.lifted) {
-      const distance = Math.hypot(
-        event.clientX - gesture.startX,
-        event.clientY - gesture.startY,
-      );
-      if (distance > DRAG_THRESHOLD) {
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      const distance = Math.hypot(dx, dy);
+      const passedSlop = distance > DRAG_THRESHOLD;
+      if (passedSlop) {
+        // Any real travel retires the long-press timer: the gesture has
+        // declared a direction, so the hold's meaning no longer applies.
         window.clearTimeout(gesture.timer);
         gesture.timer = 0;
         gesture.movedPre = true;
       }
-      return;
+      // Direct lift: a mostly sideways drag moves the book on the first real
+      // movement, with no 380 ms hold. A vertical swipe stays with the wall's
+      // scroll (`touch-action: pan-y`), and a tap opens the book.
+      if (passedSlop && Math.abs(dx) > Math.abs(dy)) {
+        beginLift(gesture, true);
+      }
+      if (!gesture.lifted) return;
     }
     if (event.cancelable) event.preventDefault();
     updateGhost(gesture);
@@ -1186,6 +1210,7 @@ export function useShelfDrag({
       timer: 0,
       raf: 0,
       lifted: false,
+      direct: false,
       movedPre: false,
       previewShelfId: null,
       previewIndex: 0,
