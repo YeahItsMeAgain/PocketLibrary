@@ -186,3 +186,29 @@ and interaction work below.
 The prototype's reorder bug — a 24px nudge silently stacking a book — was caused
 by a stack plan firing on a horizontal drag. Anything that forms a stack must
 require a deliberate gesture, and a sideways drag must never do it.
+
+
+## What shipped, and the one gap
+
+Five of the ticket's steps are built and tested: schema 13 storage, the pure
+projection, the pitched renderer, the deliberate-lift gesture, and on-top
+objects seated on the painted top face.
+
+**Not built: the reader cannot turn or slide a single band by hand.** The
+ticket asks that "dragging a band sideways *inside* its pile places it
+(overhang allowed against real neighbours)". Today a sideways drag inside the
+pile's span reorders instead, so `poseStackBand` — which exists and is wired
+through the API, the mock and Tauri — has no UI caller. A band's yaw/dx is
+whatever `defaultYawDeg(position)` gave it when it was laid down (18 / −9 / 18).
+
+A pile therefore reads as hand-placed from its defaults, but a reader who wants
+to change one band's angle has no way to. Shipping the rest is deliberate: the
+gesture needs its own overhang rules against real neighbours, and inventing
+them at the end of a batch would have risked the four bugs the review had just
+found.
+
+If this is picked up: `stackDrag.planStackDrop` returns `reorder` for a band
+that stays inside its span; that branch must first decide whether the sideways
+travel is a *place* (store `dx`, allow overhang into genuinely free board) or a
+*reorder* (vertical travel), and `core/src/service/stack.rs::pose_stack_band`
+already enforces the ±45° / ±80 px / ±160 px limits.
