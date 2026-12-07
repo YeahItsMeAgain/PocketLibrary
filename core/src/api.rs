@@ -23,9 +23,9 @@ use crate::error::{ApiError, ApiResult, Result};
 use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
-    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration, Room,
-    ReadingState, ReadingStatus, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
-    ShelfStack, SpineStyle, StackBand,
+    EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
+    ReadingState, ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth,
+    ShelfObjectKind, ShelfStack, SpineStyle, StackBand,
 };
 use crate::service::Service;
 use crate::source::FileSource;

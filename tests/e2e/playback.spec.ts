@@ -42,7 +42,7 @@ async function boot(page: Page) {
         state: "ready",
         folderName: "PocketLibrary",
         books,
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         narrations: [narration],
       };
     },

@@ -525,8 +525,7 @@ impl Service {
 
         let mut shelves = load_shelf_slots(&tx)?;
         let width_px = spine_width_px(&content_hash, title, authors);
-        let (shelf_id, slot_index, shelf_ordinal, _) =
-            allocate_slot(&tx, &mut shelves, width_px)?;
+        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, width_px)?;
         let parsed = metadata::ParsedMetadata {
             title: Some(title.to_owned())
                 .filter(|title| !title.trim().is_empty())

@@ -365,7 +365,7 @@ impl Service {
             );
 
             let title = parsed.title.clone().unwrap_or_default();
-            let book_width = spine_width_px(&hash, &title, &parsed.authors);
+            let book_width = spine_width_px(hash, &title, &parsed.authors);
             let (shelf_id, slot_index, shelf_ordinal, appended_shelf) =
                 allocate_slot(&tx, &mut shelves, book_width)?;
             insert_book(
@@ -713,7 +713,7 @@ impl Service {
             // the Flip will offer Pair narration against it.
             let cover = cover::ensure(&self.cover_dir, hash, None, CoverSource::Generated);
             let audio_title = parsed.title.clone().unwrap_or_default();
-            let audio_width = spine_width_px(&hash, &audio_title, &parsed.authors);
+            let audio_width = spine_width_px(hash, &audio_title, &parsed.authors);
             let (shelf_id, slot_index, shelf_ordinal, appended_shelf) =
                 allocate_slot(&tx, &mut shelves, audio_width)?;
             insert_book(

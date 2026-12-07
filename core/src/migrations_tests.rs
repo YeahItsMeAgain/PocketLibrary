@@ -31,8 +31,9 @@ fn version_eight(conn: &Connection) {
 pub(super) fn version_eight_with_books(conn: &Connection, books: &[(&str, &str, &[&str], i64)]) {
     version_eight(conn);
     for (hash, title, authors, added_at) in books {
-        let authors_json = serde_json::to_string(&authors.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-            .expect("authors json");
+        let authors_json =
+            serde_json::to_string(&authors.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+                .expect("authors json");
         conn.execute(
             "INSERT INTO books (content_hash, path, format, title, authors, added_at)
                  VALUES (?1, ?2, 'epub', ?3, ?4, ?5)",
@@ -327,8 +328,10 @@ fn version_fourteen(conn: &Connection) {
     version_eight(conn);
     for batch in [
         MIGRATE_V8_TO_V9,
+        MIGRATE_V8_TO_V9_POSE,
         MIGRATE_V9_TO_V10,
         MIGRATE_V10_TO_V11,
+        SHELF_OBJECT_MIGRATION,
         MIGRATE_V11_TO_V12,
         MIGRATE_V12_TO_V13,
         MIGRATE_V13_TO_V14,

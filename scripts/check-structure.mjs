@@ -67,6 +67,39 @@ const SKIP_FILE = /(?:^|[._-])(?:test|spec)\.[^.]+$|\.d\.ts$/;
 const GROWTH_SLACK = 25;
 const ALLOWLIST = [
   {
+    path: "src/App.tsx",
+    // 2026-12-07: the shelf-scenes room moved the Settings shelf list from a
+    // capacity number to shelves with rooms, and the shell grew the refresh
+    // plumbing that keeps the wall and the settings view in step.
+    baseline: 1007,
+    reason: "The shell owns view switching, status, downloads and the shelf-room refresh in one component.",
+    followUp: "Extract the shelf-room state and its refresh into a hook beside the wall.",
+  },
+  {
+    path: "src/library/LibraryWall.tsx",
+    // 2026-12-07: stacks joined the wall: stack state, refresh and the
+    // drag hook's stack wiring are one more concern beside the windowing.
+    baseline: 1001,
+    reason: "The wall owns windowing, drag wiring, stacks and shelf composition in one component.",
+    followUp: "Extract the windowing arithmetic into src/library/wallWindow.ts.",
+  },
+  {
+    path: "src/library/useShelfDrag.ts",
+    // 2026-12-07: the pile gesture (form / add / reorder / lift-out) and the
+    // band ghost joined the foot and reorder gestures in one hook.
+    baseline: 1172,
+    reason: "Every spine gesture shares one pointer lifecycle; splitting mid-gesture would fork the cleanup rules.",
+    followUp: "Move the stack drop planner's UI calls into a thin adapter the hook consumes.",
+  },
+  {
+    path: "core/src/api.rs",
+    // 2026-12-07: the shelf command surface joined: room, objects, stacks and
+    // per-band pose each added their block beside the existing groups.
+    baseline: 1088,
+    reason: "One command dispatcher over one Service; grouping by feature is the existing seam.",
+    followUp: "Split the shelf group into api/shelf.rs when the next feature lands.",
+  },
+  {
     path: "src/platform/types.ts",
     // The platform seam's type file. Every feature that crosses the Tauri
     // boundary adds its own interfaces and commands here, so the count only
@@ -74,7 +107,7 @@ const ALLOWLIST = [
     // `scripts/check-contract.mjs`, which is the check that matters.
     // 2026-12-07: the shelf-scenes batch added Shelf.widthPx, Room, ShelfObject,
     // ShelfStack and StackBand plus the eight commands that carry them.
-    baseline: 1007,
+    baseline: 1128,
     reason:
       "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
     followUp:
@@ -97,7 +130,7 @@ const ALLOWLIST = [
     // Stacks (ticket 03) moved their command bodies to
     // src/platform/mock/stacks.ts; the closure still seeds and persists the
     // pile list, drops piles with a deleted base and offers `on-top`.
-    baseline: 2083,
+    baseline: 2349,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:
@@ -119,7 +152,7 @@ const ALLOWLIST = [
     // 2026-12-06: the per-book lean and foot-offset commands, then the four
     // shelf-object commands, then the five stack commands, joined the handler
     // list. Each is a one-line call into `Api`.
-    baseline: 1973,
+    baseline: 2098,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
@@ -171,7 +204,9 @@ const ALLOWLIST = [
     path: "core/src/models.rs",
     // 2026-11-30: the download request carries the source's jacket URL, and
     // CoverSource gained the AudiobookBay acquisition provenance.
-    baseline: 1040,
+    // 2026-12-07: the shelf-scenes wire models joined: Room, ShelfObject,
+    // ShelfStack, StackBand and the object-size table.
+    baseline: 1115,
     reason:
       "Wire models for books, narration, playback and downloads are declared together.",
     followUp: "Move the audio and download payloads into their own model modules.",
@@ -181,8 +216,10 @@ const ALLOWLIST = [
     // 2026-11-29: archive format additions (multi-file audiobook payloads);
     // 2026-12-06: `book_pose` joins the manifest and both import paths; shelf
     // objects moved their archive code to core/src/backup_objects.rs, so the
-    // manifest stays here but the persistence does not.
-    baseline: 1548,
+    // manifest stays here but the persistence does not. 2026-12-07: stacks
+    // joined the manifest the same way (backup_stacks.rs), and the pose
+    // helpers absorbed the foot offset beside the lean.
+    baseline: 1607,
     reason:
       "Backup format, import/export merge rules and their tests share one file.",
     followUp: "Separate the archive codec from the merge policy module.",

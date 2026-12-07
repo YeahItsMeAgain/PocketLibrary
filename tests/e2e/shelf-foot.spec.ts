@@ -86,7 +86,7 @@ async function seedRow(page: Page, rows: Array<[number, string]>) {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
     books: rows.map(([id, title]) =>
       mockBook(id, title, "one-binding", false),
     ),
@@ -279,6 +279,12 @@ test("a packed row refuses the extra travel with the numbers", async ({
   await expect(notice).toContainText("Need");
   await expect(notice).toContainText("px of seam");
   await expect(notice).toContainText("Move a book or widen a gap");
+
+  // No spine shrank to absorb the nudge: this row cannot compress.
+  for (const entry of after.books) {
+    expect(entry.width).toBe(entry.declaredWidth);
+  }
+  expect(after.stripWidth).toBe(before.stripWidth);
 });
 
 test("a foot drag stops at the strip edge and says why", async ({ page }) => {
@@ -291,6 +297,10 @@ test("a foot drag stops at the strip edge and says why", async ({ page }) => {
   const last = book(row, 4);
   expect(last.right).toBeLessThanOrEqual(19 + row.stripWidth + 0.01);
   expect(last.right).toBeGreaterThanOrEqual(19 + row.stripWidth - 1);
+  // The whole row still fits the strip: nothing shrank to make room.
+  for (const entry of row.books) {
+    expect(entry.width).toBe(entry.declaredWidth);
+  }
   await expect(page.getByTestId("foot-notice")).toContainText("Need");
 });
 
@@ -323,7 +333,7 @@ test("a leaning neighbour's painted head is the box the foot must not cross", as
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
     books: [
       mockBook(1, "The Collector", "shelf-lean-824", true),
       mockBook(2, "Ready Player One", "shelf-lean-1007", true),
@@ -362,7 +372,7 @@ test("a leaning book refuses a foot nudge instead of stacking the two poses", as
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
     books: [
       mockBook(1, "The Collector", "shelf-lean-824", true),
       mockBook(2, "Ready Player One", "shelf-lean-1007", true),
@@ -426,17 +436,43 @@ test("a body drag still reorders, and only a foot drag places the foot", async (
   expect(book(after, 1).slot).not.toBe(book(before, 1).slot);
 });
 
-test("a foot drag works with touch, not just the mouse", async ({ page }) => {
+test("a foot drag works with touch, and never lifts a ghost", async ({
+  page,
+}) => {
   await seedRow(page, ROOM);
   const before = await readRow(page);
-  const point = await footPoint(page, 3);
+  // The last book has the strip's clear space to its right; a middle book on
+  // this row would (correctly) refuse, which is a different test.
+  const point = await footPoint(page, 4);
   await touchDrag(page, point, { x: point.x + 60, y: point.y });
   await page.waitForTimeout(150);
 
+  // No ghost: a foot drag is a pose, not a move.
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+
   const after = await readRow(page);
-  expect(book(after, 3).foot).toBeGreaterThan(0);
+  expect(book(after, 4).foot).toBeGreaterThan(0);
   expect(visualOrder(after)).toEqual(visualOrder(before));
+  expect(book(after, 4).slot).toBe(book(before, 4).slot);
+});
+
+test("a middle book on a packed row has no seam and refuses, not squeezes", async ({
+  page,
+}) => {
+  await seedRow(page, ROOM);
+  const before = await readRow(page);
+  const point = await footPoint(page, 3);
+  await touchDrag(page, point, { x: point.x + 40, y: point.y });
+  await page.waitForTimeout(150);
+
+  const after = await readRow(page);
+  // The 1px stylesheet gap is already spent, so the book cannot move.
+  expect(book(after, 3).foot, "the seam is already closed").toBe(0);
   expect(book(after, 3).slot).toBe(book(before, 3).slot);
+  expect(visualOrder(after)).toEqual(visualOrder(before));
+  await expect(page.getByTestId("foot-notice")).toContainText(
+    "Move a book or widen a gap",
+  );
 });
 
 test("the stored foot offset survives a re-render and settles legal", async ({
@@ -487,7 +523,7 @@ test("a 30-seed sweep of stored foot offsets never overlaps or leaves the shelf"
     }, {
       state: "ready",
       folderName: "PocketLibrary",
-      shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       books,
     } satisfies MockConfig);
     await page.goto("/");

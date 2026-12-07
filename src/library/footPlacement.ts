@@ -13,10 +13,13 @@
  */
 
 /**
- * The closest two painted boxes may come. The lean tests measure the same
- * 0.9 px, so a nudged book and a leaning book are held to one rule.
+ * The closest two painted boxes may come: the same 1 px the row's own
+ * stylesheet gap leaves (`.v4-books`), so a nudge may never make a seam
+ * tighter than the shelf already draws it. (The lean tests assert a 0.9 px
+ * floor; keeping a full pixel here leaves room for the browser's subpixel
+ * placement.)
  */
-export const FOOT_SEPARATION = 0.9;
+export const FOOT_SEPARATION = 1;
 
 /** A book's painted span on the board, in scene px. */
 export interface PaintedSpan {

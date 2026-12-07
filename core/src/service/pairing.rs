@@ -265,11 +265,7 @@ fn detach_narration(conn: &Connection, cover_dir: &std::path::Path, book_id: i64
         .map_err(|error| Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error)))?;
 
     let mut shelves = load_shelf_slots(conn)?;
-    let width_px = crate::spine_width::spine_width_px(
-        &content_hash,
-        title.as_str(),
-        &authors,
-    );
+    let width_px = crate::spine_width::spine_width_px(&content_hash, title.as_str(), &authors);
     let (shelf_id, slot_index, _, _) = allocate_slot(conn, &mut shelves, width_px)?;
     let cover = crate::cover::ensure(
         cover_dir,

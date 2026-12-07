@@ -150,6 +150,10 @@ fn a_foot_offset_beyond_the_fixed_maximum_is_refused_not_clamped() {
 fn an_upgraded_library_reads_every_book_flush() {
     // Build a library on the current schema, then take its pose table back to
     // the pre-foot shape: the reader's lean survives, every foot reads 0.
+    // The rewind lands on 16 — the version before the foot column — not on the
+    // pre-rebase 11, because the rebase put the narration migrations (audio
+    // place, shelf objects, stacks) below the pose work, and rewinding past
+    // those would re-run batches the schema already has.
     let (_dir, path, api) = database_at();
     api.scan(&source(&["alpha", "beta"])).expect("scan");
     let alpha = book(&api, "alpha").id;
@@ -160,7 +164,7 @@ fn an_upgraded_library_reads_every_book_flush() {
         let conn = Connection::open(&path).expect("open raw database");
         conn.execute_batch(
             "ALTER TABLE book_pose DROP COLUMN foot_offset;
-             PRAGMA user_version = 11;",
+             PRAGMA user_version = 16;",
         )
         .expect("rewind to the pre-column schema");
     }

@@ -16,10 +16,10 @@ mod reading;
 mod relink;
 mod scan;
 mod settings;
-mod tidy;
 mod shelf;
 mod shelf_object;
 mod stack;
+mod tidy;
 
 use std::fs;
 use std::path::{Path, PathBuf};

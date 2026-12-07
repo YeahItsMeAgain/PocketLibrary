@@ -72,7 +72,7 @@ pub use models::{
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
     MAX_BOOK_LEAN_DEGREES, MAX_BOOK_TITLE_LENGTH, MAX_FOOT_OFFSET_PX, Narration,
     NarrationCandidate, NarrationChapter, NarrationFile, NarrationIssue, NarrationIssueReason,
-    NarrationShape, PairNarrationOutcome, Placement, Room, ReadingState, ReadingStatus, ScanIssue,
+    NarrationShape, PairNarrationOutcome, Placement, ReadingState, ReadingStatus, Room, ScanIssue,
     ScanIssueReason, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
     ShelfObjectSize, ShelfStack, SpineStyle, StackBand, TextCandidate, object_size_px,
 };

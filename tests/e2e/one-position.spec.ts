@@ -57,7 +57,7 @@ async function boot(
         state: "ready",
         folderName: "PocketLibrary",
         books: nextBooks,
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         narrations: nextNarrations,
         enrichment: { mode: "off" },
       };
@@ -158,7 +158,9 @@ test("listening writes the Book's one Position and the shelf reads it", async ({
   });
   expect(stored[1]?.status).toBe("reading");
   expect(stored[1]?.progress).toBeGreaterThan(0);
-  expect(stored[1]?.locator).toBe("audio:30000");
+  // The voice's place is its own field now; the reader's locator stays alone.
+  expect(stored[1]?.audioPositionMs).toBe(30_000);
+  expect(stored[1]?.locator).toBeNull();
 
   // The Flip follows the same row: Continue reading is still the primary.
   await openFlip(page, "The Dispossessed");

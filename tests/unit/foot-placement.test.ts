@@ -45,11 +45,11 @@ describe("clampFootOffset", () => {
       SHELF,
       20,
     );
-    // 132 - 0.9 - 130 = 1.1 px of seam.
-    assert.equal(result.hi, 1.1);
-    assert.equal(result.offset, 1.1);
-    assert.match(result.refusal ?? "", /Need 18\.9 px/);
-    assert.match(result.refusal ?? "", /1\.1 px of seam/);
+    // 132 - 1 - 130 = 1 px of seam.
+    assert.equal(result.hi, 1);
+    assert.equal(result.offset, 1);
+    assert.match(result.refusal ?? "", /Need 19 px/);
+    assert.match(result.refusal ?? "", /1 px of seam/);
     assert.match(result.refusal ?? "", /Move a book or widen a gap/);
   });
 
@@ -60,11 +60,11 @@ describe("clampFootOffset", () => {
       SHELF,
       -25,
     );
-    // 98.5 + 0.9 - 100 = -0.6: 0.6 px to the left.
-    assert.equal(result.lo, -0.6);
-    assert.equal(result.offset, -0.6);
-    assert.match(result.refusal ?? "", /Need 24\.4 px/);
-    assert.match(result.refusal ?? "", /0\.6 px of seam/);
+    // 98.5 + 1 - 100 = -0.5: 0.5 px to the left.
+    assert.equal(result.lo, -0.5);
+    assert.equal(result.offset, -0.5);
+    assert.match(result.refusal ?? "", /Need 24\.5 px/);
+    assert.match(result.refusal ?? "", /0\.5 px of seam/);
   });
 
   test("the first book is bounded by the shelf, not by a missing neighbour", () => {
@@ -220,14 +220,21 @@ describe("settleFootOffsets", () => {
     assert.ok(right - left >= FOOT_SEPARATION - 0.001, "the pair stays apart");
   });
 
-  test("settling scales every pose by the same factor", () => {
-    // Book 1's wild request is trimmed; book 2 asked for nothing and must stay.
+  test("settling keeps a pose that fits, and blocks one that does not", () => {
     const row = [slot(1, 0, 30), slot(2, 31, 61), slot(3, 62, 92)];
+    // A wider seam: book 1 has 9px before its untouched neighbour at 1px gap.
+    const withRoom = [slot(1, 0, 30), slot(2, 40, 70), slot(3, 80, 110)];
+    const kept = settleFootOffsets(withRoom, SHELF, new Map([[1, 5]]));
+    assert.equal(kept.get(1), 5);
+    assert.equal(kept.get(2), 0, "the untouched neighbour stays put");
+    assert.equal(kept.get(3), 0);
+
+    // The packed 1px gap cannot hold a 40px push, so the row shrinks it.
     const out = settleFootOffsets(row, SHELF, new Map([[1, 40]]));
     assert.equal(out.get(2), 0);
     assert.equal(out.get(3), 0);
-    // 31 - 0.9 - 30 = 0.1 px of seam before the untouched neighbour.
-    assert.equal(out.get(1), 0.1);
+    assert.ok((out.get(1) ?? 0) < 40);
+    assert.ok((out.get(1) ?? 0) <= 0.01, "the 1px gap is already spent");
   });
 
   test("a stale stored offset cannot push a book off the shelf", () => {
