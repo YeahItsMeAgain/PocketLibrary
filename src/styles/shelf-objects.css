@@ -393,7 +393,7 @@
 }
 
 .object-tray-shelf select {
-  min-height: 32px;
+  min-height: 36px;
   border: 1px solid rgba(201, 168, 106, 0.32);
   border-radius: 2px;
   background: rgba(22, 13, 28, 0.9);
@@ -409,7 +409,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shelf-object .shelf-object-flame {
+  .shelf-object .shelf-object-flame,
+  .shelf-object.is-just-added {
     animation: none;
   }
 }
