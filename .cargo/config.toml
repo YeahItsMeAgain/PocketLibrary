@@ -1,0 +1,9 @@
+# Android cross-compile toolchain for build scripts (BoringSSL via btls-sys,
+# SQLite via libsqlite3-sys). The tauri CLI whitelists the environment it passes
+# to cargo, so these live here rather than relying on the shell's environment.
+# Paths match the provisioning in docs/build.md.
+[env]
+CC_aarch64_linux_android = { value = "/home/mark/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang", force = true }
+CXX_aarch64_linux_android = { value = "/home/mark/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang", force = true }
+AR_aarch64_linux_android = { value = "/home/mark/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar", force = true }
+ANDROID_NDK_HOME = { value = "/home/mark/Android/Sdk/ndk/28.2.13676358", force = true }
