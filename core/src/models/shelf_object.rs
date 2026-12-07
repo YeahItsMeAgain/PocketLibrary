@@ -161,8 +161,11 @@ pub fn object_size_px(kind: ShelfObjectKind) -> ShelfObjectSize {
             height: 212,
         },
         ShelfObjectKind::Candle => ShelfObjectSize {
-            width: 50,
-            height: 176,
+            // free.html's 46 x 143.75 scene box at its own fitCase scale
+            // (358/586 = 0.6109 at the 390 phone) -> 28 x 88 css px. Mirrors
+            // `OBJECT_SIZES.candle` in `src/library/shelfObjectPlan.ts`.
+            width: 28,
+            height: 88,
         },
         ShelfObjectKind::Frame => ShelfObjectSize {
             width: 70,
