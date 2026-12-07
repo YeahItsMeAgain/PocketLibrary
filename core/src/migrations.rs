@@ -587,6 +587,11 @@ UPDATE reading_state SET locator = NULL WHERE locator LIKE 'audio:%';
 /// widths plus one gap between each pair), so an existing library loses
 /// nothing and gains no room it did not have. An empty shelf keeps the added
 /// column's default, because there is nothing for it to be full of.
+/// The migration arms are conditional SQL: the phone that ran the pre-rebase
+/// 0.1.31 shelf build already carries `width_px` and `book_pose.foot_offset`,
+/// and a plain `ADD COLUMN` aborts the upgrade there (`user_version` said 13,
+/// the columns said otherwise). Each arm checks `pragma_table_info` and runs
+/// only when its column is genuinely missing.
 const MIGRATE_V15_TO_V16_ADD: &str = r#"
 ALTER TABLE shelves ADD COLUMN width_px INTEGER NOT NULL DEFAULT 640
     CHECK (width_px > 0);
@@ -728,12 +733,45 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         tx.execute_batch(MIGRATE_V14_TO_V15)?;
     }
     if version < 16 {
-        tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
-        give_every_shelf_a_width(&tx)?;
-        tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+        // The phone that ran the pre-rebase 0.1.31 shelf build already has
+        // `width_px` at user_version 13, so the arm must ask the table, not
+        // trust the version. Same reasoning below for `foot_offset`.
+        let has_width_px: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelves')
+             WHERE name = 'width_px'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_width_px == 0 {
+            tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
+            give_every_shelf_a_width(&tx)?;
+            tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+        } else {
+            // The column came from the earlier shelf build; the `capacity`
+            // drop and the width backfill it deserves are the same two steps
+            // without the ALTER.
+            let has_capacity: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('shelves')
+                 WHERE name = 'capacity'",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_capacity > 0 {
+                give_every_shelf_a_width(&tx)?;
+                tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+            }
+        }
     }
     if version < 17 {
-        tx.execute_batch(MIGRATE_V16_TO_V17)?;
+        let has_foot_offset: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('book_pose')
+             WHERE name = 'foot_offset'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_foot_offset == 0 {
+            tx.execute_batch(MIGRATE_V16_TO_V17)?;
+        }
     }
     if version < 18 {
         tx.execute_batch(STACK_MIGRATION)?;

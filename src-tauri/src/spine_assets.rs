@@ -558,24 +558,16 @@ mod tests {
 /// bridge can reach. On a device whose app dies during page boot, the reader
 /// has no way to send the message this file exists to carry. Mirroring at the
 /// earliest point of every launch — before any IPC can panic — puts the
-/// previous launch's panic text into
-/// `/sdcard/Android/data/app.pocketlibrary/files/Documents/logs/`, which the
-/// device's own file manager can open.
+/// previous launch's panic text into the device's shared Download folder under
+/// `PocketLibrary-logs/`, which any file manager opens from its front page.
 ///
 /// Every failure is ignored: this must never be the thing that breaks a boot.
-pub fn mirror_logs_to_external(
-    app: &tauri::AppHandle,
-    data_dir: &Path,
-) {
-    use tauri::Manager;
-    let Some(logs) = app.path().document_dir().ok().map(|external| {
-        // <app external files>/Documents -> its sibling "logs" directory keeps
-        // the copy out of the user's visible documents.
-        external.parent().map(|p| p.join("logs")).unwrap_or(external)
-    }) else {
-        return;
-    };
-    let _ = fs::create_dir_all(&logs);
+pub fn mirror_logs_to_external(app: &tauri::AppHandle, data_dir: &Path) {
+    // The user's shared Download folder via MediaStore: a file manager shows it
+    // on the front page, which is the point when the reader has no computer.
+    // No permission is needed on API 30+ for files the app creates itself.
+    use tauri_plugin_android_fs::{AndroidFsExt, PublicDir};
+    let storage = app.android_fs().public_storage();
     for name in ["spine.log", "diagnostics.log"] {
         let source = if name == "spine.log" {
             log_path(data_dir)
@@ -585,6 +577,14 @@ pub fn mirror_logs_to_external(
         let Ok(text) = fs::read_to_string(&source) else {
             continue;
         };
-        let _ = fs::write(logs.join(name), text);
+        let _ = storage.write_new(
+            None,
+            PublicDir::GeneralPurpose(
+                tauri_plugin_android_fs::PublicGeneralPurposeDir::Download,
+            ),
+            format!("PocketLibrary-logs/{name}"),
+            Some("text/plain"),
+            text,
+        );
     }
 }
