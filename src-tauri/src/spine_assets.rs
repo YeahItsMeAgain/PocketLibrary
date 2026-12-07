@@ -550,3 +550,41 @@ mod tests {
         assert!(!cache_valid(&cache, &entries));
     }
 }
+
+/// Copy the panic logs into the app's own external files directory so they can
+/// be read without a computer.
+///
+/// The panic hooks write to app-private storage, which nothing but a debug
+/// bridge can reach. On a device whose app dies during page boot, the reader
+/// has no way to send the message this file exists to carry. Mirroring at the
+/// earliest point of every launch — before any IPC can panic — puts the
+/// previous launch's panic text into
+/// `/sdcard/Android/data/app.pocketlibrary/files/Documents/logs/`, which the
+/// device's own file manager can open.
+///
+/// Every failure is ignored: this must never be the thing that breaks a boot.
+pub fn mirror_logs_to_external(
+    app: &tauri::AppHandle,
+    data_dir: &Path,
+) {
+    use tauri::Manager;
+    let Some(logs) = app.path().document_dir().ok().map(|external| {
+        // <app external files>/Documents -> its sibling "logs" directory keeps
+        // the copy out of the user's visible documents.
+        external.parent().map(|p| p.join("logs")).unwrap_or(external)
+    }) else {
+        return;
+    };
+    let _ = fs::create_dir_all(&logs);
+    for name in ["spine.log", "diagnostics.log"] {
+        let source = if name == "spine.log" {
+            log_path(data_dir)
+        } else {
+            data_dir.join(name)
+        };
+        let Ok(text) = fs::read_to_string(&source) else {
+            continue;
+        };
+        let _ = fs::write(logs.join(name), text);
+    }
+}

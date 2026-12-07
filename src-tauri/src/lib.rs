@@ -1864,6 +1864,10 @@ pub fn run() {
             diagnostics::install_global(Arc::clone(&diagnostics));
             diagnostics::install_panic_hook(Arc::clone(&diagnostics));
             spine_assets::install_panic_hook(data_dir.clone());
+            // Mirror the previous session's panic logs out before any IPC can
+            // panic: the crash on this device dies during page boot, so the
+            // in-app export is unreachable.
+            spine_assets::mirror_logs_to_external(app.handle(), &data_dir);
             app.manage(Arc::clone(&diagnostics));
             let unexpected = diagnostics.start_session()?;
             let api = Api::open(data_dir.join("library.db"))?;

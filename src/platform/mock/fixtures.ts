@@ -44,6 +44,8 @@ export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.3.0",
   schemaVersion: 18,
+};
+
 export const MOCK_COVER =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
