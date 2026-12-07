@@ -450,7 +450,7 @@ test("a board object stands on the floor as a row item, after the spines", async
   expect(skull.x).toBeGreaterThanOrEqual(lastSpine.x + lastSpine.width);
 });
 
-test("the add tray stands an object on the board and names a refusal", async ({
+test("the add tray stands an object on the board and counts its room", async ({
   page,
 }) => {
   const books = Array.from({ length: 2 }, (_, index) =>
@@ -491,13 +491,13 @@ test("the add tray stands an object on the board and names a refusal", async ({
   expect(await page.getByTestId("shelf-object").count()).toBe(2);
 });
 
-test("a stored width wider than the case cannot put an object past the edge", async ({
+test("a shelf wider than the case stands the object in front, never off the edge", async ({
   page,
 }) => {
   // A shelf created at the prototype's 640 px is wider than the phone's drawn
-  // board. The room plate must speak for the board, and an object that would
-  // paint past the case's right edge must be refused, not accepted and drawn
-  // off the shelf.
+  // board. Room must be the board: the board cannot take another object, so
+  // the prototype's rule applies — stand it in front of the row (which spends
+  // no width) and say so, rather than painting it past the case.
   const books = Array.from({ length: 8 }, (_, index) =>
     mockBook(index + 1, `Volume ${index + 1}`, 1, index),
   );
@@ -511,11 +511,12 @@ test("a stored width wider than the case cannot put an object past the edge", as
   await page.getByTestId("add-object-button").click();
   await page.getByTestId("add-object-skull").click();
 
-  // The skull needs more room than the drawn board has left.
-  await expect(page.getByTestId("shelf-object")).toHaveCount(0);
+  const added = page.getByTestId("shelf-object");
+  await expect(added).toHaveCount(1);
+  await expect(added).toHaveAttribute("data-depth", "front");
   const notice = page.getByTestId("object-tray-notice");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("px free");
+  await expect(notice).toContainText("No room on the board");
 
   // Nothing painted (spine or object) runs past the board's right edge.
   const overflow = await page.evaluate(() => {

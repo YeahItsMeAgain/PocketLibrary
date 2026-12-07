@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { Shelf, ShelfObjectKind } from "../platform";
 import { OBJECT_KINDS } from "./shelfObjectPlan";
 
-const KIND_LABELS: Record<ShelfObjectKind, string> = {
+export const KIND_LABELS: Record<ShelfObjectKind, string> = {
   plant: "Potted plant",
   candle: "Pillar candle",
   frame: "Framed print",

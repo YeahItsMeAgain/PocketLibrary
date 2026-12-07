@@ -40,7 +40,7 @@ import {
   spinePaletteVars,
   spineStyleName,
 } from "./Shelf";
-import { ObjectTray } from "./ObjectTray";
+import { KIND_LABELS, ObjectTray } from "./ObjectTray";
 import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
 import { OBJECT_SIZES } from "./shelfObjectPlan";
@@ -665,8 +665,47 @@ export function LibraryWall({
   }, [stacks]);
 
   const [objectNotice, setObjectNotice] = useState<string | null>(null);
+  const [addedObjectId, setAddedObjectId] = useState<number | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  const flashTimer = useRef<number | null>(null);
+
+  // One notice line, one owner: a timed success note must never clear the
+  // explanation a later drag put there.
+  const sayObject = useCallback((message: string | null, holdMs = 0) => {
+    if (noticeTimer.current !== null) {
+      window.clearTimeout(noticeTimer.current);
+      noticeTimer.current = null;
+    }
+    setObjectNotice(message);
+    if (message && holdMs > 0) {
+      noticeTimer.current = window.setTimeout(() => {
+        noticeTimer.current = null;
+        setObjectNotice(null);
+      }, holdMs);
+    }
+  }, []);
+  // A drag's own explanation is drawn on its shelf, next to the object it is
+  // about. Mirroring it under the add tray printed the same sentence twice.
+  const ignoreObjectNotice = useCallback(() => {}, []);
+  const flashAdded = useCallback((objectId: number) => {
+    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    setAddedObjectId(objectId);
+    flashTimer.current = window.setTimeout(() => {
+      flashTimer.current = null;
+      setAddedObjectId(null);
+    }, 900);
+  }, []);
+  useEffect(
+    () => () => {
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+      if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    },
+    [],
+  );
+
   const addObject = useCallback(
     async (shelf: Shelf, kind: ShelfObject["kind"]) => {
+      const label = KIND_LABELS[kind];
       try {
         // The stored width is a floor plan; the case can be narrower. Ask the
         // model what the row already spends, then compare it with the drawn
@@ -676,23 +715,52 @@ export function LibraryWall({
         const needed =
           OBJECT_SIZES[kind].width + (room.usedPx > 0 ? SPINE_GAP_PX : 0);
         if (room.usedPx + needed > board) {
-          setObjectNotice(
+          // The prototype's rule: when the board is full, stand it in front
+          // of the row rather than refuse. A front object spends no width,
+          // and the first free anchor is the one that keeps a wide object
+          // inside the case. If no anchor is free, say the numbers.
+          const occupied = new Set(
+            shelfObjects
+              .filter((object) => object.depth === "front")
+              .map((object) => object.bookId),
+          );
+          const anchor = books.find(
+            (book) => book.shelfId === shelf.id && !occupied.has(book.id),
+          );
+          if (anchor) {
+            const created = await platform.placeShelfObject(
+              shelf.id,
+              kind,
+              "front",
+              anchor.id,
+              0,
+            );
+            setShelfObjects((current) => [...current, created]);
+            flashAdded(created.id);
+            sayObject(
+              `No room on the board — ${label.toLowerCase()} added in front of “${anchor.title}”.`,
+              3600,
+            );
+            return;
+          }
+          sayObject(
             `The board needs ${needed} px and has ${Math.max(0, board - room.usedPx)} px free.`,
           );
           return;
         }
         const created = await platform.placeShelfObject(shelf.id, kind, "board", null, 0);
         setShelfObjects((current) => [...current, created]);
-        setObjectNotice(null);
+        flashAdded(created.id);
+        sayObject(`${label} added.`, 2600);
       } catch (error) {
-        setObjectNotice(
+        sayObject(
           isApiError(error)
             ? error.message
             : "That object could not be placed on the shelf.",
         );
       }
     },
-    [],
+    [books, flashAdded, sayObject, shelfObjects],
   );
 
   const updateObject = useCallback(
@@ -820,7 +888,8 @@ export function LibraryWall({
                     if (book) startPress(book, event);
                   }}
                   onObjectChanged={updateObject}
-                  onObjectNotice={setObjectNotice}
+                  onObjectNotice={ignoreObjectNotice}
+                  justAddedObjectId={addedObjectId}
                 />
               </div>
             );

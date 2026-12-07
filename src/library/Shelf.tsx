@@ -68,6 +68,8 @@ interface ShelfCaseProps {
   /** A committed object move or removal, so the wall can fold it in. */
   onObjectChanged: (change: ShelfObjectChange) => void;
   onObjectNotice: (message: string | null) => void;
+  /** The object just added, so it can settle with a visible flash. */
+  justAddedObjectId?: number | null;
 }
 
 const TYPOGRAPHY = "typography" as const;
@@ -541,6 +543,7 @@ export const ShelfCase = memo(function ShelfCase({
   stacks = [],
   onObjectChanged,
   onObjectNotice,
+  justAddedObjectId = null,
 }: ShelfCaseProps) {
   const mark = shelfMark(shelf.ordinal);
   const empty = books.length === 0 && stacks.length === 0;
@@ -617,6 +620,24 @@ export const ShelfCase = memo(function ShelfCase({
     }
     return faces;
   }, [stacks, booksById]);
+  // The resize observer outlives any one render, so it reads the newest row.
+  const booksRef = useRef(books);
+  booksRef.current = books;
+
+  /**
+   * Make room for a board object before it is dropped: the lean planner pays
+   * the object's width while the preview is shown, so the row the reader sees
+   * during the drag is the row the drop paints into.
+   */
+  const reserveBoardObject = useCallback(
+    (widthPx: number) => {
+      const strip = stripRef.current;
+      if (!strip) return;
+      poseShelfLeans(strip, shelfBookPoses(booksRef.current), widthPx);
+    },
+    [],
+  );
+
   const objectDrag = useShelfObjectDrag({
     objects,
     roomPx,
@@ -624,14 +645,11 @@ export const ShelfCase = memo(function ShelfCase({
     stackTopFaces,
     onChanged: onObjectChanged,
     onNotice: onObjectNotice,
+    onBoardReserve: reserveBoardObject,
   });
   useAnchorObjects(objectLayerRef, objects, stackTopFaces);
   const boardObjects = objects.filter((object) => object.depth === "board");
   const anchoredObjects = objects.filter((object) => object.depth !== "board");
-
-  // The resize observer outlives any one render, so it reads the newest row.
-  const booksRef = useRef(books);
-  booksRef.current = books;
 
   /**
    * Lean and foot are planned in that order: the lean planner owns the
@@ -736,6 +754,7 @@ export const ShelfCase = memo(function ShelfCase({
                     object={object}
                     bind={objectDrag.bind}
                     lifted={objectDrag.liftedId === object.id}
+                    justAdded={justAddedObjectId === object.id}
                   />
                 </li>
               ))}
@@ -751,6 +770,7 @@ export const ShelfCase = memo(function ShelfCase({
                 object={object}
                 bind={objectDrag.bind}
                 lifted={objectDrag.liftedId === object.id}
+                justAdded={justAddedObjectId === object.id}
               />
             ))}
             {objectDrag.fan}
@@ -784,6 +804,7 @@ export const ShelfCase = memo(function ShelfCase({
 
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
+  if (prev.justAddedObjectId !== next.justAddedObjectId) return false;
   if (prev.currentBookId !== next.currentBookId) return false;
   if (prev.books.length !== next.books.length) return false;
   for (let index = 0; index < prev.books.length; index += 1) {

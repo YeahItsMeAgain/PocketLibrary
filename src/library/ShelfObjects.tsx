@@ -26,6 +26,7 @@ export interface ShelfObjectChange {
 import {
   DEPTH_LABELS,
   OBJECT_SIZES,
+  OPTION_MIN_PX,
   anchorAtX,
   depthPlan,
   objectXAtPoint,
@@ -53,6 +54,8 @@ interface ObjectGesture {
   fan: DepthFan | null;
   /** The layer's client origin, so a client-coordinate box lands on screen. */
   origin: { left: number; top: number };
+  /** The layer's client box: the room the fan and its Take off must stay in. */
+  layer: { left: number; top: number; width: number; height: number };
   /** Drops the gesture's window-level listeners. */
   release: () => void;
   /** Where the object will land, in the layer's own coordinates. */
@@ -80,6 +83,12 @@ interface UseShelfObjectDragArgs {
   stackTopFaces?: ReadonlyMap<number, number>;
   onChanged: (change: ShelfObjectChange) => void;
   onNotice: (message: string | null) => void;
+  /**
+   * Reserve (or release) the lean room a board object will spend, so the row
+   * makes room while the preview is shown. Called with the object's width when
+   * "Board" is chosen, and with 0 when the choice leaves the board or aborts.
+   */
+  onBoardReserve?: (widthPx: number) => void;
 }
 
 export interface ShelfObjectDrag {
@@ -123,6 +132,7 @@ export function useShelfObjectDrag({
   stackTopFaces,
   onChanged,
   onNotice,
+  onBoardReserve,
 }: UseShelfObjectDragArgs): ShelfObjectDrag {
   const gestureRef = useRef<ObjectGesture | null>(null);
   const [gesture, setGesture] = useState<ObjectGesture | null>(null);
@@ -166,6 +176,9 @@ export function useShelfObjectDrag({
         onChanged({ object: moved });
         say(null);
       } catch (error) {
+        // The row was squeezed for a board drop that did not land; give the
+        // leans their room back.
+        onBoardReserve?.(0);
         say(
           isApiError(error)
             ? error.message
@@ -176,7 +189,7 @@ export function useShelfObjectDrag({
         busyRef.current = false;
       }
     },
-    [onChanged, say],
+    [onBoardReserve, onChanged, say],
   );
 
   const bind = useCallback(
@@ -254,6 +267,7 @@ export function useShelfObjectDrag({
           depth: null,
           fan: null,
           origin: { left: 0, top: 0 },
+          layer: { left: 0, top: 0, width: 0, height: 0 },
           release: () => {},
           preview: null,
           stackTopFaces,
@@ -344,8 +358,18 @@ export function useShelfObjectDrag({
           fan,
           depth: fan.active,
           origin,
-          preview: previewFor(next, fan.active, strip, origin),
+          layer: {
+            left: origin.left,
+            top: origin.top,
+            width: layerRect?.width ?? cavityRect.width,
+            height: layerRect?.height ?? cavityRect.height,
+          },
+          preview: null,
         };
+        // Choose "Board" before the preview is measured: the row pays the
+        // object's width now, so the preview and the drop land on the same x.
+        onBoardReserve?.(reserveWidthFor(object, fan.active));
+        lifted.preview = previewFor(next, fan.active, strip, origin);
         gestureRef.current = lifted;
         setGesture(lifted);
         say(plan.withheld);
@@ -378,6 +402,9 @@ export function useShelfObjectDrag({
         const strip = event.currentTarget
           .closest<HTMLElement>(".v4-cavity")
           ?.querySelector<HTMLElement>(".v4-books");
+        // Choosing (or leaving) "Board" changes the row's lean budget; make
+        // the row pay it before the preview is measured.
+        onBoardReserve?.(reserveWidthFor(current.object, depth));
         const next = {
           ...current,
           depth,
@@ -405,6 +432,9 @@ export function useShelfObjectDrag({
         const depth = travelled
           ? (current.depth ?? current.object.depth)
           : current.object.depth;
+        // A drop that does not go to the board releases the reserve now; a
+        // board drop keeps it until the object list re-settles the row.
+        if (depth !== "board") onBoardReserve?.(0);
         void commit(
           current.object,
           depth,
@@ -418,9 +448,10 @@ export function useShelfObjectDrag({
         current.release();
         gestureRef.current = null;
         setGesture(null);
+        onBoardReserve?.(0);
       },
     }),
-    [commit, objects, roomPx, say, stackBases, stackTopFaces],
+    [commit, objects, onBoardReserve, roomPx, say, stackBases, stackTopFaces],
   );
 
   // A gesture must not outlive a lost pointer.
@@ -431,13 +462,14 @@ export function useShelfObjectDrag({
       current.release();
       gestureRef.current = null;
       setGesture(null);
+      onBoardReserve?.(0);
     };
     window.addEventListener("pointercancel", cancel);
     return () => {
       window.removeEventListener("pointercancel", cancel);
       cancel();
     };
-  }, []);
+  }, [onBoardReserve]);
 
   const takeOff = useCallback(
     async (object: ShelfObject) => {
@@ -445,6 +477,7 @@ export function useShelfObjectDrag({
       gestureRef.current?.release();
       gestureRef.current = null;
       setGesture(null);
+      onBoardReserve?.(0);
       try {
         await platform.removeShelfObject(object.id);
         onChanged({ object: null, removedId: object.id });
@@ -459,7 +492,7 @@ export function useShelfObjectDrag({
         busyRef.current = false;
       }
     },
-    [onChanged, say],
+    [onBoardReserve, onChanged, say],
   );
 
   const pick = useCallback(
@@ -469,6 +502,7 @@ export function useShelfObjectDrag({
       current.release();
       gestureRef.current = null;
       setGesture(null);
+      if (depth !== "board") onBoardReserve?.(0);
       void commit(
         current.object,
         depth,
@@ -476,7 +510,7 @@ export function useShelfObjectDrag({
         depth === "board" ? 0 : current.x,
       );
     },
-    [commit],
+    [commit, onBoardReserve],
   );
 
   const fan =
@@ -533,8 +567,8 @@ export function useShelfObjectDrag({
           data-testid="object-depth-remove"
           aria-label="Take it off the shelf"
           style={{
-            left: removeBox(gesture.fan).left - gesture.origin.left,
-            top: removeBox(gesture.fan).top - gesture.origin.top,
+            left: removeBox(gesture.fan, gesture.layer).left - gesture.origin.left,
+            top: removeBox(gesture.fan, gesture.layer).top - gesture.origin.top,
             width: 44,
             height: 44,
           }}
@@ -621,14 +655,48 @@ function previewFor(
 
 /**
  * The remove control's box: one gap below the lowest depth option, same size,
- * so taking an object off is as easy as choosing a depth.
+ * so taking an object off is as easy as choosing a depth. When the case is too
+ * short for that (the phone's is), it goes above the fan instead of off the
+ * board — a control clipped by the shelf lip is not a control.
  */
-function removeBox(fan: DepthFan): { left: number; top: number } {
+function removeBox(
+  fan: DepthFan,
+  layer: { left: number; top: number; width: number; height: number },
+): { left: number; top: number } {
+  const size = OPTION_MIN_PX;
   const lowest = fan.boxes.reduce((best, box) => (box.top > best.top ? box : best));
-  return { left: lowest.left, top: lowest.top + lowest.height + 6 };
+  const below = lowest.top + lowest.height + 6;
+  if (below + size <= layer.top + layer.height - 6) {
+    return { left: lowest.left, top: below };
+  }
+  const highest = fan.boxes.reduce((best, box) => (box.top < best.top ? box : best));
+  const above = highest.top - 6 - size;
+  if (above >= layer.top + 6) {
+    return { left: highest.left, top: above };
+  }
+  return {
+    left: layer.left + layer.width - size - 8,
+    top: layer.top + 8,
+  };
 }
 
-/** The box style both the board and the anchored object share. */
+/**
+ * How much lean room a depth choice must reserve before the drop. Only a move
+ * *to* the board adds an object to the row; an object already standing there
+ * is counted by its own element.
+ */
+function reserveWidthFor(
+  object: ShelfObject,
+  depth: ShelfObjectDepth | null,
+): number {
+  return depth === "board" && object.depth !== "board"
+    ? OBJECT_SIZES[object.kind].width
+    : 0;
+}
+
+/**
+ * The box style both the board and the anchored object share.
+ */
 export function objectBoxStyle(kind: ShelfObject["kind"]): CSSProperties {
   const size = OBJECT_SIZES[kind];
   return { width: size.width, height: size.height };
@@ -645,16 +713,20 @@ export const ShelfObjectView = memo(function ShelfObjectView({
   object,
   bind,
   lifted,
+  justAdded = false,
 }: {
   object: ShelfObject;
   bind: ShelfObjectDrag["bind"];
   lifted: boolean;
+  justAdded?: boolean;
 }) {
   const handlers = bind(object);
   const size = OBJECT_SIZES[object.kind];
   return (
     <div
-      className={`shelf-object ${object.depth}${lifted ? " is-lifted" : ""}`}
+      className={`shelf-object ${object.depth}${lifted ? " is-lifted" : ""}${
+        justAdded ? " is-just-added" : ""
+      }`}
       data-testid="shelf-object"
       data-object-id={object.id}
       data-object-kind={object.kind}
