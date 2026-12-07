@@ -35,16 +35,13 @@ import {
 } from "./shelfObjectPlan";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
-/** How long a finger rests on an object before it lifts, as for a spine. */
-const LIFT_HOLD_MS = 380;
-/** How far a finger may move before it counts as a drag, not a tap. */
+/** How far a finger may move before it counts as travel, not a still release. */
 const MOVE_SLOP_PX = 8;
 
 interface ObjectGesture {
   object: ShelfObject;
   startX: number;
   startY: number;
-  timer: number;
   lifted: boolean;
   /** Frozen at pickup: the anchor never changes while the finger travels. */
   anchorBookId: number | null;
@@ -113,7 +110,10 @@ export interface ShelfObjectDrag {
  * - `depthPlan` offers only the depths the shelf can honestly honour, so no
  *   dead option is drawn; a withheld option's reason is said once, inline;
  * - the anchor and the horizontal offset are frozen at pickup, so a trip to
- *   the control cannot re-decide where the object lands.
+ *   the control cannot re-decide where the object lands;
+ * - the object lifts on the press itself, no hold: the fan is there before
+ *   the finger settles, and a release with no travel puts the object back on
+ *   its own depth without committing anything.
  */
 export function useShelfObjectDrag({
   objects,
@@ -233,17 +233,21 @@ export function useShelfObjectDrag({
           anchorBookId,
           roomPx,
           stackBases,
+          // The piles are row items too: a pile spends its footprint in the
+          // same budget, so the depth plan must count it or a `board` option
+          // is offered that the drop refuses.
           bookWidths: Array.from(
-            strip.querySelectorAll<HTMLElement>(":scope > .spine"),
-          ).map((spine) => spine.offsetWidth),
+            strip.querySelectorAll<HTMLElement>(
+              ":scope > .spine, :scope > .v4-stack-item",
+            ),
+          ).map((item) => item.offsetWidth),
         });
 
         const next: ObjectGesture = {
           object,
           startX: event.clientX,
           startY: event.clientY,
-          timer: 0,
-          lifted: false,
+          lifted: true,
           anchorBookId,
           x,
           depth: null,
@@ -254,7 +258,6 @@ export function useShelfObjectDrag({
           stackTopFaces,
         };
         gestureRef.current = next;
-        setGesture(next);
 
         // Keep the gesture's events on this element after the finger leaves
         // it for the control, and cancel the page scroll a downward move
@@ -279,7 +282,6 @@ export function useShelfObjectDrag({
         if (plan.options.length === 0) {
           releaseTouchMove();
           // Nothing can be honoured, so no control appears at all.
-          window.clearTimeout(next.timer);
           gestureRef.current = null;
           setGesture(null);
           say(plan.withheld ?? "There is nowhere to stand this object.");
@@ -287,80 +289,69 @@ export function useShelfObjectDrag({
         }
 
         const cavityRect = cavity.getBoundingClientRect();
-        next.timer = window.setTimeout(() => {
-          const current = gestureRef.current;
-          if (!current || current !== next) return;
-          const spine = anchorBookId
-            ? strip.querySelector<HTMLElement>(
-                `:scope > .spine[data-book-id="${anchorBookId}"]`,
-              )
-            : null;
-          const spineRect = spine?.getBoundingClientRect();
-          // The anchor is the book the object describes when it has one, else
-          // the object's own box (a board object describes its own place).
-          const anchor: Rect = spineRect
-            ? {
-                left: spineRect.left,
-                top: spineRect.top,
-                width: spineRect.width,
-                height: spineRect.height,
-              }
-            : (() => {
-                const rect = source.getBoundingClientRect();
-                return {
-                  left: rect.left,
-                  top: rect.top,
-                  width: rect.width,
-                  height: rect.height,
-                };
-              })();
-          const fan = planDepthFan({
-            options: plan.options,
-            grab: { x: next.startX, y: next.startY },
-            anchor,
-            bounds: {
-              left: cavityRect.left,
-              top: cavityRect.top,
-              width: cavityRect.width,
-              height: cavityRect.height,
-            },
-          });
-          // The plan works in client coordinates; the fan is absolutely
-          // positioned inside the anchored layer, so remember where that layer
-          // starts and offset every box by it.
-          const layer = cavity.querySelector<HTMLElement>(".v4-objects");
-          const layerRect = layer?.getBoundingClientRect();
-          const origin = {
-            left: layerRect?.left ?? 0,
-            top: layerRect?.top ?? 0,
-          };
-          const lifted: ObjectGesture = {
-            ...next,
-            lifted: true,
-            fan,
-            depth: fan.active,
-            origin,
-            preview: previewFor(next, fan.active, strip, origin),
-          };
-          gestureRef.current = lifted;
-          setGesture(lifted);
-          say(plan.withheld);
-        }, LIFT_HOLD_MS);
+        // Lift now: the control waits for no hold. The 380 ms wait was the
+        // "laggy" complaint — a finger that did nothing before anything
+        // happened. The fan opens with the object already up, beside the
+        // anchor; a release with no travel puts it back on its own depth.
+        const spine = anchorBookId
+          ? strip.querySelector<HTMLElement>(
+              `:scope > .spine[data-book-id="${anchorBookId}"]`,
+            )
+          : null;
+        const spineRect = spine?.getBoundingClientRect();
+        // The anchor is the book the object describes when it has one, else
+        // the object's own box (a board object describes its own place).
+        const anchor: Rect = spineRect
+          ? {
+              left: spineRect.left,
+              top: spineRect.top,
+              width: spineRect.width,
+              height: spineRect.height,
+            }
+          : (() => {
+              const rect = source.getBoundingClientRect();
+              return {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              };
+            })();
+        const fan = planDepthFan({
+          options: plan.options,
+          grab: { x: next.startX, y: next.startY },
+          anchor,
+          bounds: {
+            left: cavityRect.left,
+            top: cavityRect.top,
+            width: cavityRect.width,
+            height: cavityRect.height,
+          },
+        });
+        // The plan works in client coordinates; the fan is absolutely
+        // positioned inside the anchored layer, so remember where that layer
+        // starts and offset every box by it.
+        const layer = cavity.querySelector<HTMLElement>(".v4-objects");
+        const layerRect = layer?.getBoundingClientRect();
+        const origin = {
+          left: layerRect?.left ?? 0,
+          top: layerRect?.top ?? 0,
+        };
+        const lifted: ObjectGesture = {
+          ...next,
+          lifted: true,
+          fan,
+          depth: fan.active,
+          origin,
+          preview: previewFor(next, fan.active, strip, origin),
+        };
+        gestureRef.current = lifted;
+        setGesture(lifted);
+        say(plan.withheld);
       },
       onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
         if (!current) return;
-        if (!current.lifted) {
-          const moved =
-            Math.abs(event.clientX - current.startX) > MOVE_SLOP_PX ||
-            Math.abs(event.clientY - current.startY) > MOVE_SLOP_PX;
-          if (moved) {
-            window.clearTimeout(current.timer);
-            gestureRef.current = null;
-            setGesture(null);
-          }
-          return;
-        }
         event.preventDefault();
         if (!current.fan) return;
         let depth = current.depth;
@@ -399,18 +390,20 @@ export function useShelfObjectDrag({
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
         if (!current) return;
-        window.clearTimeout(current.timer);
-        if (!current.lifted) {
-          current.release();
-          gestureRef.current = null;
-          setGesture(null);
-          return;
-        }
         event.preventDefault();
         current.release();
         gestureRef.current = null;
         setGesture(null);
-        const depth = current.depth ?? current.object.depth;
+        // A release with no travel is not a choice: the fan had the object's
+        // own depth active at pickup, so put it back there. Committing
+        // nothing means no seam write, and the notice a held explanation
+        // drew is cleared as answered.
+        const travelled =
+          Math.abs(event.clientX - current.startX) > MOVE_SLOP_PX ||
+          Math.abs(event.clientY - current.startY) > MOVE_SLOP_PX;
+        const depth = travelled
+          ? (current.depth ?? current.object.depth)
+          : current.object.depth;
         void commit(
           current.object,
           depth,
@@ -421,7 +414,6 @@ export function useShelfObjectDrag({
       onPointerCancel: () => {
         const current = gestureRef.current;
         if (!current) return;
-        window.clearTimeout(current.timer);
         current.release();
         gestureRef.current = null;
         setGesture(null);
@@ -435,7 +427,6 @@ export function useShelfObjectDrag({
     const cancel = () => {
       const current = gestureRef.current;
       if (!current) return;
-      window.clearTimeout(current.timer);
       current.release();
       gestureRef.current = null;
       setGesture(null);
@@ -474,7 +465,6 @@ export function useShelfObjectDrag({
     (depth: ShelfObjectDepth) => {
       const current = gestureRef.current;
       if (!current || !current.lifted) return;
-      window.clearTimeout(current.timer);
       current.release();
       gestureRef.current = null;
       setGesture(null);
@@ -489,29 +479,27 @@ export function useShelfObjectDrag({
   );
 
   const fan =
-    gesture?.lifted && gesture.fan ? (
+    gesture?.lifted && gesture.fan && gesture.preview ? (
       <div
         className="v4-object-fan"
         data-testid="object-depth-control"
         role="group"
         aria-label="Where does it go?"
       >
-        {gesture.preview ? (
-          <div
-            className={`object-preview ${gesture.depth ?? ""}`}
-            data-testid="object-preview"
-            data-depth={gesture.depth ?? undefined}
-            aria-hidden="true"
-            style={{
-              left: gesture.preview.left,
-              top: gesture.preview.top,
-              width: gesture.preview.width,
-              height: gesture.preview.height,
-            }}
-          >
-            <ShelfObjectArt kind={gesture.object.kind} />
-          </div>
-        ) : null}
+        <div
+          className={`object-preview ${gesture.depth ?? ""}`}
+          data-testid="object-preview"
+          data-depth={gesture.depth ?? undefined}
+          aria-hidden="true"
+          style={{
+            left: gesture.preview.left,
+            top: gesture.preview.top,
+            width: gesture.preview.width,
+            height: gesture.preview.height,
+          }}
+        >
+          <ShelfObjectArt kind={gesture.object.kind} />
+        </div>
         {gesture.fan.boxes.map((box) => (
           <button
             key={box.depth}
@@ -667,7 +655,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       data-anchor-book={object.bookId ?? undefined}
       data-object-x={object.x}
       title={`${object.kind} · ${DEPTH_LABELS[object.depth]}`}
-      aria-label={`${object.kind}, ${DEPTH_LABELS[object.depth]}. Press and hold to move it.`}
+      aria-label={`${object.kind}, ${DEPTH_LABELS[object.depth]}. Press to move it.`}
       role="button"
       tabIndex={0}
       style={

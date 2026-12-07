@@ -119,10 +119,10 @@
 .shelf-object .object-glow {
   position: absolute;
   left: 50%;
-  bottom: 16%;
+  bottom: 18%;
   z-index: -1;
-  width: 150px;
-  height: 190px;
+  width: 90px;
+  height: 110px;
   transform: translateX(-50%);
   border-radius: 50%;
   pointer-events: none;
@@ -136,7 +136,9 @@
 
 .shelf-object .shelf-object-flame {
   transform-box: view-box;
-  transform-origin: 50% 8.92%;
+  /* The pivot is the flame's base on the wick (y 22.9 of the 32 × 100 viewBox
+     the art is drawn in), so the flame bends at the wick, not at the foot. */
+  transform-origin: 50% 22.9%;
   animation: shelf-object-flicker 2.8s ease-in-out infinite;
 }
 
@@ -254,6 +256,10 @@
 }
 
 /* ---------------------------------------------------------------- add tray */
+/* The prototype's add control: one brass button opening an icon-styled menu
+   (free.html's #addBtn + role=menu). The chip row it replaces read as a
+   toolbar bolted under the case; this reads as part of the case's own
+   furniture. The panel hangs below the button, right-aligned to it. */
 .object-tray {
   margin: 10px 0 0;
 }
@@ -262,35 +268,90 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.object-tray-menu {
+  position: relative;
+}
+
+.object-tray-button {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-}
-
-.object-tray-kicker {
-  margin-right: 2px;
-  color: #a89270;
-  font-family: var(--sans);
-  font-size: 8px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.object-tray-chip {
   min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid rgba(201, 168, 106, 0.32);
+  padding: 6px 10px 5px;
+  border: 1px solid rgba(201, 168, 106, 0.42);
   border-radius: 2px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #cbb891;
+  color: #e2caa0;
+  background:
+    linear-gradient(180deg, rgba(236, 214, 166, 0.08), transparent 44%),
+    linear-gradient(180deg, #2c1934 0%, #180d20 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 214, 166, 0.16),
+    0 2px 5px rgba(0, 0, 0, 0.5);
   font-family: var(--sans);
-  font-size: 9px;
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
   text-transform: uppercase;
 }
 
-.object-tray-chip:active {
-  border-color: #ecd6a6;
-  color: #1c1220;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
+.object-tray-button[aria-expanded="true"] {
+  border-color: rgba(236, 214, 166, 0.8);
+  color: #f6e4b8;
+}
+
+.object-tray-caret {
+  font-size: 8px;
+  opacity: 0.8;
+}
+
+.object-tray-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  width: 168px;
+  padding: 5px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #24142d, #130b19);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(236, 214, 166, 0.14);
+}
+
+.object-tray-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 1px;
+  color: #d9c7a5;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-align: left;
+}
+
+.object-tray-item:hover,
+.object-tray-item:active {
+  color: #f6e4b8;
+  background: rgba(201, 168, 106, 0.12);
+}
+
+.object-tray-item i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: 1px solid rgba(201, 168, 106, 0.65);
+  transform: rotate(45deg);
 }
 
 .object-tray-shelf {

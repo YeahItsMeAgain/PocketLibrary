@@ -457,6 +457,9 @@ test("the add tray stands an object on the board and names a refusal", async ({
     books,
   });
 
+  // The kinds live in the tray's menu now: open it, then pick from it. The
+  // menu closes itself after a pick, so the second add opens it again.
+  await page.getByTestId("add-object-button").click();
   await page.getByTestId("add-object-skull").click();
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
   await expect(page.getByTestId("shelf-object").first()).toHaveAttribute(
@@ -469,6 +472,7 @@ test("the add tray stands an object on the board and names a refusal", async ({
     const shelf = (await platform.listShelves())[0];
     return platform.shelfRoom(shelf.id);
   });
+  await page.getByTestId("add-object-button").click();
   await page.getByTestId("add-object-skull").click();
   const after = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");

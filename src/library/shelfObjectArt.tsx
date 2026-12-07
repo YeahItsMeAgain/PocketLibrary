@@ -46,10 +46,10 @@ export function ShelfObjectSprite() {
           <stop offset="1" stopColor="#77a372" />
         </linearGradient>
         <linearGradient id="sogWax" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#3a3344" />
-          <stop offset="0.18" stopColor="#2a2432" />
-          <stop offset="0.62" stopColor="#1d1824" />
-          <stop offset="1" stopColor="#120e18" />
+          <stop offset="0" stopColor="#2b2533" />
+          <stop offset="0.18" stopColor="#1b1621" />
+          <stop offset="0.62" stopColor="#100c15" />
+          <stop offset="1" stopColor="#060409" />
         </linearGradient>
         <linearGradient id="sogFlame" x1="0" y1="1" x2="0" y2="0">
           <stop offset="0" stopColor="#e86a18" />
@@ -154,43 +154,33 @@ function plantSVG() {
   );
 }
 
-/** The candle: a black pillar, a melt well, a wick and the flame. 50 × 176. */
+/** The candle: free.html's pillar, at its 32 × 100 viewBox. 28 × 88 declared. */
 function candleSVG() {
   return (
-    <svg viewBox="0 0 50 176" aria-hidden="true">
+    <svg viewBox="0 0 32 100" aria-hidden="true">
+      <ellipse cx="16" cy="98.2" rx="11" ry="1.7" fill="#000" opacity="0.55" />
       <path
-        d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z"
+        d="M7.4 30 L6.5 96.6 C6.47 97.4 7 97.9 7.8 97.9 L24.2 97.9 C25 97.9 25.53 97.4 25.5 96.6 L24.6 30 Z"
         fill="url(#sogWax)"
       />
-      <path
-        d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z"
-        fill="none"
-        stroke="#08060c"
-        strokeWidth="0.9"
-      />
-      <path d="M5.4 19 L4.4 172.4 C6.8 173.5 8.8 173.9 10 173.9 L9.8 18.6 Z" fill="#877b93" opacity="0.36" />
-      <path d="M6.7 20.6 L5.9 170.8" stroke="#cbc0d6" strokeWidth="1.2" opacity="0.34" />
-      <path d="M41.9 18.6 L42.1 173.9 C43.7 173.6 45 173 45.6 172.2 L44.4 18.6 Z" fill="#6f6383" opacity="0.7" />
-      <path d="M44 20.8 L45.1 170.4" stroke="#a496b8" strokeWidth="0.8" opacity="0.42" />
-      <path d="M4.8 166 C13 169.4 37 169.4 45.2 166 L45 173.1 C43.8 174.6 41.8 175 38.8 175 L11.2 175 C8.2 175 6 174.4 5 172.9 Z" fill="#0a0710" opacity="0.72" />
-      <ellipse cx="25" cy="27" rx="16.5" ry="7.6" fill="#4a3344" opacity="0.22" />
-      <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="#4c4359" />
-      <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="none" stroke="#08060c" strokeWidth="0.7" />
-      <ellipse cx="25" cy="18.5" rx="16.6" ry="3.05" fill="#262030" />
-      <ellipse cx="25" cy="18.9" rx="12.2" ry="1.95" fill="#0b0810" />
-      <path d="M9 19.6 C12.6 22.5 18.6 23.6 25 23.6 C31.4 23.6 37.4 22.5 41 19.6" stroke="#a496b8" strokeWidth="0.6" fill="none" opacity="0.4" />
-      <path d="M11.4 18.4 C14.4 17 18.2 16.6 21.4 17 C23 17.2 23.8 17.8 23.6 18.6 C23.4 19.4 22.2 19.5 20.4 19.5 C16.9 19.5 13.7 19.4 11.4 18.4 Z" fill="#655a75" opacity="0.85" />
-      <ellipse cx="25.4" cy="19.1" rx="8.6" ry="1.35" fill="#a5632e" opacity="0.2" />
-      <ellipse cx="25.5" cy="18.7" rx="3.9" ry="0.75" fill="#e8b36c" opacity="0.2" />
-      <path d="M25.3 17.8 C24.7 16.6 24.9 15.6 25.7 14.8" stroke="#2a1d17" strokeWidth="1.35" fill="none" strokeLinecap="round" />
-      <circle cx="25.8" cy="14.6" r="0.85" fill="#d4803c" opacity="0.85" />
+      <path d="M7.4 30.8 L6.7 96.2 C7.9 96.9 9 97.2 9.7 97.2 L9.6 30.4 Z" fill="#6b6076" opacity="0.34" />
+      <path d="M7.9 32 L7.5 95.4" stroke="#b6aac2" strokeWidth="0.85" opacity="0.3" />
+      <path d="M23.2 30.4 L23.3 97.2 C24.1 97 24.9 96.7 25.3 96.2 L24.5 30.4 Z" fill="#5c506d" opacity="0.7" />
+      <path d="M24.3 32 L24.9 95.4" stroke="#8b7d9d" strokeWidth="0.55" opacity="0.4" />
+      <path d="M6.9 92 C11.2 94 20.8 94 25.1 92 L25 96.6 C24.3 97.5 23.1 97.7 21.3 97.7 L10.7 97.7 C8.9 97.7 7.6 97.4 7.1 96.5 Z" fill="#070509" opacity="0.7" />
+      <ellipse cx="16" cy="30" rx="9.3" ry="2.5" fill="#3d3549" />
+      <ellipse cx="16" cy="30" rx="9.3" ry="2.5" fill="none" stroke="#07050b" strokeWidth="0.45" />
+      <ellipse cx="16" cy="30.35" rx="7.5" ry="1.85" fill="#1b1622" />
+      <ellipse cx="16" cy="30.55" rx="5.4" ry="1.15" fill="#08060c" />
+      <path d="M8.7 30.9 C10.7 32.5 13.4 33.2 16 33.2 C18.6 33.2 21.3 32.5 23.3 30.9" stroke="#8b7f9f" strokeWidth="0.4" fill="none" opacity="0.4" />
+      <path d="M16.1 29.9 C15.8 29.2 15.9 28.5 16.3 28" stroke="#1d1411" strokeWidth="0.9" fill="none" strokeLinecap="round" />
+      <circle cx="16.4" cy="27.9" r="0.55" fill="#d4803c" opacity="0.85" />
+      <ellipse cx="16.3" cy="21.4" rx="5" ry="6.2" fill="#f6c46a" opacity="0.07" />
       <g className="shelf-object-flame">
-        <path d="M25.7 0.9 C23.1 5.2 21.6 8.9 21.8 11.7 C22 14.4 23.5 15.7 25.6 15.7 C27.7 15.7 29 14.4 29.2 11.7 C29.4 8.9 28.3 5.2 25.7 0.9 Z" fill="url(#sogFlame)" />
-        <path d="M25.6 6.6 C24.3 9.0 23.8 11.0 24 12.5 C24.2 13.8 24.8 14.4 25.6 14.4 C26.4 14.4 27 13.8 27.2 12.5 C27.4 11.0 26.9 9.0 25.6 6.6 Z" fill="url(#sogFlameInner)" />
-        <path d="M25.6 10.8 C25.1 11.7 25.1 12.8 25.6 13.6 C26.1 12.8 26.1 11.7 25.6 10.8 Z" fill="#fffbe8" opacity="0.92" />
+        <path d="M16.3 12.4 C14.4 15.6 13.4 18.2 13.5 20.1 C13.6 21.9 14.7 22.9 16.3 22.9 C17.9 22.9 18.9 21.9 19 20.1 C19.1 18.2 18.3 15.6 16.3 12.4 Z" fill="url(#sogFlame)" />
+        <path d="M16.2 17.1 C15.4 18.7 15.1 20.1 15.2 21 C15.3 21.9 15.7 22.3 16.2 22.3 C16.7 22.3 17.1 21.9 17.2 21 C17.3 20.1 17 18.7 16.2 17.1 Z" fill="url(#sogFlameInner)" />
+        <path d="M16.2 19.9 C15.9 20.5 15.9 21.2 16.2 21.7 C16.5 21.2 16.5 20.5 16.2 19.9 Z" fill="#fffbe8" opacity="0.9" />
       </g>
-      <path d="M5.5 37.2 C14 40.1 36 40.1 44.5 37.2" stroke="#c9a86a" strokeWidth="0.5" fill="none" opacity="0.15" />
-      <path d="M5.5 41 C14 43.7 36 43.7 44.5 41" stroke="#c9a86a" strokeWidth="0.5" fill="none" opacity="0.08" />
     </svg>
   );
 }

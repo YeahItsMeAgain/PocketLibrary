@@ -116,6 +116,15 @@ export function poseShelfLeans(
   );
   if (spines.length === 0) return null;
 
+  // A board object is a row item too: its slot sits after the spines in the
+  // same flex row, so a lean's reserved margin must not push the object's
+  // box past the strip's right edge. The planner never leans across an
+  // object, but the margin budget still has to pay for it: subtract every
+  // row item that is not a spine from the width the wedges may use.
+  const objectSpend = Array.from(
+    strip.querySelectorAll<HTMLElement>(":scope > .v4-board-object"),
+  ).reduce((sum, item) => sum + item.offsetWidth, 0);
+
   const transitions = spines.map((spine) => spine.style.transition);
   for (const spine of spines) spine.style.transition = "none";
 
@@ -134,9 +143,11 @@ export function poseShelfLeans(
     width: spine.offsetWidth,
     height: spine.offsetHeight,
   }));
-  const availableWidth = strip.clientWidth;
+  const availableWidth = strip.clientWidth - objectSpend;
   const gap = measuredGap(spines);
   const { leans: plan, room } = planLeanRow(boxes, availableWidth, gap, poses);
+  // `lastRows` is the clamp a later pose request replays: store the numbers
+  // the plan actually ran on, so its answer agrees with the shelf's.
   for (const spine of spines) {
     lastRows.set(Number(spine.dataset.bookId), {
       boxes,

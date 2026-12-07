@@ -15,7 +15,9 @@ import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
  *
  * The sizes are the prototype's scene units, which happen to be the app's CSS
  * pixels at phone width (`ordered.html` measures a standing book at 228 scene
- * px and the wall draws one at 198–238 css px). Rust mirrors the same table in
+ * px and the wall draws one at 198–238 css px). The candle is the exception:
+ * it is free.html's declared box, converted by free.html's own fitCase scale
+ * (see the entry below). Rust mirrors the same table in
  * `core/src/models/shelf_object.rs::object_size_px`; a change here must change
  * both.
  */
@@ -35,8 +37,10 @@ export const OBJECT_SIZES: Record<
 > = {
   // 93% of a standing book's height, pot included.
   plant: { width: 72, height: 212 },
-  // Body 157 of 176; the flame sits above the wax.
-  candle: { width: 50, height: 176 },
+  // free.html's declared 46 × 143.75 scene box at its own fitCase scale
+  // (358/586 = 0.6109 at the 390 phone) → 28 × 88 css px. The thin pillar is
+  // the shape the reader approved; the old 50 × 176 was B's chunkier pillar.
+  candle: { width: 28, height: 88 },
   // Medium black frame with the cat print: big enough to read as a picture.
   frame: { width: 70, height: 85 },
   skull: { width: 128, height: 128 },

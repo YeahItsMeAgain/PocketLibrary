@@ -38,9 +38,18 @@ function object(
 const SPINES = Array.from({ length: 7 }, () => 30);
 
 describe("objectSize", () => {
+  // The candle is the one converted kind: free.html's 46 × 143.75 scene box
+  // at its own fitCase scale (358/586 = 0.6109 at the 390 phone) → 28 × 88.
+  test("the candle is free.html's pillar at its honest phone size", () => {
+    const free = Math.min(586, Math.max(320, 390 - 32)) / 586;
+    const candle = objectSize("candle");
+    assert.ok(Math.abs(candle.width - 46 * free) <= 1);
+    assert.ok(Math.abs(candle.height - 143.75 * free) <= 1);
+  });
+
   test("every kind has the prototype's declared box", () => {
     assert.deepEqual(objectSize("plant"), { width: 72, height: 212 });
-    assert.deepEqual(objectSize("candle"), { width: 50, height: 176 });
+    assert.deepEqual(objectSize("candle"), { width: 28, height: 88 });
     assert.deepEqual(objectSize("car"), { width: 74, height: 36 });
     assert.deepEqual(objectSize("skull"), { width: 128, height: 128 });
     assert.deepEqual(objectSize("frame"), { width: 70, height: 85 });
