@@ -210,6 +210,36 @@ test("a newly created shelf appends last and takes a book", async ({ page }) => 
   expect(result.room.freePx).toBe(500);
 });
 
+test("the wall's + button adds a shelf without a numeric prompt", async ({
+  page,
+}) => {
+  const only = mockBook(1, "Alpha", "shelf-lean-556", 1, 0);
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: [only],
+  });
+
+  const addButton = page.getByTestId("add-shelf");
+  await expect(addButton).toBeVisible();
+  await addButton.tap();
+
+  // The count goes up and the wall says so, with the width the shelf got.
+  await expect(page.getByTestId("shelf-window")).toHaveAttribute(
+    "data-shelf-total",
+    "2",
+  );
+  const notice = page.getByTestId("library-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Added a 640 px shelf");
+
+  // The new case is mounted at the end of the wall, not a placeholder.
+  await expect(
+    page.locator('section[data-shelf-id="2"]').getByTestId("spine"),
+  ).toHaveCount(0);
+});
+
 // The engine's declared width and the room module must agree, or a shelf's
 // "full" would not match what the row draws.
 test("room arithmetic matches the drawn spine widths", async () => {

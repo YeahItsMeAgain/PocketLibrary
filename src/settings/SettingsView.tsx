@@ -11,6 +11,7 @@ import {
   type Room,
   type Shelf,
 } from "../platform";
+import { NEW_SHELF_WIDTH_PX } from "../library/window";
 import { freePx, shelfUsedPx } from "../library/shelfRoom";
 import { shelfMark } from "../library/spine";
 import {
@@ -83,7 +84,9 @@ export function SettingsView({
   onBack,
 }: SettingsViewProps) {
   const reachable = status.state === "ready";
-  const [draftShelfWidth, setDraftShelfWidth] = useState("640");
+  const [draftShelfWidth, setDraftShelfWidth] = useState(
+    String(NEW_SHELF_WIDTH_PX),
+  );
   const [reader, setReader] = useState(() => loadReaderSettings());
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [naming, setNaming] = useState<string | null>(null);

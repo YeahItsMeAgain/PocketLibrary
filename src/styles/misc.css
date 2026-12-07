@@ -1,5 +1,98 @@
 /* ------------------------------------------------------------------ misc */
 
+/* The wall's own + shelf button. It lives at the foot of the wall, below the
+   scroll window and never inside a case: the drag surface keeps its geometry. */
+.wall-add-shelf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 10px auto 0;
+  padding: 0 14px;
+  min-height: 34px;
+  border: 1px solid rgba(201, 168, 106, 0.32);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.wall-add-shelf:active {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+}
+
+.wall-add-shelf:disabled {
+  opacity: 0.55;
+}
+
+.wall-add-shelf-mark {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.wall-add-shelf-label {
+  padding-top: 1px;
+}
+
+/* The lean strip a lifted hand reaches (complaint 8). It reuses the drag
+   hint's fixed slot and palette; the strip's own width fits the controls. */
+.lean-strip {
+  gap: 6px;
+  font-size: 9px;
+}
+
+.lean-strip .lean-step,
+.lean-strip .lean-reset {
+  min-height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border: 1px solid rgba(201, 168, 106, 0.32);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--sans);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lean-strip .lean-step:active,
+.lean-strip .lean-reset:active {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+}
+
+.lean-strip .lean-step:disabled,
+.lean-strip .lean-reset:disabled {
+  opacity: 0.45;
+}
+
+.lean-strip .lean-value {
+  min-width: 52px;
+  color: #e2caa0;
+  text-align: center;
+}
+
+.lean-strip-label {
+  color: #a89270;
+}
+
+.lean-strip-note {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  color: #e2caa0;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  text-transform: none;
+}
+
 .wall-note {
   max-width: 320px;
   margin: 30px auto 0;

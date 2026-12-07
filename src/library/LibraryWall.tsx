@@ -46,6 +46,7 @@ import { ShelfObjectSprite } from "./shelfObjectArt";
 import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
+import { LeanDragStrip } from "./LeanDragStrip";
 import {
   HINT_KEY,
   prefersReducedMotion,
@@ -53,6 +54,7 @@ import {
 } from "./useShelfDrag";
 import {
   EAGER_SHELF_LIMIT,
+  NEW_SHELF_WIDTH_PX,
   SHELF_UNIT_PX,
   computeShelfRange,
   mountedShelves,
@@ -101,7 +103,9 @@ interface LibraryWallProps {
   focusBookId: number | null;
   notice: string | null;
   noticeFailed: boolean;
+  busy: boolean;
   onAddBooks: () => void;
+  onAddShelf: (widthPx: number) => void;
   onFindBook: () => void;
   /// The Book whose Flip is open, or null. The player's bar steps aside for a
   /// Flip that shows a different Book than the one it is playing.
@@ -113,7 +117,9 @@ export function LibraryWall({
   focusBookId,
   notice,
   noticeFailed,
+  busy,
   onAddBooks,
+  onAddShelf,
   onFindBook,
   onOpenBookChange,
 }: LibraryWallProps) {
@@ -805,6 +811,25 @@ export function LibraryWall({
             );
           })}
         </div>
+        {/* Complaint 7: a shelf is added from the wall itself, not only from
+            Settings. The + sits at the foot of the wall, below the scroll
+            window and never inside a case, so the drag surface is untouched.
+            Same default width the Settings form offers, no numeric prompt. */}
+        <button
+          type="button"
+          className="wall-add-shelf"
+          data-testid="add-shelf"
+          disabled={busy}
+          onClick={() => {
+            if (busy) return;
+            onAddShelf(NEW_SHELF_WIDTH_PX);
+          }}
+        >
+          <span className="wall-add-shelf-mark" aria-hidden="true">
+            +
+          </span>
+          <span className="wall-add-shelf-label">New shelf</span>
+        </button>
         {/* The object tray sits at the foot of the wall: it must never push the
             cases down, because an existing spec's edge auto-scroll measures a
             shelf's screen position. */}
@@ -904,6 +929,15 @@ export function LibraryWall({
         >
           {moveNotice}
         </p>
+      ) : null}
+      {lift ? (
+        // Complaint 8: the lean is decided while the hand already holds the
+        // book, not afterwards in the panel. The strip takes the drag hint's
+        // fixed slot for the gesture's lifetime.
+        <LeanDragStrip
+          book={{ id: lift.book.id, leanDeg: lift.book.leanDeg }}
+          onApplied={updateBook}
+        />
       ) : null}
       {showHint && books.length > 0 ? (
         <button

@@ -12,6 +12,13 @@ export const SHELF_UNIT_PX = 358;
 export const EAGER_SHELF_LIMIT = 12;
 
 /**
+ * The width a new shelf gets when the reader does not pick a number. Both
+ * entry points — the wall's + button and Settings' numeric form — must agree,
+ * so a shelf added either way is the same shelf.
+ */
+export const NEW_SHELF_WIDTH_PX = 640;
+
+/**
  * One case of lead on each side, as the wall design asks for. The engine's
  * `content-visibility` handles the cases that are just outside the window.
  */

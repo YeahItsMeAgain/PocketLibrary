@@ -772,7 +772,9 @@ function AppShell() {
         focusBookId={focusBookId}
         notice={notice}
         noticeFailed={noticeFailed}
+        busy={busy}
         onAddBooks={chooseFolder}
+        onAddShelf={addShelf}
         onFindBook={() => setView("search")}
         onOpenBookChange={setOpenBookId}
       />

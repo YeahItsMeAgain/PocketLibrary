@@ -315,3 +315,53 @@ test("a reduced-motion reader gets the pose with no transition", async ({
   const row = await measureShelf(page);
   expect(row.spines.find((spine) => spine.id === 1)?.lean).toBeCloseTo(1, 1);
 });
+
+test("a lifted hand can set the lean from the drag strip, before the drop", async ({
+  page,
+}) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+
+  // Lift book 1: the existing long-press drag, no new gesture.
+  const box = await page.evaluate(() => {
+    const spine = document.querySelector<HTMLElement>(
+      '[data-testid="spine"][data-book-id="1"]',
+    );
+    if (!spine) throw new Error("book 1 is missing");
+    const rect = window.__pocketLibraryLayout!.untransformed(
+      spine,
+      (candidate) => candidate,
+    );
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+
+  // The strip appears with the lift and shows the stored pose.
+  const strip = page.getByTestId("lean-strip");
+  await expect(strip).toBeVisible();
+  await expect(page.getByTestId("lean-strip-value")).toHaveText("Upright");
+
+  // Two degrees right, committed one at a time while the finger still holds
+  // the book: each step builds on the angle the last one stored.
+  await page.getByTestId("lean-strip-right").tap();
+  await expect(page.getByTestId("lean-strip-value")).toHaveText("+1°");
+  await page.getByTestId("lean-strip-right").tap();
+  await expect(page.getByTestId("lean-strip-value")).toHaveText("+2°");
+
+  // What the strip stored is what the mock keeps, before the drop.
+  const stored = await page.evaluate(() => {
+    const raw = window.localStorage.getItem("pocketlibrary.mock.bookLeans");
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  });
+  expect(stored["1"]).toBe(2);
+
+  // The strip goes with the ghost, and the pose survives the drop.
+  await page.mouse.up();
+  await expect(page.getByTestId("lean-strip")).toHaveCount(0);
+  await page.waitForTimeout(120);
+  const row = await measureShelf(page);
+  expect(row.spines.find((spine) => spine.id === 1)?.lean).toBeCloseTo(2, 1);
+});
