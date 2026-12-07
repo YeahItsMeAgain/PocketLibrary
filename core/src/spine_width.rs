@@ -79,6 +79,7 @@ mod tests {
                 .collect();
             let seed = u32::try_from(case["seed"].as_u64().expect("seed")).expect("u32 seed");
             let width = case["widthPx"].as_i64().expect("width");
+            let height = case["heightPx"].as_i64().expect("height");
 
             assert_eq!(
                 spine_identity_seed(content_hash, title, &authors),
@@ -89,6 +90,13 @@ mod tests {
                 spine_width_px(content_hash, title, &authors),
                 width,
                 "width for {content_hash:?} / {title:?}"
+            );
+            // The same height is what a lying book's length becomes, so a drift
+            // here silently changes a pile's footprint and whether it fits.
+            assert_eq!(
+                crate::stack_pose::band_length_px(seed),
+                height as f64,
+                "height (band length) for {content_hash:?} / {title:?}"
             );
         }
     }

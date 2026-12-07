@@ -15,6 +15,8 @@ import {
   faceVisible,
   paintOrder,
   pileFitsHeight,
+  layoutPile,
+  pileExtents,
   pileFootprint,
   pileHeight,
   pileTopFace,
@@ -151,6 +153,37 @@ test("the footprint is the union of the layers, never the first band", () => {
   // ±(75·cos40 + 52.5·sin40) + 60 → −31.2 … 151.2; union with ±105 is 257.
   assert.equal(pileFootprint(bands), 257);
   assert.ok(pileFootprint(bands) > first, "the shifted band widens the pile");
+});
+
+test("a shifted band paints inside the pile's box, never twice its dx", () => {
+  // Regression: `corners()` puts `dx` into every world point, and the layout
+  // used to add it again, so a band at dx=60 painted 60px further right, past
+  // the footprint and over the neighbour. The box must hold the band exactly.
+  for (const dx of [0, 60, -60]) {
+    const bands = [band({ width: 210, depth: 150, yaw: 0, dx })];
+    const pile = layoutPile(bands);
+    const xs = pile.bands.flatMap((item) =>
+      item.faces.flatMap((face) => face.points.map((point) => point.x)),
+    );
+    assert.ok(
+      Math.min(...xs) >= -0.01 && Math.max(...xs) <= pile.width + 0.01,
+      `dx=${dx} paints ${Math.min(...xs).toFixed(1)}..${Math.max(...xs).toFixed(1)} ` +
+        `inside a ${pile.width}px box`,
+    );
+  }
+});
+
+test("layoutPile's shift agrees with the footprint's own extents", () => {
+  const bands = [
+    band({ width: 210, depth: 147, yaw: 0, dx: 0 }),
+    band({ width: 150, depth: 105, yaw: 40, dx: 60 }),
+  ];
+  const extents = pileExtents(bands);
+  // The union's edges are the outermost band edges, computed here by hand from
+  // each band's own half-extent and dx — not read back from the function.
+  assert.ok(Math.abs(extents.left - (0 - bandHalfExtent(bands[0]))) < 1e-9);
+  assert.ok(Math.abs(extents.right - (60 + bandHalfExtent(bands[1]))) < 1e-9);
+  assert.equal(pileFootprint(bands), Math.ceil(extents.right - extents.left));
 });
 
 test("a pile is taller than its bands' flat sum by the top cover", () => {

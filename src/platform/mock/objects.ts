@@ -182,7 +182,7 @@ function bumpOccupant(
         object.id !== exceptId &&
         object.shelfId === shelfId &&
         object.depth === depth &&
-        object.anchorBookId === anchorBookId,
+        object.bookId === anchorBookId,
     );
   if (!occupant) return;
   const shelf = shelfOf(context, shelfId);
@@ -235,7 +235,7 @@ export function placeShelfObject(
     shelfId,
     kind,
     depth,
-    anchorBookId: anchor,
+    bookId: anchor,
     x: anchor === null ? 0 : Math.max(0, x),
   };
   context.setObjects([...context.objects(), object]);
@@ -276,7 +276,7 @@ export function moveShelfObject(
   const next: ShelfObject = {
     ...current,
     depth,
-    anchorBookId: anchor,
+    bookId: anchor,
     x: anchor === null ? 0 : Math.max(0, x ?? current.x),
   };
   context.setObjects(

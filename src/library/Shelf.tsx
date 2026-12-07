@@ -815,7 +815,7 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
       left.id !== right.id ||
       left.kind !== right.kind ||
       left.depth !== right.depth ||
-      left.anchorBookId !== right.anchorBookId ||
+      left.bookId !== right.bookId ||
       left.x !== right.x
     ) {
       return false;

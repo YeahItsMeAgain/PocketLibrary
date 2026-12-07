@@ -271,8 +271,12 @@ export function layoutPile(bands: readonly Band[]): PileLayout {
   if (bands.length === 0) {
     return { width: 0, height: 0, topFace: 0, bands: [] };
   }
-  const width = Math.max(1, pileFootprint(bands));
-  const centre = width / 2;
+  // The footprint's own left edge, which is where the box starts. A band's
+  // `dx` is already inside `corners()`, so the layout must shift by this and
+  // never add `dx` again: doing both painted a shifted band a full `2·dx`
+  // from its slot and out past the pile's footprint onto its neighbour.
+  const bounds = pileExtents(bands);
+  const width = Math.max(1, Math.ceil(bounds.right - bounds.left));
   // Each band's own corners, lifted by the thickness below it.
   const lifted = bands.map((band, index) => {
     const base = bands
@@ -309,7 +313,7 @@ export function layoutPile(bands: readonly Band[]): PileLayout {
           const screen = entry.screen[
             FACES[face.name][at]
           ];
-          return { x: screen.x + centre + bands[index].dx, y: screen.y - highest };
+          return { x: screen.x - bounds.left, y: screen.y - highest };
         }),
         depth: face.depth,
       })),
@@ -354,8 +358,9 @@ export function bandSpread(band: Band): number {
  * The width a pile occupies on the board: the union of its bands' x-extents,
  * never the first band's own box. This is the bug the memory note records.
  */
-export function pileFootprint(bands: readonly Band[]): number {
-  if (bands.length === 0) return 0;
+/** The horizontal span every band's painted box covers, in scene px. */
+export function pileExtents(bands: readonly Band[]): { left: number; right: number } {
+  if (bands.length === 0) return { left: 0, right: 0 };
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
   for (const band of bands) {
@@ -363,7 +368,13 @@ export function pileFootprint(bands: readonly Band[]): number {
     left = Math.min(left, band.dx - half);
     right = Math.max(right, band.dx + half);
   }
-  return Math.ceil(right - left);
+  return { left, right };
+}
+
+/** The width a pile occupies on the board: the union of its bands' x-extents. */
+export function pileFootprint(bands: readonly Band[]): number {
+  const { left, right } = pileExtents(bands);
+  return bands.length === 0 ? 0 : Math.ceil(right - left);
 }
 
 /**

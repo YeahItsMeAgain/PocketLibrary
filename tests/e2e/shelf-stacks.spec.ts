@@ -309,7 +309,7 @@ test("an object can be lifted onto a pile through the depth control", async ({
     ],
     shelfObjects: [
       // Anchored to the pile's base, so `top` is a depth the shelf can honour.
-      { id: 1, shelfId: 1, kind: "skull", depth: "front", anchorBookId: 1, x: 0 },
+      { id: 1, shelfId: 1, kind: "skull", depth: "front", bookId: 1, x: 0 },
     ],
   });
   const object = page.getByTestId("shelf-object").first();
@@ -382,6 +382,89 @@ test("a band dragged out of its pile stands up again", async ({ page }) => {
   await expect(page.getByTestId("stack")).toHaveCount(0);
 });
 
+test("a band dragged out of a pile and back keeps the pile's order", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        // Three bands: taking one out leaves a pile, so the "and back" half
+        // exercises a real re-add rather than a dissolve.
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+
+  const orderOf = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-testid="stack-band"][data-book-id]',
+        ),
+      )
+        .sort(
+          (left, right) =>
+            Number(left.dataset.position) - Number(right.dataset.position),
+        )
+        .map((band) => Number(band.dataset.bookId)),
+    );
+  expect(await orderOf()).toEqual([1, 2, 3]);
+
+  // Take the top band out. It stands up as a spine.
+  const band = page.getByTestId("stack-band").last();
+  const bandBox = await band.boundingBox();
+  const strip = await page.locator(".v4-books").first().boundingBox();
+  expect(bandBox && strip).not.toBeNull();
+  if (!bandBox || !strip) return;
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2,
+    bandBox.y + bandBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await page.mouse.move(strip.x + strip.width + 20, bandBox.y, { steps: 8 });
+  await page.mouse.up();
+
+  const gamma = page.locator('[data-testid="spine"][data-book-id="3"]');
+  await expect(gamma).toHaveCount(1);
+  await page.waitForTimeout(120);
+
+  // And back on: lift it over the pile and drop it.
+  const standing = await layoutBox(page, 3);
+  const pileBox = await page.getByTestId("stack").first().boundingBox();
+  expect(standing && pileBox).not.toBeNull();
+  if (!standing || !pileBox) return;
+  await page.mouse.move(standing.x, standing.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+  await page.mouse.move(standing.x, standing.y - 120, { steps: 8 });
+  await page.mouse.move(
+    pileBox.x + pileBox.width / 2,
+    pileBox.y + pileBox.height * 0.15,
+    { steps: 8 },
+  );
+  await page.mouse.up();
+
+  // The pile is whole again and Gamma, which left last, is back on top.
+  expect(await orderOf()).toEqual([1, 2, 3]);
+});
+
 test("an object rests on the pile's painted top face, chin on the paper", async ({
   page,
 }) => {
@@ -411,7 +494,7 @@ test("an object rests on the pile's painted top face, chin on the paper", async 
         shelfId: 1,
         kind: "skull",
         depth: "top",
-        anchorBookId: 1,
+        bookId: 1,
         x: 0,
       },
     ],
@@ -462,7 +545,7 @@ test("the on-top seat holds at desktop width too", async ({ page }) => {
       },
     ],
     shelfObjects: [
-      { id: 1, shelfId: 1, kind: "skull", depth: "top", anchorBookId: 1, x: 0 },
+      { id: 1, shelfId: 1, kind: "skull", depth: "top", bookId: 1, x: 0 },
     ],
   });
   const object = page.getByTestId("shelf-object").first();

@@ -4,90 +4,110 @@
     "title": "The Collector",
     "authors": [],
     "seed": 1781440237,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 207
   },
   {
     "contentHash": "shelf-lean-1007",
     "title": "Ready Player One",
     "authors": [],
     "seed": 2246886885,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 234
   },
   {
     "contentHash": "shelf-lean-556",
     "title": "Rock Paper Scissors",
     "authors": [],
     "seed": 1191944679,
-    "widthPx": 34
+    "widthPx": 34,
+    "heightPx": 225
   },
   {
     "contentHash": "shelf-lean-466",
     "title": "Killing Kate",
     "authors": [],
     "seed": 886610679,
-    "widthPx": 34
+    "widthPx": 34,
+    "heightPx": 211
   },
   {
     "contentHash": "shelf-lean-820",
     "title": "The Lamplighter's Test",
     "authors": [],
     "seed": 1714329761,
-    "widthPx": 28
+    "widthPx": 28,
+    "heightPx": 203
   },
   {
     "contentHash": "shelf-lean-1186",
     "title": "Needful Things",
     "authors": [],
     "seed": 4086798597,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 231
   },
   {
     "contentHash": "shelf-lean-1194",
     "title": "The Picture of Dorian Gray",
     "authors": [],
     "seed": 60126110,
-    "widthPx": 33
+    "widthPx": 33,
+    "heightPx": 210
   },
   {
     "contentHash": "book-0",
     "title": "book 0",
     "authors": [],
     "seed": 2447700013,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 199
   },
   {
     "contentHash": "book-7",
     "title": "book 7",
     "authors": [],
     "seed": 2330256680,
-    "widthPx": 27
+    "widthPx": 27,
+    "heightPx": 202
   },
   {
     "contentHash": "a",
     "title": "A",
     "authors": [],
     "seed": 3826002220,
-    "widthPx": 31
+    "widthPx": 31,
+    "heightPx": 235
   },
   {
     "contentHash": "9f2c",
     "title": "Ünïcode ✶",
-    "authors": ["Zoë Author"],
+    "authors": [
+      "Zoë Author"
+    ],
     "seed": 457403741,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 222
   },
   {
     "contentHash": "",
     "title": "Fallback Title",
-    "authors": ["Ada Lovelace", "Grace Hopper"],
+    "authors": [
+      "Ada Lovelace",
+      "Grace Hopper"
+    ],
     "seed": 3725358450,
-    "widthPx": 29
+    "widthPx": 29,
+    "heightPx": 204
   },
   {
     "contentHash": "0f0f0f0f",
     "title": "́ combining",
-    "authors": ["Æsa Ø"],
+    "authors": [
+      "Æsa Ø"
+    ],
     "seed": 3924150149,
-    "widthPx": 32
+    "widthPx": 32,
+    "heightPx": 214
   }
 ]

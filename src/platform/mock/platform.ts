@@ -1695,7 +1695,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       // ON DELETE CASCADE does; a board object stays.
       shelfObjects = shelfObjects.filter(
         (object) =>
-          (object.anchorBookId === null || object.anchorBookId !== bookId) &&
+          (object.bookId === null || object.bookId !== bookId) &&
           // An object resting on a pile whose base is deleted has nothing to
           // stand on; it leaves with the pile's base.
           true,
@@ -1706,7 +1706,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       shelfObjects = shelfObjects.filter(
         (object) =>
           object.depth !== "top" ||
-          stacks.some((stack) => stack.stackId === object.anchorBookId),
+          stacks.some((stack) => stack.stackId === object.bookId),
       );
       // A pose follows its book: no orphan lean or foot offset outlives the
       // binding.

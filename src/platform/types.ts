@@ -550,8 +550,15 @@ export interface ShelfObject {
   shelfId: number;
   kind: ShelfObjectKind;
   depth: ShelfObjectDepth;
-  /** The book this object describes; `null` only for a board object. */
-  anchorBookId: number | null;
+  /**
+   * The book this object describes; `null` only for a board object.
+   *
+   * On the wire this is `bookId`, because it mirrors
+   * `pocketlibrary_core::ShelfObject::book_id` through serde's camelCase. The
+   * platform seam's *methods* call the same value `anchorBookId`, which reads
+   * better at the call site; that is a parameter name, not this field.
+   */
+  bookId: number | null;
   /** Left-edge offset from the anchor's left edge, in CSS pixels. */
   x: number;
 }

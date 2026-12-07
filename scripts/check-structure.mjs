@@ -67,6 +67,20 @@ const SKIP_FILE = /(?:^|[._-])(?:test|spec)\.[^.]+$|\.d\.ts$/;
 const GROWTH_SLACK = 25;
 const ALLOWLIST = [
   {
+    path: "src/platform/types.ts",
+    // The platform seam's type file. Every feature that crosses the Tauri
+    // boundary adds its own interfaces and commands here, so the count only
+    // grows; the shapes themselves are mirrored in Rust and held by
+    // `scripts/check-contract.mjs`, which is the check that matters.
+    // 2026-12-07: the shelf-scenes batch added Shelf.widthPx, Room, ShelfObject,
+    // ShelfStack and StackBand plus the eight commands that carry them.
+    baseline: 1007,
+    reason:
+      "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
+    followUp:
+      "Generate the TypeScript interfaces from the Rust models (a small serde-to-TS emitter) so the file shrinks to the command table and the mirror cannot drift.",
+  },
+  {
     path: "src/platform/mock/platform.ts",
     // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
     // took the module from 2,665 to 1,899 lines. Narration pairing added its

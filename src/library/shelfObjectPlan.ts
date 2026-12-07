@@ -6,16 +6,18 @@ import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
  * on a shelf, and the room they spend.
  *
  * A shelf object has a depth: `behind` or `front` of one book it is anchored
- * to, or `board`, standing on the board as part of the row. A front or behind
- * object spends no row width — it overlaps the book it describes. A board
- * object spends real width, exactly like a spine, and is refused when the
- * board has none. `on-top` is deliberately absent: it needs a stack and stacks
- * do not exist yet, so no control may offer it.
+ * to, `board`, standing on the board as part of the row, or `top`, resting on
+ * a stack's painted top face. A front, behind or top object spends no row
+ * width — it overlaps the book or pile it describes. A board object spends
+ * real width, exactly like a spine, and is refused when the board has none.
+ * `top` is only ever offered for a pile's base book: a lone book has no
+ * painted top face to rest on, so offering it would float the object.
  *
  * The sizes are the prototype's scene units, which happen to be the app's CSS
  * pixels at phone width (`ordered.html` measures a standing book at 228 scene
  * px and the wall draws one at 198–238 css px). Rust mirrors the same table in
- * `core/src/shelf_room.rs`; a change here must change both.
+ * `core/src/models/shelf_object.rs::object_size_px`; a change here must change
+ * both.
  */
 
 export const OBJECT_KINDS: readonly ShelfObjectKind[] = [
@@ -151,7 +153,7 @@ function findOccupant(
   return objects.find(
     (object) =>
       object.id !== movingId &&
-      object.anchorBookId === anchorBookId &&
+      object.bookId === anchorBookId &&
       object.depth === depth,
   );
 }

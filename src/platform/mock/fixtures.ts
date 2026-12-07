@@ -672,7 +672,10 @@ export function mockConfig(): MockConfig {
   return (window as MockWindow).__POCKETLIBRARY_MOCK__ ?? {};
 }
 
-export const DEFAULT_SHELF_WIDTH_PX = 640;
+// One owner for this number: shelves.ts. Re-exported so callers that already
+// import it from the fixtures keep working without a second literal.
+import { DEFAULT_SHELF_WIDTH_PX } from "./shelves";
+export { DEFAULT_SHELF_WIDTH_PX };
 
 export function initialShelves(config: MockConfig, books: Book[]): Shelf[] {
   if (config.shelves && config.shelves.length > 0) {

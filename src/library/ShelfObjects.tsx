@@ -145,7 +145,7 @@ export function useShelfObjectDrag({
     ) => {
       if (
         depth === object.depth &&
-        anchorBookId === object.anchorBookId &&
+        anchorBookId === object.bookId &&
         x === object.x
       ) {
         // Putting it back exactly where it stood is a legal no-op. Any
@@ -194,7 +194,7 @@ export function useShelfObjectDrag({
         // trip, which is why its preview and its drop disagreed.
         let anchorBookId: number | null = null;
         let x = object.x;
-        if (object.depth === "board" || object.anchorBookId === null) {
+        if (object.depth === "board" || object.bookId === null) {
           // A pile is a candidate anchor too: it is addressed by its base book
           // and is the only anchor an `on-top` object can have.
           const rowItems = Array.from(
@@ -211,7 +211,7 @@ export function useShelfObjectDrag({
             event.clientX - stripRect.left,
           );
         } else {
-          anchorBookId = object.anchorBookId;
+          anchorBookId = object.bookId;
         }
         if (anchorBookId !== null) {
           const spine = strip.querySelector<HTMLElement>(
@@ -664,7 +664,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       data-object-id={object.id}
       data-object-kind={object.kind}
       data-depth={object.depth}
-      data-anchor-book={object.anchorBookId ?? undefined}
+      data-anchor-book={object.bookId ?? undefined}
       data-object-x={object.x}
       title={`${object.kind} · ${DEPTH_LABELS[object.depth]}`}
       aria-label={`${object.kind}, ${DEPTH_LABELS[object.depth]}. Press and hold to move it.`}

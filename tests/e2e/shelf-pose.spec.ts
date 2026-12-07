@@ -10,6 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
 import { installLayoutHelpers } from "./layout-helpers";
+import { shelf } from "./shelf-helpers";
 import {
   assertPosedRowGeometry,
   measureShelf,
@@ -69,7 +70,7 @@ function sixBooks(leans: Record<number, number> = {}): MockConfig {
   return {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [shelf(1, 0)],
     books: SIX.map((hash, index) => mockBook(index + 1, hash, index)),
     spine: { queueStartPaused: true, leans },
   };
@@ -216,8 +217,8 @@ test("a lean is a property of the binding, so it renders on any shelf", async ({
     state: "ready",
     folderName: "PocketLibrary",
     shelves: [
-      { id: 1, ordinal: 0, capacity: 6 },
-      { id: 2, ordinal: 1, capacity: 6 },
+      shelf(1, 0, 384),
+      shelf(2, 1, 384),
     ],
     books: [
       mockBook(1, SIX[0], 0, 2),
@@ -255,7 +256,7 @@ test("a full row refuses honestly and stores only the angle it can render", asyn
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [shelf(1, 0)],
     books: twelve.map((id) => mockBook(id, `full-${id}`, id - 1)),
     spine: { queueStartPaused: true },
   });

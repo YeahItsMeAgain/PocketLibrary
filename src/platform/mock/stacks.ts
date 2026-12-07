@@ -8,6 +8,7 @@ import {
   type Band,
 } from "../../library/stackPose";
 import { bookWidthPx, freePx, neededPx, usedPx } from "../../library/shelfRoom";
+import { shelfSpineStyle } from "../../library/spine";
 
 /**
  * Stacks for the mock platform.
@@ -93,15 +94,15 @@ export function stackBands(stack: ShelfStack, books: readonly Book[]): Band[] {
   });
 }
 
-/** A book's standing height, derived from the same identity as its width. */
+/**
+ * A book's standing height — the same number its spine draws.
+ *
+ * This deliberately calls the one implementation rather than repeating its
+ * arithmetic: a hand-rolled copy here made the mock's pile length drift from
+ * the wall's, which changes the footprint and therefore whether a pile fits.
+ */
 export function standingHeight(book: Book): number {
-  let hash = 2_166_136_261;
-  const identity = book.contentHash || `${book.title}|${book.authors.join("|")}`;
-  for (let index = 0; index < identity.length; index += 1) {
-    hash ^= identity.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  return 198 + ((hash >>> 3) % 41);
+  return shelfSpineStyle(book).height;
 }
 
 /** The width a pile spends in the row: the union of its bands. */

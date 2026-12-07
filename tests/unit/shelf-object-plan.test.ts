@@ -31,7 +31,7 @@ function object(
   depth: ShelfObject["depth"],
   anchorBookId: number | null = null,
 ): ShelfObject {
-  return { id, shelfId: 1, kind, depth, anchorBookId, x: 0 };
+  return { id, shelfId: 1, kind, depth, bookId: anchorBookId, x: 0 };
 }
 
 /** Seven 30 px spines: 7 * 30 + 6 gaps = 216 px of a 352 px board. */
