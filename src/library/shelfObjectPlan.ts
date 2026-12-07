@@ -61,6 +61,26 @@ export const DEPTH_ORDER: readonly ShelfObjectDepth[] = [
   "top",
 ];
 
+/**
+ * The depth bar's lane labels: the prototype's short, physical words
+ * (free.html's depth guide), not the longer sentences the object's title
+ * tooltip uses.
+ */
+export const DEPTH_LANE_LABELS: Record<ShelfObjectDepth, string> = {
+  behind: "Behind",
+  board: "Board",
+  front: "Front",
+  top: "On top",
+};
+
+/** The prototype's one-line explanation under each lane name. */
+export const DEPTH_SUBTITLES: Record<ShelfObjectDepth, string> = {
+  behind: "tuck into the back row",
+  board: "stand it on the shelf",
+  front: "in front of the row",
+  top: "rest it on the pile",
+};
+
 export const DEPTH_LABELS: Record<ShelfObjectDepth, string> = {
   behind: "Behind",
   board: "On the board",
@@ -297,21 +317,10 @@ export function objectXAtPoint(
 /** The gap a board object leaves between itself and the next object. */
 export const OBJECT_GAP_PX = SPINE_GAP_PX;
 
-/** One option's minimum touch target, on both axes. */
+/** One depth lane's minimum touch target, on both axes. */
 export const OPTION_MIN_PX = 44;
 
-/**
- * How far the reader's finger may travel to an option: they are already holding
- * the object with one hand, so an option further than this is a trip, not a
- * choice. B measured 127–147 px and called it "a bit hard to use".
- */
-export const REACH_BUDGET_PX = 60;
-
-/** Space between the control's boxes, and between a box and the anchor. */
-const OPTION_GAP_PX = 6;
-/** Air kept between a box and the cavity's edge. */
-const EDGE_AIR_PX = 4;
-
+/** A client-space rectangle, for the depth bar's placement. */
 export interface Rect {
   left: number;
   top: number;
@@ -319,209 +328,4 @@ export interface Rect {
   height: number;
 }
 
-export interface DepthOptionBox {
-  depth: ShelfObjectDepth;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-export interface DepthFan {
-  boxes: DepthOptionBox[];
-  /** The box nearest to the grab point, i.e. the one the finger is choosing. */
-  active: ShelfObjectDepth;
-}
-
-export interface DepthFanArgs {
-  options: readonly ShelfObjectDepth[];
-  /** The point the finger grabbed the object at, in client coordinates. */
-  grab: { x: number; y: number };
-  /** The book the object describes, in client coordinates. */
-  anchor: Rect;
-  /** The room the control may occupy: the case's cavity, in client coords. */
-  bounds: Rect;
-}
-
-function intersects(a: Rect, b: Rect): boolean {
-  return !(
-    a.left + a.width <= b.left ||
-    b.left + b.width <= a.left ||
-    a.top + a.height <= b.top ||
-    b.top + b.height <= a.top
-  );
-}
-
-/** The distance from a point to the nearest edge (or inside) of a box. */
-export function distanceToRect(
-  point: { x: number; y: number },
-  rect: Rect,
-): number {
-  const dx = Math.max(rect.left - point.x, 0, point.x - (rect.left + rect.width));
-  const dy = Math.max(rect.top - point.y, 0, point.y - (rect.top + rect.height));
-  return Math.hypot(dx, dy);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-/**
- * Lay the depth options out around the grab point, never over the anchor.
- *
- * B's control sat in a strip above the case: 127 px from the finger, 76×24 px,
- * and it floated over the very books being chosen between. This fan keeps the
- * options at the finger instead: it is a compact cluster of 44×44 boxes beside
- * the anchor's box, placed on whichever side of the anchor the finger already
- * is, and every box is chosen from positions that clear the anchor and lie
- * within {@link REACH_BUDGET_PX} of the grab point.
- *
- * A column of three 44 px boxes cannot fit in a 60 px band, so the cluster is
- * searched rather than assumed: candidate positions around the grab are sorted
- * by distance and the nearest three that do not overlap each other are kept.
- * When the anchor sits at the cavity's edge, the far side is out of bounds and
- * the search still finds three on the inside because the anchor is only one
- * spine wide.
- *
- * The finger chooses the nearest box, not the box it happens to be inside:
- * two adjacent boxes share an edge, and a release exactly there must be
- * predictable.
- */
-export function planDepthFan({
-  options,
-  grab,
-  anchor,
-  bounds,
-}: DepthFanArgs): DepthFan {
-  const size = OPTION_MIN_PX;
-  const gap = OPTION_GAP_PX;
-  const padding = 2;
-
-  // The anchor's box, padded so a box may sit near it but never on it.
-  const blocked: Rect = {
-    left: anchor.left - gap / 2,
-    top: anchor.top - gap / 2,
-    width: anchor.width + gap,
-    height: anchor.height + gap,
-  };
-  // The cavity's inner box, padded so a box never touches the clip.
-  const inner: Rect = {
-    left: bounds.left + EDGE_AIR_PX,
-    top: bounds.top + EDGE_AIR_PX,
-    width: Math.max(size, bounds.width - 2 * EDGE_AIR_PX),
-    height: Math.max(size, bounds.height - 2 * EDGE_AIR_PX),
-  };
-  const inside = (rect: Rect) =>
-    rect.left >= inner.left &&
-    rect.top >= inner.top &&
-    rect.left + rect.width <= inner.left + inner.width &&
-    rect.top + rect.height <= inner.top + inner.height;
-
-  // x positions on both sides of the anchor, inner edge first.
-  const anchorRight = anchor.left + anchor.width;
-  const leftEdges = [
-    anchor.left - gap - size,
-    anchor.left - gap - size * 2 - gap,
-    anchor.left - gap - size * 3 - gap * 2,
-  ];
-  const rightEdges = [
-    anchorRight + gap,
-    anchorRight + gap + size + gap,
-    anchorRight + gap + (size + gap) * 2,
-  ];
-  const xs = [...leftEdges, ...rightEdges];
-
-  // Vertical offsets relative to the grab's own y, keeping the grab point
-  // within the middle band wherever the bounds allow it.
-  const tops = [
-    grab.y - size / 2,
-    grab.y - size - gap - size / 2,
-    grab.y + size / 2 + gap,
-    grab.y - 2 * size - 2 * gap - size / 2,
-    grab.y + size / 2 + 2 * gap + size,
-  ];
-
-  const candidates: Rect[] = [];
-  for (const left of xs) {
-    for (const top of tops) {
-      const rect: Rect = { left, top, width: size, height: size };
-      if (!inside(rect)) continue;
-      if (intersects(rect, blocked)) continue;
-      candidates.push(rect);
-    }
-  }
-  // A compact fallback for a shelf so short that nothing above fits: slide the
-  // boxes into the bounds around the grab point.
-  if (candidates.length < options.length) {
-    for (const left of xs) {
-      const clampedTop = clamp(
-        grab.y - size / 2,
-        inner.top,
-        inner.top + inner.height - size,
-      );
-      const rect: Rect = { left, top: clampedTop, width: size, height: size };
-      if (!inside(rect) || intersects(rect, blocked)) continue;
-      if (!candidates.some((other) => sameRect(other, rect))) {
-        candidates.push(rect);
-      }
-    }
-  }
-
-  candidates.sort(
-    (a, b) => distanceToRect(grab, a) - distanceToRect(grab, b) || a.left - b.left,
-  );
-
-  const chosen: Rect[] = [];
-  for (const candidate of candidates) {
-    if (chosen.length === options.length) break;
-    // Keep a small air gap between boxes so two targets never share an edge
-    // and a finger cannot sit on the seam.
-    const spaced: Rect = {
-      left: candidate.left - padding,
-      top: candidate.top - padding,
-      width: candidate.width + padding * 2,
-      height: candidate.height + padding * 2,
-    };
-    if (chosen.some((rect) => intersects(rect, spaced))) continue;
-    chosen.push(candidate);
-  }
-  // Never hide an option: if the search ran short, fill with the remaining
-  // nearest candidates even if they touch, so every offered depth has a box.
-  for (const candidate of candidates) {
-    if (chosen.length === options.length) break;
-    if (!chosen.some((rect) => sameRect(rect, candidate))) chosen.push(candidate);
-  }
-
-  const boxes: DepthOptionBox[] = options.map((depth, index) => {
-    const rect = chosen[index] ?? {
-      left: clamp(grab.x - size / 2, inner.left, inner.left + inner.width - size),
-      top: clamp(grab.y - size / 2, inner.top, inner.top + inner.height - size),
-      width: size,
-      height: size,
-    };
-    return { depth, ...rect };
-  });
-
-  let active = options[0];
-  let best = Number.POSITIVE_INFINITY;
-  for (const box of boxes) {
-    const distance = distanceToRect(grab, box);
-    if (distance < best) {
-      best = distance;
-      active = box.depth;
-    }
-  }
-  return { boxes, active };
-}
-
-function sameRect(a: Rect, b: Rect): boolean {
-  return (
-    a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
-  );
-}
-
-/** Whether a box would cover the anchor it describes. */
-export function coversAnchor(box: Rect, anchor: Rect): boolean {
-  return intersects(box, anchor);
-}
 

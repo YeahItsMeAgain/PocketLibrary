@@ -18,10 +18,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig, ShelfObject } from "../../src/platform";
 import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
-import {
-  OBJECT_SIZES,
-  REACH_BUDGET_PX,
-} from "../../src/library/shelfObjectPlan";
+import { OBJECT_SIZES } from "../../src/library/shelfObjectPlan";
 import { installLayoutHelpers } from "./layout-helpers";
 
 function mockBook(
@@ -96,12 +93,6 @@ interface Box {
   height: number;
 }
 
-function distanceToBox(point: { x: number; y: number }, box: Box): number {
-  const dx = Math.max(box.x - point.x, 0, point.x - (box.x + box.width));
-  const dy = Math.max(box.y - point.y, 0, point.y - (box.y + box.height));
-  return Math.hypot(dx, dy);
-}
-
 function intersects(a: Box, b: Box): boolean {
   return !(
     a.x + a.width <= b.x ||
@@ -135,7 +126,7 @@ function sixBooksAndACandle(): MockConfig {
   };
 }
 
-test("a lifted object's depth options are finger-sized, in reach and off the anchor", async ({
+test("a lifted object's depth bar sits under the case, clear of the item", async ({
   page,
 }) => {
   await seed(page, sixBooksAndACandle());
@@ -143,14 +134,9 @@ test("a lifted object's depth options are finger-sized, in reach and off the anc
     .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
     .first();
   const candleBox = await candle.boundingBox();
-  const anchor = page.locator('.spine[data-book-id="3"]');
-  const anchorBox = await anchor.boundingBox();
   expect(candleBox).not.toBeNull();
-  expect(anchorBox).not.toBeNull();
-  if (!candleBox || !anchorBox) return;
+  if (!candleBox) return;
 
-  // The finger grabs the candle's own box, as a hand would. Wait for the
-  // anchored layer to place it before measuring.
   const grab = {
     x: candleBox.x + candleBox.width / 2,
     y: candleBox.y + candleBox.height / 2,
@@ -159,32 +145,33 @@ test("a lifted object's depth options are finger-sized, in reach and off the anc
   await liftObject(page, touch, grab);
 
   const control = page.getByTestId("object-depth-control");
-  const options = control.locator(".object-depth-option:not(.take-off)");
-  const count = await options.count();
-  expect(count).toBeGreaterThanOrEqual(2);
+  await expect(control).toBeVisible();
+  // The prototype's own words, not a custom menu title.
+  await expect(control).toContainText("Send it…");
 
-  let nearest = Number.POSITIVE_INFINITY;
+  const caseBox = await page.locator(".v4-case").first().boundingBox();
+  const barBox = await control.boundingBox();
+  expect(caseBox).not.toBeNull();
+  expect(barBox).not.toBeNull();
+  if (!caseBox || !barBox) return;
+  // The bar is below the case, where the object cannot cover it. The in-case
+  // fan was blocked by the object it described at 390 px.
+  expect(barBox.y).toBeGreaterThanOrEqual(caseBox.y + caseBox.height - 1);
+  expect(intersects(candleBox, barBox)).toBe(false);
+
+  const lanes = control.locator(".object-depth-lane");
+  const count = await lanes.count();
+  expect(count).toBeGreaterThanOrEqual(2);
   for (let index = 0; index < count; index += 1) {
-    const option = options.nth(index);
-    const box = await option.boundingBox();
+    const box = await lanes.nth(index).boundingBox();
     expect(box).not.toBeNull();
     if (!box) continue;
-    // 44 x 44 on both axes: the prototype's 76.7 x 24 failed the minimum.
+    // Finger-sized on both axes, unlike the prototype's 76.7 x 24 strip.
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
-    // Never cover the anchor the control describes.
-    expect(
-      intersects(box, anchorBox),
-      `${await option.getAttribute("data-depth")} must not cover the anchor`,
-    ).toBe(false);
-    nearest = Math.min(nearest, distanceToBox(grab, box));
   }
-  // Reach: B measured 127 px and called it hard to use; the budget is 60.
-  expect(nearest, "nearest option's edge from the grab").toBeLessThanOrEqual(
-    REACH_BUDGET_PX,
-  );
 
-  // No "on top" target exists at all, because stacks do not.
+  // No "on top" lane exists at all, because stacks do not.
   expect(await page.getByTestId("object-depth-top").count()).toBe(0);
   await touch("touchEnd");
 });

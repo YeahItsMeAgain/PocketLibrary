@@ -773,9 +773,10 @@ export const ShelfCase = memo(function ShelfCase({
                 justAdded={justAddedObjectId === object.id}
               />
             ))}
-            {objectDrag.fan}
+            {objectDrag.preview}
           </div>
-          {objectDrag.notice ? (
+          {objectDrag.control}
+          {objectDrag.notice && !objectDrag.control ? (
             <p
               className="shelf-object-notice"
               role="status"

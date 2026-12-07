@@ -11,18 +11,13 @@ import { describe, test } from "node:test";
 import type { ShelfObject, ShelfObjectKind } from "../../src/platform/index.ts";
 import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import {
-  DEPTH_ORDER,
   OBJECT_SIZES,
-  REACH_BUDGET_PX,
   anchorAtX,
   boardFreePx,
   clampObjectX,
-  coversAnchor,
   depthPlan,
-  distanceToRect,
   objectSize,
   objectXAtPoint,
-  planDepthFan,
   shelfItemsUsedPx,
 } from "../../src/library/shelfObjectPlan.ts";
 
@@ -230,115 +225,3 @@ describe("boardFreePx", () => {
   });
 });
 
-// A 390-wide phone: the cavity is roughly 390 wide and 264 tall, and one
-// spine is ~30 px. The anchor is a single spine on the first shelf.
-const BOUNDS = { left: 10, top: 200, width: 370, height: 264 };
-function anchorAt(left: number): { left: number; top: number; width: number; height: number } {
-  return { left, top: 260, width: 30, height: 190 };
-}
-
-for (const grabber of [
-  { name: "a candle grabbed at its middle, left of centre", grab: { x: 120, y: 380 }, anchor: anchorAt(100) },
-  { name: "a candle grabbed at its right edge", grab: { x: 150, y: 320 }, anchor: anchorAt(100) },
-  { name: "a skull grabbed at its far right", grab: { x: 260, y: 300 }, anchor: anchorAt(160) },
-  { name: "a plant grabbed low and left", grab: { x: 70, y: 440 }, anchor: anchorAt(120) },
-  { name: "a frame grabbed on a shelf at the left edge", grab: { x: 40, y: 340 }, anchor: anchorAt(14) },
-]) {
-  test(`every option is reachable and clears the anchor: ${grabber.name}`, () => {
-    const fan = planDepthFan({
-      options: DEPTH_ORDER,
-      grab: grabber.grab,
-      anchor: grabber.anchor,
-      bounds: BOUNDS,
-    });
-    assert.equal(fan.boxes.length, DEPTH_ORDER.length, "every depth has a box");
-    // 44 x 44 on both axes: the prototype's 76.7 x 24 was under the minimum.
-    for (const box of fan.boxes) {
-      assert.ok(box.width >= 44 && box.height >= 44, `${box.depth} is finger-sized`);
-    }
-    // Never cover the anchor being described.
-    for (const box of fan.boxes) {
-      assert.ok(
-        !coversAnchor(box, grabber.anchor),
-        `${box.depth} must not cover the anchor it describes`,
-      );
-    }
-    // Reach: the nearest edge of the nearest option is inside the budget.
-    const nearest = Math.min(
-      ...fan.boxes.map((box) => distanceToRect(grabber.grab, box)),
-    );
-    assert.ok(
-      nearest <= REACH_BUDGET_PX,
-      `nearest option is ${nearest.toFixed(1)} px away (budget ${REACH_BUDGET_PX})`,
-    );
-    // The finger chooses the box nearest to it.
-    const active = fan.boxes.find((box) => box.depth === fan.active);
-    assert.ok(active, "an active option exists");
-    assert.equal(
-      distanceToRect(grabber.grab, active!),
-      nearest,
-      "the active option is the nearest one",
-    );
-  });
-}
-
-test("the fan stays inside the cavity it is drawn in", () => {
-  const fan = planDepthFan({
-    options: DEPTH_ORDER,
-    grab: { x: 25, y: 210 },
-    anchor: anchorAt(14),
-    bounds: BOUNDS,
-  });
-  for (const box of fan.boxes) {
-    assert.ok(box.left >= BOUNDS.left, `${box.depth} left edge inside`);
-    assert.ok(
-      box.left + box.width <= BOUNDS.left + BOUNDS.width,
-      `${box.depth} right edge inside`,
-    );
-    assert.ok(box.top >= BOUNDS.top, `${box.depth} top inside`);
-    assert.ok(
-      box.top + box.height <= BOUNDS.top + BOUNDS.height,
-      `${box.depth} bottom inside`,
-    );
-  }
-});
-
-test("on top is offered only with a pile, and its box is reachable", () => {
-  const without = depthPlan({
-    objects: [],
-    moving: object(1, "skull", "board"),
-    anchorBookId: 1,
-    roomPx: 800,
-    bookWidths: SPINES,
-  });
-  const noPile = planDepthFan({
-    options: without.options,
-    grab: { x: 150, y: 300 },
-    anchor: anchorAt(100),
-    bounds: BOUNDS,
-  });
-  for (const box of noPile.boxes) {
-    assert.notEqual(box.depth as string, "top", "no pile, no on-top box");
-  }
-
-  const withPile = depthPlan({
-    objects: [],
-    moving: object(1, "skull", "board"),
-    anchorBookId: 1,
-    roomPx: 800,
-    bookWidths: SPINES,
-    stackBases: [1],
-  });
-  const pile = planDepthFan({
-    options: withPile.options,
-    grab: { x: 150, y: 300 },
-    anchor: anchorAt(100),
-    bounds: BOUNDS,
-  });
-  assert.equal(pile.boxes.length, withPile.options.length);
-  assert.ok(pile.boxes.some((box) => box.depth === "top"));
-  for (const box of pile.boxes) {
-    assert.ok(box.left >= BOUNDS.left && box.left + box.width <= BOUNDS.left + BOUNDS.width);
-    assert.ok(box.top >= BOUNDS.top && box.top + box.height <= BOUNDS.top + BOUNDS.height);
-  }
-});

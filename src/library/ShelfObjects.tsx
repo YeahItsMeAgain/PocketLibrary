@@ -23,16 +23,16 @@ export interface ShelfObjectChange {
   removedId?: number;
 }
 
+import { createPortal } from "react-dom";
+
 import {
   DEPTH_LABELS,
+  DEPTH_LANE_LABELS,
+  DEPTH_SUBTITLES,
   OBJECT_SIZES,
-  OPTION_MIN_PX,
   anchorAtX,
   depthPlan,
   objectXAtPoint,
-  planDepthFan,
-  type DepthFan,
-  type Rect,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
 import { ShelfObjectArt } from "./shelfObjectArt";
@@ -49,13 +49,16 @@ interface ObjectGesture {
   anchorBookId: number | null;
   /** Frozen at pickup: the offset the drop will commit. */
   x: number;
-  /** The depth under the finger, refreshed from the fan. */
+  /** The depth lane under the finger, latched like the prototype's bar. */
   depth: ShelfObjectDepth | null;
-  fan: DepthFan | null;
+  /** The depths the shelf can honour, in the bar's lane order. */
+  options: ShelfObjectDepth[];
+  /** Why an option is withheld; said in the bar while it is open. */
+  withheld: string | null;
+  /** The depth bar's fixed box, in viewport coordinates. */
+  bar: { left: number; top: number; width: number } | null;
   /** The layer's client origin, so a client-coordinate box lands on screen. */
   origin: { left: number; top: number };
-  /** The layer's client box: the room the fan and its Take off must stay in. */
-  layer: { left: number; top: number; width: number; height: number };
   /** Drops the gesture's window-level listeners. */
   release: () => void;
   /** Where the object will land, in the layer's own coordinates. */
@@ -101,8 +104,10 @@ export interface ShelfObjectDrag {
   };
   /** The lifted object's id, so the source can fade. */
   liftedId: number | null;
-  /** The depth control while an object is lifted; `null` otherwise. */
-  fan: ReactNode;
+  /** The depth bar while an object is lifted; the portal it draws into. */
+  control: ReactNode;
+  /** The landing preview, drawn inside the case's own layer. */
+  preview: ReactNode;
   /** The honest refusal or explanation for the shelf's notice line. */
   notice: string | null;
 }
@@ -192,6 +197,30 @@ export function useShelfObjectDrag({
     [onBoardReserve, onChanged, say],
   );
 
+  const takeOff = useCallback(
+    async (object: ShelfObject) => {
+      busyRef.current = true;
+      gestureRef.current?.release();
+      gestureRef.current = null;
+      setGesture(null);
+      onBoardReserve?.(0);
+      try {
+        await platform.removeShelfObject(object.id);
+        onChanged({ object: null, removedId: object.id });
+        say(null);
+      } catch (error) {
+        say(
+          isApiError(error)
+            ? error.message
+            : "That object could not be taken off the shelf.",
+        );
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [onBoardReserve, onChanged, say],
+  );
+
   const bind = useCallback(
     (object: ShelfObject) => ({
       onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
@@ -264,10 +293,11 @@ export function useShelfObjectDrag({
           lifted: true,
           anchorBookId,
           x,
-          depth: null,
-          fan: null,
+          depth: object.depth,
+          options: plan.options,
+          withheld: plan.withheld,
+          bar: null,
           origin: { left: 0, top: 0 },
-          layer: { left: 0, top: 0, width: 0, height: 0 },
           release: () => {},
           preview: null,
           stackTopFaces,
@@ -303,73 +333,34 @@ export function useShelfObjectDrag({
           return;
         }
 
-        const cavityRect = cavity.getBoundingClientRect();
         // Lift now: the control waits for no hold. The 380 ms wait was the
         // "laggy" complaint — a finger that did nothing before anything
-        // happened. The fan opens with the object already up, beside the
-        // anchor; a release with no travel puts it back on its own depth.
-        const spine = anchorBookId
-          ? strip.querySelector<HTMLElement>(
-              `:scope > .spine[data-book-id="${anchorBookId}"]`,
-            )
-          : null;
-        const spineRect = spine?.getBoundingClientRect();
-        // The anchor is the book the object describes when it has one, else
-        // the object's own box (a board object describes its own place).
-        const anchor: Rect = spineRect
-          ? {
-              left: spineRect.left,
-              top: spineRect.top,
-              width: spineRect.width,
-              height: spineRect.height,
-            }
-          : (() => {
-              const rect = source.getBoundingClientRect();
-              return {
-                left: rect.left,
-                top: rect.top,
-                width: rect.width,
-                height: rect.height,
-              };
-            })();
-        const fan = planDepthFan({
-          options: plan.options,
-          grab: { x: next.startX, y: next.startY },
-          anchor,
-          bounds: {
-            left: cavityRect.left,
-            top: cavityRect.top,
-            width: cavityRect.width,
-            height: cavityRect.height,
-          },
-        });
-        // The plan works in client coordinates; the fan is absolutely
-        // positioned inside the anchored layer, so remember where that layer
-        // starts and offset every box by it.
+        // happened. The bar is outside the case, where the object can never
+        // cover it; a release with no travel puts the object back on its own
+        // depth.
         const layer = cavity.querySelector<HTMLElement>(".v4-objects");
         const layerRect = layer?.getBoundingClientRect();
         const origin = {
           left: layerRect?.left ?? 0,
           top: layerRect?.top ?? 0,
         };
+        // free.html's "Send it…" bar sits under the case: fixed, centred, and
+        // clamped into the viewport. ~132 px is enough for the head, one row
+        // of lanes and a one-line note; the browser may push it up further.
+        const caseElement = cavity.closest<HTMLElement>(".v4-case") ?? cavity;
+        const caseRect = caseElement.getBoundingClientRect();
+        const width = Math.min(360, window.innerWidth - 24);
+        const left = Math.max(8, (window.innerWidth - width) / 2);
+        const top = Math.max(
+          8,
+          Math.min(caseRect.bottom + 10, window.innerHeight - 132),
+        );
         const lifted: ObjectGesture = {
           ...next,
-          lifted: true,
-          fan,
-          depth: fan.active,
           origin,
-          layer: {
-            left: origin.left,
-            top: origin.top,
-            width: layerRect?.width ?? cavityRect.width,
-            height: layerRect?.height ?? cavityRect.height,
-          },
-          preview: null,
+          bar: { left, top, width },
+          preview: previewFor(next, object.depth, strip, origin),
         };
-        // Choose "Board" before the preview is measured: the row pays the
-        // object's width now, so the preview and the drop land on the same x.
-        onBoardReserve?.(reserveWidthFor(object, fan.active));
-        lifted.preview = previewFor(next, fan.active, strip, origin);
         gestureRef.current = lifted;
         setGesture(lifted);
         say(plan.withheld);
@@ -378,27 +369,21 @@ export function useShelfObjectDrag({
         const current = gestureRef.current;
         if (!current) return;
         event.preventDefault();
-        if (!current.fan) return;
-        let depth = current.depth;
-        let best = Number.POSITIVE_INFINITY;
-        for (const box of current.fan.boxes) {
-          const dx = Math.max(
-            box.left - event.clientX,
-            0,
-            event.clientX - (box.left + box.width),
-          );
-          const dy = Math.max(
-            box.top - event.clientY,
-            0,
-            event.clientY - (box.top + box.height),
-          );
-          const distance = Math.hypot(dx, dy);
-          if (distance < best) {
-            best = distance;
-            depth = box.depth;
-          }
+        if (!current.bar) return;
+        // The prototype's bar latches: once the finger is over a lane that
+        // lane stays chosen while the finger returns to the shelf to fine-tune
+        // x. Only a lane under the finger changes it.
+        const lane = document
+          .elementFromPoint(event.clientX, event.clientY)
+          ?.closest<HTMLElement>(".object-depth-lane");
+        const depth = lane?.dataset.depth as ShelfObjectDepth | undefined;
+        if (
+          !depth ||
+          depth === current.depth ||
+          !current.options.includes(depth)
+        ) {
+          return;
         }
-        if (depth === current.depth || depth === null) return;
         const strip = event.currentTarget
           .closest<HTMLElement>(".v4-cavity")
           ?.querySelector<HTMLElement>(".v4-books");
@@ -422,15 +407,28 @@ export function useShelfObjectDrag({
         current.release();
         gestureRef.current = null;
         setGesture(null);
-        // A release with no travel is not a choice: the fan had the object's
-        // own depth active at pickup, so put it back there. Committing
-        // nothing means no seam write, and the notice a held explanation
-        // drew is cleared as answered.
+        // A release over the bar's Take off takes the object off; a release
+        // over a lane chooses that lane even if no move event landed on it.
+        const dropElement = document.elementFromPoint(
+          event.clientX,
+          event.clientY,
+        );
+        if (dropElement?.closest("[data-takeoff]")) {
+          onBoardReserve?.(0);
+          void takeOff(current.object);
+          return;
+        }
+        const lane = dropElement?.closest<HTMLElement>(".object-depth-lane");
+        const released = lane?.dataset.depth as ShelfObjectDepth | undefined;
+        // A release with no travel is not a choice: the bar started on the
+        // object's own depth, so put it back there. Committing nothing means
+        // no seam write, and the notice a held explanation drew is cleared as
+        // answered.
         const travelled =
           Math.abs(event.clientX - current.startX) > MOVE_SLOP_PX ||
           Math.abs(event.clientY - current.startY) > MOVE_SLOP_PX;
         const depth = travelled
-          ? (current.depth ?? current.object.depth)
+          ? (released ?? current.depth ?? current.object.depth)
           : current.object.depth;
         // A drop that does not go to the board releases the reserve now; a
         // board drop keeps it until the object list re-settles the row.
@@ -451,7 +449,16 @@ export function useShelfObjectDrag({
         onBoardReserve?.(0);
       },
     }),
-    [commit, objects, onBoardReserve, roomPx, say, stackBases, stackTopFaces],
+    [
+      commit,
+      objects,
+      onBoardReserve,
+      roomPx,
+      say,
+      stackBases,
+      stackTopFaces,
+      takeOff,
+    ],
   );
 
   // A gesture must not outlive a lost pointer.
@@ -471,30 +478,6 @@ export function useShelfObjectDrag({
     };
   }, [onBoardReserve]);
 
-  const takeOff = useCallback(
-    async (object: ShelfObject) => {
-      busyRef.current = true;
-      gestureRef.current?.release();
-      gestureRef.current = null;
-      setGesture(null);
-      onBoardReserve?.(0);
-      try {
-        await platform.removeShelfObject(object.id);
-        onChanged({ object: null, removedId: object.id });
-        say(null);
-      } catch (error) {
-        say(
-          isApiError(error)
-            ? error.message
-            : "That object could not be taken off the shelf.",
-        );
-      } finally {
-        busyRef.current = false;
-      }
-    },
-    [onBoardReserve, onChanged, say],
-  );
-
   const pick = useCallback(
     (depth: ShelfObjectDepth) => {
       const current = gestureRef.current;
@@ -513,77 +496,95 @@ export function useShelfObjectDrag({
     [commit, onBoardReserve],
   );
 
-  const fan =
-    gesture?.lifted && gesture.fan && gesture.preview ? (
+  // The landing preview stays inside the case, in the anchored layer's
+  // coordinates; the bar is a portal under the case, so the object can never
+  // sit on top of the control it is choosing from.
+  const preview =
+    gesture?.lifted && gesture.preview ? (
       <div
-        className="v4-object-fan"
-        data-testid="object-depth-control"
-        role="group"
-        aria-label="Where does it go?"
+        className={`object-preview ${gesture.depth ?? ""}`}
+        data-testid="object-preview"
+        data-depth={gesture.depth ?? undefined}
+        aria-hidden="true"
+        style={{
+          left: gesture.preview.left,
+          top: gesture.preview.top,
+          width: gesture.preview.width,
+          height: gesture.preview.height,
+        }}
       >
-        <div
-          className={`object-preview ${gesture.depth ?? ""}`}
-          data-testid="object-preview"
-          data-depth={gesture.depth ?? undefined}
-          aria-hidden="true"
-          style={{
-            left: gesture.preview.left,
-            top: gesture.preview.top,
-            width: gesture.preview.width,
-            height: gesture.preview.height,
-          }}
-        >
-          <ShelfObjectArt kind={gesture.object.kind} />
-        </div>
-        {gesture.fan.boxes.map((box) => (
-          <button
-            key={box.depth}
-            type="button"
-            className={`object-depth-option${
-              gesture.depth === box.depth ? " is-chosen" : ""
-            }`}
-            data-testid={`object-depth-${box.depth}`}
-            data-depth={box.depth}
-            aria-label={DEPTH_LABELS[box.depth]}
-            aria-pressed={gesture.depth === box.depth}
-            style={{
-              left: box.left - gesture.origin.left,
-              top: box.top - gesture.origin.top,
-              width: box.width,
-              height: box.height,
-            }}
-            // The fan is hit-tested from the pointer position during a drag; a
-            // tap or a key press commits the option directly. Preventing the
-            // pointerdown keeps the option from becoming a second gesture.
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => pick(box.depth)}
-          >
-            {DEPTH_LABELS[box.depth]}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="object-depth-option take-off"
-          data-testid="object-depth-remove"
-          aria-label="Take it off the shelf"
-          style={{
-            left: removeBox(gesture.fan, gesture.layer).left - gesture.origin.left,
-            top: removeBox(gesture.fan, gesture.layer).top - gesture.origin.top,
-            width: 44,
-            height: 44,
-          }}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => void takeOff(gesture.object)}
-        >
-          Take off
-        </button>
+        <ShelfObjectArt kind={gesture.object.kind} />
       </div>
     ) : null;
+
+  const control =
+    gesture?.lifted && gesture.bar
+      ? createPortal(
+          <div
+            className="object-depth-bar"
+            data-testid="object-depth-control"
+            role="group"
+            aria-label="Where does it go?"
+            style={{
+              left: gesture.bar.left,
+              top: gesture.bar.top,
+              width: gesture.bar.width,
+            }}
+          >
+            <div className="object-depth-head">
+              <span className="object-depth-label">Send it…</span>
+              <button
+                type="button"
+                className="object-depth-takeoff"
+                data-testid="object-depth-remove"
+                data-takeoff
+                aria-label="Take it off the shelf"
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => void takeOff(gesture.object)}
+              >
+                Take off
+              </button>
+            </div>
+            <div className="object-depth-lanes">
+              {gesture.options.map((depth) => (
+                <button
+                  key={depth}
+                  type="button"
+                  className={`object-depth-lane${
+                    gesture.depth === depth ? " is-chosen" : ""
+                  }`}
+                  data-testid={`object-depth-${depth}`}
+                  data-depth={depth}
+                  aria-label={DEPTH_LABELS[depth]}
+                  aria-pressed={gesture.depth === depth}
+                  // The bar is hit-tested from the finger during a drag; a tap
+                  // or a key press commits the lane. Preventing the pointerdown
+                  // keeps the lane from becoming a second gesture.
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => pick(depth)}
+                >
+                  <span className="object-depth-name">
+                    {DEPTH_LANE_LABELS[depth]}
+                  </span>
+                  <span className="object-depth-sub">
+                    {DEPTH_SUBTITLES[depth]}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {gesture.withheld ? (
+              <p className="object-depth-note">{gesture.withheld}</p>
+            ) : null}
+          </div>,
+          document.body,
+        )
+      : null;
 
   return {
     bind,
     liftedId: gesture?.lifted ? gesture.object.id : null,
-    fan,
+    control,
+    preview,
     notice,
   };
 }
@@ -650,33 +651,6 @@ function previewFor(
     top: stripRect.bottom - origin.top - height - seat,
     width: size.width,
     height,
-  };
-}
-
-/**
- * The remove control's box: one gap below the lowest depth option, same size,
- * so taking an object off is as easy as choosing a depth. When the case is too
- * short for that (the phone's is), it goes above the fan instead of off the
- * board — a control clipped by the shelf lip is not a control.
- */
-function removeBox(
-  fan: DepthFan,
-  layer: { left: number; top: number; width: number; height: number },
-): { left: number; top: number } {
-  const size = OPTION_MIN_PX;
-  const lowest = fan.boxes.reduce((best, box) => (box.top > best.top ? box : best));
-  const below = lowest.top + lowest.height + 6;
-  if (below + size <= layer.top + layer.height - 6) {
-    return { left: lowest.left, top: below };
-  }
-  const highest = fan.boxes.reduce((best, box) => (box.top < best.top ? box : best));
-  const above = highest.top - 6 - size;
-  if (above >= layer.top + 6) {
-    return { left: highest.left, top: above };
-  }
-  return {
-    left: layer.left + layer.width - size - 8,
-    top: layer.top + 8,
   };
 }
 
