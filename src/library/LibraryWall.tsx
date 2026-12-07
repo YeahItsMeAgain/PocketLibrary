@@ -49,6 +49,8 @@ import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
 import { LeanDragStrip } from "./LeanDragStrip";
+import { ShelfLeanPanel } from "./LeanShelfStrip";
+import { useLeanMode } from "./useLeanMode";
 import {
   HINT_KEY,
   prefersReducedMotion,
@@ -222,6 +224,14 @@ export function LibraryWall({
     refreshStacks,
     dismissHint,
   });
+
+  const {
+    leanShelfId,
+    leanBookId,
+    exitLeanMode,
+    toggleLeanShelf,
+    openOrChooseBook,
+  } = useLeanMode({ dismissHint, suppressClickRef, setOpenBookId });
 
   const displayBookIds = useMemo(
     () => displayBooks.map((book) => book.id).join(","),
@@ -876,10 +886,12 @@ export function LibraryWall({
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
-                  onOpen={(book) => {
-                    if (performance.now() < suppressClickRef.current) return;
-                    setOpenBookId(book.id);
-                  }}
+                  leanMode={leanShelfId === shelf.id}
+                  leanBookId={
+                    leanShelfId === shelf.id ? leanBookId : null
+                  }
+                  onLeanToggle={toggleLeanShelf}
+                  onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
                     const book = books.find(
@@ -1025,6 +1037,18 @@ export function LibraryWall({
           onApplied={updateBook}
         />
       ) : null}
+      {/* Complaint 8, made discoverable: the shelf's own Lean plate opens this
+          strip, one tap chooses a book, and the next tap sets the angle. The
+          panel stays out of the slot while a lift owns it. */}
+      <ShelfLeanPanel
+        shelfId={leanShelfId}
+        bookId={leanBookId}
+        shelves={shelves}
+        books={books}
+        suspended={lift !== null}
+        onApplied={updateBook}
+        onExit={exitLeanMode}
+      />
       {showHint && books.length > 0 ? (
         <button
           type="button"

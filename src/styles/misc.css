@@ -93,6 +93,100 @@
   text-transform: none;
 }
 
+/* The shelf's lean-mode strip. It keeps the drag hint's fixed slot and brass
+   palette, but it stays put while the reader chooses a book and sets the
+   angle; every control is a 40px thumb target. */
+.lean-shelf-strip {
+  /* Sit clear of the spine-preparation chip and the player bar: the strip is
+     two rows tall, and its steps must stay reachable while spines are
+     preparing. It grows upward when a refusal adds a line. */
+  bottom: max(132px, calc(env(safe-area-inset-bottom) + 128px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  animation: none;
+  text-transform: none;
+}
+
+.lean-shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.lean-shelf-book {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #e2caa0;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.lean-shelf-prompt {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a89270;
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
+.lean-shelf-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.lean-shelf-strip .lean-step,
+.lean-shelf-strip .lean-reset,
+.lean-shelf-strip .lean-shelf-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(201, 168, 106, 0.4);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--sans);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lean-shelf-strip .lean-step:active,
+.lean-shelf-strip .lean-reset:active,
+.lean-shelf-strip .lean-shelf-done:active {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+}
+
+.lean-shelf-strip .lean-step:disabled,
+.lean-shelf-strip .lean-reset:disabled {
+  opacity: 0.45;
+}
+
+.lean-shelf-strip .lean-value {
+  min-width: 56px;
+  color: #e2caa0;
+  text-align: center;
+}
+
+.lean-shelf-strip .lean-shelf-done {
+  margin-left: auto;
+}
+
 .wall-note {
   max-width: 320px;
   margin: 30px auto 0;

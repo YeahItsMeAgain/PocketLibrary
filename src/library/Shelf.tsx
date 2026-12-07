@@ -61,6 +61,12 @@ interface ShelfCaseProps {
     stackId: number,
     event: ReactPointerEvent<SVGGElement>,
   ) => void;
+  /** The case is in lean mode: a tap chooses a book instead of opening it. */
+  leanMode?: boolean;
+  /** The chosen book in lean mode, so its spine carries a brass frame. */
+  leanBookId?: number | null;
+  /** Toggle this case's lean mode from the plate on its board. */
+  onLeanToggle?: (shelfId: number) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -421,6 +427,8 @@ interface SpineProps {
   book: Book;
   dragging: boolean;
   current: boolean;
+  /** Chosen in the shelf's lean mode: a brass frame around the binding. */
+  leanSelected?: boolean;
   generatedSpine?: string;
   spineState?: SpineBookState;
   onOpen: (book: Book) => void;
@@ -437,6 +445,7 @@ export const Spine = memo(function Spine({
   book,
   dragging,
   current,
+  leanSelected = false,
   generatedSpine,
   spineState,
   onOpen,
@@ -465,9 +474,10 @@ export const Spine = memo(function Spine({
     <li
       className={`spine book${dragging ? " is-dragging-source" : ""}${
         showGenerated ? " has-generated" : ""
-      }${spineFurnitureClass(book)}`}
+      }${spineFurnitureClass(book)}${leanSelected ? " is-lean-selected" : ""}`}
       data-testid="spine"
       data-book-id={book.id}
+      data-lean-selected={leanSelected || undefined}
       data-slot={book.slotIndex ?? undefined}
       data-status={book.readingStatus}
       data-style={spineStyle}
@@ -524,6 +534,7 @@ function areSpineEqual(prev: SpineProps, next: SpineProps): boolean {
     prev.book === next.book &&
     prev.dragging === next.dragging &&
     prev.current === next.current &&
+    prev.leanSelected === next.leanSelected &&
     prev.generatedSpine === next.generatedSpine &&
     prev.spineState === next.spineState
   );
@@ -539,6 +550,9 @@ export const ShelfCase = memo(function ShelfCase({
   onOpen,
   onPress,
   onBandPress,
+  leanMode = false,
+  leanBookId = null,
+  onLeanToggle,
   objects,
   stacks = [],
   onObjectChanged,
@@ -696,9 +710,12 @@ export const ShelfCase = memo(function ShelfCase({
 
   return (
     <section
-      className={`v4-shelf${empty ? " v4-empty" : ""}`}
+      className={`v4-shelf${empty ? " v4-empty" : ""}${
+        leanMode ? " is-lean-mode" : ""
+      }`}
       data-shelf-id={shelf.id}
       data-testid={empty ? "empty-shelf" : "shelf"}
+      data-lean-mode={leanMode || undefined}
       aria-label={
         empty ? `Shelf ${mark}, empty` : `Shelf ${mark}, ${books.length} books`
       }
@@ -729,6 +746,7 @@ export const ShelfCase = memo(function ShelfCase({
                     book={item.book}
                     dragging={draggedBookId === item.book.id}
                     current={currentBookId === item.book.id}
+                    leanSelected={leanMode && leanBookId === item.book.id}
                     generatedSpine={generatedSpines[item.book.id]}
                     spineState={spineJobs[item.book.id]}
                     onOpen={onOpen}
@@ -796,6 +814,24 @@ export const ShelfCase = memo(function ShelfCase({
           >
             {space}
           </span>
+          {/* Lean lives on the shelf's own board, beside the room notice: the
+              reader can see it without lifting a book. The pill is drawn on
+              the board while the button's hit area runs down the plinth into
+              the gap, so it never covers a spine's foot. */}
+          <button
+            type="button"
+            className="v4-lean"
+            data-testid="shelf-lean"
+            data-shelf-id={shelf.id}
+            aria-label={`Lean books on shelf ${mark}`}
+            aria-pressed={leanMode}
+            disabled={empty}
+            onClick={() => onLeanToggle?.(shelf.id)}
+          >
+            <span className="v4-lean-pill" aria-hidden="true">
+              Lean
+            </span>
+          </button>
         </div>
         <div className="v4-plinth" aria-hidden="true" />
       </div>
@@ -805,6 +841,8 @@ export const ShelfCase = memo(function ShelfCase({
 
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
+  if (prev.leanMode !== next.leanMode) return false;
+  if (prev.leanBookId !== next.leanBookId) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;
   if (prev.currentBookId !== next.currentBookId) return false;
   if (prev.books.length !== next.books.length) return false;
