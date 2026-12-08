@@ -23,18 +23,30 @@ export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
 export function EditShelfBar({
   addedCount,
   busy,
+  canUndo,
+  undoLabel,
+  undoBusy,
   onAddShelf,
   onDecorate,
+  onUndo,
   onExit,
 }: {
   /** Pieces added this Edit session; the Decorate slot says Add another. */
   addedCount: number;
   /** The wall is already creating a shelf; the form waits. */
   busy: boolean;
+  /** There is an action in the wall's Undo ledger. */
+  canUndo: boolean;
+  /** The action Undo would reverse, for its accessible name. */
+  undoLabel: string | null;
+  /** An undo is already writing; every control waits. */
+  undoBusy: boolean;
   /** Append a shelf of this stored width; resolves to an error or null. */
   onAddShelf: (widthPx: number) => Promise<string | null>;
   /** Open the Decorate catalogue over the wall. */
   onDecorate: () => void;
+  /** Reverse the newest wall action. */
+  onUndo: () => void;
   /** Leave Edit mode and put the bar away. */
   onExit: () => void;
 }) {
@@ -81,6 +93,16 @@ export function EditShelfBar({
       <div className="edit-shelf-head">
         <span className="edit-shelf-label">Edit</span>
         <span className="edit-shelf-actions">
+          <button
+            type="button"
+            className="edit-shelf-undo"
+            data-testid="edit-undo"
+            aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}
+            disabled={!canUndo || undoBusy}
+            onClick={onUndo}
+          >
+            ↶ Undo
+          </button>
           <button
             type="button"
             className="edit-shelf-decorate"
@@ -163,16 +185,24 @@ export function EditShelfPanel({
   suspended,
   addedCount,
   busy,
+  canUndo,
+  undoLabel,
+  undoBusy,
   onAddShelf,
   onDecorate,
+  onUndo,
   onExit,
 }: {
   /** A lifted book owns the strip's slot; leave it to the drag strip. */
   suspended: boolean;
   addedCount: number;
   busy: boolean;
+  canUndo: boolean;
+  undoLabel: string | null;
+  undoBusy: boolean;
   onAddShelf: (widthPx: number) => Promise<string | null>;
   onDecorate: () => void;
+  onUndo: () => void;
   onExit: () => void;
 }) {
   if (suspended) return null;
@@ -180,8 +210,12 @@ export function EditShelfPanel({
     <EditShelfBar
       addedCount={addedCount}
       busy={busy}
+      canUndo={canUndo}
+      undoLabel={undoLabel}
+      undoBusy={undoBusy}
       onAddShelf={onAddShelf}
       onDecorate={onDecorate}
+      onUndo={onUndo}
       onExit={onExit}
     />
   );

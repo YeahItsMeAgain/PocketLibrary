@@ -38,6 +38,7 @@ import {
   useShelfObjectDrag,
   type ShelfObjectChange,
 } from "./ShelfObjects";
+import { ShelfDeleteButton } from "./ShelfDeleteButton";
 import { applyFootOffsets } from "./spine/footPaint";
 import { poseShelfLeans, shelfBookPoses } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
@@ -72,6 +73,8 @@ interface ShelfCaseProps {
   bandPreview?: BandPreview | null;
   /** Toggle the wall's one Edit mode from the plate on this board. */
   onEditToggle?: () => void;
+  /** Delete this empty shelf, from the board's Edit-only control. */
+  onDeleteShelf?: (shelf: Shelf) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -79,6 +82,8 @@ interface ShelfCaseProps {
   /** A committed object move or removal, so the wall can fold it in. */
   onObjectChanged: (change: ShelfObjectChange) => void;
   onObjectNotice: (message: string | null) => void;
+  /** Offer a committed object move or removal to the wall's Undo ledger. */
+  onObjectCommitted?: (before: ShelfObject, after: ShelfObject | null) => void;
   /** The object just added, so it can settle with a visible flash. */
   justAddedObjectId?: number | null;
 }
@@ -553,10 +558,12 @@ export const ShelfCase = memo(function ShelfCase({
   editMode = false,
   bandPreview = null,
   onEditToggle,
+  onDeleteShelf,
   objects,
   stacks = [],
   onObjectChanged,
   onObjectNotice,
+  onObjectCommitted,
   justAddedObjectId = null,
 }: ShelfCaseProps) {
   const empty = books.length === 0 && stacks.length === 0;
@@ -655,6 +662,7 @@ export const ShelfCase = memo(function ShelfCase({
     stackTopFaces,
     onChanged: onObjectChanged,
     onNotice: onObjectNotice,
+    onCommitted: onObjectCommitted,
     onBoardReserve: reserveBoardObject,
   });
   useAnchorObjects(objectLayerRef, objects, stackTopFaces);
@@ -886,6 +894,12 @@ export const ShelfCase = memo(function ShelfCase({
               wall's one Edit mode, so an empty case is a way in too. The pill
               is drawn on the board while the button's hit area runs down the
               plinth into the gap, so it never covers a spine's foot. */}
+          {editMode && onDeleteShelf ? (
+            <ShelfDeleteButton
+              shelfId={shelf.id}
+              onDelete={() => onDeleteShelf(shelf)}
+            />
+          ) : null}
           <button
             type="button"
             className="v4-edit"

@@ -449,3 +449,57 @@
   outline: 2px solid #f2dda0;
   outline-offset: 2px;
 }
+
+/* Delete rides beside the pencil while Edit is on. It is a real 44 px target
+   whose visible pill stays plate-sized, like the pencil's: the pill is brass
+   and currentColor paints the trash, so pressed and focus states agree. */
+.v4-delete {
+  position: absolute;
+  top: 0;
+  right: 76px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v4-delete-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  background: linear-gradient(180deg, #1e1326, #0f0914);
+  box-shadow:
+    inset 0 1px 0 rgba(230, 207, 160, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.6);
+  color: #e2caa0;
+  line-height: 1;
+}
+
+.v4-delete-pill svg {
+  display: block;
+  width: 9px;
+  height: 9px;
+}
+
+.v4-delete:active .v4-delete-pill {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+.v4-delete:focus-visible {
+  outline: 2px solid #f2dda0;
+  outline-offset: 2px;
+}

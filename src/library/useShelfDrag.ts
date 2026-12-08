@@ -38,6 +38,7 @@ import {
   type SpineSnapshot,
 } from "./dragFlip";
 import { moveBookInList } from "./placement";
+import { leanUndo, moveUndo, stackUndo, type UndoEntry } from "./shelfUndo";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import { stackBoardFit } from "./stackBoardFit";
 import {
@@ -202,6 +203,8 @@ interface UseShelfDragOptions {
   setBooks: Dispatch<SetStateAction<Book[]>>;
   /** Ask the wall to re-read every pile after a stack mutation. */
   refreshStacks: () => Promise<void>;
+  /** Offer an inverse action to the wall's Undo ledger, once it committed. */
+  onUndo?: (entry: UndoEntry) => void;
   dismissHint: () => void;
 }
 
@@ -299,6 +302,7 @@ export function useShelfDrag({
   wallRef,
   setBooks,
   refreshStacks,
+  onUndo,
   dismissHint,
 }: UseShelfDragOptions) {
   const [preview, setPreview] = useState<DragPreview | null>(null);
@@ -699,12 +703,15 @@ export function useShelfDrag({
   async function commitStack(
     gesture: DragGesture,
     run: () => Promise<unknown>,
+    undo?: { bookIds: number[]; label: string },
   ) {
+    const beforeStacks = stacksRef.current;
     settleStack(gesture);
     setMoveNotice(null);
     try {
       await run();
       await refreshStacks();
+      if (undo) onUndo?.(stackUndo(beforeStacks, undo.bookIds, undo.label));
     } catch (error) {
       // A refused mutation changed nothing in storage, and no stack command
       // touches the books list optimistically; re-read so the shelf tells the
@@ -724,6 +731,10 @@ export function useShelfDrag({
     index: number,
   ) {
     const previousBooks = booksRef.current;
+    const undoBooks = previousBooks.filter(
+      (book) =>
+        book.shelfId === gesture.book.shelfId || book.shelfId === shelfId,
+    );
     const nextBooks = moveBookInList(
       previousBooks,
       shelvesRef.current,
@@ -747,6 +758,7 @@ export function useShelfDrag({
     setMoveNotice(null);
     platform
       .moveBook(gesture.book.id, shelfId, index)
+      .then(() => onUndo?.(moveUndo(undoBooks)))
       .catch((error) => {
         setBooks(previousBooks);
         setMoveNotice(
@@ -913,38 +925,25 @@ export function useShelfDrag({
     }
     switch (plan.action) {
       case "form": {
-        const base = booksRef.current.find(
-          (book) => book.id === plan.baseBookId,
-        );
+        const base = booksRef.current.find((book) => book.id === plan.baseBookId);
         if (!base) return false;
         // The lifted book lands on top of the target, so the target is the
         // base. A pile is bottom-first: [target, moved].
-        void commitStack(gesture, () =>
-          platform.formStack([base.id, gesture.book.id]),
-        );
+        void commitStack(gesture, () => platform.formStack([base.id, gesture.book.id]), { bookIds: [base.id, gesture.book.id], label: "Stacked a book" });
         return true;
       }
       case "add":
-        void commitStack(gesture, () =>
-          platform.addToStack(
-            gesture.book.id,
-            plan.stackId,
-            Math.max(0, plan.position),
-          ),
-        );
+        void commitStack(gesture, () => platform.addToStack(gesture.book.id, plan.stackId, Math.max(0, plan.position)), { bookIds: [plan.stackId, gesture.book.id], label: "Stacked a book" });
         return true;
       case "lift":
-        void commitStack(gesture, () => platform.liftStackBand(plan.bookId));
+        void commitStack(gesture, () => platform.liftStackBand(plan.bookId), { bookIds: [plan.bookId], label: "Stood a book up" });
         return true;
       case "liftThenForm":
         // The grab-and-lay path for a band: stand it up, then lay it onto the
         // book under the finger as one pile. Storage has no direct
         // band-to-standing-book command; the two commands compose it, and the
         // band ends lying on the book the reader dropped it on.
-        void commitStack(gesture, async () => {
-          await platform.liftStackBand(plan.bookId);
-          await platform.formStack([plan.baseBookId, plan.bookId]);
-        });
+        void commitStack(gesture, async () => { await platform.liftStackBand(plan.bookId); await platform.formStack([plan.baseBookId, plan.bookId]); }, { bookIds: [plan.bookId, plan.baseBookId], label: "Stacked a book" });
         return true;
       case "place": {
         // Optimistic paint: the band keeps its pose in place while the command
@@ -952,15 +951,11 @@ export function useShelfDrag({
         // command's own limits (yaw ±45°, dx ±80 px, dz ±160 px) and the pile
         // room re-check refuse; a refusal re-reads the wall so the shelf tells
         // the truth, and the notice says what was refused.
-        void commitStack(gesture, () =>
-          platform.poseStackBand(plan.bookId, plan.yawDeg, plan.dxPx, 0),
-        );
+        void commitStack(gesture, () => platform.poseStackBand(plan.bookId, plan.yawDeg, plan.dxPx, 0), { bookIds: [plan.bookId], label: "Turned a band" });
         return true;
       }
       case "reorder":
-        void commitStack(gesture, () =>
-          platform.moveStackBand(gesture.book.id, Math.max(0, plan.position)),
-        );
+        void commitStack(gesture, () => platform.moveStackBand(gesture.book.id, Math.max(0, plan.position)), { bookIds: [gesture.book.id], label: "Reordered a pile" });
         return true;
     }
   }
@@ -1403,6 +1398,11 @@ export function useShelfDrag({
       void platform
         .setBookLean(gesture.book.id, applied)
         .then(() => {
+          if (Math.abs(applied - gesture.baseLean) > 1e-6) {
+            onUndo?.(
+              leanUndo(gesture.book.id, gesture.baseLean, applied),
+            );
+          }
           setBooks((current) =>
             current.map((book) =>
               book.id === gesture.book.id
@@ -1427,9 +1427,19 @@ export function useShelfDrag({
           if (gesture.strip) poseShelfLeans(gesture.strip, gesture.poses);
         });
     } else {
+      const beforeStacks = stacksRef.current;
       void platform
         .poseStackBand(gesture.book.id, gesture.yaw, gesture.dx, 0)
-        .then(() => refreshStacks())
+        .then(() => {
+          onUndo?.(
+            stackUndo(
+              beforeStacks,
+              [gesture.book.id],
+              "Turned a band",
+            ),
+          );
+          return refreshStacks();
+        })
         .catch((error) => {
           setMoveNotice(
             isApiError(error)

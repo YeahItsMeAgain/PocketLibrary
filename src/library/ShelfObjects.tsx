@@ -94,6 +94,8 @@ interface UseShelfObjectDragArgs {
   stackTopFaces?: ReadonlyMap<number, number>;
   onChanged: (change: ShelfObjectChange) => void;
   onNotice: (message: string | null) => void;
+  /** Offer the committed move or removal to the wall's Undo ledger. */
+  onCommitted?: (before: ShelfObject, after: ShelfObject | null) => void;
   /**
    * Reserve (or release) the lean room a board object will spend, so the row
    * makes room while the preview is shown. Called with the object's width when
@@ -145,6 +147,7 @@ export function useShelfObjectDrag({
   stackTopFaces,
   onChanged,
   onNotice,
+  onCommitted,
   onBoardReserve,
 }: UseShelfObjectDragArgs): ShelfObjectDrag {
   const gestureRef = useRef<ObjectGesture | null>(null);
@@ -190,6 +193,7 @@ export function useShelfObjectDrag({
           afterBookId,
         );
         onChanged({ object: moved });
+        onCommitted?.(object, moved);
         say(null);
       } catch (error) {
         // The row was squeezed for a board drop that did not land; give the
@@ -205,7 +209,7 @@ export function useShelfObjectDrag({
         busyRef.current = false;
       }
     },
-    [onBoardReserve, onChanged, say],
+    [onBoardReserve, onChanged, onCommitted, say],
   );
 
   const takeOff = useCallback(
@@ -218,6 +222,7 @@ export function useShelfObjectDrag({
       try {
         await platform.removeShelfObject(object.id);
         onChanged({ object: null, removedId: object.id });
+        onCommitted?.(object, null);
         say(null);
       } catch (error) {
         say(
@@ -229,7 +234,7 @@ export function useShelfObjectDrag({
         busyRef.current = false;
       }
     },
-    [onBoardReserve, onChanged, say],
+    [onBoardReserve, onChanged, onCommitted, say],
   );
 
   const bind = useCallback(

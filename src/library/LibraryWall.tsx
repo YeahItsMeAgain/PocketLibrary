@@ -48,6 +48,10 @@ import { useSpineActivity } from "./spineActivity";
 import { EditShelfPanel } from "./EditShelfBar";
 import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
+import { useShelfNotices } from "./useShelfNotices";
+import { useShelfWallUndo } from "./useShelfWallUndo";
+import { objectUndo } from "./shelfUndo";
+import { ShelfUndoToast } from "./ShelfUndoToast";
 import {
   HINT_KEY,
   prefersReducedMotion,
@@ -199,6 +203,56 @@ export function LibraryWall({
     }
   }, []);
 
+  const {
+    objectNotice,
+    addedObjectId,
+    sayObject,
+    ignoreObjectNotice,
+    flashAdded,
+  } = useShelfNotices();
+
+  /** Re-read the whole wall after Undo wrote something. */
+  const refreshUndoWall = useCallback(async () => {
+    const [nextBooks, nextStacks, nextObjects] = await Promise.all([
+      platform.listBooks(),
+      platform.listStacks(),
+      platform.listShelfObjects(),
+    ]);
+    setBooks(
+      nextBooks.map((book) => ({
+        ...book,
+        spineStyle: book.spineStyle ?? "art",
+      })),
+    );
+    setStacks(nextStacks);
+    setShelfObjects(nextObjects);
+  }, []);
+
+  /** Re-read the wall's furniture after Undo restored or removed a case. */
+  const refreshShelves = useCallback(async () => {
+    const next = await platform.listShelves();
+    setShelves(next);
+    return next;
+  }, []);
+
+  const {
+    recordUndo,
+    undo: undoLast,
+    applying: undoing,
+    canUndo,
+    undoLabel,
+    undoToast,
+    deleteShelf: handleDeleteShelf,
+    objectCommitted: handleObjectCommitted,
+    addShelf,
+  } = useShelfWallUndo({
+    editModeRef,
+    onAddShelf,
+    refreshWall: refreshUndoWall,
+    refreshShelves,
+    say: sayObject,
+  });
+
   const dismissHint = useCallback(() => {
     setShowHint(false);
     try {
@@ -230,6 +284,7 @@ export function LibraryWall({
     wallRef,
     setBooks,
     refreshStacks,
+    onUndo: recordUndo,
     dismissHint,
   });
 
@@ -678,45 +733,6 @@ export function LibraryWall({
     return grouped;
   }, [stacks]);
 
-  const [objectNotice, setObjectNotice] = useState<string | null>(null);
-  const [addedObjectId, setAddedObjectId] = useState<number | null>(null);
-  const noticeTimer = useRef<number | null>(null);
-  const flashTimer = useRef<number | null>(null);
-
-  // One notice line, one owner: a timed success note must never clear the
-  // explanation a later drag put there.
-  const sayObject = useCallback((message: string | null, holdMs = 0) => {
-    if (noticeTimer.current !== null) {
-      window.clearTimeout(noticeTimer.current);
-      noticeTimer.current = null;
-    }
-    setObjectNotice(message);
-    if (message && holdMs > 0) {
-      noticeTimer.current = window.setTimeout(() => {
-        noticeTimer.current = null;
-        setObjectNotice(null);
-      }, holdMs);
-    }
-  }, []);
-  // A drag's own explanation is drawn on its shelf, next to the object it is
-  // about. Mirroring it in the wall's notice would print the sentence twice.
-  const ignoreObjectNotice = useCallback(() => {}, []);
-  const flashAdded = useCallback((objectId: number) => {
-    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
-    setAddedObjectId(objectId);
-    flashTimer.current = window.setTimeout(() => {
-      flashTimer.current = null;
-      setAddedObjectId(null);
-    }, 900);
-  }, []);
-  useEffect(
-    () => () => {
-      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
-      if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
-    },
-    [],
-  );
-
   const updateObject = useCallback(
     (change: { object: ShelfObject | null; removedId?: number }) => {
       setShelfObjects((current) => {
@@ -748,6 +764,8 @@ export function LibraryWall({
     setShelfObjects,
     flashAdded,
     sayObject,
+    onPlaced: (created) =>
+      recordUndo(objectUndo(null, created, "Placed a decoration")),
   });
 
   const pinnedShelfId = lift?.book.shelfId ?? null;
@@ -863,6 +881,7 @@ export function LibraryWall({
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
                   onEditToggle={toggleEditMode}
+                  onDeleteShelf={handleDeleteShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -873,6 +892,7 @@ export function LibraryWall({
                   }}
                   onObjectChanged={updateObject}
                   onObjectNotice={ignoreObjectNotice}
+                  onObjectCommitted={handleObjectCommitted}
                   justAddedObjectId={addedObjectId}
                 />
               </div>
@@ -982,9 +1002,20 @@ export function LibraryWall({
           suspended={lift !== null || placingKind !== null}
           addedCount={addedCount}
           busy={busy}
-          onAddShelf={onAddShelf}
+          canUndo={canUndo}
+          undoLabel={undoLabel}
+          undoBusy={undoing || busy}
+          onAddShelf={addShelf}
           onDecorate={openDecorate}
+          onUndo={() => void undoLast()}
           onExit={leaveEditMode}
+        />
+      ) : null}
+      {!editMode && undoToast ? (
+        <ShelfUndoToast
+          label={undoToast}
+          disabled={undoing}
+          onUndo={() => void undoLast()}
         />
       ) : null}
       {placingKind !== null ? (

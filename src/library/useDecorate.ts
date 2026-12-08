@@ -22,6 +22,8 @@ interface UseDecorateArgs {
   setShelfObjects: Dispatch<SetStateAction<ShelfObject[]>>;
   flashAdded: (objectId: number) => void;
   sayObject: (message: string | null, holdMs?: number) => void;
+  /** Offer a committed placement to the wall's Undo ledger. */
+  onPlaced?: (object: ShelfObject) => void;
 }
 
 /**
@@ -40,6 +42,7 @@ export function useDecorate({
   setShelfObjects,
   flashAdded,
   sayObject,
+  onPlaced,
 }: UseDecorateArgs) {
   const [decorateOpen, setDecorateOpen] = useState(false);
   const [placingKind, setPlacingKind] = useState<ShelfObjectKind | null>(null);
@@ -99,6 +102,7 @@ export function useDecorate({
         const objects = await platform.listShelfObjects();
         setShelfObjects(objects);
         flashAdded(created.id);
+        onPlaced?.(created);
         sayObject(`${KIND_LABELS[input.kind]} placed.`, 2600);
         setAddedCount((count) => count + 1);
         setPlacingKind(null);
@@ -112,7 +116,7 @@ export function useDecorate({
         return false;
       }
     },
-    [flashAdded, sayObject, setShelfObjects],
+    [flashAdded, onPlaced, sayObject, setShelfObjects],
   );
 
   return {
