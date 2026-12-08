@@ -1,9 +1,10 @@
 # MP3 seeks land in the wrong place: the player's clock is not the voice's time
 
-**Status: fix in progress on this branch** (`feat/mp3-index-seeking`, from
-master `c59205e`). The Follow Lab proved the mechanism and a working
-countermeasure (builds 2016–2019 on `feat/follow-redesign`); this branch
-ports the countermeasure into the shipped app's playback path. Full
+**Status: implemented on this branch** (`feat/mp3-index-seeking`, from
+master `c59205e`), awaiting the owner's on-device acceptance test. The
+Follow Lab proved the mechanism and a working countermeasure (builds
+2016–2019 on `feat/follow-redesign`); this branch ports it into the
+shipped app's playback path behind a successful measurement. Full
 evidence trail: `docs/research/follow-clock-drift.md` on
 `feat/follow-redesign` (not on master — read it in that worktree).
 
@@ -55,10 +56,13 @@ measurement, with pass-through everywhere else:
    Two header-only passes over the file: true duration, then byte offset
    at each percent. Cached per file (path+size hash) in the app data dir.
    Any failure (not MP3, no Xing, multi-file narration) → no patch.
-2. **Register before play (Rust shell).** `audio_xing_toc` prepares
-   (walk/cache) and registers with the Kotlin plugin via
-   `setCorrectedToc` *before* the play command reaches the service.
-   Called from the play path itself, not from any page.
+2. **Register before play (Rust shell).** The play path probes the cache
+   and registers a verified hit immediately; on a miss it runs one deduped
+   background walk and waits at most 4 s. Registration reaches the Kotlin
+   plugin via `setCorrectedToc` *before* the play command, because the
+   extractor snapshots its seeker at open. The explicit `audio_xing_toc`
+   command remains for diagnostics and pre-warming. Called from the play
+   path itself, not from any page.
 3. **Make the table seeker unselectable (Kotlin data source).** When a
    patch is registered, `TocPatchDataSource` splices the corrected TOC
    bytes on read (evidence/harmless), **zeroes the Xing magic**, and
@@ -76,6 +80,36 @@ forward building the index (seconds on a 1.4 GB file, once per landing);
 the player's duration is unset until EOF (the UI already falls back to
 item metadata). The 2015 lab ear-calibration is *not* ported — it was a
 diagnostic workaround for manual compensation, not product behaviour.
+
+### Integration review (single-book lab → shipped player)
+
+The lab only ever had one Book open, so the first shipped port passed its
+checks while carrying three integration bugs an independent review caught:
+
+1. **The patch was process-global and unbound.** A refused walk for Book B
+   could leave Book A's table registered; B would then play with an
+   unknown length and A's bytes spliced at A's offsets. Every preparation
+   now clears first, the patch carries `bookId` + the exact item URI, and
+   the data source applies it only on a URI match (`play()` also drops a
+   patch from another Book at entry).
+2. **First play could block on a two-pass walk.** Host warm walk ≈ 3.5 s;
+   a phone over SAF is slower. The play tap now waits a bounded 4 s,
+   deduped per Book; a miss plays unpatched this session and the walk's
+   completion applies from the next load.
+3. **The log could claim a correction that never governed playback.** The
+   extractor snapshots its seeker at open, so a patch registered after
+   that is inert. "audio toc corrected" is now logged only when
+   registration completed before the play command; background completion
+   says "applies from next load".
+
+Should-fixes from the same review are in too: cache entries carry a
+mechanism version and re-verify the Xing magic before reuse; the walker
+refuses TOC-less frames, short reads and `MLLT`-headed tags instead of
+guessing; a Book whose catalogue duration is 0 logs a warning. Known
+remaining limits: a same-path, same-size replacement without Xing magic
+at the old offset is re-walked (magic check), but one that keeps the magic
+would need a content hash; and the walk cannot help a file whose ID3 tag
+Media3 prefers `MLLT` for — those are refused, not patched.
 
 ## Lessons (the part that should outlive this bug)
 
