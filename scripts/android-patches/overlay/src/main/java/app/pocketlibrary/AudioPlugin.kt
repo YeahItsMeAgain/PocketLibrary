@@ -62,6 +62,8 @@ class CorrectedTocArg {
   var offset: Long = 0
   var magicOffset: Long = -1
   var toc: List<Int> = emptyList()
+  var bookId: Long = 0
+  var uri: String = ""
 }
 
 @InvokeArg
@@ -92,6 +94,12 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (error: Exception) {
       invoke.reject("The playback request is invalid.", "invalid_request")
       return
+    }
+
+    // A patch measured for another Book must not survive into this Book's
+    // streams: book switches reach play() without passing through stop().
+    AudioService.tocPatch?.let { patch ->
+      if (patch.bookId != args.bookId) AudioService.tocPatch = null
     }
 
     val current = AudioService.latest
@@ -235,6 +243,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
       args.offset,
       ByteArray(args.toc.size) { args.toc[it].toByte() },
       args.magicOffset,
+      args.bookId,
+      args.uri,
     )
     invoke.resolve(JSObject().put("patched", true).put("entries", args.toc.size))
   }

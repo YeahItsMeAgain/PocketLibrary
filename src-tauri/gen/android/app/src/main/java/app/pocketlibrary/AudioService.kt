@@ -347,8 +347,20 @@ class AudioService : MediaSessionService() {
  * constant-bitrate or Xing seeker and falls back to its index seeker —
  * frame-accurate, built as it reads — instead of interpolating a 100-entry
  * table whose steps are minutes apart on a long file.
+ *
+ * The patch is bound to one Book and one item URI: it is a process-wide
+ * singleton, so without the binding a patch measured for one Book could be
+ * spliced into another's streams (unknown length included) after a book
+ * switch that never passes through stop. An empty `uri` is the legacy
+ * unbound form and matches anything; the Rust shell always sends both.
  */
-data class TocPatch(val offset: Long, val bytes: ByteArray, val magicOffset: Long = -1)
+data class TocPatch(
+  val offset: Long,
+  val bytes: ByteArray,
+  val magicOffset: Long = -1,
+  val bookId: Long = 0,
+  val uri: String = "",
+)
 
 /**
  * Extractors with index seeking enabled for MP3.
@@ -395,12 +407,21 @@ class TocPatchDataSource(private val upstream: DataSource) : DataSource {
   override fun open(dataSpec: DataSpec): Long {
     val length = upstream.open(dataSpec)
     position = dataSpec.position
-    patchAtOpen = AudioService.tocPatch
-    // With a patch registered the stream length is reported as unknown: a
-    // known length would let the extractor pick a seekable table seeker
-    // (Xing or constant-bitrate) instead of the frame-accurate index
-    // seeker these files need. The item's declared duration still drives
-    // the UI clock.
+    // The binding is checked here, at the one place every stream passes:
+    // a patch registered for another Book or file is not this stream's,
+    // whatever order registration and play happened to land in.
+    val registered = AudioService.tocPatch
+    patchAtOpen = if (registered != null &&
+      (registered.uri.isEmpty() || registered.uri == dataSpec.uri?.toString())) {
+      registered
+    } else {
+      null
+    }
+    // With a bound patch applied the stream length is reported as
+    // unknown: a known length would let the extractor pick a seekable
+    // table seeker (Xing or constant-bitrate) instead of the
+    // frame-accurate index seeker these files need. The item's declared
+    // duration still drives the UI clock.
     return if (patchAtOpen != null) -1L else length
   }
 
