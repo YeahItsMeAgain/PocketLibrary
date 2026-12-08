@@ -1,0 +1,127 @@
+# MP3 seeks land in the wrong place: the player's clock is not the voice's time
+
+**Status: fix in progress on this branch** (`feat/mp3-index-seeking`, from
+master `c59205e`). The Follow Lab proved the mechanism and a working
+countermeasure (builds 2016–2019 on `feat/follow-redesign`); this branch
+ports the countermeasure into the shipped app's playback path. Full
+evidence trail: `docs/research/follow-clock-drift.md` on
+`feat/follow-redesign` (not on master — read it in that worktree).
+
+## The bug
+
+On the phone, seeking/resuming in some MP3 narrations lands the voice
+tens of seconds from where the player's clock says it is. User-visible
+as: the highlighted sentence is not the sentence being spoken, and the
+saved resume position does not match what was heard.
+
+Proven on *Ready Player One* (1.4 GB, no Xing consistency — torrent-assembled
+VBR encode, every frame MPEG1 Layer III 44.1 kHz at 128–320 kbit/s):
+
+- The file **does** carry a LAME Xing frame (byte 51,745; the ID3v2 size
+  is a *syncsafe* integer, 51,735 bytes — misreading it as a plain integer
+  cost one whole wrong theory).
+- Media3 1.11.1 selects `XingSeeker`, which seeks by interpolating the
+  header's 100-entry TOC. **That TOC does not describe this file**: behind
+  the true frame layout at 79 of 100 percent nodes, ahead at 19.
+  Opening-percent landings are always behind the clock (clock 118.272 s →
+  content ≈94.4 s; error grows to −117 s at 1%, shrinks to −17 s at 2%),
+  later bands flip sign (≈+65 s at 5%). One curve, wandering sign.
+- The alignment map is correct (ASR-verified against the file); the paint
+  faithfully followed the player's clock. The player was the liar.
+
+## Why the obvious fixes don't work
+
+- **A corrected TOC is still a TOC.** 256 levels over 15.7 h quantize to
+  ~220 s of content per step. Rounding the entries to the true offsets
+  halves the stored table's truncation error (simulated landing at clock
+  118.272 s: +23 s corrected vs −24 s original) — better, never accurate.
+  Any fix whose accuracy is bounded by the TOC's resolution is a
+  mitigation, not a fix.
+- **`FLAG_ENABLE_INDEX_SEEKING` alone changes nothing** for Xing files:
+  `Mp3Extractor.computeSeeker` only falls back to `IndexSeeker` when the
+  chosen seeker is *not* seekable, and a Xing seeker is seekable.
+- **Registration timing**: the extractor snapshots its seeker (and TOC)
+  once at prepare. A patch registered after playback starts is never
+  read. Prepare-before-play ordering is part of correctness (lab build
+  2016 failed exactly this way; 2017 fixed the order, 2018 fixed the
+  mechanism).
+
+## The fix (this branch)
+
+Force Media3 onto its frame-accurate path, gated on a successful
+measurement, with pass-through everywhere else:
+
+1. **Measure once per file (Rust, `spine::audio::corrected_xing_toc`).**
+   Two header-only passes over the file: true duration, then byte offset
+   at each percent. Cached per file (path+size hash) in the app data dir.
+   Any failure (not MP3, no Xing, multi-file narration) → no patch.
+2. **Register before play (Rust shell).** `audio_xing_toc` prepares
+   (walk/cache) and registers with the Kotlin plugin via
+   `setCorrectedToc` *before* the play command reaches the service.
+   Called from the play path itself, not from any page.
+3. **Make the table seeker unselectable (Kotlin data source).** When a
+   patch is registered, `TocPatchDataSource` splices the corrected TOC
+   bytes on read (evidence/harmless), **zeroes the Xing magic**, and
+   **reports unknown stream length**. With neither magic nor length,
+   `computeSeeker` cannot pick Xing or constant-bitrate, and with
+   `FLAG_ENABLE_INDEX_SEEKING` set on the MP3 extractor it falls back to
+   `IndexSeeker` — seek points every 100 ms of audio, landings accurate
+   to ~0.1 s.
+4. **No registration, no change.** The data source is a pass-through and
+   the length is reported normally, so files the walk refuses (and every
+   non-MP3 container) play exactly as before.
+
+Costs, stated plainly: a seek far ahead of the indexed range scans
+forward building the index (seconds on a 1.4 GB file, once per landing);
+the player's duration is unset until EOF (the UI already falls back to
+item metadata). The 2015 lab ear-calibration is *not* ported — it was a
+diagnostic workaround for manual compensation, not product behaviour.
+
+## Lessons (the part that should outlive this bug)
+
+1. **Container metadata is a claim, not a fact.** XOR duration, TOCs and
+   ID3 sizes against the frames themselves before trusting any of them.
+   Encoders and concatenators both produce headers that describe a
+   different encode than the bytes that follow.
+2. **Check a mechanism's resolution before building on it.** Error
+   budgets first: a 256-step table over 15.7 h cannot express second
+   accuracy, however correct its entries are.
+3. **“Registered” ≠ “read.”** State snapshotted at prepare/init is
+   frozen for that object's lifetime. Ordering (prepare before use)
+   needs its own test at the seam where it can regress.
+4. **Convert once, audit every consumer.** When a corrected value
+   (voice time) replaced a raw one (player clock), every surface still
+   reading the raw value became a split-brain bug: paint right, prompt
+   wrong, clips cut at the wrong place.
+5. **Derived agreement is not evidence.** `spoken == painted` compared
+   two numbers from the same index and agreed happily while wrong.
+   Record ground truth (actual lit text, the audio itself, both clocks)
+   — independent of the logic under test.
+6. **Your oracle must not share the suspect's assumptions.** ffprobe's
+   packet timestamps are byte-CBR estimates in the same family as the
+   bug. Decode-and-transcribe of the exact bytes was slower and decisive.
+7. **Verify the artifact, not the source tree.** Generated Android
+   Kotlin is overwritten from `scripts/android-patches/overlay/` on
+   every build; a whole feature once shipped absent because the edit
+   lived only in the generated copy. Grep the built APK.
+8. **Persisted corrections expire with their mechanism.** Learned leads
+   calibrated under the broken seeker would corrupt positions under a
+   fixed one. Cache entries need a mechanism version, not just a key.
+9. **A workaround that needs the user to compensate is a diagnostic,
+   not a fix.** Ear-tapping measured the bug beautifully and must never
+   ship as the answer.
+10. **Get the export before the next theory.** Most of the loop's cost
+    was guessing phone behaviour from host arithmetic. The export —
+    with the audio itself in it — existed at almost every step.
+
+## Acceptance (owner test)
+
+Install the build from this branch and check, on the same book:
+
+- Resume lands on the heard sentence (paint == voice within a sentence).
+- ±15 s skips land where the clock says (±1 s).
+- A far seek (e.g. to ~47 min) lands correctly after its one-time scan.
+- Non-MP3 narration (m4b) and a multi-file MP3 set still play and seek
+  as before (no patch registered; no regression).
+- Diagnostics export shows the correction prepared (log line
+  `audio toc corrected … max shift … ms`) for the MP3 book.
