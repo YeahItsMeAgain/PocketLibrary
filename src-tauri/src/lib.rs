@@ -1614,7 +1614,8 @@ fn list_shelf_objects(api: tauri::State<'_, Api>) -> Result<Vec<ShelfObject>, Ap
 }
 
 /// Stand an object on a shelf at one depth. `book_id` is required for a
-/// `behind`/`front` object and refused for a `board` one.
+/// `behind`/`front` object and refused for a `board` one. `after_book_id` is
+/// the board object's row position: it stands immediately after that book.
 #[tauri::command]
 fn place_shelf_object(
     api: tauri::State<'_, Api>,
@@ -1623,8 +1624,9 @@ fn place_shelf_object(
     depth: ShelfObjectDepth,
     book_id: Option<i64>,
     x: i64,
+    after_book_id: Option<i64>,
 ) -> Result<ShelfObject, ApiError> {
-    api.place_shelf_object(shelf_id, kind, depth, book_id, x)
+    api.place_shelf_object_after(shelf_id, kind, depth, book_id, x, after_book_id)
 }
 
 /// Move an object to another depth, or another book at the same depth.
@@ -1635,8 +1637,9 @@ fn move_shelf_object(
     depth: ShelfObjectDepth,
     book_id: Option<i64>,
     x: Option<i64>,
+    after_book_id: Option<i64>,
 ) -> Result<ShelfObject, ApiError> {
-    api.move_shelf_object(object_id, depth, book_id, x)
+    api.move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
 }
 
 /// Take one object off the shelf.
