@@ -2,6 +2,7 @@ package app.pocketlibrary
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,7 +13,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -49,6 +58,17 @@ class AudioService : MediaSessionService() {
     /** The most recent report, readable by the plugin without binding again. */
     @Volatile
     internal var latest: PlaybackSnapshot = PlaybackSnapshot.idle()
+
+    /**
+     * A corrected Xing TOC registered by the Rust shell for the Book about
+     * to play, spliced into reads by [TocPatchDataSource]. Null (the
+     * default, and the state after every stop) means the data source is a
+     * pure pass-through: files the shell's walk refuses play exactly as
+     * before. The shell registers before the play command, because the
+     * extractor snapshots its seeker when it opens the stream.
+     */
+    @Volatile
+    internal var tocPatch: TocPatch? = null
   }
 
   private var player: ExoPlayer? = null
@@ -77,6 +97,12 @@ class AudioService : MediaSessionService() {
     super.onCreate()
 
     val exo = ExoPlayer.Builder(this)
+      .setMediaSourceFactory(
+        DefaultMediaSourceFactory(
+          TocPatchFactory(DefaultDataSource.Factory(this)),
+          IndexSeekingExtractorsFactory,
+        ),
+      )
       .setAudioAttributes(
         AudioAttributes.Builder()
           .setUsage(C.USAGE_MEDIA)
@@ -310,4 +336,117 @@ class AudioService : MediaSessionService() {
     latest = next
     AudioBridge.publish(next)
   }
+}
+
+/**
+ * A corrected Xing table of contents to splice into reads at `offset`, with
+ * the Xing magic at `magicOffset` to erase.
+ *
+ * Erasing the magic is the point: with no Xing header and an unknown stream
+ * length (see TocPatchDataSource.open), Mp3Extractor cannot pick the
+ * constant-bitrate or Xing seeker and falls back to its index seeker —
+ * frame-accurate, built as it reads — instead of interpolating a 100-entry
+ * table whose steps are minutes apart on a long file.
+ */
+data class TocPatch(val offset: Long, val bytes: ByteArray, val magicOffset: Long = -1)
+
+/**
+ * Extractors with index seeking enabled for MP3.
+ *
+ * Index seeking is only *selected* when the chosen seeker is not seekable
+ * (Mp3Extractor.computeSeeker), which a registered patch arranges by hiding
+ * the Xing magic and the stream length; without a registered patch the
+ * length is known and behaviour is exactly as before.
+ */
+object IndexSeekingExtractorsFactory : ExtractorsFactory {
+  override fun createExtractors(): Array<Extractor> =
+    DefaultExtractorsFactory().createExtractors().map { extractor ->
+      if (extractor is Mp3Extractor) {
+        Mp3Extractor(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+      } else {
+        extractor
+      }
+    }.toTypedArray()
+
+  override fun createExtractors(
+    uri: Uri,
+    httpHeaders: Map<String, List<String>>,
+  ): Array<Extractor> = createExtractors()
+}
+
+/** Wraps every data source the player opens so [TocPatch] reads are spliced. */
+class TocPatchFactory(private val upstream: DataSource.Factory) : DataSource.Factory {
+  override fun createDataSource(): DataSource = TocPatchDataSource(upstream.createDataSource())
+}
+
+/**
+ * A pass-through data source that replaces the bytes of a registered
+ * [TocPatch] in flight.
+ *
+ * The patch is captured at open time, so a registration made before the
+ * play command (the Rust shell's ordering) governs this stream, and
+ * clearing between plays takes effect on the next open. With no patch
+ * registered this is an exact pass-through.
+ */
+class TocPatchDataSource(private val upstream: DataSource) : DataSource {
+  private var position: Long = 0
+  private var patchAtOpen: TocPatch? = null
+
+  override fun open(dataSpec: DataSpec): Long {
+    val length = upstream.open(dataSpec)
+    position = dataSpec.position
+    patchAtOpen = AudioService.tocPatch
+    // With a patch registered the stream length is reported as unknown: a
+    // known length would let the extractor pick a seekable table seeker
+    // (Xing or constant-bitrate) instead of the frame-accurate index
+    // seeker these files need. The item's declared duration still drives
+    // the UI clock.
+    return if (patchAtOpen != null) -1L else length
+  }
+
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+    val read = upstream.read(buffer, offset, length)
+    if (read > 0) {
+      val patch = patchAtOpen
+      if (patch != null) {
+        val readStart = position
+        val readEnd = position + read
+        // The corrected TOC bytes, where the read overlaps them.
+        val patchEnd = patch.offset + patch.bytes.size
+        if (readStart < patchEnd && readEnd > patch.offset) {
+          val from = maxOf(readStart, patch.offset)
+          val to = minOf(readEnd, patchEnd)
+          var at = from
+          while (at < to) {
+            buffer[offset + (at - readStart).toInt()] =
+              patch.bytes[(at - patch.offset).toInt()]
+            at += 1
+          }
+        }
+        // The Xing magic, erased so no table seeker is ever selected.
+        if (patch.magicOffset >= 0) {
+          val magicEnd = patch.magicOffset + 4
+          if (readStart < magicEnd && readEnd > patch.magicOffset) {
+            val from = maxOf(readStart, patch.magicOffset)
+            val to = minOf(readEnd, magicEnd)
+            var at = from
+            while (at < to) {
+              buffer[offset + (at - readStart).toInt()] = 0
+              at += 1
+            }
+          }
+        }
+      }
+      position += read
+    }
+    return read
+  }
+
+  override fun getUri() = upstream.uri
+
+  override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+    upstream.addTransferListener(transferListener)
+  }
+
+  override fun close() = upstream.close()
 }

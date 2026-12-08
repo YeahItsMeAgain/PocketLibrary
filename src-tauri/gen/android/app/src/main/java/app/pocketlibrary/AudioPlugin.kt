@@ -58,6 +58,13 @@ class SeekArgs {
 }
 
 @InvokeArg
+class CorrectedTocArg {
+  var offset: Long = 0
+  var magicOffset: Long = -1
+  var toc: List<Int> = emptyList()
+}
+
+@InvokeArg
 class SpeedArgs {
   var speed: Double = 1.0
 }
@@ -205,8 +212,42 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve((live ?: AudioService.latest).toJSObject())
   }
 
+  /**
+   * Register the corrected Xing TOC the Rust shell measured for the Book
+   * about to play.
+   *
+   * The service's data source splices these 100 bytes into reads overlapping
+   * the TOC range, erases the Xing magic and reports an unknown length, so
+   * the extractor falls back to its frame-accurate index seeker. The shell
+   * sends this before the play command; a patch registered after the
+   * extractor opened the stream would never be read. No patch (the
+   * default) is a pass-through.
+   */
+  @Command
+  fun setCorrectedToc(invoke: Invoke) {
+    val args = try {
+      invoke.parseArgs(CorrectedTocArg::class.java)
+    } catch (error: Exception) {
+      invoke.reject("The corrected TOC is invalid.", "invalid_request")
+      return
+    }
+    AudioService.tocPatch = TocPatch(
+      args.offset,
+      ByteArray(args.toc.size) { args.toc[it].toByte() },
+      args.magicOffset,
+    )
+    invoke.resolve(JSObject().put("patched", true).put("entries", args.toc.size))
+  }
+
+  @Command
+  fun clearCorrectedToc(invoke: Invoke) {
+    AudioService.tocPatch = null
+    invoke.resolve(JSObject().put("patched", false))
+  }
+
   @Command
   fun stop(invoke: Invoke) {
+    AudioService.tocPatch = null
     controller?.let { media ->
       media.stop()
       media.clearMediaItems()

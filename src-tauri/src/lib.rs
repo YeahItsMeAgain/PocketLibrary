@@ -1858,6 +1858,7 @@ pub fn run() {
             audio::playback_position,
             audio::playback_keep_screen_on,
             audio::playback_state,
+            audio::toc::audio_xing_toc,
             library_status,
             choose_library_folder,
             rescan_library,
