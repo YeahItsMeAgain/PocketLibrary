@@ -486,7 +486,7 @@ test("a board object stands on the floor as a row item, after the spines", async
   expect(skull.x).toBeGreaterThanOrEqual(lastSpine.x + lastSpine.width);
 });
 
-test("the add tray stands an object on the board and counts its room", async ({
+test("the Decorate catalogue stands an object on the board and counts its room", async ({
   page,
 }) => {
   const books = Array.from({ length: 2 }, (_, index) =>
@@ -499,18 +499,31 @@ test("the add tray stands an object on the board and counts its room", async ({
     books,
   });
 
-  // The kinds live in the tray's menu now: open it, then pick from it. The
-  // menu closes itself after a pick, so the second add opens it again.
-  await page.getByTestId("add-object-button").click();
-  await page.getByTestId("add-object-skull").click();
+  // Decorate lives inside Edit mode now: enter the case, open the catalogue,
+  // pick a piece, then choose the spot on the shelf. A card tap writes
+  // nothing; the lane tap is the commit.
+  await page.getByTestId("shelf-edit").tap();
+  await page.getByTestId("edit-decorate").tap();
+  await expect(page.getByTestId("decorate-sheet")).toBeVisible();
+  await page.getByTestId("decorate-card-skull").tap();
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  const first = await page.locator('.spine[data-book-id="1"]').boundingBox();
+  expect(first).not.toBeNull();
+  if (!first) return;
+  await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-board").tap();
+
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
   await expect(page.getByTestId("shelf-object").first()).toHaveAttribute(
     "data-depth",
     "board",
   );
   // The add is acknowledged, not silent; the note times out on its own.
-  await expect(page.getByTestId("object-tray-notice")).toContainText(
-    "Skull added.",
+  await expect(page.getByTestId("decorate-notice")).toContainText(
+    "Skull placed.",
   );
   // The skull spends room, so the plate's free count drops by its width + gap.
   const before = await page.evaluate(async () => {
@@ -518,8 +531,25 @@ test("the add tray stands an object on the board and counts its room", async ({
     const shelf = (await platform.listShelves())[0];
     return platform.shelfRoom(shelf.id);
   });
-  await page.getByTestId("add-object-button").click();
-  await page.getByTestId("add-object-skull").click();
+
+  // A second piece through Add another: the sheet reopens, the skull card is
+  // marked On the shelf but stays tappable, and the board spends again.
+  await expect(page.getByTestId("edit-decorate")).toContainText("Add another");
+  await page.getByTestId("edit-decorate").tap();
+  await expect(page.getByTestId("decorate-card-skull")).toContainText(
+    "On the shelf",
+  );
+  await page.getByTestId("decorate-card-skull").tap();
+  const second = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  expect(second).not.toBeNull();
+  if (!second) return;
+  await page.touchscreen.tap(
+    second.x + second.width / 2,
+    second.y + second.height / 2,
+  );
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-board").tap();
+
   const after = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     const shelf = (await platform.listShelves())[0];
@@ -531,13 +561,13 @@ test("the add tray stands an object on the board and counts its room", async ({
   expect(await page.getByTestId("shelf-object").count()).toBe(2);
 });
 
-test("a shelf wider than the case stands the object in front, never off the edge", async ({
+test("a shelf wider than the case withholds the board and places in front, never off the edge", async ({
   page,
 }) => {
   // A shelf created at the prototype's 640 px is wider than the phone's drawn
   // board. Room must be the board: the board cannot take another object, so
-  // the prototype's rule applies — stand it in front of the row (which spends
-  // no width) and say so, rather than painting it past the case.
+  // the depth bar withholds Board with its numbers and Front remains; nothing
+  // is painted past the case.
   const books = Array.from({ length: 8 }, (_, index) =>
     mockBook(index + 1, `Volume ${index + 1}`, 1, index),
   );
@@ -548,15 +578,28 @@ test("a shelf wider than the case stands the object in front, never off the edge
     books,
   });
 
-  await page.getByTestId("add-object-button").click();
-  await page.getByTestId("add-object-skull").click();
+  await page.getByTestId("shelf-edit").tap();
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-skull").tap();
+  const first = await page.locator('.spine[data-book-id="1"]').boundingBox();
+  expect(first).not.toBeNull();
+  if (!first) return;
+  await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
+
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  // The drawn board is full: no Board lane exists, and the note says the px.
+  await expect(page.getByTestId("decorate-depth-board")).toHaveCount(0);
+  await expect(bar).toContainText("px");
+  await expect(bar).toContainText("free");
+  await page.getByTestId("decorate-depth-front").tap();
 
   const added = page.getByTestId("shelf-object");
   await expect(added).toHaveCount(1);
   await expect(added).toHaveAttribute("data-depth", "front");
-  const notice = page.getByTestId("object-tray-notice");
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText("No room on the board");
+  await expect(page.getByTestId("decorate-notice")).toContainText(
+    "Skull placed.",
+  );
 
   // Nothing painted (spine or object) runs past the board's right edge.
   const overflow = await page.evaluate(() => {

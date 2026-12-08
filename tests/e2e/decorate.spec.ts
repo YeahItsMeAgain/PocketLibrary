@@ -1,0 +1,312 @@
+/**
+ * Decorate inside Edit mode, at true phone size.
+ *
+ * The reader-approved flow: the shelf's Edit plate enters Edit; the Edit bar's
+ * Decorate action opens the five-piece catalogue; a card tap closes the sheet
+ * and puts the piece in hand; a tap on the shelf names the book; a depth lane
+ * commits through `placeShelfObject`. Nothing is written by the card itself.
+ *
+ * These specs use CDP touch where a finger would tap the shelf, and the real
+ * mock platform for persistence.
+ */
+import { expect, test, type Page } from "@playwright/test";
+
+import type { Book, MockConfig } from "../../src/platform";
+import { OBJECT_SIZES } from "../../src/library/shelfObjectPlan";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
+import { installLayoutHelpers } from "./layout-helpers";
+
+function mockBook(
+  id: number,
+  title: string,
+  shelfId: number,
+  slotIndex: number,
+): Book {
+  return {
+    id,
+    contentHash: `decorate-${id}`,
+    format: "epub",
+    title,
+    authors: ["An Author"],
+    series: null,
+    language: null,
+    description: null,
+    publisher: null,
+    publishedDate: null,
+    identifier: null,
+    pageCount: null,
+    addedAt: 1_700_000_000,
+    shelfId,
+    slotIndex,
+    readingStatus: "unread",
+    labels: [],
+  };
+}
+
+function fourBooks(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    spine: { queueStartPaused: true },
+  };
+}
+
+async function seed(page: Page, config: MockConfig = fourBooks()) {
+  await installLayoutHelpers(page);
+  await page.addInitScript((nextConfig) => {
+    (
+      window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
+    ).__POCKETLIBRARY_MOCK__ = nextConfig;
+    window.localStorage.setItem("pocketlibrary.dragHintSeen", "1");
+  }, config);
+  await page.goto("/");
+  await page.getByTestId("library-wall").waitFor();
+  await page.getByTestId("spine").first().waitFor();
+  await page.waitForTimeout(140);
+}
+
+async function enterEdit(page: Page) {
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+}
+
+async function openDecorate(page: Page) {
+  await enterEdit(page);
+  await page.getByTestId("edit-decorate").tap();
+  await expect(page.getByTestId("decorate-sheet")).toBeVisible();
+}
+
+/** Tap the middle of a book through the placement layer. */
+async function tapBook(page: Page, bookId: number) {
+  const box = await page.locator(`.spine[data-book-id="${bookId}"]`).boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Add one piece in front of Volume 3, the shortest path through the flow. */
+async function addPlantFront(page: Page) {
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  await tapBook(page, 3);
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
+}
+
+test("Edit's Decorate action opens the five-piece sheet with a pinned Done", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+
+  await expect(page.getByTestId("decorate-sheet")).toContainText(
+    "Decorate · Shelf I",
+  );
+  // The whole catalogue is exactly the five real kinds, each with its art.
+  const cards = page.locator('[data-testid^="decorate-card-"]');
+  await expect(cards).toHaveCount(5);
+  for (const kind of ["plant", "candle", "frame", "skull", "car"]) {
+    const card = page.getByTestId(`decorate-card-${kind}`);
+    await expect(card).toBeVisible();
+    await expect(card.locator("svg")).toHaveCount(1);
+  }
+  await expect(page.getByTestId("decorate-end")).toContainText(
+    "whole catalogue",
+  );
+
+  // Full-width at 390. Cards and Done are finger-sized on both axes.
+  const sheet = await page.getByTestId("decorate-sheet").boundingBox();
+  expect(sheet).not.toBeNull();
+  if (!sheet) return;
+  expect(Math.round(sheet.width)).toBe(390);
+  for (const kind of ["plant", "candle", "frame", "skull", "car"]) {
+    const box = await page.getByTestId(`decorate-card-${kind}`).boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) continue;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  const doneBefore = await page.getByTestId("decorate-done").boundingBox();
+  expect(doneBefore).not.toBeNull();
+  if (!doneBefore) return;
+  expect(doneBefore.width).toBeGreaterThanOrEqual(44);
+  expect(doneBefore.height).toBeGreaterThanOrEqual(44);
+
+  // The body scrolls under a pinned header: Done keeps its screen position.
+  await page.getByTestId("decorate-scroll").evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const doneAfter = await page.getByTestId("decorate-done").boundingBox();
+  expect(doneAfter).not.toBeNull();
+  if (!doneAfter) return;
+  expect(Math.abs(doneAfter.y - doneBefore.y)).toBeLessThanOrEqual(1);
+  expect(doneAfter.y).toBeGreaterThanOrEqual(0);
+  expect(doneAfter.y + doneAfter.height).toBeLessThanOrEqual(844);
+
+  // The pinned Done still closes back to Edit after the body has scrolled.
+  await page.getByTestId("decorate-done").tap();
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+});
+
+test("a card tap closes the sheet, and a tap plus a depth lane persists the piece", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-plant").tap();
+
+  // Add is not a write: the sheet closes and the piece is in hand, still in
+  // Edit mode underneath.
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  await expect(page.locator('section[data-shelf-id="1"]')).toHaveAttribute(
+    "data-edit-mode",
+    "true",
+  );
+  await expect(page.getByTestId("shelf-object")).toHaveCount(0);
+
+  await tapBook(page, 3);
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await page.getByTestId("decorate-depth-front").tap();
+
+  const planted = page.getByTestId("shelf-object");
+  await expect(planted).toHaveCount(1);
+  await expect(planted).toHaveAttribute("data-object-kind", "plant");
+  await expect(planted).toHaveAttribute("data-depth", "front");
+  await expect(planted).toHaveAttribute("data-anchor-book", "3");
+  await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
+  // The Edit bar stays; its catalogue slot now says Add another.
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await expect(page.getByTestId("edit-decorate")).toContainText("Add another");
+
+  // The mock's own list is the persisted proof, not just the painted node.
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0]).toMatchObject({
+    shelfId: 1,
+    kind: "plant",
+    depth: "front",
+    bookId: 3,
+  });
+});
+
+test("Add another reopens the sheet and marks the added kind On the shelf", async ({
+  page,
+}) => {
+  await seed(page);
+  await addPlantFront(page);
+
+  await page.getByTestId("edit-decorate").tap();
+  await expect(page.getByTestId("decorate-sheet")).toBeVisible();
+  await expect(page.getByTestId("decorate-card-plant")).toContainText(
+    "On the shelf",
+  );
+  await expect(page.getByTestId("decorate-sheet")).toContainText(
+    "1 of 5 on the shelf",
+  );
+  // The card is honest about the shelf and still tappable for another piece.
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  // Cancel in the placement layer discards the draft: nothing was written.
+  await page.getByTestId("decorate-place-cancel").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
+});
+
+test("Done leaves Edit and the wall-foot Add object tray is gone", async ({
+  page,
+}) => {
+  await seed(page);
+  await addPlantFront(page);
+
+  await page.getByTestId("edit-shelf-done").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("add-object-button")).toHaveCount(0);
+  await expect(page.locator(".object-tray")).toHaveCount(0);
+  // The piece is still on the wall after leaving the mode.
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
+});
+
+test("Escape and the scrim close the sheet back to Edit", async ({ page }) => {
+  await seed(page);
+  await openDecorate(page);
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
+
+  await page.getByTestId("edit-decorate").tap();
+  await expect(page.getByTestId("decorate-sheet")).toBeVisible();
+  // The scrim is the strip above the sheet; a tap there closes it.
+  await page.touchscreen.tap(20, 24);
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+});
+
+test("a Board piece placed over Volume 2 lands after it and shifts the row", async ({
+  page,
+}) => {
+  await seed(page);
+  await enterEdit(page);
+  const threeBefore = await page.locator('.spine[data-book-id="3"]').boundingBox();
+  expect(threeBefore).not.toBeNull();
+
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-skull").tap();
+  await tapBook(page, 2);
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-board").tap();
+
+  const slot = page.locator(
+    '[data-testid="shelf-object-slot"][data-after-book="2"]',
+  );
+  await expect(slot).toBeVisible();
+  await expect(slot.locator('[data-testid="shelf-object"]')).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+
+  // The row order is the seam, not the end: Volume 2, the piece, Volume 3.
+  const order = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".v4-books > *")).map(
+      (item) =>
+        item.dataset.bookId
+          ? `book-${item.dataset.bookId}`
+          : item.dataset.testid ?? item.className,
+    ),
+  );
+  expect(order).toEqual([
+    "book-1",
+    "book-2",
+    "shelf-object-slot",
+    "book-3",
+    "book-4",
+  ]);
+
+  const two = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  const skull = await slot
+    .locator('[data-testid="shelf-object"]')
+    .boundingBox();
+  const threeAfter = await page.locator('.spine[data-book-id="3"]').boundingBox();
+  expect(two && skull && threeAfter && threeBefore).not.toBeNull();
+  if (!two || !skull || !threeAfter || !threeBefore) return;
+  expect(skull.x).toBeGreaterThan(two.x + two.width);
+  expect(skull.x + skull.width).toBeLessThanOrEqual(threeAfter.x + 0.5);
+  // The following books make room by the piece's width plus its seam.
+  expect(threeAfter.x).toBeGreaterThan(
+    threeBefore.x + OBJECT_SIZES.skull.width + SPINE_GAP_PX - 1,
+  );
+});
