@@ -492,3 +492,73 @@ test("symptom 8: nothing is lit before its sentence begins", async ({ page }) =>
   );
   expect(early).toBe(0);
 });
+
+test("Follow off: painting stops too", async ({ page }) => {
+  test.setTimeout(300_000);
+  await boot(page);
+  await openReader(page, 60_000);
+  // __PAINT__ is append-only draw history: no new entries while Follow is
+  // off is the observable form of "no sentence is lit".
+  const paintCount = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __PAINT__?: unknown[] }).__PAINT__?.length ??
+        0,
+    );
+  await expect.poll(paintCount).toBeGreaterThan(0);
+  await page.getByTestId("reader-follow-toggle").click();
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "off");
+  const atToggle = await paintCount();
+  for (let ms = 0; ms < 30_000; ms += 1_000) {
+    await advance(page, 1_000);
+    await page.waitForTimeout(120);
+  }
+  expect(await paintCount()).toBe(atToggle);
+});
+
+test("Follow back on: the page jumps to the voice and paints it", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await boot(page);
+  await openReader(page, 60_000);
+  const paintCount = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __PAINT__?: unknown[] }).__PAINT__?.length ??
+        0,
+    );
+  await expect.poll(paintCount).toBeGreaterThan(0);
+  await page.getByTestId("reader-follow-toggle").click();
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "off");
+  // The voice runs on for a minute while the reader stays where they left it.
+  for (let ms = 0; ms < 60_000; ms += 5_000) {
+    await advance(page, 5_000);
+    await page.waitForTimeout(150);
+  }
+  await page.getByTestId("reader-follow-toggle").click();
+  await expect(page.getByTestId("reader")).toHaveAttribute("data-follow", "on");
+  // Relabelling itself is not following: the switch must actually jump the
+  // page to the spoken sentence and paint that sentence, on screen.
+  const rows: string[] = [];
+  let resumed = false;
+  for (let i = 0; i < 40 && !resumed; i += 1) {
+    const state = await probe(page);
+    const painted = mapSentence(state.painted);
+    const spoken = mapSentence(state.spoken);
+    const onScreen = await paintedOnScreen(page);
+    rows.push(
+      `follow=${state.follow} spoken=${JSON.stringify(state.spoken.slice(0, 30))} painted=${JSON.stringify(state.painted.slice(0, 30))} onScreen=${onScreen}`,
+    );
+    resumed =
+      painted !== null &&
+      spoken !== null &&
+      painted.startMs === spoken.startMs &&
+      onScreen;
+    if (!resumed) await page.waitForTimeout(500);
+  }
+  console.log(
+    `\n=== Follow back on ===\n${rows.join("\n")}\nlog: ${(await followLog(page)).join(" | ")}`,
+  );
+  expect(resumed).toBe(true);
+});

@@ -1,6 +1,10 @@
 /**
  * The DOM half of Follow's chase: resolve the spoken sentence to a CFI, move
- * the page when Follow is on, and paint the sentence either way.
+ * the page and paint the sentence while Follow is on.
+ *
+ * When Follow is off there is no paint at all. A lit sentence is the claim
+ * "the voice is being followed here"; Follow off means that claim is not
+ * being made, so the page shows plain text.
  *
  * The reader owns the refs and the lifecycle; this module owns the sequence so
  * the reader effect says only "this sentence, that direction".
@@ -22,7 +26,7 @@ export interface FollowStep {
   view: FoliateView;
   sentence: SentenceAlignment;
   /**
-   * Move the page, or only light the sentence.
+   * Whether Follow is on right now: move the page and paint, or do neither.
    *
    * Read after the CFI resolves, not when the step starts: Follow may be
    * switched on (or off) while a sentence search is in flight, and the newer
@@ -75,6 +79,16 @@ export async function followStep(step: FollowStep): Promise<void> {
   }
   const chase = step.chase();
   step.reached(sentence.startMs);
+  if (!chase) {
+    // Follow is off: no jump and no paint. Withdraw the previous sentence's
+    // paint too — it was lit while Follow was on and must not outlive the
+    // toggle, or the page keeps claiming a followed sentence nobody follows.
+    if (step.painted) {
+      await view.addAnnotation({ value: step.painted }, true).catch(() => {});
+    }
+    step.paintedNow(false);
+    return;
+  }
   if (chase) {
     step.beginChase();
     try {
@@ -204,9 +218,10 @@ export function useFollowChase(config: {
   useEffect(() => {
     const { sentence, refs } = config;
     if (!config.ready) return;
-    // Nothing is being spoken from this map any more: withdraw the highlight
-    // rather than leave the page claiming a sentence from somewhere else.
-    if (!config.available || !sentence) {
+    // Nothing is being spoken from this map any more, or Follow is off:
+    // withdraw the highlight rather than leave the page claiming a sentence
+    // from somewhere else — or a followed sentence while Follow is off.
+    if (!config.enabled || !config.available || !sentence) {
       if (!refs.painted.current) return;
       refs.painted.current = false;
       void clearFollowPaint({
