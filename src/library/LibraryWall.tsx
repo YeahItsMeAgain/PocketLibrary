@@ -57,7 +57,6 @@ import {
   EAGER_SHELF_LIMIT,
   SHELF_UNIT_PX,
   computeShelfRange,
-  measuredBoardWidthPx,
   mountedShelves,
   placeholderRanges,
   type ShelfRange,
@@ -106,7 +105,7 @@ interface LibraryWallProps {
   noticeFailed: boolean;
   busy: boolean;
   onAddBooks: () => void;
-  onAddShelf: (widthPx: number) => void;
+  onAddShelf: (widthPx: number) => Promise<string | null>;
   onFindBook: () => void;
   /// The Book whose Flip is open, or null. The player's bar steps aside for a
   /// Flip that shows a different Book than the one it is playing.
@@ -880,27 +879,6 @@ export function LibraryWall({
             );
           })}
         </div>
-        {/* Complaint 7: a shelf is added from the wall itself, not only from
-            Settings. The + sits at the foot of the wall, below the scroll
-            window and never inside a case, so the drag surface is untouched.
-            Same default width the Settings form offers, no numeric prompt. */}
-        <button
-          type="button"
-          className="wall-add-shelf"
-          data-testid="add-shelf"
-          disabled={busy}
-          onClick={() => {
-            if (busy) return;
-            // A shelf is as wide as the case it will be drawn in, measured at
-            // the tap. The stored plan can be narrower, never wider.
-            onAddShelf(measuredBoardWidthPx());
-          }}
-        >
-          <span className="wall-add-shelf-mark" aria-hidden="true">
-            +
-          </span>
-          <span className="wall-add-shelf-label">New shelf</span>
-        </button>
       </div>
       {openBookId !== null ? (
         <Suspense fallback={null}>
@@ -1003,6 +981,8 @@ export function LibraryWall({
           // placement bar is the one control while the reader is choosing.
           suspended={lift !== null || placingKind !== null}
           addedCount={addedCount}
+          busy={busy}
+          onAddShelf={onAddShelf}
           onDecorate={openDecorate}
           onExit={leaveEditMode}
         />

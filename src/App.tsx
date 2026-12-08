@@ -11,11 +11,8 @@ import {
 import {
   isApiError,
   platform,
-  type Book,
   type Download,
   type LibraryStatus,
-  type Room,
-  type Shelf,
 } from "./platform";
 import { useLayerExit } from "./navigation";
 import { ReportAction } from "./Diagnostics";
@@ -120,9 +117,6 @@ function AppShell() {
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeFailed, setNoticeFailed] = useState(false);
   const [diagnosticsHint, setDiagnosticsHint] = useState(false);
-  const [shelves, setShelves] = useState<Shelf[] | null>(null);
-  const [shelfBooks, setShelfBooks] = useState<Book[]>([]);
-  const [shelfRooms, setShelfRooms] = useState<Record<number, Room>>({});
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusBookId, setFocusBookId] = useState<number | null>(null);
@@ -567,30 +561,6 @@ function AppShell() {
   useDownloadService(downloads);
   const activeDownloads = downloadActiveCount(downloads);
 
-  const refreshShelfRoom = useCallback(async () => {
-    try {
-      const [nextShelves, nextBooks] = await Promise.all([
-        platform.listShelves(),
-        platform.listBooks(),
-      ]);
-      const rooms = await Promise.all(
-        nextShelves.map((shelf) => platform.shelfRoom(shelf.id)),
-      );
-      setShelves(nextShelves);
-      setShelfBooks(nextBooks);
-      setShelfRooms(
-        Object.fromEntries(rooms.map((room) => [room.shelfId, room])),
-      );
-    } catch {
-      // The shelf list is informative; the wall owns its own load.
-    }
-  }, []);
-
-  useEffect(() => {
-    if (view !== "settings" || status?.state !== "ready") return;
-    void refreshShelfRoom();
-  }, [view, status?.state, reloadKey, refreshShelfRoom]);
-
   const chooseFolder = useCallback(async () => {
     setBusy(true);
     setActionError(null);
@@ -650,7 +620,7 @@ function AppShell() {
   }, [enqueueSpines]);
 
   const addShelf = useCallback(
-    async (widthPx: number) => {
+    async (widthPx: number): Promise<string | null> => {
       setBusy(true);
       setNotice(null);
       setNoticeFailed(false);
@@ -658,19 +628,20 @@ function AppShell() {
         const shelf = await platform.createShelf(widthPx);
         setReloadKey((key) => key + 1);
         setNotice(`Added a ${shelf.widthPx} px shelf at the end of the wall.`);
+        return null;
       } catch (error) {
         noteFailure();
         setNoticeFailed(true);
-        setNotice(
-          isApiError(error)
-            ? error.message
-            : "The shelf could not be added. Please try again.",
-        );
+        const message = isApiError(error)
+          ? error.message
+          : "The shelf could not be added. Please try again.";
+        setNotice(message);
+        return message;
       } finally {
         setBusy(false);
       }
     },
-    [],
+    [noteFailure],
   );
 
   useEffect(() => {
@@ -723,14 +694,10 @@ function AppShell() {
           status={status}
           busy={busy}
           notice={notice}
-          shelves={shelves}
-          books={shelfBooks}
-          shelfRooms={shelfRooms}
           update={update}
           updateFocusRequest={updateFocusRequest}
           onRescan={rescan}
           onChoose={chooseFolder}
-          onAddShelf={addShelf}
           onLibraryChanged={() => setReloadKey((key) => key + 1)}
           onBack={closeView}
         />

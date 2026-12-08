@@ -5,15 +5,9 @@ import {
   isApiError,
   platform,
   type AppInfo,
-  type Book,
   type DiagnosticsSummary,
   type LibraryStatus,
-  type Room,
-  type Shelf,
 } from "../platform";
-import { NEW_SHELF_WIDTH_PX } from "../library/window";
-import { freePx, shelfUsedPx } from "../library/shelfRoom";
-import { shelfMark } from "../library/spine";
 import {
   copyDiagnosticsSummary,
   diagnosticsResultNotice,
@@ -39,54 +33,26 @@ interface SettingsViewProps {
   status: LibraryStatus;
   busy: boolean;
   notice: string | null;
-  shelves: Shelf[] | null;
-  books: Book[];
-  shelfRooms: Record<number, Room>;
   update: UpdateCheckController;
   updateFocusRequest: number;
   onRescan: () => void;
   onChoose: () => void;
-  onAddShelf: (widthPx: number) => void;
   onLibraryChanged: () => void;
   onBack: () => void;
-}
-
-/** The room line under one shelf: how much is used and how much is free. */
-function shelfRoomLabel(
-  shelf: Shelf,
-  rooms: Record<number, Room>,
-  books: Book[],
-): string {
-  const room = rooms[shelf.id];
-  const used = room ? room.usedPx : shelfUsedPx(booksOn(books, shelf.id));
-  const free = room ? room.freePx : freePx(shelf.widthPx, used);
-  const gap = room ? room.widthPx : shelf.widthPx;
-  return `${used} / ${gap} px · ${free} px free`;
-}
-
-function booksOn(books: Book[], shelfId: number): Book[] {
-  return books.filter((book) => book.shelfId === shelfId);
 }
 
 export function SettingsView({
   status,
   busy,
   notice,
-  shelves,
-  books,
-  shelfRooms,
   update,
   updateFocusRequest,
   onRescan,
   onChoose,
-  onAddShelf,
   onLibraryChanged,
   onBack,
 }: SettingsViewProps) {
   const reachable = status.state === "ready";
-  const [draftShelfWidth, setDraftShelfWidth] = useState(
-    String(NEW_SHELF_WIDTH_PX),
-  );
   const [reader, setReader] = useState(() => loadReaderSettings());
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
@@ -154,9 +120,6 @@ export function SettingsView({
     [],
   );
 
-  const parsedShelfWidth = Number(draftShelfWidth);
-  const newShelfValid =
-    Number.isInteger(parsedShelfWidth) && parsedShelfWidth >= 1;
   const [diagnostics, setDiagnostics] = useState<DiagnosticsSummary | null>(
     null,
   );
@@ -341,54 +304,6 @@ export function SettingsView({
               ))}
             </div>
           </fieldset>
-        </section>
-
-        <section className="settings-section" aria-labelledby="settings-shelf">
-          <h3 id="settings-shelf">Shelves</h3>
-          <p className="settings-note">
-            A shelf holds a width, not a number of books. Its room is what is
-            left once its spines and the gaps between them are counted.
-          </p>
-          <dl className="settings-list" data-testid="shelf-room-list">
-            {(shelves ?? []).map((shelf) => (
-              <div className="setting-row" key={shelf.id}>
-                <dt>Shelf {shelfMark(shelf.ordinal)}</dt>
-                <dd data-testid={`shelf-room-${shelf.ordinal}`}>
-                  {shelfRoomLabel(shelf, shelfRooms, books)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <form
-            className="capacity-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (newShelfValid) onAddShelf(parsedShelfWidth);
-            }}
-          >
-            <label htmlFor="new-shelf-width">New shelf width (px)</label>
-            <div className="capacity-controls">
-              <input
-                id="new-shelf-width"
-                data-testid="new-shelf-width"
-                type="number"
-                min={1}
-                step={1}
-                inputMode="numeric"
-                value={draftShelfWidth}
-                onChange={(event) => setDraftShelfWidth(event.target.value)}
-                disabled={busy}
-              />
-              <button
-                type="submit"
-                className="secondary-action"
-                data-testid="add-shelf"
-                disabled={busy || !newShelfValid}
-              >
-                Add shelf
-              </button>
-            </div>
-          </form>
         </section>
 
         <section

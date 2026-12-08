@@ -411,17 +411,22 @@
   justify-content: center;
   height: 16px;
   margin-top: 1px;
-  padding: 0 9px;
+  padding: 0 4px;
   border: 1px solid rgba(201, 168, 106, 0.55);
   background: linear-gradient(180deg, #1e1326, #0f0914);
   box-shadow:
     inset 0 1px 0 rgba(230, 207, 160, 0.18),
     0 1px 2px rgba(0, 0, 0, 0.6);
   color: #e2caa0;
-  font-size: 6.2px;
-  letter-spacing: 0.2em;
   line-height: 1;
-  text-transform: uppercase;
+}
+
+/* The plate is a pencil now, not the word Edit: a 9 px mark inside the same
+   16 px pill. currentColor follows the idle, pressed and focus colours. */
+.v4-edit-pill svg {
+  display: block;
+  width: 9px;
+  height: 9px;
 }
 
 .v4-edit[aria-pressed="true"] .v4-edit-pill {

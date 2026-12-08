@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { NEW_SHELF_WIDTH_PX } from "./window";
+
 /** The one-time edit help, so the mode bar is quiet after the first entry. */
 export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
 
@@ -10,22 +12,37 @@ export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
  * The shelves themselves are the control: dragging a standing book left or
  * right leans it live, a lying band turns and slides, and every object
  * (including a behind one that the books hide) is selectable for depth or Take
- * off. The bar opens the Decorate catalogue and offers Done; it names no case,
- * because the mode belongs to the whole wall. The instructions are a first-run
- * lesson, not permanent chrome.
+ * off. The bar opens the Decorate catalogue, adds a shelf at the end of the
+ * wall, and offers Done; it names no case, because the mode belongs to the
+ * whole wall. The instructions are a first-run lesson, not permanent chrome.
+ *
+ * Add shelf lives here with Delete (not in Settings): the wall's structure is
+ * changed from the wall itself. The width is the stored plan, the same number
+ * Settings used to ask for; the drawn case can be narrower than the plan.
  */
 export function EditShelfBar({
   addedCount,
+  busy,
+  onAddShelf,
   onDecorate,
   onExit,
 }: {
   /** Pieces added this Edit session; the Decorate slot says Add another. */
   addedCount: number;
+  /** The wall is already creating a shelf; the form waits. */
+  busy: boolean;
+  /** Append a shelf of this stored width; resolves to an error or null. */
+  onAddShelf: (widthPx: number) => Promise<string | null>;
   /** Open the Decorate catalogue over the wall. */
   onDecorate: () => void;
   /** Leave Edit mode and put the bar away. */
   onExit: () => void;
 }) {
+  const [draftWidth, setDraftWidth] = useState(String(NEW_SHELF_WIDTH_PX));
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const width = Number(draftWidth);
+  const widthValid = Number.isInteger(width) && width >= 1;
   // The prompt is a first-run lesson, not permanent chrome: it is read once,
   // when the mode is first entered, and the flag is written on that same
   // entry. Every later entry shows only the mode name and Done.
@@ -43,6 +60,16 @@ export function EditShelfBar({
       // A private WebView may refuse storage; the prompt simply returns.
     }
   }, []);
+
+  const submitShelf = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!widthValid || adding || busy) return;
+    setAdding(true);
+    setAddError(null);
+    const error = await onAddShelf(width);
+    setAdding(false);
+    if (error) setAddError(error);
+  };
 
   return (
     <div
@@ -74,6 +101,47 @@ export function EditShelfBar({
           </button>
         </span>
       </div>
+      <form className="edit-shelf-add" onSubmit={submitShelf}>
+        <label className="edit-shelf-add-label" htmlFor="new-shelf-width">
+          New shelf
+        </label>
+        <input
+          id="new-shelf-width"
+          className="edit-shelf-add-width"
+          data-testid="new-shelf-width"
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          value={draftWidth}
+          aria-invalid={draftWidth !== "" && !widthValid}
+          disabled={adding || busy}
+          onChange={(event) => {
+            setDraftWidth(event.target.value);
+            setAddError(null);
+          }}
+        />
+        <span className="edit-shelf-add-unit" aria-hidden="true">
+          px
+        </span>
+        <button
+          type="submit"
+          className="edit-shelf-add-button"
+          data-testid="add-shelf"
+          disabled={adding || busy || !widthValid}
+        >
+          Add shelf
+        </button>
+      </form>
+      {addError ? (
+        <p
+          className="edit-shelf-add-error"
+          role="alert"
+          data-testid="add-shelf-error"
+        >
+          {addError}
+        </p>
+      ) : null}
       {showHelp ? (
         <p className="edit-shelf-prompt" data-testid="edit-shelf-prompt">
           Drag a book to lean it · tap an object to move or remove it.
@@ -94,12 +162,16 @@ export function EditShelfBar({
 export function EditShelfPanel({
   suspended,
   addedCount,
+  busy,
+  onAddShelf,
   onDecorate,
   onExit,
 }: {
   /** A lifted book owns the strip's slot; leave it to the drag strip. */
   suspended: boolean;
   addedCount: number;
+  busy: boolean;
+  onAddShelf: (widthPx: number) => Promise<string | null>;
   onDecorate: () => void;
   onExit: () => void;
 }) {
@@ -107,6 +179,8 @@ export function EditShelfPanel({
   return (
     <EditShelfBar
       addedCount={addedCount}
+      busy={busy}
+      onAddShelf={onAddShelf}
       onDecorate={onDecorate}
       onExit={onExit}
     />

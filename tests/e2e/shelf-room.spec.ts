@@ -225,7 +225,7 @@ test("a newly created shelf appends last and takes a book", async ({ page }) => 
   expect(result.room.freePx).toBe(500);
 });
 
-test("the wall's + button adds a shelf without a numeric prompt", async ({
+test("Edit adds a shelf of the entered width at the end of the wall", async ({
   page,
 }) => {
   const only = mockBook(1, "Alpha", "shelf-lean-556", 1, 0);
@@ -237,6 +237,9 @@ test("the wall's + button adds a shelf without a numeric prompt", async ({
   });
 
   const board = await boardWidthPx(page);
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await page.getByTestId("new-shelf-width").fill(String(board));
   const addButton = page.getByTestId("add-shelf");
   await expect(addButton).toBeVisible();
   await addButton.tap();
@@ -248,7 +251,7 @@ test("the wall's + button adds a shelf without a numeric prompt", async ({
   );
   const notice = page.getByTestId("library-notice");
   await expect(notice).toBeVisible();
-  // The new shelf is as wide as the drawn case, not the prototype's 640.
+  // The new shelf gets the width the reader entered.
   await expect(notice).toContainText(`Added a ${board} px shelf`);
 
   // The new case is mounted at the end of the wall, not a placeholder.

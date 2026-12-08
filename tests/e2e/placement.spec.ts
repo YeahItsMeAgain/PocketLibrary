@@ -38,7 +38,7 @@ async function seed(page: Parameters<typeof test>[0]["page"], config: MockConfig
   await page.goto("/");
 }
 
-test("the wall has no shelf controls, and Settings can add a shelf", async ({
+test("Add shelf lives in Edit mode, and the plate is a pencil", async ({
   page,
 }) => {
   await seed(page, {
@@ -47,49 +47,73 @@ test("the wall has no shelf controls, and Settings can add a shelf", async ({
     books: [mockBook(1, "A Volume", 1, 0)],
   });
 
-  // The wall itself stays a shelf: adding one is a Settings action, never a
-  // button riding on the furniture.
-  const forbidden = /rename|reorder|delete shelf|remove shelf|manage shelf/i;
-  await expect(
-    page.getByTestId("library-wall").getByRole("button", { name: forbidden }),
-  ).toHaveCount(0);
+  // Outside Edit the wall is just a shelf: no add control rides on the wall.
+  await expect(page.getByTestId("add-shelf")).toHaveCount(0);
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
 
+  // The per-case plate is a pencil with the mode's name for assistive tech,
+  // not the word Edit.
+  const plate = page.getByTestId("shelf-edit");
+  await expect(plate).toHaveAttribute("aria-label", "Edit shelves");
+  await expect(plate).toHaveAttribute("aria-pressed", "false");
+  await expect(plate.locator("svg")).toHaveCount(1);
+  await expect(plate).not.toContainText("Edit");
+
+  await plate.tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await expect(plate).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("add-shelf")).toBeVisible();
+  await expect(page.getByTestId("new-shelf-width")).toBeVisible();
+  await expect(
+    page.getByTestId("edit-shelf-strip").getByTestId("add-shelf"),
+  ).toBeVisible();
+
+  await page.getByTestId("edit-shelf-done").tap();
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page
     .getByRole("dialog", { name: "Navigation" })
     .getByRole("button", { name: "Settings" })
     .click();
-
   await expect(page.getByTestId("settings-view")).toBeVisible();
-  // The reader sees each shelf's room and can append one at the end.
-  await expect(page.getByTestId("shelf-room-list")).toBeVisible();
-  await expect(page.getByTestId("shelf-room-0")).toContainText("px free");
-  await expect(page.getByTestId("add-shelf")).toBeVisible();
-  await expect(
-    page.getByTestId("settings-view").getByRole("button", { name: forbidden }),
-  ).toHaveCount(0);
+
+  // Settings no longer owns shelf structure: no width form, no shelf list.
+  await expect(page.getByTestId("add-shelf")).toHaveCount(0);
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-room-list")).toHaveCount(0);
 });
 
-test("Settings appends a shelf at the end of the wall", async ({ page }) => {
+test("Edit appends a shelf of the width the reader enters", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
     books: [mockBook(1, "A Volume", 1, 0)],
   });
 
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await page
-    .getByRole("dialog", { name: "Navigation" })
-    .getByRole("button", { name: "Settings" })
-    .click();
-  await expect(page.getByTestId("shelf-room-0")).toBeVisible();
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 
+  // The width is a whole number of pixels, as the Settings form asked.
+  await page.getByTestId("new-shelf-width").fill("0");
+  await expect(page.getByTestId("add-shelf")).toBeDisabled();
+  await page.getByTestId("new-shelf-width").fill("1.5");
+  await expect(page.getByTestId("add-shelf")).toBeDisabled();
   await page.getByTestId("new-shelf-width").fill("500");
-  await page.getByTestId("add-shelf").click();
+  await expect(page.getByTestId("add-shelf")).toBeEnabled();
+  await page.getByTestId("add-shelf").tap();
 
-  // The new shelf appears in the list, empty and with all its room free.
-  await expect(page.getByTestId("shelf-room-1")).toContainText("500 px free");
-  await expect(page.getByTestId("shelf-room-0")).toBeVisible();
+  // The wall reloads under the open bar: the new case is appended, empty, and
+  // the form stays available for another add.
+  await expect(page.getByTestId("shelf-window")).toHaveAttribute(
+    "data-shelf-total",
+    "2",
+  );
+  await expect(page.getByTestId("library-notice")).toContainText(
+    "Added a 500 px shelf",
+  );
+  await expect(
+    page.locator('section[data-shelf-id="2"]').getByTestId("spine"),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("add-shelf")).toBeVisible();
 });
 
 test("returning from the detail restores the same shelf and scroll position", async ({
