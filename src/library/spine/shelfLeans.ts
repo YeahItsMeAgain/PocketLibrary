@@ -117,6 +117,14 @@ export function poseShelfLeans(
    * preview's position and the committed position are the same number.
    */
   reservePx = 0,
+  /**
+   * A provisional angle for one book, written by a lean drag. The row clamps
+   * it exactly as it will clamp the stored angle, and the applied value is
+   * returned in `room.row`. `record` is false for such a preview, so the
+   * next request's `affordableLean` still asks the last *committed* row.
+   */
+  preview?: { bookId: number; deg: number },
+  record = true,
 ): PoseRoom | null {
   const spines = Array.from(
     strip.querySelectorAll<HTMLElement>(":scope > .spine"),
@@ -159,16 +167,26 @@ export function poseShelfLeans(
     objectItems.length * gap;
   const reserve = reservePx > 0 ? reservePx + gap : 0;
   const availableWidth = strip.clientWidth - objectSpend - reserve;
-  const { leans: plan, room } = planLeanRow(boxes, availableWidth, gap, poses);
+  const effective = preview
+    ? new Map(poses).set(preview.bookId, preview.deg)
+    : poses;
+  const { leans: plan, room } = planLeanRow(
+    boxes,
+    availableWidth,
+    gap,
+    effective,
+  );
   // `lastRows` is the clamp a later pose request replays: store the numbers
   // the plan actually ran on, so its answer agrees with the shelf's.
   for (const spine of spines) {
-    lastRows.set(Number(spine.dataset.bookId), {
-      boxes,
-      availableWidth,
-      gap,
-      poses,
-    });
+    if (record) {
+      lastRows.set(Number(spine.dataset.bookId), {
+        boxes,
+        availableWidth,
+        gap,
+        poses,
+      });
+    }
     const lean = plan.get(Number(spine.dataset.bookId));
     if (!lean) {
       spine.style.setProperty("--lean", "0deg");
@@ -194,4 +212,27 @@ export function poseShelfLeans(
     spine.style.transition = transitions[index];
   });
   return room;
+}
+
+/**
+ * Paint one book's provisional lean and return the angle the row can render.
+ *
+ * The drag calls this on every move. It uses the *stored* poses plus this one
+ * override, so a drag never compounds its own clamp, and it does not rewrite
+ * `lastRows`: the honest answer to a later request is still the committed row.
+ */
+export function previewShelfLean(
+  strip: HTMLElement,
+  poses: BookPoses,
+  bookId: number,
+  deg: number,
+): number {
+  const room = poseShelfLeans(
+    strip,
+    poses,
+    0,
+    { bookId, deg },
+    false,
+  );
+  return room?.row.get(bookId) ?? 0;
 }

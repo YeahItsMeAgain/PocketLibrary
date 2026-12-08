@@ -111,6 +111,8 @@ interface StackItemProps {
   byId: ReadonlyMap<number, Book>;
   /** The band the reader is lifting, so it fades in place. */
   liftedBookId?: number | null;
+  /** One band's provisional pose while a lean drag turns it. */
+  preview?: { bookId: number; yawDeg: number; dxPx: number } | null;
   /** Called when the reader presses a band, to lift it out or reorder it. */
   onBandPress?: (
     bookId: number,
@@ -128,10 +130,25 @@ export const StackItem = memo(function StackItem({
   stack,
   byId,
   liftedBookId,
+  preview = null,
   onBandPress,
 }: StackItemProps) {
   const layout = useMemo(() => {
-    const bands = stackBands(stack, byId);
+    // A lean drag poses one band live: substitute its provisional turn and
+    // stagger before the pile is projected, so the turn the finger makes is
+    // the turn the pile paints, and its footprint follows.
+    const posed =
+      preview && stack.bands.some((band) => band.bookId === preview.bookId)
+        ? {
+            ...stack,
+            bands: stack.bands.map((band) =>
+              band.bookId === preview.bookId
+                ? { ...band, yawDeg: preview.yawDeg, dxPx: preview.dxPx }
+                : band,
+            ),
+          }
+        : stack;
+    const bands = stackBands(posed, byId);
     const laid = layoutPile(bands);
     const geometry = stackGeometry(stack, byId);
     return {
@@ -147,7 +164,7 @@ export const StackItem = memo(function StackItem({
       // read a pile's footprint and top face without recomputing bands.
       geometry,
     };
-  }, [stack, byId]);
+  }, [stack, byId, preview]);
 
   const viewBoxWidth = Math.max(1, Math.ceil(layout.width) + 1);
   const viewBoxHeight = Math.max(1, Math.ceil(layout.height) + 1);

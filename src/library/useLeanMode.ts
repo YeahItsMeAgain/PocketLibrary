@@ -18,14 +18,12 @@ interface UseLeanModeOptions {
 }
 
 /**
- * The shelf's lean mode: which case is posing, which book is chosen, and what
- * a spine tap means while the mode is on.
+ * The shelf's lean mode: which case is posing, and what a spine press means.
  *
  * This is deliberately separate from the drag hook. Lean mode never lifts a
- * book and owns no pointer lifecycle: a tap selects, a drag still moves, and
- * the strip commits through `useLeanState`. Keeping the state here rather than
- * in the wall leaves the wall's composition readable and stops the mode from
- * growing another branch in the gesture code.
+ * book and owns no pointer lifecycle: the drag hook poses the book under the
+ * finger; this hook only decides which case is in the mode and keeps a tap
+ * from opening a book while it is on.
  */
 export function useLeanMode({
   dismissHint,
@@ -33,7 +31,6 @@ export function useLeanMode({
   setOpenBookId,
 }: UseLeanModeOptions) {
   const [shelfId, setShelfId] = useState<number | null>(null);
-  const [bookId, setBookId] = useState<number | null>(null);
   // The tap handler is ref-stable because the memoised spines keep their
   // callbacks; reading the mode from a ref keeps the decision current without
   // re-rendering every spine when the mode changes.
@@ -42,35 +39,29 @@ export function useLeanMode({
 
   const exitLeanMode = useCallback(() => {
     setShelfId(null);
-    setBookId(null);
   }, []);
 
   /**
    * Pressing a case's Lean plate enters that case's lean mode; pressing it
-   * again leaves. Switching cases clears the chosen book, so the strip never
-   * offers to pose a book on a shelf that is no longer in mode.
+   * again leaves. Switching cases simply moves the mode.
    */
   const toggleLeanShelf = useCallback(
     (nextShelfId: number) => {
       dismissHint();
       setShelfId((current) => (current === nextShelfId ? null : nextShelfId));
-      setBookId(null);
     },
     [dismissHint],
   );
 
-  /** One tap does one thing: choose a book to pose, or open the book. */
+  /**
+   * A tap in the mode does nothing: the mode is explicit, and the drag is the
+   * control. Outside it, a tap opens the book as always.
+   */
   const openOrChooseBook = useCallback(
     (book: Book) => {
       if (performance.now() < suppressClickRef.current) return;
-      if (shelfRef.current !== null && book.shelfId === shelfRef.current) {
-        setBookId(book.id);
-        return;
-      }
-      // Reading leaves lean mode behind: the strip is a shelf tool, and the
-      // detail panel would cover it.
+      if (shelfRef.current !== null && book.shelfId === shelfRef.current) return;
       setShelfId(null);
-      setBookId(null);
       setOpenBookId(book.id);
     },
     [setOpenBookId, suppressClickRef],
@@ -78,7 +69,6 @@ export function useLeanMode({
 
   return {
     leanShelfId: shelfId,
-    leanBookId: bookId,
     exitLeanMode,
     toggleLeanShelf,
     openOrChooseBook,

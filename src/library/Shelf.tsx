@@ -45,6 +45,12 @@ import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
 import { textDirection } from "./spineRenderer";
 import type { SpineBookState } from "./spineActivity";
 
+export interface BandPreview {
+  bookId: number;
+  yawDeg: number;
+  dxPx: number;
+}
+
 interface ShelfCaseProps {
   shelf: Shelf;
   books: Book[];
@@ -61,10 +67,10 @@ interface ShelfCaseProps {
     stackId: number,
     event: ReactPointerEvent<SVGGElement>,
   ) => void;
-  /** The case is in lean mode: a tap chooses a book instead of opening it. */
+  /** The case is in lean mode: a drag poses a book instead of moving it. */
   leanMode?: boolean;
-  /** The chosen book in lean mode, so its spine carries a brass frame. */
-  leanBookId?: number | null;
+  /** A band's provisional turn/stagger, painted live while it is dragged. */
+  bandPreview?: BandPreview | null;
   /** Toggle this case's lean mode from the plate on its board. */
   onLeanToggle?: (shelfId: number) => void;
   /** The objects standing on this shelf, in creation order. */
@@ -427,8 +433,6 @@ interface SpineProps {
   book: Book;
   dragging: boolean;
   current: boolean;
-  /** Chosen in the shelf's lean mode: a brass frame around the binding. */
-  leanSelected?: boolean;
   generatedSpine?: string;
   spineState?: SpineBookState;
   onOpen: (book: Book) => void;
@@ -445,7 +449,6 @@ export const Spine = memo(function Spine({
   book,
   dragging,
   current,
-  leanSelected = false,
   generatedSpine,
   spineState,
   onOpen,
@@ -474,10 +477,9 @@ export const Spine = memo(function Spine({
     <li
       className={`spine book${dragging ? " is-dragging-source" : ""}${
         showGenerated ? " has-generated" : ""
-      }${spineFurnitureClass(book)}${leanSelected ? " is-lean-selected" : ""}`}
+      }${spineFurnitureClass(book)}`}
       data-testid="spine"
       data-book-id={book.id}
-      data-lean-selected={leanSelected || undefined}
       data-slot={book.slotIndex ?? undefined}
       data-status={book.readingStatus}
       data-style={spineStyle}
@@ -534,7 +536,6 @@ function areSpineEqual(prev: SpineProps, next: SpineProps): boolean {
     prev.book === next.book &&
     prev.dragging === next.dragging &&
     prev.current === next.current &&
-    prev.leanSelected === next.leanSelected &&
     prev.generatedSpine === next.generatedSpine &&
     prev.spineState === next.spineState
   );
@@ -551,7 +552,7 @@ export const ShelfCase = memo(function ShelfCase({
   onPress,
   onBandPress,
   leanMode = false,
-  leanBookId = null,
+  bandPreview = null,
   onLeanToggle,
   objects,
   stacks = [],
@@ -746,7 +747,6 @@ export const ShelfCase = memo(function ShelfCase({
                     book={item.book}
                     dragging={draggedBookId === item.book.id}
                     current={currentBookId === item.book.id}
-                    leanSelected={leanMode && leanBookId === item.book.id}
                     generatedSpine={generatedSpines[item.book.id]}
                     spineState={spineJobs[item.book.id]}
                     onOpen={onOpen}
@@ -758,6 +758,7 @@ export const ShelfCase = memo(function ShelfCase({
                     stack={item.stack}
                     byId={booksById}
                     liftedBookId={draggedBookId}
+                    preview={bandPreview}
                     onBandPress={onBandPress}
                   />
                 ),
@@ -842,7 +843,7 @@ export const ShelfCase = memo(function ShelfCase({
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
   if (prev.leanMode !== next.leanMode) return false;
-  if (prev.leanBookId !== next.leanBookId) return false;
+  if (prev.bandPreview !== next.bandPreview) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;
   if (prev.currentBookId !== next.currentBookId) return false;
   if (prev.books.length !== next.books.length) return false;

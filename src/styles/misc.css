@@ -117,36 +117,6 @@
   width: 100%;
 }
 
-.lean-shelf-book {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: #e2caa0;
-  font-size: 9px;
-  letter-spacing: 0.04em;
-  text-overflow: ellipsis;
-  text-transform: none;
-  white-space: nowrap;
-}
-
-.lean-shelf-prompt {
-  flex-basis: 100%;
-  margin: 0;
-  color: #a89270;
-  font-size: 8.5px;
-  letter-spacing: 0.06em;
-  text-transform: none;
-}
-
-.lean-shelf-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-}
-
-.lean-shelf-strip .lean-step,
-.lean-shelf-strip .lean-reset,
 .lean-shelf-strip .lean-shelf-done {
   display: inline-flex;
   align-items: center;
@@ -164,27 +134,34 @@
   text-transform: uppercase;
 }
 
-.lean-shelf-strip .lean-step:active,
-.lean-shelf-strip .lean-reset:active,
 .lean-shelf-strip .lean-shelf-done:active {
   border-color: #ecd6a6;
   color: #1c1220;
   background: linear-gradient(180deg, #efdca9, #c9a86a);
 }
 
-.lean-shelf-strip .lean-step:disabled,
-.lean-shelf-strip .lean-reset:disabled {
-  opacity: 0.45;
-}
-
-.lean-shelf-strip .lean-value {
-  min-width: 56px;
-  color: #e2caa0;
-  text-align: center;
-}
-
 .lean-shelf-strip .lean-shelf-done {
   margin-left: auto;
+}
+
+/* The live angle follows the finger while a book is being posed. */
+.lean-hud {
+  position: fixed;
+  z-index: 494;
+  margin: 0;
+  padding: 4px 9px;
+  transform: translate(-50%, -100%);
+  border: 1px solid #ecd6a6;
+  border-radius: 2px;
+  background: rgba(20, 12, 26, 0.95);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  color: #f6e4b8;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .wall-note {

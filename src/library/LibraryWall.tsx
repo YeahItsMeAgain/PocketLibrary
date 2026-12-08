@@ -130,6 +130,12 @@ export function LibraryWall({
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
+  const leanShelfRef = useRef<number | null>(null);
+  const [bandPreview, setBandPreview] = useState<{
+    bookId: number;
+    yawDeg: number;
+    dxPx: number;
+  } | null>(null);
   const [stacks, setStacks] = useState<ShelfStack[]>([]);
   const [labels, setLabels] = useState<LabelUsage[]>([]);
   const [showLabelManager, setShowLabelManager] = useState(false);
@@ -211,6 +217,7 @@ export function LibraryWall({
     lift,
     moveNotice,
     footNotice,
+    leanHud,
     startPress,
     suppressClickRef,
     ghostRef,
@@ -222,6 +229,8 @@ export function LibraryWall({
     stacks,
     stacksRef,
     objectsRef,
+    leanShelfRef,
+    onBandPreview: setBandPreview,
     wallRef,
     setBooks,
     refreshStacks,
@@ -230,11 +239,11 @@ export function LibraryWall({
 
   const {
     leanShelfId,
-    leanBookId,
     exitLeanMode,
     toggleLeanShelf,
     openOrChooseBook,
   } = useLeanMode({ dismissHint, suppressClickRef, setOpenBookId });
+  leanShelfRef.current = leanShelfId;
 
   const displayBookIds = useMemo(
     () => displayBooks.map((book) => book.id).join(","),
@@ -890,8 +899,8 @@ export function LibraryWall({
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
                   leanMode={leanShelfId === shelf.id}
-                  leanBookId={
-                    leanShelfId === shelf.id ? leanBookId : null
+                  bandPreview={
+                    leanShelfId === shelf.id ? bandPreview : null
                   }
                   onLeanToggle={toggleLeanShelf}
                   onOpen={openOrChooseBook}
@@ -1040,18 +1049,25 @@ export function LibraryWall({
           onApplied={updateBook}
         />
       ) : null}
-      {/* Complaint 8, made discoverable: the shelf's own Lean plate opens this
-          strip, one tap chooses a book, and the next tap sets the angle. The
-          panel stays out of the slot while a lift owns it. */}
+      {/* Complaint 8, made direct: the shelf's own Lean plate enters the mode,
+          then the book itself is the control — drag it to lean, or drag a
+          lying band to turn it. The bar only names the mode and exits. */}
       <ShelfLeanPanel
         shelfId={leanShelfId}
-        bookId={leanBookId}
         shelves={shelves}
-        books={books}
         suspended={lift !== null}
-        onApplied={updateBook}
         onExit={exitLeanMode}
       />
+      {leanHud ? (
+        <p
+          className="lean-hud"
+          data-testid="lean-hud"
+          role="status"
+          style={{ left: leanHud.x, top: leanHud.y }}
+        >
+          {leanHud.text}
+        </p>
+      ) : null}
       {showHint && books.length > 0 ? (
         <button
           type="button"

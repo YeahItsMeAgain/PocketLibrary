@@ -19,6 +19,7 @@ import {
   type ShelfObject,
   type ShelfStack,
 } from "../platform";
+import { MAX_LEAN } from "./LeanControl";
 import { measureWithoutTransform } from "./domLayout";
 import {
   clampFootOffset,
@@ -39,6 +40,11 @@ import {
 import { moveBookInList } from "./placement";
 import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import { stackBoardFit } from "./stackBoardFit";
+import {
+  poseShelfLeans,
+  previewShelfLean,
+  shelfBookPoses,
+} from "./spine/shelfLeans";
 import {
   bandPositionAt,
   itemAtX,
@@ -183,6 +189,12 @@ interface UseShelfDragOptions {
   /** The objects on the wall: a board object spends row width, so a pile
    * that would share its row must leave room for it. */
   objectsRef: RefObject<ShelfObject[]>;
+  /** The shelf whose lean mode is on, so a drag poses instead of moving. */
+  leanShelfRef: RefObject<number | null>;
+  /** Paint a band's provisional turn/stagger in the pile that owns it. */
+  onBandPreview: (
+    preview: { bookId: number; yawDeg: number; dxPx: number } | null,
+  ) => void;
   wallRef: RefObject<HTMLElement | null>;
   setBooks: Dispatch<SetStateAction<Book[]>>;
   /** Ask the wall to re-read every pile after a stack mutation. */
@@ -279,6 +291,8 @@ export function useShelfDrag({
   stacks,
   stacksRef,
   objectsRef,
+  leanShelfRef,
+  onBandPreview,
   wallRef,
   setBooks,
   refreshStacks,
@@ -1217,6 +1231,206 @@ export function useShelfDrag({
     return pile ? Number(pile.dataset.bookId) : null;
   }
 
+  /** 1° per 6 px: a ±10° lean is a ~60 px drag, inside a spine's width. */
+  const LEAN_DEG_PER_PX = 1 / 6;
+  /** The piled-book camera's turn rate; the prototype's own feel. */
+  const BAND_YAW_DEG_PER_PX = 0.3;
+
+  interface LeanGesture {
+    book: Book;
+    element: HTMLElement;
+    stackId: number | null;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    travelled: boolean;
+    strip: HTMLElement | null;
+    poses: ReturnType<typeof shelfBookPoses>;
+    baseLean: number;
+    baseYaw: number;
+    baseDx: number;
+    applied: number;
+    wanted: number;
+    yaw: number;
+    dx: number;
+    cleanup: () => void;
+    release: () => void;
+  }
+  const leanGestureRef = useRef<LeanGesture | null>(null);
+  const [leanHud, setLeanHud] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  function startLeanPress(
+    book: Book,
+    element: HTMLElement,
+    stackId: number | null,
+    event: ReactPointerEvent<Element>,
+  ) {
+    const strip = element.closest<HTMLElement>(".v4-books");
+    const stack =
+      stackId === null
+        ? null
+        : stacksRef.current.find((candidate) => candidate.stackId === stackId);
+    const band = stack?.bands.find((candidate) => candidate.bookId === book.id);
+    const gesture: LeanGesture = {
+      book,
+      element,
+      stackId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      travelled: false,
+      strip,
+      poses: shelfBookPoses(booksRef.current),
+      baseLean: book.leanDeg ?? 0,
+      baseYaw: band?.yawDeg ?? 0,
+      baseDx: band?.dxPx ?? 0,
+      applied: book.leanDeg ?? 0,
+      wanted: book.leanDeg ?? 0,
+      yaw: band?.yawDeg ?? 0,
+      dx: band?.dxPx ?? 0,
+      cleanup: () => {},
+      release: () => {},
+    };
+    const onMove = (next: PointerEvent) => {
+      if (next.pointerId !== gesture.pointerId) return;
+      const dx = next.clientX - gesture.startX;
+      const dy = next.clientY - gesture.startY;
+      if (!gesture.travelled) {
+        if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+        // A standing book only leans on a sideways gesture; a vertical swipe
+        // still belongs to the wall's scroll.
+        if (gesture.stackId === null && Math.abs(dy) > Math.abs(dx)) {
+          finishLean(gesture, false);
+          return;
+        }
+        gesture.travelled = true;
+      }
+      if (next.cancelable) next.preventDefault();
+      if (gesture.stackId === null) {
+        gesture.wanted = Math.max(
+          -MAX_LEAN,
+          Math.min(MAX_LEAN, gesture.baseLean + dx * LEAN_DEG_PER_PX),
+        );
+        gesture.applied = gesture.strip
+          ? previewShelfLean(
+              gesture.strip,
+              gesture.poses,
+              gesture.book.id,
+              gesture.wanted,
+            )
+          : gesture.wanted;
+        setLeanHud({
+          text: `${gesture.applied > 0 ? "+" : ""}${gesture.applied.toFixed(1)}°`,
+          x: next.clientX,
+          y: next.clientY - 18,
+        });
+      } else {
+        // A lying book turns the same way a standing one leans: left/right is
+        // the turn. Up/down slides the band along its pile (the overhang the
+        // prototype's `place` allows), rather than reordering it — lean mode
+        // never changes the pile's order.
+        gesture.yaw = Math.round(
+          Math.max(
+            -45,
+            Math.min(45, gesture.baseYaw + dx * BAND_YAW_DEG_PER_PX),
+          ) * 10,
+        ) / 10;
+        gesture.dx = Math.round(
+          Math.max(-80, Math.min(80, gesture.baseDx + dy)),
+        );
+        onBandPreview({
+          bookId: gesture.book.id,
+          yawDeg: gesture.yaw,
+          dxPx: gesture.dx,
+        });
+        setLeanHud({
+          text: `${gesture.yaw > 0 ? "+" : ""}${gesture.yaw.toFixed(1)}° · slide ${gesture.dx}`,
+          x: next.clientX,
+          y: next.clientY - 18,
+        });
+      }
+    };
+    const onUp = (next: PointerEvent) => {
+      if (next.pointerId !== gesture.pointerId) return;
+      finishLean(gesture, gesture.travelled);
+    };
+    const onTouchMove = (next: TouchEvent) => {
+      if (!gesture.travelled) return;
+      if (gesture.stackId !== null || next.cancelable) next.preventDefault();
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    gesture.cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("touchmove", onTouchMove);
+    };
+    leanGestureRef.current = gesture;
+  }
+
+  function finishLean(gesture: LeanGesture, commit: boolean) {
+    gesture.cleanup();
+    if (leanGestureRef.current === gesture) leanGestureRef.current = null;
+    setLeanHud(null);
+    if (gesture.stackId !== null) onBandPreview(null);
+    if (!commit) {
+      if (gesture.stackId === null && gesture.strip) {
+        // The preview posed the row in the DOM; put the committed row back.
+        poseShelfLeans(gesture.strip, gesture.poses);
+      }
+      return;
+    }
+    suppressClickRef.current = performance.now() + 700;
+    if (gesture.stackId === null) {
+      const applied = gesture.applied;
+      void platform
+        .setBookLean(gesture.book.id, applied)
+        .then(() => {
+          setBooks((current) =>
+            current.map((book) =>
+              book.id === gesture.book.id
+                ? { ...book, leanDeg: applied }
+                : book,
+            ),
+          );
+          if (Math.abs(applied) + 1e-6 < Math.abs(gesture.wanted)) {
+            setMoveNotice(
+              `The row can afford ${Math.abs(applied).toFixed(1)}°, not ${Math.abs(
+                gesture.wanted,
+              ).toFixed(0)}°. Move a book or make room.`,
+            );
+          }
+        })
+        .catch((error) => {
+          setMoveNotice(
+            isApiError(error)
+              ? error.message
+              : "The lean could not be saved just now. The book is unchanged.",
+          );
+          if (gesture.strip) poseShelfLeans(gesture.strip, gesture.poses);
+        });
+    } else {
+      void platform
+        .poseStackBand(gesture.book.id, gesture.yaw, gesture.dx, 0)
+        .then(() => refreshStacks())
+        .catch((error) => {
+          setMoveNotice(
+            isApiError(error)
+              ? error.message
+              : "That turn could not be saved. The pile is unchanged.",
+          );
+          void refreshStacks();
+        });
+    }
+  }
+
   function startPress(book: Book, event: ReactPointerEvent<Element>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     dismissHint();
@@ -1225,6 +1439,15 @@ export function useShelfDrag({
     setFootNotice(null);
     const element = event.currentTarget as HTMLElement;
     const stackId = stackOfBand(element);
+    // Lean mode owns the gesture: a drag poses this book instead of moving or
+    // opening it. A tap does nothing (the mode is explicitly a shelf tool).
+    if (
+      leanShelfRef.current !== null &&
+      book.shelfId === leanShelfRef.current
+    ) {
+      startLeanPress(book, element, stackId, event);
+      return;
+    }
     // The bottom sliver of a standing spine places its foot instead of its
     // order. A band of a pile has no foot to place, so it skips this.
     if (stackId === null && inFootZone(element, event.clientY)) {
@@ -1305,5 +1528,6 @@ export function useShelfDrag({
     suppressClickRef,
     ghostRef,
     gestureRef,
+    leanHud,
   };
 }
