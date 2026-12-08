@@ -339,7 +339,9 @@ async function longPress(page: Page, spine: Locator) {
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  // The lift is the direct drag now: a short sideways move, not a hold.
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
   await page.mouse.move(start.x + 44, start.y + 26, { steps: 5 });
   await page.waitForTimeout(120);

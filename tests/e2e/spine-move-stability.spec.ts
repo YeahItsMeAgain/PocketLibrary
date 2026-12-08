@@ -69,7 +69,9 @@ async function longPress(page: Page, target: ReturnType<typeof spine>) {
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  // The lift is the direct drag now: a short sideways move, not a hold.
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.locator(".spine.is-dragging-source")).toHaveCount(1);
   return start;
 }
@@ -93,14 +95,11 @@ test("moving a book changes its slot but not its binding", async ({ page }) => {
   const gammaBox = await spine(page, "Gamma").boundingBox();
   expect(gammaBox).not.toBeNull();
   if (!gammaBox) return;
-  await page.mouse.move(start.x, gammaBox.y + gammaBox.height / 2, {
-    steps: 6,
-  });
-  await page.mouse.move(
-    gammaBox.x + gammaBox.width + 4,
-    gammaBox.y + gammaBox.height / 2,
-    { steps: 4 },
-  );
+  // A direct drag can lay a book onto another's upper half; this test wants a
+  // reorder, so the finger stays in the lower half ("beside", not "onto").
+  const lowY = gammaBox.y + gammaBox.height * 0.8;
+  await page.mouse.move(start.x, lowY, { steps: 6 });
+  await page.mouse.move(gammaBox.x + gammaBox.width + 4, lowY, { steps: 4 });
   await page.mouse.up();
 
   await expect(page.getByTestId("spine").nth(2)).toHaveText("Alpha");
