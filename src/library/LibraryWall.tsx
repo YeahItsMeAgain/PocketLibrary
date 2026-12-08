@@ -13,7 +13,6 @@ import {
 } from "react";
 
 import {
-  isApiError,
   platform,
   type Book,
   type Label,
@@ -40,16 +39,16 @@ import {
   spinePaletteVars,
   spineStyleName,
 } from "./Shelf";
-import { KIND_LABELS, ObjectTray } from "./ObjectTray";
+import { DecorateSheet } from "./DecorateSheet";
+import { DecoratePlacement } from "./DecoratePlacement";
 import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
-import { OBJECT_SIZES } from "./shelfObjectPlan";
-import { SPINE_GAP_PX } from "./shelfRoom";
 import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
 import { LeanDragStrip } from "./LeanDragStrip";
 import { EditShelfPanel } from "./EditShelfBar";
+import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import {
   HINT_KEY,
@@ -707,7 +706,7 @@ export function LibraryWall({
     }
   }, []);
   // A drag's own explanation is drawn on its shelf, next to the object it is
-  // about. Mirroring it under the add tray printed the same sentence twice.
+  // about. Mirroring it in the wall's notice would print the sentence twice.
   const ignoreObjectNotice = useCallback(() => {}, []);
   const flashAdded = useCallback((objectId: number) => {
     if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
@@ -725,66 +724,6 @@ export function LibraryWall({
     [],
   );
 
-  const addObject = useCallback(
-    async (shelf: Shelf, kind: ShelfObject["kind"]) => {
-      const label = KIND_LABELS[kind];
-      try {
-        // The stored width is a floor plan; the case can be narrower. Ask the
-        // model what the row already spends, then compare it with the drawn
-        // board: an object accepted against a wider plan paints past the case.
-        const room = await platform.shelfRoom(shelf.id);
-        const board = Math.min(room.widthPx, measuredBoardWidthPx());
-        const needed =
-          OBJECT_SIZES[kind].width + (room.usedPx > 0 ? SPINE_GAP_PX : 0);
-        if (room.usedPx + needed > board) {
-          // The prototype's rule: when the board is full, stand it in front
-          // of the row rather than refuse. A front object spends no width,
-          // and the first free anchor is the one that keeps a wide object
-          // inside the case. If no anchor is free, say the numbers.
-          const occupied = new Set(
-            shelfObjects
-              .filter((object) => object.depth === "front")
-              .map((object) => object.bookId),
-          );
-          const anchor = books.find(
-            (book) => book.shelfId === shelf.id && !occupied.has(book.id),
-          );
-          if (anchor) {
-            const created = await platform.placeShelfObject(
-              shelf.id,
-              kind,
-              "front",
-              anchor.id,
-              0,
-            );
-            setShelfObjects((current) => [...current, created]);
-            flashAdded(created.id);
-            sayObject(
-              `No room on the board — ${label.toLowerCase()} added in front of “${anchor.title}”.`,
-              3600,
-            );
-            return;
-          }
-          sayObject(
-            `The board needs ${needed} px and has ${Math.max(0, board - room.usedPx)} px free.`,
-          );
-          return;
-        }
-        const created = await platform.placeShelfObject(shelf.id, kind, "board", null, 0);
-        setShelfObjects((current) => [...current, created]);
-        flashAdded(created.id);
-        sayObject(`${label} added.`, 2600);
-      } catch (error) {
-        sayObject(
-          isApiError(error)
-            ? error.message
-            : "That object could not be placed on the shelf.",
-        );
-      }
-    },
-    [books, flashAdded, sayObject, shelfObjects],
-  );
-
   const updateObject = useCallback(
     (change: { object: ShelfObject | null; removedId?: number }) => {
       setShelfObjects((current) => {
@@ -799,6 +738,24 @@ export function LibraryWall({
     },
     [],
   );
+
+  const {
+    decorateShelfId,
+    placingKind,
+    addedCount,
+    openDecorate,
+    closeDecorate,
+    pickDecorateKind,
+    cancelPlacement,
+    placeDecorateObject,
+    leaveEditMode,
+  } = useDecorate({
+    editShelfId,
+    exitEditMode,
+    setShelfObjects,
+    flashAdded,
+    sayObject,
+  });
 
   const pinnedShelfId = lift?.book.shelfId ?? null;
   const pinnedIndex =
@@ -837,6 +794,17 @@ export function LibraryWall({
   if (shelves === null) {
     return <LibrarySkeleton />;
   }
+
+  // The two Decorate surfaces resolve their case once, so the render below is
+  // a plain condition rather than an inline search.
+  const decorateShelf =
+    decorateShelfId === null
+      ? null
+      : shelves.find((shelf) => shelf.id === decorateShelfId) ?? null;
+  const placingShelf =
+    placingKind === null || editShelfId === null
+      ? null
+      : shelves.find((shelf) => shelf.id === editShelfId) ?? null;
 
   return (
     <main
@@ -940,14 +908,6 @@ export function LibraryWall({
           </span>
           <span className="wall-add-shelf-label">New shelf</span>
         </button>
-        {/* The object tray sits at the foot of the wall: it must never push the
-            cases down, because an existing spec's edge auto-scroll measures a
-            shelf's screen position. */}
-        <ObjectTray
-          shelves={shelves}
-          onAdd={addObject}
-          notice={objectNotice}
-        />
       </div>
       {openBookId !== null ? (
         <Suspense fallback={null}>
@@ -1040,6 +1000,17 @@ export function LibraryWall({
           {moveNotice}
         </p>
       ) : null}
+      {objectNotice ? (
+        // Decorate's own receipt or refusal. It takes the old add tray's place
+        // as a fixed line, so it never pushes the cases around.
+        <p
+          className="decorate-notice"
+          role="status"
+          data-testid="decorate-notice"
+        >
+          {objectNotice}
+        </p>
+      ) : null}
       {lift ? (
         // Complaint 8: the lean is decided while the hand already holds the
         // book, not afterwards in the panel. The strip takes the drag hint's
@@ -1055,9 +1026,39 @@ export function LibraryWall({
       <EditShelfPanel
         shelfId={editShelfId}
         shelves={shelves}
-        suspended={lift !== null}
-        onExit={exitEditMode}
+        // A lifted book or a piece in hand owns the bottom slot: the
+        // placement bar is the one control while the reader is choosing.
+        suspended={lift !== null || placingKind !== null}
+        addedCount={addedCount}
+        onDecorate={openDecorate}
+        onExit={leaveEditMode}
       />
+      {placingKind !== null && placingShelf && editShelfId !== null ? (
+        <DecoratePlacement
+          shelf={placingShelf}
+          kind={placingKind}
+          objects={objectsByShelf.get(editShelfId) ?? []}
+          stackBases={(stacksByShelf.get(editShelfId) ?? []).map(
+            (stack) => stack.stackId,
+          )}
+          onPlace={placeDecorateObject}
+          onCancel={cancelPlacement}
+        />
+      ) : null}
+      {decorateShelf ? (
+        <DecorateSheet
+          shelfLabel={shelfMark(decorateShelf.ordinal)}
+          kindsOnShelf={
+            new Set(
+              (objectsByShelf.get(decorateShelf.id) ?? []).map(
+                (object) => object.kind,
+              ),
+            )
+          }
+          onPick={pickDecorateKind}
+          onClose={closeDecorate}
+        />
+      ) : null}
       {editHud ? (
         <p
           className="edit-hud"

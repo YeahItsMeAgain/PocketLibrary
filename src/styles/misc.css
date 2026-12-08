@@ -117,6 +117,52 @@
   width: 100%;
 }
 
+.edit-shelf-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Decorate is the bar's one brass action: a room to enter, not a menu. It is
+   replaced by Add another after the first piece without moving its slot. */
+.edit-shelf-strip .edit-shelf-decorate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(236, 214, 166, 0.8);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 5px rgba(0, 0, 0, 0.45);
+  color: #1c1220;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.edit-shelf-strip .edit-shelf-decorate:active {
+  background: linear-gradient(180deg, #f7e9bf, #d8b979);
+}
+
+.edit-shelf-count {
+  width: 100%;
+  margin: 0;
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
 .edit-shelf-strip .edit-shelf-done {
   display: inline-flex;
   align-items: center;
@@ -138,10 +184,6 @@
   border-color: #ecd6a6;
   color: #1c1220;
   background: linear-gradient(180deg, #efdca9, #c9a86a);
-}
-
-.edit-shelf-strip .edit-shelf-done {
-  margin-left: auto;
 }
 
 /* The live angle follows the finger while a book is being posed. */
