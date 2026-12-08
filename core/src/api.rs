@@ -706,8 +706,21 @@ impl Api {
         book_id: Option<i64>,
         x: i64,
     ) -> ApiResult<ShelfObject> {
+        self.place_shelf_object_after(shelf_id, kind, depth, book_id, x, None)
+    }
+
+    /// Place an object, naming the book a **board** object stands after.
+    pub fn place_shelf_object_after(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
         self.service
-            .place_shelf_object(shelf_id, kind, depth, book_id, x)
+            .place_shelf_object_after(shelf_id, kind, depth, book_id, x, after_book_id)
             .map_err(ApiError::from)
     }
 
@@ -719,8 +732,20 @@ impl Api {
         book_id: Option<i64>,
         x: Option<i64>,
     ) -> ApiResult<ShelfObject> {
+        self.move_shelf_object_after(object_id, depth, book_id, x, None)
+    }
+
+    /// Move an object, optionally naming the book a board object follows.
+    pub fn move_shelf_object_after(
+        &self,
+        object_id: i64,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
         self.service
-            .move_shelf_object(object_id, depth, book_id, x)
+            .move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
             .map_err(ApiError::from)
     }
 

@@ -559,6 +559,12 @@ export interface ShelfObject {
    * better at the call site; that is a parameter name, not this field.
    */
   bookId: number | null;
+  /**
+   * A board object's row position: it stands immediately after this book.
+   * `null` means after the whole row. Anchored depths (`behind`/`front`/`top`)
+   * always carry `null` here; their `bookId` is the anchor.
+   */
+  afterBookId?: number | null;
   /** Left-edge offset from the anchor's left edge, in CSS pixels. */
   x: number;
 }
@@ -985,6 +991,7 @@ export interface Platform {
     depth: ShelfObjectDepth,
     anchorBookId: number | null,
     x?: number,
+    afterBookId?: number | null,
   ): Promise<ShelfObject>;
   /**
    * Move an object to another depth, or to another book at the same depth.
@@ -996,6 +1003,7 @@ export interface Platform {
     depth: ShelfObjectDepth,
     anchorBookId: number | null,
     x?: number,
+    afterBookId?: number | null,
   ): Promise<ShelfObject>;
   /** Take one object off the shelf. */
   removeShelfObject(objectId: number): Promise<void>;

@@ -138,6 +138,10 @@ pub struct ShelfObject {
     pub depth: ShelfObjectDepth,
     /// The book this object describes; `None` only for a `board` object.
     pub book_id: Option<i64>,
+    /// A `board` object's row position: it stands immediately after this
+    /// book. `None` means after the whole row. Always `None` for an anchored
+    /// depth (`behind`/`front`/`top`), whose `book_id` is the anchor.
+    pub after_book_id: Option<i64>,
     /// Left edge from the anchor's left edge, in CSS pixels; `0` on the board.
     pub x: i64,
 }

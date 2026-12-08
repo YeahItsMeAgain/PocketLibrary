@@ -192,20 +192,29 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<number>("set_shelf_width", { shelfId, widthPx }),
     shelfRoom: (shelfId) => call<Room>("shelf_room", { shelfId }),
     listShelfObjects: () => call<ShelfObject[]>("list_shelf_objects"),
-    placeShelfObject: (shelfId, kind, depth, anchorBookId, x = 0) =>
+    placeShelfObject: (
+      shelfId,
+      kind,
+      depth,
+      anchorBookId,
+      x = 0,
+      afterBookId = null,
+    ) =>
       call<ShelfObject>("place_shelf_object", {
         shelfId,
         kind,
         depth,
         bookId: anchorBookId,
         x,
+        afterBookId,
       }),
-    moveShelfObject: (objectId, depth, anchorBookId, x) =>
+    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
       call<ShelfObject>("move_shelf_object", {
         objectId,
         depth,
         bookId: anchorBookId,
         x,
+        afterBookId,
       }),
     removeShelfObject: (objectId) =>
       call<void>("remove_shelf_object", { objectId }),

@@ -24,6 +24,9 @@ pub(crate) struct ManifestShelfObject {
     pub(crate) depth: ShelfObjectDepth,
     #[serde(default)]
     pub(crate) book: Option<String>,
+    /// The book a **board** object stands after, by content hash.
+    #[serde(default)]
+    pub(crate) after: Option<String>,
     #[serde(default)]
     pub(crate) x: i64,
 }
@@ -32,10 +35,11 @@ pub(crate) struct ManifestShelfObject {
 pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
     let mut objects = Vec::new();
     let mut statement = conn.prepare(
-        "SELECT s.ordinal, o.kind, o.depth, b.content_hash, o.x
+        "SELECT s.ordinal, o.kind, o.depth, b.content_hash, o.x, a.content_hash
          FROM shelf_object o
          JOIN shelves s ON s.id = o.shelf_id
          LEFT JOIN books b ON b.id = o.book_id
+         LEFT JOIN books a ON a.id = o.after_book_id
          ORDER BY o.id",
     )?;
     let rows = statement.query_map([], |row| {
@@ -45,6 +49,7 @@ pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
             depth: row.get(2)?,
             book: row.get(3)?,
             x: row.get(4)?,
+            after: row.get(5)?,
         })
     })?;
     for row in rows {
@@ -66,8 +71,23 @@ pub(super) fn validate(
             return Err(corrupt("a shelf object points at a missing shelf"));
         }
         match (object.depth.is_anchored(), &object.book) {
-            (false, None) => {}
+            (false, None) => {
+                if object
+                    .after
+                    .as_ref()
+                    .is_some_and(|hash| !hashes.contains(hash))
+                {
+                    return Err(corrupt(
+                        "a board object stands after a book the archive lacks",
+                    ));
+                }
+            }
             (true, Some(hash)) if hashes.contains(hash) => {
+                if object.after.is_some() {
+                    return Err(corrupt(
+                        "an anchored object cannot stand after another book",
+                    ));
+                }
                 if !anchors.insert((object.shelf_ordinal, hash.clone(), object.depth)) {
                     return Err(corrupt("two objects share one book and depth"));
                 }
@@ -148,15 +168,24 @@ pub(super) fn install(
                 continue;
             }
         }
+        let after_book_id = match &object.after {
+            Some(hash) => match books.get(hash).copied() {
+                Some(id) => Some(id),
+                None => continue,
+            },
+            None => None,
+        };
         tx.execute(
-            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO shelf_object
+                (shelf_id, kind, depth, book_id, x, after_book_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 shelf_id,
                 object.kind,
                 object.depth,
                 book_id,
                 object.x.max(0),
+                after_book_id,
                 unix_timestamp()
             ],
         )?;

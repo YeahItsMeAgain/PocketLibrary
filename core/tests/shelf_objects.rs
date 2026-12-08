@@ -88,6 +88,57 @@ fn a_board_object_spends_room_and_a_front_object_does_not() {
 }
 
 #[test]
+fn a_board_object_can_stand_after_a_named_book() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    api.set_shelf_width(shelf, 500).expect("widen");
+    let beta = book_id(&api, "beta");
+    let gamma = book_id(&api, "gamma");
+
+    let skull = api
+        .place_shelf_object_after(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+            Some(beta),
+        )
+        .expect("board object after beta");
+    assert_eq!(
+        skull.after_book_id,
+        Some(beta),
+        "the board object stores the row seam it follows"
+    );
+
+    // A front object has no board position; the anchor column must clear.
+    let front = api
+        .move_shelf_object_after(skull.id, ShelfObjectDepth::Front, Some(beta), Some(0), None)
+        .expect("candle in front");
+    assert_eq!(front.after_book_id, None);
+
+    // Moving it back to the board after another book updates the seam.
+    let boarded = api
+        .move_shelf_object_after(
+            skull.id,
+            ShelfObjectDepth::Board,
+            None,
+            Some(0),
+            Some(gamma),
+        )
+        .expect("back on the board");
+    assert_eq!(boarded.after_book_id, Some(gamma));
+    let listed = api
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .find(|object| object.id == skull.id)
+        .expect("object is listed");
+    assert_eq!(listed.after_book_id, Some(gamma));
+}
+
+#[test]
 fn a_board_object_on_a_full_shelf_refuses_with_numbers_and_never_becomes_front() {
     let (_dir, api) = database();
     api.scan(&source(&["alpha"])).expect("scan");

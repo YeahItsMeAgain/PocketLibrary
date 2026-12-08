@@ -161,11 +161,13 @@ export function useShelfObjectDrag({
       depth: ShelfObjectDepth,
       anchorBookId: number | null,
       x: number,
+      afterBookId: number | null = null,
     ) => {
       if (
         depth === object.depth &&
         anchorBookId === object.bookId &&
-        x === object.x
+        x === object.x &&
+        afterBookId === (object.afterBookId ?? null)
       ) {
         // Putting it back exactly where it stood is a legal no-op. Any
         // explanation shown at pickup (e.g. why `on-top` was withheld) has now
@@ -180,6 +182,7 @@ export function useShelfObjectDrag({
           depth,
           anchorBookId,
           x,
+          afterBookId,
         );
         onChanged({ object: moved });
         say(null);
@@ -458,6 +461,7 @@ export function useShelfObjectDrag({
           depth,
           depth === "board" ? null : current.anchorBookId,
           depth === "board" ? 0 : current.x,
+          depth === "board" ? current.anchorBookId : null,
         );
       },
       onPointerCancel: () => {
@@ -527,6 +531,7 @@ export function useShelfObjectDrag({
         depth,
         depth === "board" ? null : current.anchorBookId,
         depth === "board" ? 0 : current.x,
+        depth === "board" ? current.anchorBookId : null,
       );
     },
     [commit, onBoardReserve],
@@ -559,6 +564,7 @@ export function useShelfObjectDrag({
           <div
             className="object-depth-bar"
             data-testid="object-depth-control"
+            data-anchor-book={gesture.anchorBookId ?? undefined}
             role="group"
             aria-label="Where does it go?"
             style={{
@@ -668,7 +674,22 @@ function previewFor(
       ),
     );
     let right = 0;
-    for (const item of items) right = Math.max(right, item.offsetLeft + item.offsetWidth);
+    for (const item of items) {
+      right = Math.max(right, item.offsetLeft + item.offsetWidth);
+    }
+    // A board object may now be inserted after the book it was picked up
+    // against: the preview sits in that seam, not always at the row's end.
+    const anchorItem =
+      gesture.anchorBookId === null
+        ? null
+        : items.find(
+            (item) =>
+              item.dataset.bookId !== undefined &&
+              Number(item.dataset.bookId) === gesture.anchorBookId,
+          );
+    if (anchorItem) {
+      right = anchorItem.offsetLeft + anchorItem.offsetWidth;
+    }
     return {
       // The board object is one more item in the row: its gap after the last
       // item is the same seam the row draws (SPINE_GAP_PX), or the preview and
@@ -720,6 +741,38 @@ function reserveWidthFor(
   return depth === "board" && object.depth !== "board"
     ? OBJECT_SIZES[object.kind].width
     : 0;
+}
+
+/**
+ * One board object as a row item, at the seam it follows. Kept here beside the
+ * object view so the shelf's row renderer stays a composition, not a pile of
+ * object markup.
+ */
+export function BoardObjectSlot({
+  object,
+  bind,
+  lifted,
+  justAdded,
+}: {
+  object: ShelfObject;
+  bind: ShelfObjectDrag["bind"];
+  lifted: boolean;
+  justAdded: boolean;
+}) {
+  return (
+    <li
+      className="v4-board-object"
+      data-testid="shelf-object-slot"
+      data-after-book={object.afterBookId ?? undefined}
+    >
+      <ShelfObjectView
+        object={object}
+        bind={bind}
+        lifted={lifted}
+        justAdded={justAdded}
+      />
+    </li>
+  );
 }
 
 /**

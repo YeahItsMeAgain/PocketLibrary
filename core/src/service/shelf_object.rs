@@ -26,7 +26,7 @@ impl Service {
     pub fn list_shelf_objects(&self) -> Result<Vec<ShelfObject>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
-            "SELECT id, shelf_id, kind, depth, book_id, x
+            "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
              FROM shelf_object ORDER BY id",
         )?;
         let objects = statement
@@ -48,10 +48,28 @@ impl Service {
         book_id: Option<i64>,
         x: i64,
     ) -> Result<ShelfObject> {
+        self.place_shelf_object_after(shelf_id, kind, depth, book_id, x, None)
+    }
+
+    /// Stand a new object, optionally **after** a book when it is on the board.
+    ///
+    /// The board is a row: a board object may now be inserted between two
+    /// books by naming the book it follows. `None` keeps the old meaning —
+    /// after the whole row.
+    pub fn place_shelf_object_after(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+    ) -> Result<ShelfObject> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let width_px = shelf_width(&tx, shelf_id)?;
         let anchor = checked_anchor(&tx, shelf_id, depth, book_id)?;
+        let after = checked_board_after(&tx, shelf_id, depth, after_book_id)?;
         if anchor.is_none() {
             ensure_board_room(&tx, shelf_id, width_px, kind, None)?;
         }
@@ -62,9 +80,18 @@ impl Service {
         }
         let x = if anchor.is_some() { x.max(0) } else { 0 };
         tx.execute(
-            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![shelf_id, kind, depth, anchor, x, super::unix_timestamp()],
+            "INSERT INTO shelf_object
+                (shelf_id, kind, depth, book_id, x, after_book_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                shelf_id,
+                kind,
+                depth,
+                anchor,
+                x,
+                after,
+                super::unix_timestamp()
+            ],
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
@@ -74,6 +101,7 @@ impl Service {
             kind,
             depth,
             book_id: anchor,
+            after_book_id: after,
             x,
         })
     }
@@ -90,11 +118,24 @@ impl Service {
         book_id: Option<i64>,
         x: Option<i64>,
     ) -> Result<ShelfObject> {
+        self.move_shelf_object_after(object_id, depth, book_id, x, None)
+    }
+
+    /// Move an object, optionally naming the book a board object follows.
+    pub fn move_shelf_object_after(
+        &self,
+        object_id: i64,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> Result<ShelfObject> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let current = object_row(&tx, object_id)?;
         let width_px = shelf_width(&tx, current.shelf_id)?;
         let anchor = checked_anchor(&tx, current.shelf_id, depth, book_id)?;
+        let after = checked_board_after(&tx, current.shelf_id, depth, after_book_id)?;
         if anchor.is_none() {
             ensure_board_room(
                 &tx,
@@ -116,8 +157,10 @@ impl Service {
             0
         };
         tx.execute(
-            "UPDATE shelf_object SET depth = ?1, book_id = ?2, x = ?3 WHERE id = ?4",
-            params![depth, anchor, x, object_id],
+            "UPDATE shelf_object
+             SET depth = ?1, book_id = ?2, x = ?3, after_book_id = ?4
+             WHERE id = ?5",
+            params![depth, anchor, x, after, object_id],
         )?;
         tx.commit()?;
         Ok(ShelfObject {
@@ -126,6 +169,7 @@ impl Service {
             kind: current.kind,
             depth,
             book_id: anchor,
+            after_book_id: after,
             x,
         })
     }
@@ -150,12 +194,14 @@ fn object_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfObject> {
         depth: row.get(3)?,
         book_id: row.get(4)?,
         x: row.get(5)?,
+        after_book_id: row.get(6)?,
     })
 }
 
 fn object_row(conn: &Connection, object_id: i64) -> Result<ShelfObject> {
     conn.query_row(
-        "SELECT id, shelf_id, kind, depth, book_id, x FROM shelf_object WHERE id = ?1",
+        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
+         FROM shelf_object WHERE id = ?1",
         [object_id],
         object_from_row,
     )
@@ -171,6 +217,47 @@ fn shelf_width(conn: &Connection, shelf_id: i64) -> Result<i64> {
     )
     .optional()?
     .ok_or(Error::ShelfNotFound { id: shelf_id })
+}
+
+/// The book a board object may stand after.
+///
+/// Only a board object has one. The book must be on this shelf, and a book
+/// lying in a pile is addressed by the pile's base, because the row item is
+/// the pile. `None` means the end of the row.
+fn checked_board_after(
+    conn: &Connection,
+    shelf_id: i64,
+    depth: ShelfObjectDepth,
+    after_book_id: Option<i64>,
+) -> Result<Option<i64>> {
+    if depth != ShelfObjectDepth::Board {
+        if let Some(book_id) = after_book_id {
+            return Err(Error::ObjectAnchor { book_id, shelf_id });
+        }
+        return Ok(None);
+    }
+    let Some(book_id) = after_book_id else {
+        return Ok(None);
+    };
+    let on_shelf: Option<i64> = conn
+        .query_row(
+            "SELECT shelf_id FROM books WHERE id = ?1",
+            [book_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    if on_shelf != Some(shelf_id) {
+        return Err(Error::ObjectAnchor { book_id, shelf_id });
+    }
+    let stack_base: Option<i64> = conn
+        .query_row(
+            "SELECT stack_id FROM stack_member WHERE book_id = ?1",
+            [book_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(Some(stack_base.unwrap_or(book_id)))
 }
 
 /// The anchor a depth is allowed to store.
@@ -227,7 +314,7 @@ fn anchored_occupant(
     depth: ShelfObjectDepth,
 ) -> Result<Option<ShelfObject>> {
     conn.query_row(
-        "SELECT id, shelf_id, kind, depth, book_id, x
+        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
          FROM shelf_object WHERE shelf_id = ?1 AND book_id = ?2 AND depth = ?3",
         params![shelf_id, book_id, depth],
         object_from_row,
@@ -255,7 +342,9 @@ fn bump_to_board(
         });
     }
     conn.execute(
-        "UPDATE shelf_object SET depth = 'board', book_id = NULL, x = 0 WHERE id = ?1",
+        "UPDATE shelf_object
+         SET depth = 'board', book_id = NULL, after_book_id = NULL, x = 0
+         WHERE id = ?1",
         [occupant.id],
     )?;
     Ok(())

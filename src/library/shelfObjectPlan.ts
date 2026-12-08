@@ -1,4 +1,4 @@
-import type { ShelfObject, ShelfObjectDepth, ShelfObjectKind } from "../platform";
+import type { ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack } from "../platform";
 import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
 
 /**
@@ -21,6 +21,38 @@ import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
  * `core/src/models/shelf_object.rs::object_size_px`; a change here must change
  * both.
  */
+
+/**
+ * Group board objects by the row item they stand after.
+ *
+ * A board object is a row item at a position, not always at the end: it names
+ * the book it follows (`afterBookId`) or nothing for the row's end. A book
+ * lying in a pile is addressed by that pile's base, because the pile is the
+ * row item; an anchor that is no longer on the shelf falls back to the end,
+ * which is also what a deleted anchor's `SET NULL` leaves.
+ */
+export function boardObjectsByAnchor(
+  rowIds: readonly number[],
+  stacks: readonly ShelfStack[],
+  objects: readonly ShelfObject[],
+): Map<number | null, ShelfObject[]> {
+  const onRow = new Set(rowIds);
+  const groups = new Map<number | null, ShelfObject[]>();
+  for (const object of objects) {
+    if (object.depth !== "board") continue;
+    let anchor = object.afterBookId ?? null;
+    if (anchor !== null && !onRow.has(anchor)) {
+      const pile = stacks.find((candidate) =>
+        candidate.bands.some((band) => band.bookId === anchor),
+      );
+      anchor = pile ? pile.stackId : null;
+    }
+    const at = groups.get(anchor);
+    if (at) at.push(object);
+    else groups.set(anchor, [object]);
+  }
+  return groups;
+}
 
 export const OBJECT_KINDS: readonly ShelfObjectKind[] = [
   "plant",

@@ -16,6 +16,22 @@
 /// Numbered 11 because it sorts after ticket 05's `book_pose` (10), the
 /// integration branch tip this builds on. The batch is additive and applies to
 /// any database below 11.
+/// Schema 19: a board object may name the book it stands **after**.
+///
+/// `book_id` stays the anchor for `behind`/`front`/`top`, which must exist. A
+/// board object is a row item; the reader can now insert it between any two
+/// books. `after_book_id` is kept separate because its foreign key is
+/// `ON DELETE SET NULL` (deleting the book leaves the ornament at the row's
+/// end), while an anchored object's `book_id` is `CASCADE` and its depth CHECK
+/// forbids a null anchor. `NULL` here means "after the whole row", which is
+/// what every pre-19 board object means.
+pub(crate) const MIGRATE_V18_TO_V19: &str = r#"
+ALTER TABLE shelf_object ADD COLUMN after_book_id INTEGER REFERENCES books(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_shelf_object_after
+    ON shelf_object (shelf_id, after_book_id)
+    WHERE after_book_id IS NOT NULL;
+"#;
+
 pub(crate) const MIGRATE_V10_TO_V11: &str = r#"
 CREATE TABLE IF NOT EXISTS shelf_object (
     id           INTEGER PRIMARY KEY,
@@ -40,6 +56,48 @@ mod tests {
     use super::super::migrate;
     use super::super::tests::version_eight_with_books;
     use rusqlite::Connection;
+
+    #[test]
+    fn version_nineteen_adds_the_board_after_anchor() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1)]);
+        migrate(&mut conn).expect("migrate to the current version");
+
+        let has_after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+                 WHERE name = 'after_book_id'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the column exists");
+        assert_eq!(has_after, 1);
+
+        conn.execute(
+            "INSERT INTO shelf_object
+                (shelf_id, kind, depth, book_id, x, after_book_id, created_at)
+             VALUES (1, 'skull', 'board', NULL, 0, 1, 1)",
+            [],
+        )
+        .expect("a board object may stand after a book");
+        let after: Option<i64> = conn
+            .query_row("SELECT after_book_id FROM shelf_object", [], |row| {
+                row.get(0)
+            })
+            .expect("the seam is stored");
+        assert_eq!(after, Some(1));
+
+        // The after anchor is SET NULL: deleting the book leaves the ornament
+        // at the row's end rather than erasing it with the book.
+        conn.execute("DELETE FROM books WHERE id = 1", [])
+            .expect("delete the anchor book");
+        let after: Option<i64> = conn
+            .query_row("SELECT after_book_id FROM shelf_object", [], |row| {
+                row.get(0)
+            })
+            .expect("the object survives");
+        assert_eq!(after, None);
+    }
 
     #[test]
     fn version_eleven_adds_an_empty_shelf_object_side_table() {

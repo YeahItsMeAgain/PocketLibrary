@@ -118,6 +118,44 @@ function shelfOf(context: ShelfObjectContext, shelfId: number): Shelf {
  * The anchor a depth may store, with the mock's own typed refusals. A board
  * object has no anchor; a behind/front one must name a book on this shelf.
  */
+/**
+ * The book a board object stands after. Only a board object has one; a book
+ * lying in a pile is addressed by the pile's base, because the row item is the
+ * pile. `null` means after the whole row.
+ */
+function checkBoardAfter(
+  context: ShelfObjectContext,
+  shelfId: number,
+  depth: ShelfObjectDepth,
+  afterBookId: number | null,
+): number | null {
+  if (depth !== "board") {
+    if (afterBookId !== null) {
+      throw objectError(
+        "invalid_object_anchor",
+        "Only a board object stands after a book.",
+      );
+    }
+    return null;
+  }
+  if (afterBookId === null) return null;
+  const book = context
+    .books()
+    .find((candidate) => candidate.id === afterBookId);
+  if (!book || book.shelfId !== shelfId) {
+    throw objectError(
+      "invalid_object_anchor",
+      "That book is not on the shelf the object is standing on.",
+    );
+  }
+  const stack = context
+    .stacks()
+    .find((candidate) =>
+      candidate.bands.some((band) => band.bookId === afterBookId),
+    );
+  return stack ? stack.stackId : afterBookId;
+}
+
 function checkAnchor(
   context: ShelfObjectContext,
   shelfId: number,
@@ -216,9 +254,11 @@ export function placeShelfObject(
   depth: ShelfObjectDepth,
   anchorBookId: number | null,
   x = 0,
+  afterBookId: number | null = null,
 ): ShelfObject {
   const shelf = shelfOf(context, shelfId);
   const anchor = checkAnchor(context, shelfId, depth, anchorBookId);
+  const after = checkBoardAfter(context, shelfId, depth, afterBookId);
   if (depth === "board") {
     const refusal = boardObjectRefusal(
       shelf,
@@ -236,6 +276,7 @@ export function placeShelfObject(
     kind,
     depth,
     bookId: anchor,
+    afterBookId: after,
     x: anchor === null ? 0 : Math.max(0, x),
   };
   context.setObjects([...context.objects(), object]);
@@ -249,6 +290,7 @@ export function moveShelfObject(
   depth: ShelfObjectDepth,
   anchorBookId: number | null,
   x?: number,
+  afterBookId: number | null = null,
 ): ShelfObject {
   const current = context
     .objects()
@@ -261,6 +303,12 @@ export function moveShelfObject(
   }
   const shelf = shelfOf(context, current.shelfId);
   const anchor = checkAnchor(context, current.shelfId, depth, anchorBookId);
+  const after = checkBoardAfter(
+    context,
+    current.shelfId,
+    depth,
+    afterBookId,
+  );
   if (depth === "board") {
     const refusal = boardObjectRefusal(
       shelf,
@@ -277,6 +325,7 @@ export function moveShelfObject(
     ...current,
     depth,
     bookId: anchor,
+    afterBookId: after,
     x: anchor === null ? 0 : Math.max(0, x ?? current.x),
   };
   context.setObjects(

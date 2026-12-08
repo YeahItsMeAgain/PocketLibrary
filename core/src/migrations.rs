@@ -11,6 +11,7 @@ use rusqlite::Connection;
 #[path = "migrations/shelf_object.rs"]
 mod shelf_object;
 use shelf_object::MIGRATE_V10_TO_V11 as SHELF_OBJECT_MIGRATION;
+use shelf_object::MIGRATE_V18_TO_V19 as SHELF_OBJECT_AFTER_MIGRATION;
 
 #[path = "migrations/stack.rs"]
 mod stack;
@@ -775,6 +776,17 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 18 {
         tx.execute_batch(STACK_MIGRATION)?;
+    }
+    if version < 19 {
+        let has_after: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+             WHERE name = 'after_book_id'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_after == 0 {
+            tx.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)?;
+        }
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

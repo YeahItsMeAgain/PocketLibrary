@@ -567,3 +567,97 @@ test("taking an object off the shelf removes it and frees its room", async ({
   await expect(page.getByTestId("shelf-object")).toHaveCount(0);
   await touch("touchEnd");
 });
+
+/** Four books and a car standing after the second one. */
+function carAfterSecond(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "car",
+        depth: "board",
+        bookId: null,
+        afterBookId: 2,
+        x: 0,
+      },
+    ],
+  };
+}
+
+test("a board object stands between the book it names and the next one", async ({
+  page,
+}) => {
+  await seed(page, carAfterSecond());
+  const order = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".v4-books > *")).map(
+      (item) =>
+        item.dataset.bookId
+          ? `book-${item.dataset.bookId}`
+          : item.dataset.testid ?? item.className,
+    ),
+  );
+  // The object is a row item at its anchor's seam, not after the last spine.
+  expect(order).toEqual([
+    "book-1",
+    "book-2",
+    "shelf-object-slot",
+    "book-3",
+    "book-4",
+  ]);
+  const car = await page
+    .locator('[data-testid="shelf-object"][data-object-kind="car"]')
+    .boundingBox();
+  const two = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  const three = await page.locator('.spine[data-book-id="3"]').boundingBox();
+  expect(car && two && three).not.toBeNull();
+  if (!car || !two || !three) return;
+  expect(car.x).toBeGreaterThan(two.x + two.width);
+  expect(car.x + car.width).toBeLessThanOrEqual(three.x + 0.5);
+});
+
+test("a board object moves to the seam under the finger", async ({ page }) => {
+  await seed(page, carAfterSecond());
+  const car = page
+    .locator('[data-testid="shelf-object"][data-object-kind="car"]')
+    .first();
+  const carBox = await car.boundingBox();
+  expect(carBox).not.toBeNull();
+  if (!carBox) return;
+  const grab = {
+    x: carBox.x + carBox.width * 0.9,
+    y: carBox.y + carBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await touch("touchEnd");
+  const bar = page.getByTestId("object-depth-control");
+  await expect(bar).toBeVisible();
+  // Let the bar's 160 ms entrance settle before aiming a second tap.
+  await page.waitForTimeout(220);
+  await page.getByTestId("object-depth-board").tap();
+  await expect(bar).toHaveCount(0);
+
+  const order = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".v4-books > *")).map(
+      (item) =>
+        item.dataset.bookId
+          ? `book-${item.dataset.bookId}`
+          : item.dataset.testid ?? item.className,
+    ),
+  );
+  // Picked up near book 3, so it is inserted after book 3.
+  expect(order).toEqual([
+    "book-1",
+    "book-2",
+    "book-3",
+    "shelf-object-slot",
+    "book-4",
+  ]);
+});

@@ -1,5 +1,6 @@
 import type { Book, Shelf, ShelfObject, ShelfStack } from "../platform";
 import {
+  Fragment,
   memo,
   useCallback,
   useLayoutEffect,
@@ -26,7 +27,7 @@ import {
 } from "./spine/layout";
 import { spineWear } from "./spine/dressing";
 import { bookWidthPx, freePx } from "./shelfRoom";
-import { shelfItemsUsedPx } from "./shelfObjectPlan";
+import { boardObjectsByAnchor, shelfItemsUsedPx } from "./shelfObjectPlan";
 import {
   StackItem,
   pileTopFaceOf,
@@ -34,6 +35,7 @@ import {
   stackGeometry,
 } from "./StackLayer";
 import {
+  BoardObjectSlot,
   ShelfObjectView,
   useAnchorObjects,
   useShelfObjectDrag,
@@ -760,6 +762,19 @@ export const ShelfCase = memo(function ShelfCase({
     return () => observer.disconnect();
   }, [editMode, objects, books, stacks, bandPreview]);
 
+  const rowIdOf = (item: (typeof row)[number]) =>
+    item.kind === "spine" ? item.book.id : item.stack.stackId;
+  const objectsByAnchor = boardObjectsByAnchor(row.map(rowIdOf), stacks, boardObjects);
+  const boardObjectAt = (object: ShelfObject) => (
+    <BoardObjectSlot
+      key={`object-${object.id}`}
+      object={object}
+      bind={objectDrag.bind}
+      lifted={objectDrag.liftedId === object.id}
+      justAdded={justAddedObjectId === object.id}
+    />
+  );
+
   return (
     <section
       className={`v4-shelf${empty ? " v4-empty" : ""}${
@@ -792,46 +807,37 @@ export const ShelfCase = memo(function ShelfCase({
             </div>
           ) : (
             <ul className={`spines v4-books${empty ? " is-empty" : ""}`} ref={stripRef}>
-              {row.map((item, slot) =>
-                item.kind === "spine" ? (
-                  // Slot keys are deliberate: a recycled case updates its
-                  // existing spine nodes in place instead of replacing eleven
-                  // subtrees whenever the window crosses a boundary.
-                  <Spine
-                    key={slot}
-                    book={item.book}
-                    dragging={draggedBookId === item.book.id}
-                    current={currentBookId === item.book.id}
-                    generatedSpine={generatedSpines[item.book.id]}
-                    spineState={spineJobs[item.book.id]}
-                    onOpen={onOpen}
-                    onPress={onPress}
-                  />
-                ) : (
-                  <StackItem
-                    key={slot}
-                    stack={item.stack}
-                    byId={booksById}
-                    liftedBookId={draggedBookId}
-                    preview={bandPreview}
-                    onBandPress={onBandPress}
-                  />
-                ),
-              )}
-              {boardObjects.map((object) => (
-                <li
-                  key={`object-${object.id}`}
-                  className="v4-board-object"
-                  data-testid="shelf-object-slot"
-                >
-                  <ShelfObjectView
-                    object={object}
-                    bind={objectDrag.bind}
-                    lifted={objectDrag.liftedId === object.id}
-                    justAdded={justAddedObjectId === object.id}
-                  />
-                </li>
-              ))}
+              {row.map((item, slot) => {
+                // Slot keys are deliberate: a recycled case updates its
+                // existing spine nodes in place instead of replacing eleven
+                // subtrees whenever the window crosses a boundary.
+                const id = rowIdOf(item);
+                return (
+                  <Fragment key={slot}>
+                    {item.kind === "spine" ? (
+                      <Spine
+                        book={item.book}
+                        dragging={draggedBookId === item.book.id}
+                        current={currentBookId === item.book.id}
+                        generatedSpine={generatedSpines[item.book.id]}
+                        spineState={spineJobs[item.book.id]}
+                        onOpen={onOpen}
+                        onPress={onPress}
+                      />
+                    ) : (
+                      <StackItem
+                        stack={item.stack}
+                        byId={booksById}
+                        liftedBookId={draggedBookId}
+                        preview={bandPreview}
+                        onBandPress={onBandPress}
+                      />
+                    )}
+                    {objectsByAnchor.get(id)?.map(boardObjectAt)}
+                  </Fragment>
+                );
+              })}
+              {objectsByAnchor.get(null)?.map(boardObjectAt)}
             </ul>
           )}
           {/* The anchored layer sits above the books (front) or below them
@@ -978,6 +984,7 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
       left.kind !== right.kind ||
       left.depth !== right.depth ||
       left.bookId !== right.bookId ||
+      (left.afterBookId ?? null) !== (right.afterBookId ?? null) ||
       left.x !== right.x
     ) {
       return false;
