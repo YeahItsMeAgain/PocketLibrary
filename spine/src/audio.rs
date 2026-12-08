@@ -297,6 +297,9 @@ struct FrameWalker<'a> {
     offset: usize,
     pos: u64,
     eof: bool,
+    /// A read failed (as opposed to a clean EOF): the walk's totals are
+    /// truncated evidence and must never be reported as a measurement.
+    failed: bool,
 }
 
 impl<'a> FrameWalker<'a> {
@@ -310,11 +313,13 @@ impl<'a> FrameWalker<'a> {
             offset: 0,
             pos: start,
             eof: false,
+            failed: false,
         })
     }
 
     /// Make at least `need` bytes available at the parse point; returns how
-    /// many there are (fewer only at EOF).
+    /// many there are (fewer only at EOF or after a failed read, which sets
+    /// `failed` so callers can tell the two apart).
     fn ensure(&mut self, need: usize) -> usize {
         loop {
             let available = self.filled.saturating_sub(self.offset);
@@ -334,7 +339,10 @@ impl<'a> FrameWalker<'a> {
                 Ok(0) => self.eof = true,
                 Ok(n) => self.filled += n,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => self.eof = true,
+                Err(_) => {
+                    self.failed = true;
+                    self.eof = true;
+                }
             }
         }
     }
@@ -410,6 +418,22 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
         0
     };
 
+    // An ID3 MLLT frame would give Media3 a metadata seeker it prefers over
+    // both the Xing seeker and the index seeker, so patching a file that
+    // carries one would change nothing. Refuse (the scan is capped; a hit
+    // anywhere in the tag is enough). Unpatched playback is unchanged.
+    if data_start > 0 {
+        let tag_len = data_start.min(2 * 1024 * 1024) as usize;
+        let mut tag = vec![0u8; tag_len];
+        source
+            .seek(SeekFrom::Start(0))
+            .and_then(|_| source.read_exact(&mut tag))
+            .map_err(|error| format!("read ID3 tag: {error}"))?;
+        if tag.windows(4).any(|window| window == b"MLLT") {
+            return Err("the ID3 tag carries an MLLT seek table".to_owned());
+        }
+    }
+
     // Find the first Layer III frame and read its Xing header.
     let mut walker = FrameWalker::new(source, data_start)?;
     let (xing_offset, xing_len, version_bits, mono) = loop {
@@ -439,7 +463,7 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
         (_, false) => 21,
         (_, true) => 13,
     };
-    if frame.len() < side + 4 {
+    if frame.len() < side + 8 {
         return Err("the first frame is too short for a Xing header".to_owned());
     }
     let magic = &frame[side..side + 4];
@@ -449,10 +473,13 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
     if magic != b"Xing" {
         return Err("the first frame carries no Xing header".to_owned());
     }
-    let u32_at = |at: usize| -> u32 {
-        u32::from_be_bytes([frame[at], frame[at + 1], frame[at + 2], frame[at + 3]])
+    let u32_at = |at: usize| -> Option<u32> {
+        frame
+            .get(at..at + 4)
+            .map(|bytes| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     };
-    let flags = u32_at(side + 4);
+    let truncated = || "the Xing header is truncated".to_owned();
+    let flags = u32_at(side + 4).ok_or_else(truncated)?;
     let mut cursor = side + 8;
     let has_frames = flags & 0x1 != 0;
     let has_bytes = flags & 0x2 != 0;
@@ -461,20 +488,23 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
         cursor += 4;
     }
     let declared_bytes: Option<u64> = if has_bytes {
-        let bytes = u64::from(u32_at(cursor));
+        let bytes = u64::from(u32_at(cursor).ok_or_else(truncated)?);
         cursor += 4;
         Some(bytes)
     } else {
         None
     };
     let toc_rel = cursor;
-    let original_toc: Option<[u8; 100]> = if has_toc && frame.len() >= toc_rel + 100 {
-        let mut toc = [0u8; 100];
-        toc.copy_from_slice(&frame[toc_rel..toc_rel + 100]);
-        Some(toc)
-    } else {
-        None
-    };
+    // The splice writes 100 bytes at toc_offset on read. A header with no
+    // TOC field (or too short to hold one) would have those bytes land in
+    // whatever audio follows it — pure corruption risk for evidence the
+    // index-seeking mechanism does not even read. Refuse instead.
+    if !has_toc || frame.len() < toc_rel + 100 {
+        return Err("the Xing header carries no TOC to correct".to_owned());
+    }
+    let mut original = [0u8; 100];
+    original.copy_from_slice(&frame[toc_rel..toc_rel + 100]);
+    let original_toc: Option<[u8; 100]> = Some(original);
     let toc_offset = xing_offset + toc_rel as u64;
     let magic_offset = xing_offset + side as u64;
 
@@ -491,6 +521,9 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
     // Pass 1: the true duration and frame count.
     let mut walker = FrameWalker::new(source, xing_offset)?;
     let (frame_count, total_ms) = scan_frames(&mut walker, |_, _| {});
+    if walker.failed {
+        return Err("the file could not be read to its end".to_owned());
+    }
     if frame_count < 2 || total_ms <= 0.0 {
         return Err("too few audio frames to measure".to_owned());
     }
@@ -505,6 +538,9 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
             next_percent += 1;
         }
     });
+    if walker.failed {
+        return Err("the file could not be read to its end".to_owned());
+    }
     while next_percent < 100 {
         offsets[next_percent] = data_size - 1;
         next_percent += 1;
@@ -677,6 +713,28 @@ mod xing_toc_tests {
                     .join(",")
             );
         }
+    }
+
+    #[test]
+    fn a_file_whose_tag_carries_mllt_gets_no_patch() {
+        // Media3 prefers an MLLT metadata seeker over both the Xing seeker
+        // and the index seeker, so patching this file would change nothing.
+        let mut bytes = make_mp3(64, &[128u16; 20]);
+        bytes[20..24].copy_from_slice(b"MLLT");
+        let mut source = Cursor::new(bytes);
+        let error = corrected_xing_toc(&mut source).expect_err("MLLT must be refused");
+        assert!(error.contains("MLLT"), "unexpected refusal: {error}");
+    }
+
+    #[test]
+    fn a_xing_header_without_a_toc_gets_no_patch() {
+        // Flags 0 at offset 40 (no frames/bytes/TOC fields): there is no
+        // table to splice into, and writing 100 bytes there would corrupt
+        // the audio that follows the header.
+        let mut bytes = make_mp3(0, &[128u16; 20]);
+        bytes[40..44].copy_from_slice(&0u32.to_be_bytes());
+        let mut source = Cursor::new(bytes);
+        assert!(corrected_xing_toc(&mut source).is_err());
     }
 
     #[test]
