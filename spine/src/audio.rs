@@ -288,6 +288,21 @@ fn l3_frame(header: [u8; 4]) -> Option<(u64, f64)> {
     Some((length, samples as f64 * 1_000.0 / rate as f64))
 }
 
+/// Bytes of side information before a Xing header in the first frame.
+///
+/// The same rule as Media3's `getXingOffset`: MPEG1 stereo 36 / mono 21,
+/// MPEG2 and 2.5 (LSF) stereo 21 / mono 13. Reading the header's channel
+/// bits from the wrong byte makes this 15 bytes off and the walk refuses
+/// files it should correct.
+fn xing_side_offset(version_bits: u8, mono: bool) -> usize {
+    match (version_bits, mono) {
+        (0b11, false) => 36,
+        (0b11, true) => 21,
+        (_, false) => 21,
+        (_, true) => 13,
+    }
+}
+
 /// A sliding-window frame cursor: frames parse out of memory, reads are
 /// buffered, and `pos` always names the absolute offset of `window[offset]`.
 struct FrameWalker<'a> {
@@ -446,7 +461,10 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
                     walker.pos,
                     length,
                     (header[1] >> 3) & 0x03,
-                    ((header[2] >> 6) & 0x03) == 0b11,
+                    // Channel mode is the top two bits of the FOURTH header
+                    // byte (MpegAudioUtil's `headerData >> 6`); the third
+                    // byte's top bits are the bitrate index.
+                    ((header[3] >> 6) & 0x03) == 0b11,
                 );
             }
             None => walker.advance(1),
@@ -457,12 +475,7 @@ pub fn corrected_xing_toc(source: &mut dyn ReadSeek) -> Result<XingToc, String> 
     }
     let frame_start = walker.offset;
     let frame = &walker.window[frame_start..frame_start + xing_len as usize];
-    let side = match (version_bits, mono) {
-        (0b11, false) => 36,
-        (0b11, true) => 21,
-        (_, false) => 21,
-        (_, true) => 13,
-    };
+    let side = xing_side_offset(version_bits, mono);
     if frame.len() < side + 8 {
         return Err("the first frame is too short for a Xing header".to_owned());
     }
@@ -587,26 +600,39 @@ mod xing_toc_tests {
 
     use super::*;
 
-    /// Build a synthetic MP3: an optional ID3 prefix, a Xing first frame,
-    /// then plain Layer III frames at `bitrates`. Body bytes are zeros —
+    /// MPEG1 Layer III bitrate index for a kbit/s value.
+    fn bitrate_index(kbps: u16) -> u8 {
+        [
+            0u16, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ]
+        .iter()
+        .position(|candidate| *candidate == kbps)
+        .unwrap() as u8
+    }
+
+    /// Build a synthetic MP3: an optional ID3 prefix, a Xing first frame at
+    /// `xing_kbps`, then plain Layer III frames at `bitrates`. `channels` is
+    /// the header's channel-mode field (0b00 stereo, 0b11 mono), which moves
+    /// the side information the Xing header follows. Body bytes are zeros —
     /// the walk reads headers only.
-    fn make_mp3(id3_size: usize, bitrates: &[u16]) -> Vec<u8> {
+    fn make_mp3_with(id3_size: usize, bitrates: &[u16], xing_kbps: u16, channels: u8) -> Vec<u8> {
         let frame_len =
             |kbps: u16| -> usize { (1152 / 8 * u64::from(kbps) * 1_000 / 44_100) as usize };
         let total_frames: u32 = bitrates.iter().map(|_| 1u32).sum();
         let mut body: Vec<u8> = Vec::new();
-        // The Xing frame at 128 kbit/s.
-        let xing_len = frame_len(128);
+        let xing_len = frame_len(xing_kbps);
         let mut xing = vec![0u8; xing_len];
         xing[0] = 0xFF;
         xing[1] = 0xFB;
-        xing[2] = 9 << 4; // 128 kbit/s, 44.1 kHz
-        xing[36..40].copy_from_slice(b"Xing");
-        xing[40..44].copy_from_slice(&0x7u32.to_be_bytes()); // frames+bytes+toc
-        xing[44..48].copy_from_slice(&total_frames.to_be_bytes());
+        xing[2] = bitrate_index(xing_kbps) << 4; // 44.1 kHz
+        xing[3] = channels << 6;
+        let side = xing_side_offset(0b11, channels == 0b11);
+        xing[side..side + 4].copy_from_slice(b"Xing");
+        xing[side + 4..side + 8].copy_from_slice(&0x7u32.to_be_bytes()); // frames+bytes+toc
+        xing[side + 8..side + 12].copy_from_slice(&total_frames.to_be_bytes());
         let rest: usize = bitrates.iter().map(|kbps| frame_len(*kbps)).sum();
         let declared = (xing_len + rest) as u32;
-        xing[48..52].copy_from_slice(&declared.to_be_bytes());
+        xing[side + 12..side + 16].copy_from_slice(&declared.to_be_bytes());
         // TOC deliberately all zero: the stored table is as wrong as can be.
         body.extend_from_slice(&xing);
         for kbps in bitrates {
@@ -614,13 +640,8 @@ mod xing_toc_tests {
             let mut frame = vec![0u8; len];
             frame[0] = 0xFF;
             frame[1] = 0xFB;
-            let index = [
-                0u16, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
-            ]
-            .iter()
-            .position(|candidate| candidate == kbps)
-            .unwrap();
-            frame[2] = (index as u8) << 4;
+            frame[2] = bitrate_index(*kbps) << 4;
+            frame[3] = channels << 6;
             body.extend_from_slice(&frame);
         }
         if id3_size == 0 {
@@ -635,6 +656,11 @@ mod xing_toc_tests {
         out[9] = (id3_size as u8) & 0x7F;
         out.extend_from_slice(&body);
         out
+    }
+
+    /// The common shape: a 128 kbit/s stereo Xing frame.
+    fn make_mp3(id3_size: usize, bitrates: &[u16]) -> Vec<u8> {
+        make_mp3_with(id3_size, bitrates, 128, 0b00)
     }
 
     #[test]
@@ -668,6 +694,40 @@ mod xing_toc_tests {
     }
 
     #[test]
+    fn a_mono_xing_header_is_found_after_the_mono_side_info() {
+        // Mono MPEG1 carries 21 bytes of side information, not 36. Reading
+        // the channel bits from the bitrate byte refuses this common case.
+        let bytes = make_mp3_with(0, &[128u16; 20], 128, 0b11);
+        let mut source = Cursor::new(bytes);
+        let toc = corrected_xing_toc(&mut source).expect("walk a mono file");
+        assert_eq!(toc.magic_offset, 21);
+        assert_eq!(toc.toc_offset, 21 + 16);
+    }
+
+    #[test]
+    fn a_320k_stereo_xing_header_is_found_after_the_stereo_side_info() {
+        // A 320 kbit/s first frame sets the bitrate byte's top bits to 0b11.
+        // If the walk read channel mode from that byte it would call this
+        // mono and look for the Xing magic 15 bytes early.
+        let bytes = make_mp3_with(0, &[320u16; 20], 320, 0b00);
+        let mut source = Cursor::new(bytes);
+        let toc = corrected_xing_toc(&mut source).expect("walk a 320k stereo file");
+        assert_eq!(toc.magic_offset, 36);
+        assert_eq!(toc.toc_offset, 36 + 16);
+    }
+
+    #[test]
+    fn the_side_info_offset_follows_media3s_rule() {
+        // MpegAudioUtil.getXingOffset: MPEG1 36/21, MPEG2 and 2.5 21/13.
+        assert_eq!(xing_side_offset(0b11, false), 36);
+        assert_eq!(xing_side_offset(0b11, true), 21);
+        assert_eq!(xing_side_offset(0b10, false), 21);
+        assert_eq!(xing_side_offset(0b10, true), 13);
+        assert_eq!(xing_side_offset(0b00, false), 21);
+        assert_eq!(xing_side_offset(0b00, true), 13);
+    }
+
+    #[test]
     fn a_syncsafe_id3_prefix_shifts_the_offsets() {
         let bytes = make_mp3(1_234, &[128u16; 100]);
         let mut source = Cursor::new(bytes);
@@ -686,6 +746,27 @@ mod xing_toc_tests {
         }
         let mut file = std::fs::File::open(&path).unwrap();
         let toc = corrected_xing_toc(&mut file).expect("walk the real file");
+        // The numbers below are only useful if they describe a plausible
+        // walk: the Xing header sits inside the first frame, the table
+        // follows it, and the file has real audio. Printing without this
+        // would make a broken walk look like coverage.
+        assert_eq!(toc.toc.len(), 100, "toc length");
+        assert!(toc.data_size > 0, "data_size {}", toc.data_size);
+        assert!(toc.frame_count > 1, "frame_count {}", toc.frame_count);
+        assert!(toc.duration_ms > 60_000, "duration_ms {}", toc.duration_ms);
+        assert!(
+            toc.magic_offset >= toc.xing_offset && toc.magic_offset - toc.xing_offset <= 36,
+            "magic {} is not inside the first frame at {}",
+            toc.magic_offset,
+            toc.xing_offset
+        );
+        assert!(
+            toc.toc_offset >= toc.magic_offset + 16,
+            "toc {} does not follow the Xing fields at {}",
+            toc.toc_offset,
+            toc.magic_offset
+        );
+        assert!(toc.max_shift_ms >= 0, "max_shift_ms {}", toc.max_shift_ms);
         println!(
             "xing_offset={} toc_offset={} data_size={} duration_ms={} frames={} max_shift_ms={}",
             toc.xing_offset,
