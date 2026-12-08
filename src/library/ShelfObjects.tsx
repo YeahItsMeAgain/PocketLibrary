@@ -51,6 +51,9 @@ interface ObjectGesture {
   x: number;
   /** The depth lane under the finger, latched like the prototype's bar. */
   depth: ShelfObjectDepth | null;
+  /** A tap with no travel keeps the bar open as a selection: the reader can
+   * then tap a lane or Take off instead of dragging to it. */
+  pinned: boolean;
   /** The depths the shelf can honour, in the bar's lane order. */
   options: ShelfObjectDepth[];
   /** Why an option is withheld; said in the bar while it is open. */
@@ -294,6 +297,7 @@ export function useShelfObjectDrag({
           anchorBookId,
           x,
           depth: object.depth,
+          pinned: false,
           options: plan.options,
           withheld: plan.withheld,
           bar: null,
@@ -405,8 +409,6 @@ export function useShelfObjectDrag({
         if (!current) return;
         event.preventDefault();
         current.release();
-        gestureRef.current = null;
-        setGesture(null);
         // A release over the bar's Take off takes the object off; a release
         // over a lane chooses that lane even if no move event landed on it.
         const dropElement = document.elementFromPoint(
@@ -414,22 +416,40 @@ export function useShelfObjectDrag({
           event.clientY,
         );
         if (dropElement?.closest("[data-takeoff]")) {
+          gestureRef.current = null;
+          setGesture(null);
           onBoardReserve?.(0);
           void takeOff(current.object);
           return;
         }
         const lane = dropElement?.closest<HTMLElement>(".object-depth-lane");
         const released = lane?.dataset.depth as ShelfObjectDepth | undefined;
-        // A release with no travel is not a choice: the bar started on the
-        // object's own depth, so put it back there. Committing nothing means
-        // no seam write, and the notice a held explanation drew is cleared as
-        // answered.
         const travelled =
           Math.abs(event.clientX - current.startX) > MOVE_SLOP_PX ||
           Math.abs(event.clientY - current.startY) > MOVE_SLOP_PX;
-        const depth = travelled
-          ? (released ?? current.depth ?? current.object.depth)
-          : current.object.depth;
+        if (!travelled) {
+          // A tap selects: keep the bar and the object's preview on screen so
+          // the reader can tap a lane or Take off with the next finger. This
+          // is what makes a behind object removable without a drag.
+          const strip = event.currentTarget
+            .closest<HTMLElement>(".v4-cavity")
+            ?.querySelector<HTMLElement>(".v4-books");
+          const pinned: ObjectGesture = {
+            ...current,
+            pinned: true,
+            depth: current.object.depth,
+            preview: strip
+              ? previewFor(current, current.object.depth, strip, current.origin)
+              : current.preview,
+          };
+          gestureRef.current = pinned;
+          setGesture(pinned);
+          onBoardReserve?.(0);
+          return;
+        }
+        gestureRef.current = null;
+        setGesture(null);
+        const depth = released ?? current.depth ?? current.object.depth;
         // A drop that does not go to the board releases the reserve now; a
         // board drop keeps it until the object list re-settles the row.
         if (depth !== "board") onBoardReserve?.(0);
@@ -460,6 +480,22 @@ export function useShelfObjectDrag({
       takeOff,
     ],
   );
+
+  // A pinned selection is dismissed by a press anywhere outside its bar.
+  // Pressing another object or a book is outside, and starts its own gesture.
+  useEffect(() => {
+    if (!gesture?.pinned) return;
+    const outside = (event: PointerEvent) => {
+      if ((event.target as Element | null)?.closest(".object-depth-bar")) {
+        return;
+      }
+      gestureRef.current = null;
+      setGesture(null);
+      onBoardReserve?.(0);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [gesture, onBoardReserve]);
 
   // A gesture must not outlive a lost pointer.
   useEffect(() => {
@@ -533,16 +569,22 @@ export function useShelfObjectDrag({
           >
             <div className="object-depth-head">
               <span className="object-depth-label">Send it…</span>
+              <span className="object-depth-selected">
+                {gesture.object.kind} ·{" "}
+                {DEPTH_LABELS[gesture.depth ?? gesture.object.depth].toLowerCase()}
+              </span>
               <button
                 type="button"
-                className="object-depth-takeoff"
-                data-testid="object-depth-remove"
-                data-takeoff
-                aria-label="Take it off the shelf"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => void takeOff(gesture.object)}
+                className="object-depth-close"
+                data-testid="object-depth-close"
+                aria-label="Stop editing this object"
+                onClick={() => {
+                  gestureRef.current = null;
+                  setGesture(null);
+                  onBoardReserve?.(0);
+                }}
               >
-                Take off
+                ×
               </button>
             </div>
             <div className="object-depth-lanes">
@@ -571,6 +613,18 @@ export function useShelfObjectDrag({
                   </span>
                 </button>
               ))}
+              <button
+                type="button"
+                className="object-depth-lane is-takeoff"
+                data-testid="object-depth-remove"
+                data-takeoff
+                aria-label="Take it off the shelf"
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => void takeOff(gesture.object)}
+              >
+                <span className="object-depth-name">Take off</span>
+                <span className="object-depth-sub">remove from shelf</span>
+              </button>
             </div>
             {gesture.withheld ? (
               <p className="object-depth-note">{gesture.withheld}</p>

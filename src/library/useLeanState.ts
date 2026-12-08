@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { isApiError, platform, type BookDetail } from "../platform";
+import { isApiError, platform } from "../platform";
 import { affordableLean, type LeanRoom } from "./spine/shelfLeans";
 
 /** The fixed maximum the store accepts, mirrored from the core service. */
@@ -88,82 +88,4 @@ export function useLeanState(
     canLeft: !busy && storedDeg > -MAX_LEAN,
     canRight: !busy && storedDeg < MAX_LEAN,
   };
-}
-
-interface LeanControlProps {
-  detail: BookDetail;
-  /** Push the saved lean onto the wall's book list. */
-  onLeanChanged: (leanDeg: number) => void;
-}
-
-/**
- * A small per-book lean control: the reader decides, the row clamps.
- *
- * The panel's form over `useLeanState` — the same logic the wall's drag strip
- * runs (complaint 8), placed where the panel reads a book one at a time.
- */
-export function LeanControl({ detail, onLeanChanged }: LeanControlProps) {
-  const [notice, setNotice] = useState<string | null>(null);
-  const lean = useLeanState(
-    detail.id,
-    detail.leanDeg ?? 0,
-    onLeanChanged,
-    setNotice,
-  );
-  const stored = detail.leanDeg ?? 0;
-
-  return (
-    <div className="detail-lean" data-testid="detail-lean">
-      <span className="lean-label" id="detail-lean-label">
-        Lean
-      </span>
-      <div
-        className="lean-controls"
-        role="group"
-        aria-labelledby="detail-lean-label"
-      >
-        <button
-          type="button"
-          className="lean-step"
-          data-testid="detail-lean-left"
-          aria-label="Lean the book left"
-          disabled={!lean.canLeft}
-          onClick={() => lean.step(-1)}
-        >
-          ‹
-        </button>
-        <output
-          className="lean-value"
-          data-testid="detail-lean-value"
-          aria-live="polite"
-        >
-          {stored === 0 ? "Upright" : `${stored > 0 ? "+" : "−"}${Math.abs(stored)}°`}
-        </output>
-        <button
-          type="button"
-          className="lean-step"
-          data-testid="detail-lean-right"
-          aria-label="Lean the book right"
-          disabled={!lean.canRight}
-          onClick={() => lean.step(1)}
-        >
-          ›
-        </button>
-        <button
-          type="button"
-          className="lean-reset"
-          data-testid="detail-lean-reset"
-          disabled={lean.busy || stored === 0}
-          onClick={() => void lean.commit(0)}
-        >
-          Upright
-        </button>
-      </div>
-      {notice ? (
-        <p className="detail-note" role="status" data-testid="detail-lean-note">
-          {notice}
-        </p>
-      ) : null}
-    </div>
-  );
 }

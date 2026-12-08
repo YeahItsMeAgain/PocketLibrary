@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useLeanState } from "./LeanControl";
+import { useLeanState } from "./useLeanState";
 
 /**
  * The lean control a lifted hand reaches (complaint 8).

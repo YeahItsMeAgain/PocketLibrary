@@ -168,46 +168,6 @@ test("an unposed library renders a byte-identical row", async ({ page }) => {
   );
 });
 
-test("a lean set in the panel survives a reload", async ({ page }) => {
-  await seed(page, sixBooks());
-
-  await page.getByTestId("spine").first().tap();
-  await expect(page.getByTestId("book-detail")).toBeVisible();
-  const value = page.getByTestId("detail-lean-value");
-  await expect(value).toHaveText("Upright");
-
-  await page.getByTestId("detail-lean-right").tap();
-  await expect(value).toHaveText("+1°");
-
-  const stored = await page.evaluate(() => {
-    const raw = window.localStorage.getItem("pocketlibrary.mock.bookLeans");
-    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
-  });
-  expect(stored["1"]).toBe(1);
-
-  await page.getByTestId("detail-back").tap();
-  await page.waitForTimeout(60);
-  const posed = await measureShelf(page);
-  expect(posed.spines.find((spine) => spine.id === 1)?.lean).toBeCloseTo(1, 1);
-
-  await page.reload();
-  await page.getByTestId("library-wall").waitFor();
-  await page.waitForTimeout(80);
-  expect(
-    (await measureShelf(page)).spines.find((spine) => spine.id === 1)?.lean,
-  ).toBeCloseTo(1, 1);
-
-  // Clearing the pose returns the book to upright and leaves no row behind.
-  await page.getByTestId("spine").first().tap();
-  await page.getByTestId("detail-lean-reset").tap();
-  await expect(page.getByTestId("detail-lean-value")).toHaveText("Upright");
-  const cleared = await page.evaluate(() => {
-    const raw = window.localStorage.getItem("pocketlibrary.mock.bookLeans");
-    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
-  });
-  expect(cleared["1"]).toBeUndefined();
-});
-
 test("a lean is a property of the binding, so it renders on any shelf", async ({
   page,
 }) => {
@@ -249,71 +209,13 @@ test("a lean is a property of the binding, so it renders on any shelf", async ({
   expect(stored?.[1]).toBe(6);
 });
 
-test("a full row refuses honestly and stores only the angle it can render", async ({
-  page,
-}) => {
-  const twelve = Array.from({ length: 12 }, (_, index) => index + 1);
-  await seed(page, {
-    state: "ready",
-    folderName: "PocketLibrary",
-    shelves: [shelf(1, 0)],
-    books: twelve.map((id) => mockBook(id, `full-${id}`, id - 1)),
-    spine: { queueStartPaused: true },
-  });
-
-  await page.getByTestId("spine").first().tap();
-  const value = page.getByTestId("detail-lean-value");
-  const note = page.getByTestId("detail-lean-note");
-  // Ask for more than a full row can afford, one degree at a time, until the
-  // row says what it could not give.
-  for (let tap = 0; tap < 12; tap += 1) {
-    await page.getByTestId("detail-lean-right").tap();
-    await page.waitForTimeout(60);
-    if ((await note.count()) > 0) break;
-  }
-
-  await expect(note).toBeVisible();
-  await expect(note).toContainText("move a book or make room");
-  await expect(note).toContainText("needs");
-  await expect(note).toContainText("has");
-
-  // What was stored is exactly what the row renders: never a bigger angle.
-  const stored = await page.evaluate(() => {
-    const raw = window.localStorage.getItem("pocketlibrary.mock.bookLeans");
-    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
-  });
-  const applied = stored["1"] ?? 0;
-  expect(applied).toBeLessThan(5);
-  await expect(value).toHaveText(
-    applied === 0 ? "Upright" : `+${Math.abs(applied)}°`,
-  );
-});
-
-test("a reduced-motion reader gets the pose with no transition", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+test("the book panel no longer carries a lean control", async ({ page }) => {
   await seed(page, sixBooks());
-
   await page.getByTestId("spine").first().tap();
-  await page.getByTestId("detail-lean-right").tap();
-  await page.waitForTimeout(20);
-
-  const animating = await spineTransitions(page);
-  expect(
-    animating.filter(
-      (entry) =>
-        entry.kind === "Animation" ||
-        (entry.kind === "CSSTransition" &&
-          entry.transitionProperty === "transform"),
-    ),
-    "the pose write never animates the row",
-  ).toHaveLength(0);
-
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  // Leaning belongs to the shelf's Edit mode; the panel is for the book.
+  await expect(page.getByTestId("detail-lean")).toHaveCount(0);
   await page.getByTestId("detail-back").tap();
-  await page.waitForTimeout(60);
-  const row = await measureShelf(page);
-  expect(row.spines.find((spine) => spine.id === 1)?.lean).toBeCloseTo(1, 1);
 });
 
 test("a lifted hand can set the lean from the drag strip, before the drop", async ({

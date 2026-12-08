@@ -68,11 +68,11 @@ interface ShelfCaseProps {
     event: ReactPointerEvent<SVGGElement>,
   ) => void;
   /** The case is in lean mode: a drag poses a book instead of moving it. */
-  leanMode?: boolean;
+  editMode?: boolean;
   /** A band's provisional turn/stagger, painted live while it is dragged. */
   bandPreview?: BandPreview | null;
-  /** Toggle this case's lean mode from the plate on its board. */
-  onLeanToggle?: (shelfId: number) => void;
+  /** Toggle this case's Edit mode from the plate on its board. */
+  onEditToggle?: (shelfId: number) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -551,9 +551,9 @@ export const ShelfCase = memo(function ShelfCase({
   onOpen,
   onPress,
   onBandPress,
-  leanMode = false,
+  editMode = false,
   bandPreview = null,
-  onLeanToggle,
+  onEditToggle,
   objects,
   stacks = [],
   onObjectChanged,
@@ -623,6 +623,13 @@ export const ShelfCase = memo(function ShelfCase({
     ? `Full · ${used}/${roomPx} px`
     : `${free} px free`;
   const objectLayerRef = useRef<HTMLDivElement>(null);
+  const cavityRef = useRef<HTMLDivElement>(null);
+  /** Where every object is painted, so Edit mode can put a hit box above the
+   * books. A behind object is otherwise untouchable: the spines own its
+   * pixels. */
+  const [objectHits, setObjectHits] = useState<
+    Array<{ id: number; left: number; top: number; width: number; height: number }>
+  >([]);
   const stackBases = useMemo(() => stacks.map((stack) => stack.stackId), [stacks]);
   // Each pile's painted top face, from the pure geometry. The preview and the
   // committed seat both read this, and the pile renders the same number into
@@ -709,14 +716,58 @@ export const ShelfCase = memo(function ShelfCase({
     return () => observer.disconnect();
   }, [empty, books, objects]);
 
+  // Edit mode's object hit layer. It is measured after the object layer has
+  // placed the anchored objects, so a behind object's box is its painted box;
+  // the overlay itself is above the books and paints only a dashed outline.
+  useLayoutEffect(() => {
+    const cavity = cavityRef.current;
+    if (!editMode || !cavity) {
+      setObjectHits((current) => (current.length === 0 ? current : []));
+      return;
+    }
+    const measure = () => {
+      const origin = cavity.getBoundingClientRect();
+      const next = Array.from(
+        cavity.querySelectorAll<HTMLElement>(".shelf-object"),
+      ).map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          id: Number(element.dataset.objectId),
+          left: rect.left - origin.left,
+          top: rect.top - origin.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      setObjectHits((current) => {
+        const same =
+          current.length === next.length &&
+          current.every(
+            (hit, index) =>
+              hit.id === next[index]?.id &&
+              Math.abs(hit.left - next[index].left) < 0.5 &&
+              Math.abs(hit.top - next[index].top) < 0.5 &&
+              Math.abs(hit.width - next[index].width) < 0.5 &&
+              Math.abs(hit.height - next[index].height) < 0.5,
+          );
+        return same ? current : next;
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(cavity);
+    return () => observer.disconnect();
+  }, [editMode, objects, books, stacks, bandPreview]);
+
   return (
     <section
       className={`v4-shelf${empty ? " v4-empty" : ""}${
-        leanMode ? " is-lean-mode" : ""
+        editMode ? " is-edit-mode" : ""
       }`}
       data-shelf-id={shelf.id}
       data-testid={empty ? "empty-shelf" : "shelf"}
-      data-lean-mode={leanMode || undefined}
+      data-edit-mode={editMode || undefined}
       aria-label={
         empty ? `Shelf ${mark}, empty` : `Shelf ${mark}, ${books.length} books`
       }
@@ -725,7 +776,11 @@ export const ShelfCase = memo(function ShelfCase({
         <div className="v4-crown" aria-hidden="true">
           <span className="v4-crest" />
         </div>
-        <div className="v4-cavity" data-shelf-width={shelf.widthPx}>
+        <div
+          className="v4-cavity"
+          data-shelf-width={shelf.widthPx}
+          ref={cavityRef}
+        >
           <div className="v4-back" aria-hidden="true" />
           <div className="v4-pil v4-pil-l" aria-hidden="true" />
           <div className="v4-pil v4-pil-r" aria-hidden="true" />
@@ -794,6 +849,36 @@ export const ShelfCase = memo(function ShelfCase({
             ))}
             {objectDrag.preview}
           </div>
+          {editMode ? (
+            <div
+              className="v4-object-hits"
+              data-testid="object-hits"
+              aria-hidden="true"
+            >
+              {objectHits.map((hit) => {
+                const object = objects.find((entry) => entry.id === hit.id);
+                if (!object) return null;
+                return (
+                  <div
+                    key={hit.id}
+                    className={`object-hit${
+                      objectDrag.liftedId === object.id ? " is-lifted" : ""
+                    }`}
+                    data-testid={`object-hit-${object.id}`}
+                    data-object-id={object.id}
+                    title={`${object.kind} · Edit: move or take off`}
+                    style={{
+                      left: hit.left,
+                      top: hit.top,
+                      width: hit.width,
+                      height: hit.height,
+                    }}
+                    {...objectDrag.bind(object)}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
           {objectDrag.control}
           {objectDrag.notice && !objectDrag.control ? (
             <p
@@ -815,22 +900,23 @@ export const ShelfCase = memo(function ShelfCase({
           >
             {space}
           </span>
-          {/* Lean lives on the shelf's own board, beside the room notice: the
-              reader can see it without lifting a book. The pill is drawn on
-              the board while the button's hit area runs down the plinth into
-              the gap, so it never covers a spine's foot. */}
+          {/* Edit lives on the shelf's own board, beside the room notice: one
+              mode for posing books and handling objects, without lifting or
+              opening one. The pill is drawn on the board while the button's
+              hit area runs down the plinth into the gap, so it never covers a
+              spine's foot. */}
           <button
             type="button"
-            className="v4-lean"
-            data-testid="shelf-lean"
+            className="v4-edit"
+            data-testid="shelf-edit"
             data-shelf-id={shelf.id}
-            aria-label={`Lean books on shelf ${mark}`}
-            aria-pressed={leanMode}
+            aria-label={`Edit shelf ${mark}`}
+            aria-pressed={editMode}
             disabled={empty}
-            onClick={() => onLeanToggle?.(shelf.id)}
+            onClick={() => onEditToggle?.(shelf.id)}
           >
-            <span className="v4-lean-pill" aria-hidden="true">
-              Lean
+            <span className="v4-edit-pill" aria-hidden="true">
+              Edit
             </span>
           </button>
         </div>
@@ -842,7 +928,7 @@ export const ShelfCase = memo(function ShelfCase({
 
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
-  if (prev.leanMode !== next.leanMode) return false;
+  if (prev.editMode !== next.editMode) return false;
   if (prev.bandPreview !== next.bandPreview) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;
   if (prev.currentBookId !== next.currentBookId) return false;

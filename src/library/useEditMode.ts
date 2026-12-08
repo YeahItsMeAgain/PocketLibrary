@@ -10,7 +10,7 @@ import {
 import type { Book } from "../platform";
 
 interface UseLeanModeOptions {
-  /** A tap that starts setting a lean is also the end of the first-run hint. */
+  /** A tap that starts an edit is also the end of the first-run hint. */
   dismissHint: () => void;
   /** The drag hook suppresses the click that ends a drag; honour it here. */
   suppressClickRef: RefObject<number>;
@@ -18,14 +18,14 @@ interface UseLeanModeOptions {
 }
 
 /**
- * The shelf's lean mode: which case is posing, and what a spine press means.
+ * The shelf's Edit mode: which case is posing, and what a spine press means.
  *
  * This is deliberately separate from the drag hook. Lean mode never lifts a
  * book and owns no pointer lifecycle: the drag hook poses the book under the
  * finger; this hook only decides which case is in the mode and keeps a tap
  * from opening a book while it is on.
  */
-export function useLeanMode({
+export function useEditMode({
   dismissHint,
   suppressClickRef,
   setOpenBookId,
@@ -37,15 +37,15 @@ export function useLeanMode({
   const shelfRef = useRef<number | null>(null);
   shelfRef.current = shelfId;
 
-  const exitLeanMode = useCallback(() => {
+  const exitEditMode = useCallback(() => {
     setShelfId(null);
   }, []);
 
   /**
-   * Pressing a case's Lean plate enters that case's lean mode; pressing it
+   * Pressing a case's Edit plate enters that case's Edit mode; pressing it
    * again leaves. Switching cases simply moves the mode.
    */
-  const toggleLeanShelf = useCallback(
+  const toggleEditShelf = useCallback(
     (nextShelfId: number) => {
       dismissHint();
       setShelfId((current) => (current === nextShelfId ? null : nextShelfId));
@@ -68,9 +68,9 @@ export function useLeanMode({
   );
 
   return {
-    leanShelfId: shelfId,
-    exitLeanMode,
-    toggleLeanShelf,
+    editShelfId: shelfId,
+    exitEditMode,
+    toggleEditShelf,
     openOrChooseBook,
   };
 }

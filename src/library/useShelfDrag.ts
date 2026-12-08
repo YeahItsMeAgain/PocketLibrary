@@ -19,7 +19,7 @@ import {
   type ShelfObject,
   type ShelfStack,
 } from "../platform";
-import { MAX_LEAN } from "./LeanControl";
+import { MAX_LEAN } from "./useLeanState";
 import { measureWithoutTransform } from "./domLayout";
 import {
   clampFootOffset,
@@ -190,7 +190,7 @@ interface UseShelfDragOptions {
    * that would share its row must leave room for it. */
   objectsRef: RefObject<ShelfObject[]>;
   /** The shelf whose lean mode is on, so a drag poses instead of moving. */
-  leanShelfRef: RefObject<number | null>;
+  editShelfRef: RefObject<number | null>;
   /** Paint a band's provisional turn/stagger in the pile that owns it. */
   onBandPreview: (
     preview: { bookId: number; yawDeg: number; dxPx: number } | null,
@@ -291,7 +291,7 @@ export function useShelfDrag({
   stacks,
   stacksRef,
   objectsRef,
-  leanShelfRef,
+  editShelfRef,
   onBandPreview,
   wallRef,
   setBooks,
@@ -1257,7 +1257,7 @@ export function useShelfDrag({
     release: () => void;
   }
   const leanGestureRef = useRef<LeanGesture | null>(null);
-  const [leanHud, setLeanHud] = useState<{
+  const [editHud, setLeanHud] = useState<{
     text: string;
     x: number;
     y: number;
@@ -1442,8 +1442,8 @@ export function useShelfDrag({
     // Lean mode owns the gesture: a drag poses this book instead of moving or
     // opening it. A tap does nothing (the mode is explicitly a shelf tool).
     if (
-      leanShelfRef.current !== null &&
-      book.shelfId === leanShelfRef.current
+      editShelfRef.current !== null &&
+      book.shelfId === editShelfRef.current
     ) {
       startLeanPress(book, element, stackId, event);
       return;
@@ -1528,6 +1528,6 @@ export function useShelfDrag({
     suppressClickRef,
     ghostRef,
     gestureRef,
-    leanHud,
+    editHud,
   };
 }

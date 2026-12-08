@@ -49,8 +49,8 @@ import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
 import { LeanDragStrip } from "./LeanDragStrip";
-import { ShelfLeanPanel } from "./LeanShelfStrip";
-import { useLeanMode } from "./useLeanMode";
+import { EditShelfPanel } from "./EditShelfBar";
+import { useEditMode } from "./useEditMode";
 import {
   HINT_KEY,
   prefersReducedMotion,
@@ -130,7 +130,7 @@ export function LibraryWall({
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
-  const leanShelfRef = useRef<number | null>(null);
+  const editShelfRef = useRef<number | null>(null);
   const [bandPreview, setBandPreview] = useState<{
     bookId: number;
     yawDeg: number;
@@ -217,7 +217,7 @@ export function LibraryWall({
     lift,
     moveNotice,
     footNotice,
-    leanHud,
+    editHud,
     startPress,
     suppressClickRef,
     ghostRef,
@@ -229,7 +229,7 @@ export function LibraryWall({
     stacks,
     stacksRef,
     objectsRef,
-    leanShelfRef,
+    editShelfRef,
     onBandPreview: setBandPreview,
     wallRef,
     setBooks,
@@ -238,12 +238,12 @@ export function LibraryWall({
   });
 
   const {
-    leanShelfId,
-    exitLeanMode,
-    toggleLeanShelf,
+    editShelfId,
+    exitEditMode,
+    toggleEditShelf,
     openOrChooseBook,
-  } = useLeanMode({ dismissHint, suppressClickRef, setOpenBookId });
-  leanShelfRef.current = leanShelfId;
+  } = useEditMode({ dismissHint, suppressClickRef, setOpenBookId });
+  editShelfRef.current = editShelfId;
 
   const displayBookIds = useMemo(
     () => displayBooks.map((book) => book.id).join(","),
@@ -898,11 +898,11 @@ export function LibraryWall({
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
-                  leanMode={leanShelfId === shelf.id}
+                  editMode={editShelfId === shelf.id}
                   bandPreview={
-                    leanShelfId === shelf.id ? bandPreview : null
+                    editShelfId === shelf.id ? bandPreview : null
                   }
-                  onLeanToggle={toggleLeanShelf}
+                  onEditToggle={toggleEditShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -1052,20 +1052,20 @@ export function LibraryWall({
       {/* Complaint 8, made direct: the shelf's own Lean plate enters the mode,
           then the book itself is the control — drag it to lean, or drag a
           lying band to turn it. The bar only names the mode and exits. */}
-      <ShelfLeanPanel
-        shelfId={leanShelfId}
+      <EditShelfPanel
+        shelfId={editShelfId}
         shelves={shelves}
         suspended={lift !== null}
-        onExit={exitLeanMode}
+        onExit={exitEditMode}
       />
-      {leanHud ? (
+      {editHud ? (
         <p
-          className="lean-hud"
-          data-testid="lean-hud"
+          className="edit-hud"
+          data-testid="edit-hud"
           role="status"
-          style={{ left: leanHud.x, top: leanHud.y }}
+          style={{ left: editHud.x, top: editHud.y }}
         >
-          {leanHud.text}
+          {editHud.text}
         </p>
       ) : null}
       {showHint && books.length > 0 ? (
