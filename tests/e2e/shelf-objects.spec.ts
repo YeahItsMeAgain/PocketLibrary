@@ -265,6 +265,55 @@ for (const depth of ["behind", "board", "front"] as const) {
   });
 }
 
+test("a front candle carried sideways moves to the book under the finger", async ({
+  page,
+}) => {
+  // The reader's report: a candle put in front could not be moved again. The
+  // anchor and x used to be frozen at pickup, so a sideways drag re-committed
+  // the seat it already had and the object looked stuck.
+  await seed(page, sixBooksAndACandle());
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height / 2,
+  };
+  const target = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(target).not.toBeNull();
+  if (!target) return;
+  const end = { x: target.x + target.width / 2, y: grab.y };
+
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  for (let step = 1; step <= 6; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((end.x - grab.x) * step) / 6,
+      y: grab.y,
+    });
+    await page.waitForTimeout(16);
+  }
+  // The carried preview has left the third book and stands over the fifth.
+  const previewBox = await page.getByTestId("object-preview").boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (previewBox) {
+    expect(previewBox.x).toBeGreaterThan(candleBox.x + 30);
+  }
+  await touch("touchEnd");
+
+  await expect(candle).toHaveAttribute("data-depth", "front");
+  await expect(candle).toHaveAttribute("data-anchor-book", "5");
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  const landed = await candle.boundingBox();
+  expect(landed).not.toBeNull();
+  if (landed && previewBox) {
+    expect(Math.abs(landed.x - previewBox.x)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("a board object on a board with no room refuses with numbers and stays front", async ({
   page,
 }) => {

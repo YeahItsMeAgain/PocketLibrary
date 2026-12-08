@@ -15,6 +15,7 @@ import {
   platform,
   type ShelfObject,
   type ShelfObjectDepth,
+  type ShelfObjectKind,
 } from "../platform";
 
 /** A committed object move or removal, so the wall can fold it into its list. */
@@ -45,9 +46,13 @@ interface ObjectGesture {
   startX: number;
   startY: number;
   lifted: boolean;
-  /** Frozen at pickup: the anchor never changes while the finger travels. */
+  /**
+   * The book the object describes. Decided at pickup and re-decided while the
+   * finger is over the row, so an anchored object can be carried to another
+   * book; the last row point wins once the finger leaves for the bar.
+   */
   anchorBookId: number | null;
-  /** Frozen at pickup: the offset the drop will commit. */
+  /** The offset the drop will commit, from the same row point as the anchor. */
   x: number;
   /** The depth lane under the finger, latched like the prototype's bar. */
   depth: ShelfObjectDepth | null;
@@ -377,6 +382,10 @@ export function useShelfObjectDrag({
         if (!current) return;
         event.preventDefault();
         if (!current.bar) return;
+        const strip = event.currentTarget
+          .closest<HTMLElement>(".v4-cavity")
+          ?.querySelector<HTMLElement>(".v4-books");
+
         // The prototype's bar latches: once the finger is over a lane that
         // lane stays chosen while the finger returns to the shelf to fine-tune
         // x. Only a lane under the finger changes it.
@@ -384,28 +393,52 @@ export function useShelfObjectDrag({
           .elementFromPoint(event.clientX, event.clientY)
           ?.closest<HTMLElement>(".object-depth-lane");
         const depth = lane?.dataset.depth as ShelfObjectDepth | undefined;
-        if (
-          !depth ||
-          depth === current.depth ||
-          !current.options.includes(depth)
-        ) {
-          return;
+        let next = current;
+        if (depth && depth !== current.depth && current.options.includes(depth)) {
+          // Choosing (or leaving) "Board" changes the row's lean budget; make
+          // the row pay it before the preview is measured.
+          onBoardReserve?.(reserveWidthFor(current.object, depth));
+          next = { ...next, depth };
         }
-        const strip = event.currentTarget
-          .closest<HTMLElement>(".v4-cavity")
-          ?.querySelector<HTMLElement>(".v4-books");
-        // Choosing (or leaving) "Board" changes the row's lean budget; make
-        // the row pay it before the preview is measured.
-        onBoardReserve?.(reserveWidthFor(current.object, depth));
-        const next = {
-          ...current,
-          depth,
-          preview: strip
-            ? previewFor(current, depth, strip, current.origin)
-            : current.preview,
-        };
+
+        // Carry the object along the row while the finger is over it and the
+        // drag is sideways. Without this, the anchor and x frozen at pickup
+        // made a front or behind object impossible to move: dragging it
+        // sideways only re-committed the seat it already had. A mostly
+        // downward trip is a reach for the bar, so it keeps the pickup seat;
+        // that is what stops choosing a lane from dragging the object across
+        // the shelf on the way. A `top` object keeps its pile: its anchor must
+        // stay a pile's base, which a point on a lone book is not.
+        const sideways =
+          Math.abs(event.clientX - current.startX) >
+          Math.abs(event.clientY - current.startY);
+        if (strip && next.depth !== "top" && sideways) {
+          const rect = strip.getBoundingClientRect();
+          const overRow =
+            event.clientY <= rect.bottom + 12 &&
+            event.clientX >= rect.left - 8 &&
+            event.clientX <= rect.right + 8;
+          if (overRow) {
+            const spot = anchorForPoint(strip, event.clientX, next.object.kind);
+            if (spot.anchorBookId !== null) {
+              next = {
+                ...next,
+                anchorBookId: spot.anchorBookId,
+                x: spot.x,
+              };
+            }
+          }
+        }
+
+        if (next === current) return;
         gestureRef.current = next;
-        setGesture(next);
+        setGesture({
+          ...next,
+          preview:
+            strip && next.depth
+              ? previewFor(next, next.depth, strip, next.origin)
+              : next.preview,
+        });
       },
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
@@ -646,6 +679,44 @@ export function useShelfObjectDrag({
     control,
     preview,
     notice,
+  };
+}
+
+/**
+ * The row item under a client x, and the offset that centres an object of
+ * `kind` on it. The pickup and every over-row move share this one rule, so the
+ * carried preview and the committed seat cannot disagree.
+ */
+function anchorForPoint(
+  strip: HTMLElement,
+  clientX: number,
+  kind: ShelfObjectKind,
+): { anchorBookId: number | null; x: number } {
+  const stripRect = strip.getBoundingClientRect();
+  const rowItems = Array.from(
+    strip.querySelectorAll<HTMLElement>(
+      ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+    ),
+  );
+  const anchorBookId = anchorAtX(
+    rowItems.map((item) => ({
+      bookId: Number(item.dataset.bookId),
+      left: item.offsetLeft,
+      right: item.offsetLeft + item.offsetWidth,
+    })),
+    clientX - stripRect.left,
+  );
+  if (anchorBookId === null) return { anchorBookId: null, x: 0 };
+  const anchor = anchorElement(strip, anchorBookId);
+  if (!anchor) return { anchorBookId, x: 0 };
+  return {
+    anchorBookId,
+    x: objectXAtPoint(
+      clientX,
+      OBJECT_SIZES[kind].width,
+      anchor.element.offsetLeft + stripRect.left,
+      stripRect.width,
+    ),
   };
 }
 
