@@ -1602,6 +1602,12 @@ fn set_shelf_width(
     api.set_shelf_width(shelf_id, width_px)
 }
 
+/// Delete one empty shelf and close the gap it leaves in the wall.
+#[tauri::command]
+fn delete_shelf(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<(), ApiError> {
+    api.delete_shelf(shelf_id)
+}
+
 #[tauri::command]
 fn shelf_room(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<Room, ApiError> {
     api.shelf_room(shelf_id)
@@ -2001,6 +2007,7 @@ pub fn run() {
             delete_book,
             create_shelf,
             set_shelf_width,
+            delete_shelf,
             shelf_room,
             list_shelf_objects,
             place_shelf_object,

@@ -100,7 +100,9 @@ const ALLOWLIST = [
     path: "core/src/api.rs",
     // 2026-12-07: the shelf command surface joined: room, objects, stacks and
     // per-band pose each added their block beside the existing groups.
-    baseline: 1088,
+    // 2026-12-08: delete_shelf joined the same group; api/shelf.rs remains the
+    // follow-up.
+    baseline: 1121,
     reason: "One command dispatcher over one Service; grouping by feature is the existing seam.",
     followUp: "Split the shelf group into api/shelf.rs when the next feature lands.",
   },

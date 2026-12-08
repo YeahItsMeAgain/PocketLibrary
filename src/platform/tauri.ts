@@ -190,6 +190,7 @@ export function createTauriPlatform(call: Invoke): Platform {
     createShelf: (widthPx) => call<Shelf>("create_shelf", { widthPx }),
     setShelfWidth: (shelfId, widthPx) =>
       call<number>("set_shelf_width", { shelfId, widthPx }),
+    deleteShelf: (shelfId) => call<void>("delete_shelf", { shelfId }),
     shelfRoom: (shelfId) => call<Room>("shelf_room", { shelfId }),
     listShelfObjects: () => call<ShelfObject[]>("list_shelf_objects"),
     placeShelfObject: (

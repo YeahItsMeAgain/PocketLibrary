@@ -65,6 +65,17 @@ pub enum Error {
         requested_px: i64,
     },
 
+    #[error("the last shelf cannot be deleted")]
+    LastShelf,
+
+    #[error("shelf {id} is not empty: {books} books, {stacks} stacks and {objects} objects remain")]
+    ShelfNotEmpty {
+        id: i64,
+        books: i64,
+        stacks: i64,
+        objects: i64,
+    },
+
     #[error("book {book_id} is not on shelf {shelf_id}, so no object can stand against it")]
     ObjectAnchor { book_id: i64, shelf_id: i64 },
 
@@ -241,6 +252,8 @@ impl Error {
             Self::ShelfNotFound { .. } => "shelf_not_found",
             Self::ShelfFull { .. } => "shelf_full",
             Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
+            Self::LastShelf => "last_shelf",
+            Self::ShelfNotEmpty { .. } => "shelf_not_empty",
             Self::ObjectAnchor { .. } => "invalid_object_anchor",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
             Self::StackTooShort => "stack_too_short",
@@ -330,6 +343,8 @@ impl Error {
             Self::ShelfNotFound { .. } => "That shelf could not be found.",
             Self::ShelfFull { .. } => "That shelf has no room left for this book.",
             Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
+            Self::LastShelf => "The last shelf cannot be deleted.",
+            Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
             Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::StackTooShort => "A stack needs at least two books lying flat.",
@@ -453,6 +468,24 @@ impl From<Error> for ApiError {
             } => format!(
                 "That shelf already holds {used_px} px of books, more than the {requested_px} px asked for."
             ),
+            Error::ShelfNotEmpty {
+                books,
+                stacks,
+                objects,
+                ..
+            } => {
+                let mut parts = Vec::new();
+                if books > 0 {
+                    parts.push(counted(books, "book", "books"));
+                }
+                if stacks > 0 {
+                    parts.push(counted(stacks, "stack", "stacks"));
+                }
+                if objects > 0 {
+                    parts.push(counted(objects, "object", "objects"));
+                }
+                format!("That shelf is not empty: {} still on it.", parts.join(", "))
+            }
             Error::ObjectAnchor { .. } => {
                 "That book is not on the shelf the object is standing on.".to_owned()
             }
@@ -460,6 +493,11 @@ impl From<Error> for ApiError {
         };
         Self { code, message }
     }
+}
+
+/// One counted noun in a refusal, e.g. `1 book` or `2 books`.
+fn counted(count: i64, singular: &str, plural: &str) -> String {
+    format!("{count} {}", if count == 1 { singular } else { plural })
 }
 
 pub type ApiResult<T> = std::result::Result<T, ApiError>;

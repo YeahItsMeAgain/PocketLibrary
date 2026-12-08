@@ -1035,3 +1035,46 @@ fn an_archive_whose_stack_names_a_missing_book_is_rejected() {
         .expect_err("a stack band must name a book");
     assert_eq!(error.code, "archive_corrupt");
 }
+
+#[test]
+fn a_deleted_shelf_is_absent_from_the_export_and_the_restore() {
+    let (_dir, api) = database();
+    let middle = api.create_shelf(500).expect("middle shelf");
+    api.create_shelf(600).expect("last shelf");
+    api.delete_shelf(middle.id)
+        .expect("delete the empty middle shelf");
+
+    let bytes = api.export_backup().expect("export after the delete");
+    let manifest = manifest(&bytes);
+    let shelves = manifest["shelves"].as_array().expect("shelves exported");
+    assert_eq!(
+        shelves
+            .iter()
+            .map(|shelf| shelf["ordinal"].as_i64().expect("ordinal"))
+            .collect::<Vec<_>>(),
+        vec![0, 1],
+        "the deleted shelf is gone and the gap is closed: {shelves:?}"
+    );
+    assert_eq!(
+        shelves
+            .iter()
+            .map(|shelf| shelf["widthPx"].as_i64().expect("width"))
+            .collect::<Vec<_>>(),
+        vec![640, 600],
+        "the remaining shelves keep their widths: {shelves:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(
+        restored
+            .list_shelves()
+            .expect("shelves")
+            .into_iter()
+            .map(|shelf| shelf.ordinal)
+            .collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+}

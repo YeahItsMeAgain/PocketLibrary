@@ -20,6 +20,7 @@ import {
   shelfWidthError,
   tooNarrowError,
 } from "./shelves";
+import { shelfDeleteRefusal, shelvesAfterDelete } from "./shelfDelete";
 import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
 import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
 import {
@@ -1620,6 +1621,23 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         candidate.id === shelfId ? { ...candidate, widthPx } : candidate,
       );
       return widthPx;
+    },
+    deleteShelf: async (shelfId) => {
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+      }
+      const row = booksOnShelf(shelfId);
+      const piles = stacks.filter((stack) => stack.shelfId === shelfId);
+      const objects = objectsOnShelf(shelfId);
+      const refusal = shelfDeleteRefusal(
+        shelves.length,
+        row.length,
+        piles.length,
+        objects.length,
+      );
+      if (refusal) throw refusal;
+      shelves = shelvesAfterDelete(shelves, shelfId);
     },
     shelfRoom: async (shelfId) => {
       const shelf = shelves.find((candidate) => candidate.id === shelfId);

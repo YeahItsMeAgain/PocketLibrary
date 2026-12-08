@@ -686,6 +686,14 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// Delete one empty shelf and close the gap in the wall's ordinals.
+    ///
+    /// The last shelf is refused, as is any shelf still holding a book, a
+    /// pile or an object; the refusal carries the counts.
+    pub fn delete_shelf(&self, shelf_id: i64) -> ApiResult<()> {
+        self.service.delete_shelf(shelf_id).map_err(ApiError::from)
+    }
+
     /// How much of one shelf its books and board objects have spent.
     pub fn shelf_room(&self, shelf_id: i64) -> ApiResult<Room> {
         self.service.shelf_room(shelf_id).map_err(ApiError::from)

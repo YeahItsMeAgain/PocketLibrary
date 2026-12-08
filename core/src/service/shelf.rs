@@ -4,7 +4,7 @@
 //! listing, creating, resizing, and reporting room — while book placement and
 //! the room arithmetic live in [`super::placement`] and [`crate::shelf_room`].
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use super::Service;
 use super::placement::{next_ordinal, room_of, used_px_of_shelf};
@@ -79,5 +79,88 @@ impl Service {
             params![width_px, shelf_id],
         )?;
         Ok(width_px)
+    }
+
+    /// Delete one empty shelf and close the gap it leaves in the wall.
+    ///
+    /// The last remaining shelf is never deleted: every library keeps a board
+    /// to stand books on. A shelf with anything standing on it is refused with
+    /// a [`Error::ShelfNotEmpty`] carrying the counts, because deleting the
+    /// shelf would otherwise destroy books, piles or objects; nothing is
+    /// evicted as a side effect.
+    ///
+    /// Later shelves move down one ordinal in the same transaction, so the
+    /// deleted shelf's gap closes and ordinals remain unique. The later rows
+    /// are parked above the wall before the decrement, so the intermediate
+    /// state cannot collide with `UNIQUE(ordinal)`.
+    pub fn delete_shelf(&self, shelf_id: i64) -> Result<()> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+
+        let ordinal: i64 = tx
+            .query_row(
+                "SELECT ordinal FROM shelves WHERE id = ?1",
+                [shelf_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(Error::ShelfNotFound { id: shelf_id })?;
+
+        let shelf_count: i64 =
+            tx.query_row("SELECT COUNT(*) FROM shelves", [], |row| row.get(0))?;
+        if shelf_count <= 1 {
+            return Err(Error::LastShelf);
+        }
+
+        let books: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM books WHERE shelf_id = ?1",
+            [shelf_id],
+            |row| row.get(0),
+        )?;
+        // A pile is books lying on this shelf; count the piles as well so the
+        // refusal can say what is standing there, even though books alone
+        // already make the shelf non-empty.
+        let stacks: i64 = tx.query_row(
+            "SELECT COUNT(DISTINCT m.stack_id)
+             FROM stack_member m JOIN books b ON b.id = m.book_id
+             WHERE b.shelf_id = ?1",
+            [shelf_id],
+            |row| row.get(0),
+        )?;
+        let objects: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM shelf_object WHERE shelf_id = ?1",
+            [shelf_id],
+            |row| row.get(0),
+        )?;
+        if books > 0 || stacks > 0 || objects > 0 {
+            return Err(Error::ShelfNotEmpty {
+                id: shelf_id,
+                books,
+                stacks,
+                objects,
+            });
+        }
+
+        tx.execute("DELETE FROM shelves WHERE id = ?1", [shelf_id])?;
+
+        // Park every later shelf above the wall, then lower it by one. The two
+        // passes keep every intermediate ordinal above the live range, so
+        // UNIQUE(ordinal) holds no matter which row SQLite writes first.
+        let max_ordinal: i64 =
+            tx.query_row("SELECT COALESCE(MAX(ordinal), 0) FROM shelves", [], |row| {
+                row.get(0)
+            })?;
+        let shift = max_ordinal + 1;
+        tx.execute(
+            "UPDATE shelves SET ordinal = ordinal + ?1 WHERE ordinal > ?2",
+            params![shift, ordinal],
+        )?;
+        tx.execute(
+            "UPDATE shelves SET ordinal = ordinal - ?1 - 1 WHERE ordinal > ?2",
+            params![shift, max_ordinal],
+        )?;
+
+        tx.commit()?;
+        Ok(())
     }
 }

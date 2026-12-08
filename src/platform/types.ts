@@ -975,6 +975,14 @@ export interface Platform {
   tidyLibraryQuietly(): Promise<void>;
   createShelf(widthPx: number): Promise<Shelf>;
   setShelfWidth(shelfId: number, widthPx: number): Promise<number>;
+  /**
+   * Delete one empty shelf and close the ordinal gap it leaves.
+   *
+   * The last remaining shelf is refused (`last_shelf`). A shelf holding any
+   * book, pile or object is refused (`shelf_not_empty`) with the counts in the
+   * message; nothing is evicted as a side effect.
+   */
+  deleteShelf(shelfId: number): Promise<void>;
   shelfRoom(shelfId: number): Promise<Room>;
   /** Every object standing on any shelf, in creation order. */
   listShelfObjects(): Promise<ShelfObject[]>;
