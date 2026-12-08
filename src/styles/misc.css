@@ -39,63 +39,9 @@
   padding-top: 1px;
 }
 
-/* The lean strip a lifted hand reaches (complaint 8). It reuses the drag
-   hint's fixed slot and palette; the strip's own width fits the controls. */
-.lean-strip {
-  gap: 6px;
-  font-size: 9px;
-}
-
-.lean-strip .lean-step,
-.lean-strip .lean-reset {
-  min-height: 30px;
-  min-width: 30px;
-  padding: 0 8px;
-  border: 1px solid rgba(201, 168, 106, 0.32);
-  border-radius: 2px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #cbb891;
-  font-family: var(--sans);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.lean-strip .lean-step:active,
-.lean-strip .lean-reset:active {
-  border-color: #ecd6a6;
-  color: #1c1220;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-}
-
-.lean-strip .lean-step:disabled,
-.lean-strip .lean-reset:disabled {
-  opacity: 0.45;
-}
-
-.lean-strip .lean-value {
-  min-width: 52px;
-  color: #e2caa0;
-  text-align: center;
-}
-
-.lean-strip-label {
-  color: #a89270;
-}
-
-.lean-strip-note {
-  flex-basis: 100%;
-  margin: 2px 0 0;
-  color: #e2caa0;
-  font-size: 8.5px;
-  letter-spacing: 0.02em;
-  line-height: 1.3;
-  text-transform: none;
-}
-
-/* The shelf's lean-mode strip. It keeps the drag hint's fixed slot and brass
-   palette, but it stays put while the reader chooses a book and sets the
-   angle; every control is a 40px thumb target. */
+/* The wall's Edit bar. It keeps the drag hint's fixed slot and brass palette,
+   stays put while the reader poses books, and every control is a 40px thumb
+   target. */
 .edit-shelf-strip {
   /* Sit clear of the spine-preparation chip and the player bar: the strip is
      two rows tall, and its steps must stay reachable while spines are
@@ -115,6 +61,10 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+}
+
+.edit-shelf-label {
+  color: #a89270;
 }
 
 .edit-shelf-actions {

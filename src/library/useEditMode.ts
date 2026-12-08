@@ -9,7 +9,7 @@ import {
 
 import type { Book } from "../platform";
 
-interface UseLeanModeOptions {
+interface UseEditModeOptions {
   /** A tap that starts an edit is also the end of the first-run hint. */
   dismissHint: () => void;
   /** The drag hook suppresses the click that ends a drag; honour it here. */
@@ -18,40 +18,35 @@ interface UseLeanModeOptions {
 }
 
 /**
- * The shelf's Edit mode: which case is posing, and what a spine press means.
+ * The wall's Edit mode: one state for every case, and what a spine press means.
  *
- * This is deliberately separate from the drag hook. Lean mode never lifts a
- * book and owns no pointer lifecycle: the drag hook poses the book under the
- * finger; this hook only decides which case is in the mode and keeps a tap
- * from opening a book while it is on.
+ * This is deliberately separate from the drag hook. Edit mode never lifts a
+ * book here and owns no pointer lifecycle: the drag hook poses the book under
+ * the finger. This hook only decides whether the wall is posing and keeps a tap
+ * from opening a book while it is on. The wall is the unit: entering from any
+ * case's plate edits every shelf, and the wall shows one bar.
  */
 export function useEditMode({
   dismissHint,
   suppressClickRef,
   setOpenBookId,
-}: UseLeanModeOptions) {
-  const [shelfId, setShelfId] = useState<number | null>(null);
+}: UseEditModeOptions) {
+  const [editMode, setEditMode] = useState(false);
   // The tap handler is ref-stable because the memoised spines keep their
   // callbacks; reading the mode from a ref keeps the decision current without
   // re-rendering every spine when the mode changes.
-  const shelfRef = useRef<number | null>(null);
-  shelfRef.current = shelfId;
+  const editRef = useRef(false);
+  editRef.current = editMode;
 
   const exitEditMode = useCallback(() => {
-    setShelfId(null);
+    setEditMode(false);
   }, []);
 
-  /**
-   * Pressing a case's Edit plate enters that case's Edit mode; pressing it
-   * again leaves. Switching cases simply moves the mode.
-   */
-  const toggleEditShelf = useCallback(
-    (nextShelfId: number) => {
-      dismissHint();
-      setShelfId((current) => (current === nextShelfId ? null : nextShelfId));
-    },
-    [dismissHint],
-  );
+  /** Any case's Edit plate enters the wall's one Edit mode; pressing again leaves. */
+  const toggleEditMode = useCallback(() => {
+    dismissHint();
+    setEditMode((current) => !current);
+  }, [dismissHint]);
 
   /**
    * A tap in the mode does nothing: the mode is explicit, and the drag is the
@@ -60,17 +55,16 @@ export function useEditMode({
   const openOrChooseBook = useCallback(
     (book: Book) => {
       if (performance.now() < suppressClickRef.current) return;
-      if (shelfRef.current !== null && book.shelfId === shelfRef.current) return;
-      setShelfId(null);
+      if (editRef.current) return;
       setOpenBookId(book.id);
     },
     [setOpenBookId, suppressClickRef],
   );
 
   return {
-    editShelfId: shelfId,
+    editMode,
     exitEditMode,
-    toggleEditShelf,
+    toggleEditMode,
     openOrChooseBook,
   };
 }

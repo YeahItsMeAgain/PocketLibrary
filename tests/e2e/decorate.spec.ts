@@ -70,7 +70,7 @@ async function seed(page: Page, config: MockConfig = fourBooks()) {
 }
 
 async function enterEdit(page: Page) {
-  await page.getByTestId("shelf-edit").tap();
+  await page.getByTestId("shelf-edit").first().tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 }
 
@@ -86,6 +86,34 @@ async function tapBook(page: Page, bookId: number) {
   expect(box).not.toBeNull();
   if (!box) return;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Tap a shelf's cavity, for a case with no book to aim at. */
+async function tapShelf(page: Page, shelfId: number) {
+  const box = await page
+    .locator(`section[data-shelf-id="${shelfId}"] .v4-cavity`)
+    .boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+function twoShelves(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 2, 0),
+      mockBook(4, "Volume 4", 2, 1),
+    ],
+    spine: { queueStartPaused: true },
+  };
 }
 
 /** Add one piece in front of Volume 3, the shortest path through the flow. */
@@ -105,9 +133,10 @@ test("Edit's Decorate action opens the five-piece sheet with a pinned Done", asy
   await seed(page);
   await openDecorate(page);
 
-  await expect(page.getByTestId("decorate-sheet")).toContainText(
-    "Decorate · Shelf I",
-  );
+  await expect(
+    page.getByTestId("decorate-sheet").getByRole("heading", { name: "Decorate" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("decorate-sheet")).not.toContainText("Shelf I");
   // The whole catalogue is exactly the five real kinds, each with its art.
   const cards = page.locator('[data-testid^="decorate-card-"]');
   await expect(cards).toHaveCount(5);
@@ -210,10 +239,10 @@ test("Add another reopens the sheet and marks the added kind On the shelf", asyn
   await page.getByTestId("edit-decorate").tap();
   await expect(page.getByTestId("decorate-sheet")).toBeVisible();
   await expect(page.getByTestId("decorate-card-plant")).toContainText(
-    "On the shelf",
+    "On the wall",
   );
   await expect(page.getByTestId("decorate-sheet")).toContainText(
-    "1 of 5 on the shelf",
+    "1 of 5 on the wall",
   );
   // The card is honest about the shelf and still tappable for another piece.
   await page.getByTestId("decorate-card-plant").tap();
@@ -358,4 +387,91 @@ test("placing in front of an occupied book bumps the occupant onto the board", a
   );
   await expect(paintedPlant).toHaveAttribute("data-depth", "front");
   await expect(paintedPlant).toHaveAttribute("data-anchor-book", "3");
+});
+
+test("Edit entered from an empty shelf decorates the wall, and the board takes the first piece", async ({
+  page,
+}) => {
+  await seed(page, {
+    ...twoShelves(),
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [mockBook(1, "Volume 1", 1, 0)],
+  });
+
+  // An empty case is a way into the wall's one Edit mode.
+  await page
+    .locator('[data-testid="shelf-edit"][data-shelf-id="2"]')
+    .tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await expect(page.locator('section[data-shelf-id="1"]')).toHaveAttribute(
+    "data-edit-mode",
+    "true",
+  );
+  await expect(page.locator('section[data-shelf-id="2"]')).toHaveAttribute(
+    "data-edit-mode",
+    "true",
+  );
+
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-plant").tap();
+  await tapShelf(page, 2);
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-shelf-id", "2");
+  await expect(bar).not.toHaveAttribute("data-anchor-book");
+  // With no book to stand against, the board is the one honest lane.
+  await expect(page.getByTestId("decorate-depth-front")).toHaveCount(0);
+  await page.getByTestId("decorate-depth-board").tap();
+
+  const planted = page.getByTestId("shelf-object");
+  await expect(planted).toHaveCount(1);
+  await expect(planted).toHaveAttribute("data-object-kind", "plant");
+  await expect(planted).toHaveAttribute("data-depth", "board");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0]).toMatchObject({
+    shelfId: 2,
+    kind: "plant",
+    depth: "board",
+    bookId: null,
+    afterBookId: null,
+  });
+});
+
+test("a piece in hand can be placed on a different shelf than the one that entered Edit", async ({
+  page,
+}) => {
+  await seed(page, twoShelves());
+  await enterEdit(page);
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-candle").tap();
+
+  // The tap, not the entry case, names the shelf.
+  await tapBook(page, 3);
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-shelf-id", "2");
+  await expect(bar).toHaveAttribute("data-anchor-book", "3");
+  await page.getByTestId("decorate-depth-front").tap();
+
+  const candle = page.getByTestId("shelf-object");
+  await expect(candle).toHaveCount(1);
+  await expect(candle).toHaveAttribute("data-anchor-book", "3");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0]).toMatchObject({
+    shelfId: 2,
+    kind: "candle",
+    depth: "front",
+    bookId: 3,
+  });
 });

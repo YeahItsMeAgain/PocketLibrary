@@ -19,7 +19,7 @@ import {
   type ShelfObject,
   type ShelfStack,
 } from "../platform";
-import { MAX_LEAN } from "./useLeanState";
+import { MAX_LEAN_DEGREES } from "./spine/dressing";
 import { measureWithoutTransform } from "./domLayout";
 import {
   clampFootOffset,
@@ -60,7 +60,8 @@ import {
   type ShelfGeometry,
 } from "./shelfGeometry";
 
-const LONG_PRESS_MS = 380;
+/** A press held this long and released without travel is a long press. */
+const HOLD_MS = 380;
 const DRAG_THRESHOLD = 8;
 const EDGE_ZONE = 88;
 const EDGE_MAX_SPEED = 14;
@@ -96,7 +97,8 @@ interface FootGesture {
   lo: number;
   hi: number;
   leaning: boolean;
-  timer: number;
+  /** When the finger went down; a long hold without travel opens nothing. */
+  pressedAt: number;
   active: boolean;
   cleanup: () => void;
 }
@@ -113,9 +115,9 @@ interface FootGesture {
  *   this gesture calls the stack command instead of `moveBook`.
  *
  * A drag is direct, like the prototype: the first real horizontal movement
- * lifts the book at once, with no hold. A long press still lifts a still finger
- * so a deliberate vertical lift (and a band's up/down reorder) stays reachable;
- * a vertical swipe before any lift belongs to the wall's scroll.
+ * lifts the book at once, with no hold. A long press no longer lifts a still
+ * finger or opens a lean control; a vertical swipe before any lift belongs to
+ * the wall's scroll. Leaning lives in Edit mode.
  *
  * The reorder/stack distinction is checked on **release** from the gesture's
  * peak lift and the target's midline, never on a single frame, so a hand that
@@ -137,13 +139,14 @@ interface DragGesture {
   liftScrollY: number;
   sourceRect: DOMRect;
   sourceIndex: number;
-  timer: number;
+  /** When the finger went down; used only to swallow a long press's click. */
+  pressedAt: number;
   raf: number;
   lifted: boolean;
   /**
-   * True when the first sideways movement lifted this book, rather than the
-   * 380 ms hold. A hold means "pick up and move"; a direct drag can also lay
-   * the book onto another's upper half.
+   * Every lift is now a direct drag; kept on the gesture because the stack
+   * planner's grab-and-lay rule distinguishes it from a deliberate vertical
+   * lift.
    */
   direct: boolean;
   movedPre: boolean;
@@ -189,8 +192,8 @@ interface UseShelfDragOptions {
   /** The objects on the wall: a board object spends row width, so a pile
    * that would share its row must leave room for it. */
   objectsRef: RefObject<ShelfObject[]>;
-  /** The shelf whose lean mode is on, so a drag poses instead of moving. */
-  editShelfRef: RefObject<number | null>;
+  /** The wall is in Edit mode, so a drag poses instead of moving. */
+  editModeRef: RefObject<boolean>;
   /** Paint a band's provisional turn/stagger in the pile that owns it. */
   onBandPreview: (
     preview: { bookId: number; yawDeg: number; dxPx: number } | null,
@@ -291,7 +294,7 @@ export function useShelfDrag({
   stacks,
   stacksRef,
   objectsRef,
-  editShelfRef,
+  editModeRef,
   onBandPreview,
   wallRef,
   setBooks,
@@ -974,15 +977,11 @@ export function useShelfDrag({
       const distance = Math.hypot(dx, dy);
       const passedSlop = distance > DRAG_THRESHOLD;
       if (passedSlop) {
-        // Any real travel retires the long-press timer: the gesture has
-        // declared a direction, so the hold's meaning no longer applies.
-        window.clearTimeout(gesture.timer);
-        gesture.timer = 0;
         gesture.movedPre = true;
       }
       // Direct lift: a mostly sideways drag moves the book on the first real
-      // movement, with no 380 ms hold. A vertical swipe stays with the wall's
-      // scroll (`touch-action: pan-y`), and a tap opens the book.
+      // movement, with no hold. A vertical swipe stays with the wall's scroll
+      // (`touch-action: pan-y`), and a tap opens the book.
       if (passedSlop && Math.abs(dx) > Math.abs(dy)) {
         beginLift(gesture, true);
       }
@@ -1001,7 +1000,6 @@ export function useShelfDrag({
     }
     gesture.cleanup();
     gestureRef.current = null;
-    window.clearTimeout(gesture.timer);
     window.cancelAnimationFrame(gesture.raf);
     document.documentElement.classList.remove("is-book-dragging");
 
@@ -1010,7 +1008,10 @@ export function useShelfDrag({
         gesture.lastX - gesture.startX,
         gesture.lastY - gesture.startY,
       );
-      if (gesture.movedPre || distance > DRAG_THRESHOLD) {
+      // A long hold with no travel is not a tap: it must open nothing. The
+      // drag's own click is suppressed the same way.
+      const held = performance.now() - gesture.pressedAt >= HOLD_MS;
+      if (gesture.movedPre || distance > DRAG_THRESHOLD || held) {
         suppressClickRef.current = performance.now() + 500;
       }
       return;
@@ -1104,7 +1105,7 @@ export function useShelfDrag({
       lo: 0,
       hi: 0,
       leaning,
-      timer: 0,
+      pressedAt: performance.now(),
       active: false,
       cleanup: () => {},
     };
@@ -1160,7 +1161,13 @@ export function useShelfDrag({
       footRef.current = null;
       document.documentElement.classList.remove("is-placing-foot");
       element.style.transition = savedTransition;
-      if (!gesture.active) return;
+      if (!gesture.active) {
+        // A long hold in the foot zone is still a long press: no detail.
+        if (performance.now() - gesture.pressedAt >= HOLD_MS) {
+          suppressClickRef.current = performance.now() + 500;
+        }
+        return;
+      }
       if (next.cancelable) next.preventDefault();
       suppressClickRef.current = performance.now() + 700;
       if (next.type === "pointercancel") {
@@ -1312,8 +1319,11 @@ export function useShelfDrag({
       if (next.cancelable) next.preventDefault();
       if (gesture.stackId === null) {
         gesture.wanted = Math.max(
-          -MAX_LEAN,
-          Math.min(MAX_LEAN, gesture.baseLean + dx * LEAN_DEG_PER_PX),
+          -MAX_LEAN_DEGREES,
+          Math.min(
+            MAX_LEAN_DEGREES,
+            gesture.baseLean + dx * LEAN_DEG_PER_PX,
+          ),
         );
         gesture.applied = gesture.strip
           ? previewShelfLean(
@@ -1439,12 +1449,10 @@ export function useShelfDrag({
     setFootNotice(null);
     const element = event.currentTarget as HTMLElement;
     const stackId = stackOfBand(element);
-    // Lean mode owns the gesture: a drag poses this book instead of moving or
-    // opening it. A tap does nothing (the mode is explicitly a shelf tool).
-    if (
-      editShelfRef.current !== null &&
-      book.shelfId === editShelfRef.current
-    ) {
+    // Edit mode owns the gesture on every shelf: a drag poses this book
+    // instead of moving or opening it. A tap does nothing (the mode is
+    // explicitly a shelf tool, not a reader).
+    if (editModeRef.current) {
       startLeanPress(book, element, stackId, event);
       return;
     }
@@ -1471,7 +1479,7 @@ export function useShelfDrag({
       liftScrollY: window.scrollY,
       sourceRect: element.getBoundingClientRect(),
       sourceIndex: book.slotIndex ?? 0,
-      timer: 0,
+      pressedAt: performance.now(),
       raf: 0,
       lifted: false,
       direct: false,
@@ -1512,10 +1520,6 @@ export function useShelfDrag({
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("contextmenu", onContext);
     };
-    gesture.timer = window.setTimeout(() => {
-      const current = gestureRef.current;
-      if (current && !current.lifted) beginLift(current);
-    }, LONG_PRESS_MS);
     gestureRef.current = gesture;
   }
 

@@ -164,6 +164,10 @@ test("the shelf's Edit plate enters the mode and Done leaves it", async ({
   await expect(page.getByTestId("edit-shelf-prompt")).toContainText(
     "Drag a book",
   );
+  await expect(page.getByTestId("edit-shelf-strip")).toContainText("Edit");
+  await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
+    "Shelf I",
+  );
   await expect(plate).toHaveAttribute("aria-pressed", "true");
 
   await page.getByTestId("edit-shelf-done").tap();
@@ -393,4 +397,73 @@ test("a tapped object can be moved to the board by tapping its lane", async ({
     "data-depth",
     "board",
   );
+});
+
+function twoShelves(emptySecond = false): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    spine: { queueStartPaused: true },
+    books: [
+      mockBook(1, "one-a", 0, 1, "Alpha"),
+      mockBook(2, "one-b", 1, 1, "Beta"),
+      ...(emptySecond
+        ? []
+        : [
+            mockBook(3, "two-a", 0, 2, "Gamma"),
+            mockBook(4, "two-b", 1, 2, "Delta"),
+          ]),
+    ],
+  };
+}
+
+test("Edit is one wall-wide state, entered from any case and left once", async ({
+  page,
+}) => {
+  await seed(page, twoShelves());
+
+  // Entering from the second case poses the first one too.
+  await editPlate(page, 2).tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(1);
+  await expect(shelfSection(page, 1)).toHaveAttribute("data-edit-mode", "true");
+  await expect(shelfSection(page, 2)).toHaveAttribute("data-edit-mode", "true");
+  await expect(
+    page.locator('[data-testid="shelf-edit"][data-shelf-id="1"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // A tap on a book on either case opens nothing while the wall is posing.
+  await spine(page, 1).tap();
+  await spine(page, 3).tap();
+  await expect(page.getByTestId("book-detail")).toHaveCount(0);
+
+  await page.getByTestId("edit-shelf-done").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(0);
+  await expect(shelfSection(page, 1)).not.toHaveAttribute(
+    "data-edit-mode",
+    "true",
+  );
+  await expect(shelfSection(page, 2)).not.toHaveAttribute(
+    "data-edit-mode",
+    "true",
+  );
+});
+
+test("an empty case is a way into Edit and can be decorated", async ({
+  page,
+}) => {
+  await seed(page, twoShelves(true));
+  const emptyShelf = page.locator('section[data-shelf-id="2"]');
+  await expect(emptyShelf).toHaveAttribute("data-testid", "empty-shelf");
+  await expect(editPlate(page, 2)).toBeEnabled();
+
+  await editPlate(page, 2).tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  await expect(emptyShelf).toHaveAttribute("data-edit-mode", "true");
+  await expect(
+    page.locator('[data-testid="shelf-room"]'),
+  ).toHaveCount(0);
 });

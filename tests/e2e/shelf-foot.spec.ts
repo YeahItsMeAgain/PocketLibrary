@@ -419,14 +419,15 @@ test("a body drag still reorders, and only a foot drag places the foot", async (
   });
   await page.mouse.move(bodyPoint.x, bodyPoint.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(bodyPoint.x + 10, bodyPoint.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 
   const last = page.getByTestId("spine").nth(ROOM.length - 1);
   const lastBox = await last.boundingBox();
   expect(lastBox).not.toBeNull();
   if (!lastBox) return;
-  await page.mouse.move(lastBox.x + lastBox.width + 6, lastBox.y + 40, {
+  await page.mouse.move(lastBox.x + lastBox.width + 6, lastBox.y + lastBox.height * 0.8, {
     steps: 8,
   });
   await page.mouse.up();

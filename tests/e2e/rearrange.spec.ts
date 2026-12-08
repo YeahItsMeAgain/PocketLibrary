@@ -53,7 +53,7 @@ function spine(page: Parameters<typeof test>[0]["page"], title: string) {
   return page.locator(`[data-testid="spine"]`, { hasText: title }).first();
 }
 
-async function longPress(
+async function liftSpine(
   page: Parameters<typeof test>[0]["page"],
   target: ReturnType<typeof spine>,
 ) {
@@ -63,12 +63,14 @@ async function longPress(
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  // A direct drag lifts at once; there is no hold gesture any more.
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.locator(".spine.is-dragging-source")).toHaveCount(1);
   return start;
 }
 
-test("long-press dragging within a shelf reorders and persists in the wall", async ({
+test("dragging within a shelf reorders and persists in the wall", async ({
   page,
 }) => {
   await seed(page, {
@@ -89,17 +91,17 @@ test("long-press dragging within a shelf reorders and persists in the wall", asy
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
 
   const gammaBox = await spine(page, "Gamma").boundingBox();
   expect(gammaBox).not.toBeNull();
   if (!gammaBox) return;
-  await page.mouse.move(start.x, gammaBox.y + gammaBox.height / 2, {
+  await page.mouse.move(start.x, gammaBox.y + gammaBox.height * 0.8, {
     steps: 6,
   });
   await page.mouse.move(
     gammaBox.x + gammaBox.width + 4,
-    gammaBox.y + gammaBox.height / 2,
+    gammaBox.y + gammaBox.height * 0.8,
     { steps: 4 },
   );
   await page.mouse.up();
@@ -189,14 +191,16 @@ test("dragging a book into the middle inserts it before the next book", async ({
 
   const spines = page.getByTestId("spine");
   await expect(spines).toHaveCount(5);
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
 
   const gammaBox = await spine(page, "Gamma").boundingBox();
   const deltaBox = await spine(page, "Delta").boundingBox();
   expect(gammaBox).not.toBeNull();
   expect(deltaBox).not.toBeNull();
   if (!gammaBox || !deltaBox) return;
-  const y = gammaBox.y + gammaBox.height / 2;
+  // Stay in the target's lower half: a direct drag that ends on an upper half
+  // means "lay it on", which is a pile, not a reorder.
+  const y = gammaBox.y + gammaBox.height * 0.8;
   // Past Gamma's centre and before Delta's, so Alpha belongs third.
   await page.mouse.move(start.x, y, { steps: 4 });
   await page.mouse.move(deltaBox.x + 2, y, { steps: 8 });
@@ -239,7 +243,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
   await expect(spines).toHaveCount(5);
 
   // First move: Alpha to the end. The command deliberately takes 1.2s.
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const epsilonBox = await spine(page, "Epsilon").boundingBox();
   expect(epsilonBox).not.toBeNull();
   if (!epsilonBox) return;
@@ -259,7 +263,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
 
   // Start the next drag before the first command resolves, as a hurried user
   // moving a pile of books would. Gamma goes before Beta.
-  const second = await longPress(page, spine(page, "Gamma"));
+  const second = await liftSpine(page, spine(page, "Gamma"));
   const betaBox = await spine(page, "Beta").boundingBox();
   expect(betaBox).not.toBeNull();
   if (!betaBox) return;
@@ -295,7 +299,7 @@ test("cross-shelf drag with edge auto-scroll lands on the next shelf", async ({
     ],
   });
 
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
@@ -363,7 +367,7 @@ test("an active filter dims books but never blocks or moves a drag", async ({
     ),
   ).toEqual(before);
 
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const betaBox = await spine(page, "Beta").boundingBox();
   expect(betaBox).not.toBeNull();
   if (!betaBox) return;
@@ -439,7 +443,7 @@ test("dropping outside a shelf returns the book to its original slot", async ({
 
   await expect(page.getByTestId("spine")).toHaveCount(3);
   const before = await page.getByTestId("spine").allTextContents();
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   await page.mouse.move(start.x, 6, { steps: 6 });
   await page.mouse.up();
   await page.waitForTimeout(260);

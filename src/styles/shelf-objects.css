@@ -678,11 +678,12 @@ body.decorate-open {
 }
 
 /* ---------------------------------------------------------- placement layer */
-/* With a piece in hand the case itself is the target. A tap inside a book is
-   that book's anchor; a tap in a seam or past the row is the board's seam. The
+/* With a piece in hand the wall itself is the target. A tap resolves the case
+   underneath, then the book, seam or row end inside it; the preview is drawn
+   in viewport coordinates so it can follow the finger to another case. The
    layer is above the Edit hit boxes so an existing object cannot steal it. */
 .decorate-placement-layer {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 40;
   background: rgba(10, 5, 14, 0.1);

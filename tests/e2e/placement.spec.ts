@@ -113,7 +113,10 @@ test("returning from the detail restores the same shelf and scroll position", as
   const lastSpine = page.getByTestId("spine").last();
   await lastSpine.scrollIntoViewIfNeeded();
   const shelf = lastSpine.locator("xpath=ancestor::section[1]");
-  const shelfLabel = await shelf.getAttribute("aria-label");
+  // Shelf ids stay internal and stable; the visible label no longer prints an
+  // ordinal, so two cases can share the same accessible name.
+  const shelfId = await shelf.getAttribute("data-shelf-id");
+  expect(shelfId).not.toBeNull();
   const scrollBefore = await page.evaluate(() => window.scrollY);
   expect(scrollBefore).toBeGreaterThan(0);
 
@@ -123,7 +126,7 @@ test("returning from the detail restores the same shelf and scroll position", as
 
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  const restoredShelf = page.locator(`section[aria-label="${shelfLabel}"]`);
+  const restoredShelf = page.locator(`section[data-shelf-id="${shelfId}"]`);
   await expect(restoredShelf).toBeVisible();
   await expect(restoredShelf.getByTestId("spine")).toHaveCount(12);
 });

@@ -1,29 +1,24 @@
 import { useEffect, useState } from "react";
 
-import type { Shelf } from "../platform";
-import { shelfMark } from "./spine";
-
 /** The one-time edit help, so the mode bar is quiet after the first entry. */
 export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
 
 /**
- * The shelf's Edit mode bar, in the iPhone Home Screen sense: one state for
- * changing how the shelf looks, entered from the case's own plate.
+ * The wall's Edit bar, in the iPhone Home Screen sense: one state for changing
+ * how the shelves look, entered from any case's own plate.
  *
- * The shelf itself is the control: dragging a standing book left or right
- * leans it live, a lying band turns and slides, and every object (including a
- * behind one that the books hide) is selectable for depth or Take off. The
- * bar names the mode, opens the Decorate catalogue, and offers Done; the
- * instructions are a first-run lesson, not permanent chrome.
+ * The shelves themselves are the control: dragging a standing book left or
+ * right leans it live, a lying band turns and slides, and every object
+ * (including a behind one that the books hide) is selectable for depth or Take
+ * off. The bar opens the Decorate catalogue and offers Done; it names no case,
+ * because the mode belongs to the whole wall. The instructions are a first-run
+ * lesson, not permanent chrome.
  */
 export function EditShelfBar({
-  shelfLabel,
   addedCount,
   onDecorate,
   onExit,
 }: {
-  /** The shelf's mark, so the bar says which case it poses. */
-  shelfLabel: string;
   /** Pieces added this Edit session; the Decorate slot says Add another. */
   addedCount: number;
   /** Open the Decorate catalogue over the wall. */
@@ -51,13 +46,13 @@ export function EditShelfBar({
 
   return (
     <div
-      className="drag-hint lean-strip edit-shelf-strip"
+      className="drag-hint edit-shelf-strip"
       data-testid="edit-shelf-strip"
       role="group"
-      aria-label={`Edit shelf ${shelfLabel}`}
+      aria-label="Edit shelves"
     >
       <div className="edit-shelf-head">
-        <span className="lean-strip-label">Edit · Shelf {shelfLabel}</span>
+        <span className="edit-shelf-label">Edit</span>
         <span className="edit-shelf-actions">
           <button
             type="button"
@@ -86,7 +81,7 @@ export function EditShelfBar({
       ) : null}
       {addedCount > 0 ? (
         <p className="edit-shelf-count" data-testid="edit-shelf-count">
-          {addedCount} on this shelf this session
+          {addedCount} added this session
         </p>
       ) : null}
     </div>
@@ -94,30 +89,23 @@ export function EditShelfBar({
 }
 
 /**
- * The wall's mount for the Edit bar: resolves the case, and stays out of the
- * slot while a lift owns it.
+ * The wall's mount for the Edit bar: stays out of the slot while a lift owns it.
  */
 export function EditShelfPanel({
-  shelfId,
-  shelves,
   suspended,
   addedCount,
   onDecorate,
   onExit,
 }: {
-  shelfId: number | null;
-  shelves: readonly Shelf[];
   /** A lifted book owns the strip's slot; leave it to the drag strip. */
   suspended: boolean;
   addedCount: number;
   onDecorate: () => void;
   onExit: () => void;
 }) {
-  if (shelfId === null || suspended) return null;
-  const shelf = shelves.find((candidate) => candidate.id === shelfId) ?? null;
+  if (suspended) return null;
   return (
     <EditShelfBar
-      shelfLabel={shelf ? shelfMark(shelf.ordinal) : ""}
       addedCount={addedCount}
       onDecorate={onDecorate}
       onExit={onExit}

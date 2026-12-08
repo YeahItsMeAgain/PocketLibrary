@@ -53,10 +53,8 @@ const CHIPS: ReadonlyArray<{ key: CatalogueCategory; label: string }> = [
 ];
 
 interface DecorateSheetProps {
-  /** The case's mark, so the title says which shelf is being dressed. */
-  shelfLabel: string;
-  /** Kinds already standing on this shelf, for the honest "On the shelf". */
-  kindsOnShelf: ReadonlySet<ShelfObjectKind>;
+  /** Kinds already standing somewhere on the wall, for the honest badge. */
+  kindsOnWall: ReadonlySet<ShelfObjectKind>;
   /** A card was chosen: close the sheet and put that piece in hand. */
   onPick: (kind: ShelfObjectKind) => void;
   /** Done, the scrim or Escape: back to Edit without writing anything. */
@@ -64,17 +62,17 @@ interface DecorateSheetProps {
 }
 
 /**
- * Decorate: the shelf's catalogue, opened from Edit mode.
+ * Decorate: the wall's catalogue, opened from Edit mode.
  *
  * It is a bottom sheet over the wall, not a store. Every card is a lit niche
  * with the app's real object art, the piece's name and one line; a piece that
- * already stands on this shelf keeps its card and says so. Tapping a card
- * closes the sheet and hands the piece to the placement layer, where the
- * existing depth/room rules decide where it can stand.
+ * already stands on a shelf keeps its card and says so. Tapping a card closes
+ * the sheet and hands the piece to the placement layer, where the existing
+ * depth/room rules decide where it can stand on whichever shelf the reader
+ * taps.
  */
 export function DecorateSheet({
-  shelfLabel,
-  kindsOnShelf,
+  kindsOnWall,
   onPick,
   onClose,
 }: DecorateSheetProps) {
@@ -117,15 +115,15 @@ export function DecorateSheet({
         data-testid="decorate-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={`Decorate Shelf ${shelfLabel}`}
+        aria-label="Decorate"
         tabIndex={-1}
       >
         <header className="decorate-sheet-head">
           <div className="decorate-sheet-title">
             <p className="decorate-kicker">
-              Catalogue · {kindsOnShelf.size} of {CATALOGUE.length} on the shelf
+              Catalogue · {kindsOnWall.size} of {CATALOGUE.length} on the wall
             </p>
-            <h2>Decorate · Shelf {shelfLabel}</h2>
+            <h2>Decorate</h2>
           </div>
           <button
             type="button"
@@ -158,12 +156,12 @@ export function DecorateSheet({
 
         <div className="decorate-scroll" data-testid="decorate-scroll">
           <p className="decorate-intro">
-            Five small pieces for this shelf. Tap one and the catalogue closes
-            so you can place it on the wall.
+            Five small pieces for the shelves. Tap one and the catalogue closes
+            so you can place it on any shelf.
           </p>
           <div className="decorate-grid">
             {visible.map((entry) => {
-              const onShelf = kindsOnShelf.has(entry.kind);
+              const onShelf = kindsOnWall.has(entry.kind);
               return (
                 <button
                   key={entry.kind}
@@ -173,8 +171,8 @@ export function DecorateSheet({
                   data-kind={entry.kind}
                   aria-label={
                     onShelf
-                      ? `${KIND_LABELS[entry.kind]} is on the shelf; add another`
-                      : `Add ${KIND_LABELS[entry.kind]} and place it on the shelf`
+                      ? `${KIND_LABELS[entry.kind]} is on a shelf; add another`
+                      : `Add ${KIND_LABELS[entry.kind]} and place it on a shelf`
                   }
                   onClick={() => onPick(entry.kind)}
                 >
@@ -186,7 +184,7 @@ export function DecorateSheet({
                         data-testid={`decorate-on-shelf-${entry.kind}`}
                       >
                         <span className="decorate-badge-dot" aria-hidden="true" />
-                        On the shelf
+                        On the wall
                       </span>
                     ) : null}
                   </span>

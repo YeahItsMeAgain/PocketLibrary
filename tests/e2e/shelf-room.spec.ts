@@ -54,20 +54,22 @@ async function boardWidthPx(page: Page): Promise<number> {
     .evaluate((element) => element.clientWidth);
 }
 
-/** Press a spine's layout centre until the lift fires. */
-async function longPressAt(page: Page, point: { x: number; y: number }) {
+/** Direct-drag a spine's layout centre until the lift fires (no hold). */
+async function liftAt(page: Page, point: { x: number; y: number }) {
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(point.x + 10, point.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 }
 
-test("the shelf plate shows room, not a slot count", async ({ page }) => {
+test("the shelf board no longer prints a leftover room count", async ({
+  page,
+}) => {
   const books = [
     mockBook(1, "The Collector", "shelf-lean-824", 1, 0),
     mockBook(2, "Ready Player One", "shelf-lean-1007", 1, 1),
   ];
-  const used = shelfUsedPx(books);
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
@@ -76,13 +78,14 @@ test("the shelf plate shows room, not a slot count", async ({ page }) => {
   });
 
   // The stored 640 is a scene-space floor plan; the phone draws the board at
-  // ~352 css px, and room is what the case actually is.
+  // ~352 css px. Room still clamps drags and objects, but the always-on count
+  // the reader called useless is gone from the board.
   const board = await boardWidthPx(page);
   expect(board).toBeLessThan(640);
-  const plate = page.getByTestId("shelf-room").first();
-  await expect(plate).toContainText("px free");
-  await expect(plate).toContainText(`${board - used} px free`);
-  await expect(plate).not.toContainText("/2");
+  await expect(page.getByTestId("shelf-room")).toHaveCount(0);
+  await expect(page.locator(".v4-board")).not.toContainText("px free");
+  // The Edit control stays, because it is the way into the wall's mode.
+  await expect(page.getByTestId("shelf-edit")).toBeVisible();
 });
 
 test("a full shelf refuses a move and names the numbers", async ({ page }) => {
@@ -112,7 +115,7 @@ test("a full shelf refuses a move and names the numbers", async ({ page }) => {
   expect(targetBox).not.toBeNull();
   if (!alphaBox || !targetBox) return;
 
-  await longPressAt(page, {
+  await liftAt(page, {
     x: alphaBox.x + alphaBox.width / 2,
     y: alphaBox.y + alphaBox.height / 2,
   });
@@ -161,7 +164,7 @@ test("an accepted move keeps every spine at its declared width", async ({
   expect(targetBox).not.toBeNull();
   if (!alphaBox || !targetBox) return;
 
-  await longPressAt(page, {
+  await liftAt(page, {
     x: alphaBox.x + alphaBox.width / 2,
     y: alphaBox.y + alphaBox.height / 2,
   });

@@ -248,8 +248,9 @@ test("tapping a spine opens the framed detail and Back returns to the wall", asy
     "The Hollow Crown",
   );
   await expect(page.getByTestId("detail-author")).toHaveText(
-    "Ada Lovelace · 1974 · Shelf I",
+    "Ada Lovelace · 1974",
   );
+  await expect(page.getByTestId("detail-author")).not.toContainText("Shelf");
   await expect(page.getByTestId("detail-blurb")).toContainText(
     "A quiet revolution",
   );

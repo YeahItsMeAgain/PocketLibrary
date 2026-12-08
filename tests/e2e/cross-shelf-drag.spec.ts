@@ -98,7 +98,9 @@ test("a direct touch drag onto the next shelf lands the book", async ({
   const touch = await touchInput(page);
 
   await touch("touchStart", start);
-  await page.waitForTimeout(460);
+  // A direct sideways nudge lifts the book; there is no hold gesture now.
+  await touch("touchMove", { x: start.x + 10, y: start.y });
+  await page.waitForTimeout(20);
   await expect(page.locator(".spine.is-dragging-source")).toHaveCount(1);
 
   // Straight down onto the shelf below. No circling over the destination.

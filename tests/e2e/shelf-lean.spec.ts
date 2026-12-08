@@ -327,11 +327,12 @@ async function sampleFrames(page: Page, count = 6) {
   }, count);
 }
 
-/** Press a spine's layout centre until the lift fires. */
-async function longPressAt(page: Page, point: { x: number; y: number }) {
+/** Direct-drag a spine's layout centre until the lift fires (no hold). */
+async function liftAt(page: Page, point: { x: number; y: number }) {
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(point.x + 10, point.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 }
 
@@ -477,16 +478,21 @@ test("the row still holds its rules after a real move", async ({ page }) => {
   });
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 
   const last = page.getByTestId("spine").nth(ROW.length - 1);
   const lastBox = await last.boundingBox();
   expect(lastBox).not.toBeNull();
   if (!lastBox) return;
-  await page.mouse.move(lastBox.x + lastBox.width + 6, lastBox.y + 40, {
-    steps: 8,
-  });
+  // Stay in the target's lower half: a direct drag that ends on an upper half
+  // now means "lay it on", which is a pile, not a reorder.
+  await page.mouse.move(
+    lastBox.x + lastBox.width + 6,
+    lastBox.y + lastBox.height * 0.8,
+    { steps: 8 },
+  );
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
   await expect(page.getByTestId("spine").nth(ROW.length - 1)).toHaveText(
@@ -508,15 +514,17 @@ test("a lifted leaning book keeps an upright ghost from its own box", async ({
   if (!leaning) return;
 
   const box = await layoutBox(page, leaning.id);
-  await longPressAt(page, { x: box.x, y: box.y });
+  await liftAt(page, { x: box.x, y: box.y });
 
   const ghost = await page.getByTestId("spine-drag-ghost").evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const raw = getComputedStyle(element).transform;
     const matrix = new DOMMatrixReadOnly(raw === "none" ? undefined : raw);
     return {
-      left: rect.left,
-      top: rect.top,
+      // The live drag offset is a transform; left/top are the box the ghost
+      // lifted from.
+      left: parseFloat((element as HTMLElement).style.left),
+      top: parseFloat((element as HTMLElement).style.top),
       width: rect.width,
       height: rect.height,
       rotation: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
@@ -539,11 +547,11 @@ test("a preview slides and re-leans in one motion, and holds still", async ({
   await seedRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
   // One slot right: the row around the source re-plans, so several visible
   // neighbours change lean while they slide.
   const second = await layoutBox(page, 2);
-  await page.mouse.move(second.x + 10, second.y);
+  await page.mouse.move(second.x + 10, second.top + second.height * 0.8);
   // Let React commit the preview before inspecting the animations.
   await page.waitForTimeout(30);
 
@@ -604,7 +612,7 @@ test("a second preview inside the slide starts from the painted row", async ({
   await seedRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
 
   // First preview: across several slots. The row starts sliding.
   const fourth = await layoutBox(page, 4);
@@ -672,7 +680,7 @@ test("a cancelled drag slides the row home instead of snapping", async ({
   const before = await measureRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
   const second = await layoutBox(page, 2);
   await page.mouse.move(second.x + 10, second.y);
   await page.waitForTimeout(260);
@@ -728,9 +736,9 @@ test("reduced motion applies the new leans without sliding", async ({
   await seedRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
   const second = await layoutBox(page, 2);
-  await page.mouse.move(second.x + 10, second.y);
+  await page.mouse.move(second.x + 10, second.top + second.height * 0.8);
   await page.waitForTimeout(30);
 
   const during = await spineAnimations(page);

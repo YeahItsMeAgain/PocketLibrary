@@ -13,7 +13,6 @@ import {
   SPINE_GOLD,
   SPINE_INK,
   STATUS_LABELS,
-  shelfMark,
   shelfSpineStyle,
 } from "./spine";
 import {
@@ -26,13 +25,11 @@ import {
   type TitlePlan,
 } from "./spine/layout";
 import { spineWear } from "./spine/dressing";
-import { bookWidthPx, freePx } from "./shelfRoom";
-import { boardObjectsByAnchor, shelfItemsUsedPx } from "./shelfObjectPlan";
+import { boardObjectsByAnchor } from "./shelfObjectPlan";
 import {
   StackItem,
   pileTopFaceOf,
   stackedBookIds,
-  stackGeometry,
 } from "./StackLayer";
 import {
   BoardObjectSlot,
@@ -69,12 +66,12 @@ interface ShelfCaseProps {
     stackId: number,
     event: ReactPointerEvent<SVGGElement>,
   ) => void;
-  /** The case is in lean mode: a drag poses a book instead of moving it. */
+  /** The wall is in Edit mode: a drag poses a book instead of moving it. */
   editMode?: boolean;
   /** A band's provisional turn/stagger, painted live while it is dragged. */
   bandPreview?: BandPreview | null;
-  /** Toggle this case's Edit mode from the plate on its board. */
-  onEditToggle?: (shelfId: number) => void;
+  /** Toggle the wall's one Edit mode from the plate on this board. */
+  onEditToggle?: () => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -562,7 +559,6 @@ export const ShelfCase = memo(function ShelfCase({
   onObjectNotice,
   justAddedObjectId = null,
 }: ShelfCaseProps) {
-  const mark = shelfMark(shelf.ordinal);
   const empty = books.length === 0 && stacks.length === 0;
   // A book lying flat in a pile is drawn by the pile, never as a spine.
   const stacked = useMemo(() => stackedBookIds(stacks), [stacks]);
@@ -580,8 +576,8 @@ export const ShelfCase = memo(function ShelfCase({
     const kindOfBase = new Map<number, ShelfStack>();
     for (const stack of stacks) kindOfBase.set(stack.stackId, stack);
     const items: Array<
-      | { kind: "spine"; book: Book; key: string; width: number }
-      | { kind: "stack"; stack: ShelfStack; key: string; width: number }
+      | { kind: "spine"; book: Book; key: string }
+      | { kind: "stack"; stack: ShelfStack; key: string }
     > = [];
     for (const book of books) {
       const base = kindOfBase.get(book.id);
@@ -590,7 +586,6 @@ export const ShelfCase = memo(function ShelfCase({
           kind: "stack",
           stack: base,
           key: `stack-${base.stackId}`,
-          width: stackGeometry(base, booksById).width,
         });
         continue;
       }
@@ -599,11 +594,10 @@ export const ShelfCase = memo(function ShelfCase({
         kind: "spine",
         book,
         key: `book-${book.id}-${book.slotIndex ?? 0}`,
-        width: bookWidthPx(book),
       });
     }
     return items;
-  }, [books, stacks, stacked, booksById]);
+  }, [books, stacks, stacked]);
   const stripRef = useRef<HTMLUListElement>(null);
   // How wide the board actually is, in css px. A stored `widthPx` is a floor
   // plan the reader can narrow, but a shelf can never be wider than the case
@@ -613,17 +607,9 @@ export const ShelfCase = memo(function ShelfCase({
   // was accepted and then painted past the case's right edge.
   const [boardPx, setBoardPx] = useState(0);
   const roomPx = boardPx > 0 ? Math.min(shelf.widthPx, boardPx) : shelf.widthPx;
-  // Room, not slots: a shelf is full when its spines, its piles and its board
-  // objects have spent its width.
-  const used = shelfItemsUsedPx(
-    row.map((item) => item.width),
-    objects,
-  );
-  const free = freePx(roomPx, used);
-  const full = free < 27 && (books.length > 0 || objects.length > 0) && shelf.ordinal > 0;
-  const space = full
-    ? `Full · ${used}/${roomPx} px`
-    : `${free} px free`;
+  // Room is what the case actually is; objects and drags clamp to it. It is
+  // no longer printed as a leftover count: the reader called that badge
+  // useless, and a refusal still names the numbers it needs.
   const objectLayerRef = useRef<HTMLDivElement>(null);
   const cavityRef = useRef<HTMLDivElement>(null);
   /** Where every object is painted, so Edit mode can put a hit box above the
@@ -783,9 +769,7 @@ export const ShelfCase = memo(function ShelfCase({
       data-shelf-id={shelf.id}
       data-testid={empty ? "empty-shelf" : "shelf"}
       data-edit-mode={editMode || undefined}
-      aria-label={
-        empty ? `Shelf ${mark}, empty` : `Shelf ${mark}, ${books.length} books`
-      }
+      aria-label={empty ? "Empty shelf" : `Shelf, ${books.length} books`}
     >
       <div className="v4-case">
         <div className="v4-crown" aria-hidden="true">
@@ -802,44 +786,44 @@ export const ShelfCase = memo(function ShelfCase({
           <div className="v4-lamp" aria-hidden="true" />
           {empty && objects.length === 0 ? (
             <div className="v4-empty-note">
-              <span className="e1">Shelf {mark}</span>
               <span className="e2">Awaiting its first volume</span>
             </div>
-          ) : (
-            <ul className={`spines v4-books${empty ? " is-empty" : ""}`} ref={stripRef}>
-              {row.map((item, slot) => {
-                // Slot keys are deliberate: a recycled case updates its
-                // existing spine nodes in place instead of replacing eleven
-                // subtrees whenever the window crosses a boundary.
-                const id = rowIdOf(item);
-                return (
-                  <Fragment key={slot}>
-                    {item.kind === "spine" ? (
-                      <Spine
-                        book={item.book}
-                        dragging={draggedBookId === item.book.id}
-                        current={currentBookId === item.book.id}
-                        generatedSpine={generatedSpines[item.book.id]}
-                        spineState={spineJobs[item.book.id]}
-                        onOpen={onOpen}
-                        onPress={onPress}
-                      />
-                    ) : (
-                      <StackItem
-                        stack={item.stack}
-                        byId={booksById}
-                        liftedBookId={draggedBookId}
-                        preview={bandPreview}
-                        onBandPress={onBandPress}
-                      />
-                    )}
-                    {objectsByAnchor.get(id)?.map(boardObjectAt)}
-                  </Fragment>
-                );
-              })}
-              {objectsByAnchor.get(null)?.map(boardObjectAt)}
-            </ul>
-          )}
+          ) : null}
+          {/* The row exists even when it is empty: a board piece can be placed
+              at the row's end, and Edit/Decorate need a target on every case. */}
+          <ul className={`spines v4-books${empty ? " is-empty" : ""}`} ref={stripRef}>
+            {row.map((item, slot) => {
+              // Slot keys are deliberate: a recycled case updates its existing
+              // spine nodes in place instead of replacing eleven subtrees
+              // whenever the window crosses a boundary.
+              const id = rowIdOf(item);
+              return (
+                <Fragment key={slot}>
+                  {item.kind === "spine" ? (
+                    <Spine
+                      book={item.book}
+                      dragging={draggedBookId === item.book.id}
+                      current={currentBookId === item.book.id}
+                      generatedSpine={generatedSpines[item.book.id]}
+                      spineState={spineJobs[item.book.id]}
+                      onOpen={onOpen}
+                      onPress={onPress}
+                    />
+                  ) : (
+                    <StackItem
+                      stack={item.stack}
+                      byId={booksById}
+                      liftedBookId={draggedBookId}
+                      preview={bandPreview}
+                      onBandPress={onBandPress}
+                    />
+                  )}
+                  {objectsByAnchor.get(id)?.map(boardObjectAt)}
+                </Fragment>
+              );
+            })}
+            {objectsByAnchor.get(null)?.map(boardObjectAt)}
+          </ul>
           {/* The anchored layer sits above the books (front) or below them
               (behind). Its own z-index is per-object, so one layer holds both
               and the case's clip still owns them. */}
@@ -898,28 +882,18 @@ export const ShelfCase = memo(function ShelfCase({
         </div>
         <div className="v4-lip" aria-hidden="true" />
         <div className="v4-board">
-          <span className="v4-plate">Shelf {mark}</span>
-          <span
-            className={`v4-full${full ? "" : " is-room"}`}
-            data-testid="shelf-room"
-            data-full={full || undefined}
-          >
-            {space}
-          </span>
-          {/* Edit lives on the shelf's own board, beside the room notice: one
-              mode for posing books and handling objects, without lifting or
-              opening one. The pill is drawn on the board while the button's
-              hit area runs down the plinth into the gap, so it never covers a
-              spine's foot. */}
+          {/* Edit lives on the shelf's own board. Any case's plate enters the
+              wall's one Edit mode, so an empty case is a way in too. The pill
+              is drawn on the board while the button's hit area runs down the
+              plinth into the gap, so it never covers a spine's foot. */}
           <button
             type="button"
             className="v4-edit"
             data-testid="shelf-edit"
             data-shelf-id={shelf.id}
-            aria-label={`Edit shelf ${mark}`}
+            aria-label="Edit shelves"
             aria-pressed={editMode}
-            disabled={empty}
-            onClick={() => onEditToggle?.(shelf.id)}
+            onClick={() => onEditToggle?.()}
           >
             <span className="v4-edit-pill" aria-hidden="true">
               Edit

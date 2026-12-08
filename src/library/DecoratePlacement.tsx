@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -13,6 +12,7 @@ import type {
   ShelfObject,
   ShelfObjectDepth,
   ShelfObjectKind,
+  ShelfStack,
 } from "../platform";
 import { KIND_LABELS } from "./DecorateSheet";
 import { anchorElement } from "./ShelfObjects";
@@ -39,12 +39,13 @@ export interface PlaceShelfObjectInput {
 }
 
 interface DecoratePlacementProps {
-  shelf: Shelf;
   kind: ShelfObjectKind;
-  /** Every object already on this shelf, for the depth/room plan. */
+  /** Every case on the wall, so a tap can name any of them. */
+  shelves: readonly Shelf[];
+  /** Every object on the wall; the target shelf filters its own. */
   objects: readonly ShelfObject[];
-  /** The base book ids of this shelf's piles, so `top` is honest. */
-  stackBases: readonly number[];
+  /** Every pile on the wall, for the same reason. */
+  stacks: readonly ShelfStack[];
   /** Commit through the wall; true means the piece was written. */
   onPlace: (input: PlaceShelfObjectInput) => Promise<boolean>;
   /** Take the piece out of hand without writing anything. */
@@ -59,8 +60,8 @@ interface RowItem {
 }
 
 interface Spot {
-  /** The book under the finger; a board seam follows this row item. */
-  anchorBookId: number;
+  /** The book under the finger; null on an empty shelf. */
+  anchorBookId: number | null;
   /** Centre-aligned offset for an anchored piece; 0 for a board piece. */
   x: number;
   /** A tap inside a book reads front; a tap in a seam reads board. */
@@ -77,12 +78,20 @@ interface Box {
 }
 
 interface PlacementDraft {
+  /** The case this tap named; every commit writes to this shelf. */
+  shelfId: number;
   spot: Spot;
   plan: DepthPlan;
   /** The lane the next tap will commit, and the preview's depth. */
   depth: ShelfObjectDepth | null;
   preview: Box | null;
   bar: { left: number; top: number; width: number } | null;
+}
+
+interface PlacementTarget {
+  shelf: Shelf;
+  strip: HTMLElement;
+  caseRect: DOMRect;
 }
 
 /** The addressable row items, in layout order, from a case's books row. */
@@ -108,7 +117,8 @@ function rowItems(strip: HTMLElement): RowItem[] {
  * front by default. In the gap after an item, the board seam follows that item;
  * past the last book it is the row's end. Before the first book there is no
  * board seam to name with `afterBookId`, so the first book is the anchor and
- * the front/behind lanes remain available.
+ * the front/behind lanes remain available. An empty shelf has no anchor at all:
+ * its only honest lane is the board, at the row's end.
  */
 function spotAt(
   strip: HTMLElement,
@@ -116,7 +126,14 @@ function spotAt(
   kind: ShelfObjectKind,
 ): Spot | null {
   const items = rowItems(strip);
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return {
+      anchorBookId: null,
+      x: 0,
+      preferred: "board",
+      atEnd: true,
+    };
+  }
   const stripRect = strip.getBoundingClientRect();
   const x = clientX - stripRect.left;
   const inside = items.find((item) => x >= item.left && x <= item.right);
@@ -169,33 +186,37 @@ function defaultDepth(
 }
 
 /**
- * Where the piece will land, in the cavity's own coordinates.
+ * Where the piece will land, in viewport coordinates.
  *
  * An anchored box is its anchor's laid-out left edge plus the offset the tap
  * decided; a board box is the seam's right edge plus one hand-placed gap. Board
  * objects already at the same seam are counted first, because they are earlier
- * row items and the new one lands after them. A `top` piece seats its chin on
- * the pile's painted top face, exactly as `useAnchorObjects` does.
+ * row items and the new one lands after them. On an empty shelf there is no
+ * anchor and no seam before the first item, so the piece starts at the row's
+ * left edge. A `top` piece seats its chin on the pile's painted top face,
+ * exactly as `useAnchorObjects` does.
  */
 function previewBox(
   kind: ShelfObjectKind,
   depth: ShelfObjectDepth,
   spot: Spot,
   strip: HTMLElement,
-  cavity: HTMLElement,
   objects: readonly ShelfObject[],
 ): Box {
   const size = OBJECT_SIZES[kind];
   const stripRect = strip.getBoundingClientRect();
-  const cavityRect = cavity.getBoundingClientRect();
-  const anchor = anchorElement(strip, spot.anchorBookId);
+  const anchor =
+    spot.anchorBookId === null
+      ? null
+      : anchorElement(strip, spot.anchorBookId);
   if (depth === "board") {
     const items = rowItems(strip);
     const atEnd =
-      items.length > 0 && items[items.length - 1].bookId === spot.anchorBookId;
+      items.length === 0 ||
+      items[items.length - 1].bookId === spot.anchorBookId;
     let right = anchor
       ? anchor.element.offsetLeft + anchor.element.offsetWidth
-      : items.reduce((end, item) => Math.max(end, item.right), 0);
+      : 0;
     for (const object of objects) {
       if (object.depth !== "board") continue;
       const after = object.afterBookId ?? null;
@@ -205,8 +226,13 @@ function previewBox(
       right += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
     }
     return {
-      left: stripRect.left - cavityRect.left + right + SPINE_GAP_PX,
-      top: stripRect.bottom - cavityRect.top - size.height,
+      left:
+        stripRect.left +
+        right +
+        // The first item on an empty shelf starts at the row's edge; a piece
+        // following a book keeps the hand-placed seam before it.
+        (items.length > 0 ? SPINE_GAP_PX : 0),
+      top: stripRect.bottom - size.height,
       width: size.width,
       height: size.height,
     };
@@ -217,58 +243,37 @@ function previewBox(
   }
   return {
     left:
-      stripRect.left -
-      cavityRect.left +
+      stripRect.left +
       (anchor ? anchor.element.offsetLeft : 0) +
       spot.x,
-    top: stripRect.bottom - cavityRect.top - size.height - seat,
+    top: stripRect.bottom - size.height - seat,
     width: size.width,
     height: size.height,
   };
 }
 
 /**
- * The "in hand" half of Decorate: a transparent layer over the case while a
- * catalogue piece is waiting to be placed.
+ * The "in hand" half of Decorate, now wall-wide: a transparent layer over the
+ * wall while a catalogue piece is waiting to be placed.
  *
- * A tap or a sideways drag picks the book under the finger (a seam or the row's
- * end when the finger is between books). The same honest depth plan as the
- * object bar decides which lanes exist, and the piece is only written when the
- * reader taps a lane. Cancel, Escape or the header's × discards it: nothing is
+ * A tap or a sideways drag picks the shelf and then the book under the finger
+ * (a seam or the row's end when the finger is between books, the board's end on
+ * an empty shelf). The same honest depth plan as the object bar decides which
+ * lanes exist for that shelf, and the piece is only written when the reader
+ * taps a lane. Cancel, Escape or the header's × discards it: nothing is
  * persisted until `onPlace` succeeds.
  */
 export function DecoratePlacement({
-  shelf,
   kind,
+  shelves,
   objects,
-  stackBases,
+  stacks,
   onPlace,
   onCancel,
 }: DecoratePlacementProps) {
-  const [target, setTarget] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState<PlacementDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const dragRef = useRef<number | null>(null);
-
-  // The overlay and the ghost are portalled into the case's own cavity, so a
-  // page scroll cannot separate the preview from the shelf it describes.
-  useLayoutEffect(() => {
-    let frame = 0;
-    const find = () => {
-      const node = document.querySelector<HTMLElement>(
-        `section[data-shelf-id="${shelf.id}"] .v4-cavity`,
-      );
-      if (node) {
-        setTarget(node);
-        return;
-      }
-      frame = window.requestAnimationFrame(find);
-    };
-    find();
-    return () => {
-      if (frame !== 0) window.cancelAnimationFrame(frame);
-    };
-  }, [shelf.id]);
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -280,20 +285,63 @@ export function DecoratePlacement({
     return () => document.removeEventListener("keydown", escape);
   }, [onCancel]);
 
+  /**
+   * The case under a point. The placement layer is above the wall, so the
+   * element under the finger is the layer itself; the cases are found from
+   * their own drawn rectangles instead.
+   */
+  const targetAt = useCallback(
+    (clientX: number, clientY: number): PlacementTarget | null => {
+      const sections = document.querySelectorAll<HTMLElement>(
+        "section[data-shelf-id]",
+      );
+      for (const section of sections) {
+        const cavity = section.querySelector<HTMLElement>(".v4-cavity");
+        if (!cavity) continue;
+        const rect = cavity.getBoundingClientRect();
+        if (
+          clientX < rect.left ||
+          clientX > rect.right ||
+          clientY < rect.top ||
+          clientY > rect.bottom
+        ) {
+          continue;
+        }
+        const shelfId = Number(section.dataset.shelfId);
+        const shelf = shelves.find((candidate) => candidate.id === shelfId);
+        const strip = cavity.querySelector<HTMLElement>(".v4-books");
+        if (!shelf || !strip) continue;
+        return {
+          shelf,
+          strip,
+          caseRect:
+            section
+              .querySelector<HTMLElement>(".v4-case")
+              ?.getBoundingClientRect() ?? section.getBoundingClientRect(),
+        };
+      }
+      return null;
+    },
+    [shelves],
+  );
+
   const measure = useCallback(
-    (clientX: number) => {
+    (clientX: number, clientY: number) => {
+      const target = targetAt(clientX, clientY);
       if (!target) return;
-      const strip = target.querySelector<HTMLElement>(".v4-books");
-      if (!strip) return;
+      const { shelf, strip, caseRect } = target;
       const spot = spotAt(strip, clientX, kind);
       if (!spot) return;
+      const objectsOnShelf = objects.filter(
+        (object) => object.shelfId === shelf.id,
+      );
       const items = rowItems(strip);
       const roomPx = Math.min(
         shelf.widthPx,
         strip.clientWidth > 0 ? strip.clientWidth : shelf.widthPx,
       );
       const plan = depthPlan({
-        objects,
+        objects: objectsOnShelf,
         // The draft has no id yet; `depthPlan` only uses the kind and ignores
         // the moving id when counting the row, so a sentinel is honest here.
         moving: {
@@ -307,17 +355,17 @@ export function DecoratePlacement({
         anchorBookId: spot.anchorBookId,
         roomPx,
         bookWidths: items.map((item) => item.width),
-        stackBases,
+        stackBases: stacks
+          .filter((stack) => stack.shelfId === shelf.id)
+          .map((stack) => stack.stackId),
       });
       const depth = defaultDepth(plan.options, spot.preferred);
-      const caseElement = target.closest<HTMLElement>(".v4-case") ?? target;
-      const caseRect = caseElement.getBoundingClientRect();
       const width = Math.min(360, window.innerWidth - 24);
       const bar = {
         left: Math.max(8, (window.innerWidth - width) / 2),
-        // The bar sits under the case, clear of the piece it describes. Room
-        // for the head, one lane row and the one-line refusal, as the object
-        // bar does.
+        // The bar sits under the tapped case, clear of the piece it describes.
+        // Room for the head, one lane row and the one-line refusal, as the
+        // object bar does.
         top: Math.max(
           8,
           Math.min(caseRect.bottom + 10, window.innerHeight - 156),
@@ -325,16 +373,17 @@ export function DecoratePlacement({
         width,
       };
       setDraft({
+        shelfId: shelf.id,
         spot,
         plan,
         depth,
         preview: depth
-          ? previewBox(kind, depth, spot, strip, target, objects)
+          ? previewBox(kind, depth, spot, strip, objectsOnShelf)
           : null,
         bar,
       });
     },
-    [kind, objects, shelf.id, shelf.widthPx, stackBases, target],
+    [kind, objects, stacks, targetAt],
   );
 
   const commit = useCallback(
@@ -343,7 +392,7 @@ export function DecoratePlacement({
       setBusy(true);
       const board = depth === "board";
       const written = await onPlace({
-        shelfId: shelf.id,
+        shelfId: draft.shelfId,
         kind,
         depth,
         anchorBookId: board ? null : draft.spot.anchorBookId,
@@ -357,90 +406,86 @@ export function DecoratePlacement({
       setBusy(false);
       if (written) setDraft(null);
     },
-    [busy, draft, kind, onPlace, shelf.id],
+    [busy, draft, kind, onPlace],
   );
-
-  if (!target) return null;
 
   const label = KIND_LABELS[kind].toLowerCase();
   const chosen = draft?.depth ?? null;
 
   return (
     <>
-      {createPortal(
-        <div
-          className="decorate-placement-layer"
-          data-testid="decorate-placement"
-          data-kind={kind}
-          role="group"
-          aria-label={`Place the ${label}`}
-          onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
-            if (busy) return;
-            event.preventDefault();
-            dragRef.current = event.pointerId;
-            try {
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-            } catch {
-              // Capture is an enhancement; the portal still gets the events.
-            }
-            measure(event.clientX);
-          }}
-          onPointerMove={(event) => {
-            if (dragRef.current !== event.pointerId) return;
-            event.preventDefault();
-            measure(event.clientX);
-          }}
-          onPointerUp={() => {
-            dragRef.current = null;
-          }}
-          onPointerCancel={() => {
-            dragRef.current = null;
-          }}
-        >
-          {draft?.preview && chosen ? (
-            <div
-              className={`object-preview decorate-preview ${chosen}`}
-              data-testid="decorate-preview"
-              data-depth={chosen}
-              aria-hidden="true"
-              style={{
-                left: draft.preview.left,
-                top: draft.preview.top,
-                width: draft.preview.width,
-                height: draft.preview.height,
-              }}
-            >
-              <ShelfObjectArt kind={kind} />
-            </div>
-          ) : null}
-          <p className="decorate-place-hint" data-testid="decorate-place-hint">
-            {draft
-              ? "Drag to move it · choose where it stands below"
-              : `Tap a book to place the ${label}`}
-          </p>
-          <button
-            type="button"
-            className="decorate-place-cancel"
-            data-testid="decorate-place-cancel"
-            aria-label="Cancel placing the piece"
-            onPointerDown={(event) => {
-              // A press on Cancel is not a shelf tap: it must not pick a spot
-              // on its way to discarding the draft.
-              event.stopPropagation();
+      <div
+        className="decorate-placement-layer"
+        data-testid="decorate-placement"
+        data-kind={kind}
+        role="group"
+        aria-label={`Place the ${label}`}
+        onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
+          if (busy) return;
+          event.preventDefault();
+          dragRef.current = event.pointerId;
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          } catch {
+            // Capture is an enhancement; the layer still gets the events.
+          }
+          measure(event.clientX, event.clientY);
+        }}
+        onPointerMove={(event) => {
+          if (dragRef.current !== event.pointerId) return;
+          event.preventDefault();
+          measure(event.clientX, event.clientY);
+        }}
+        onPointerUp={() => {
+          dragRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+      >
+        {draft?.preview && chosen ? (
+          <div
+            className={`object-preview decorate-preview ${chosen}`}
+            data-testid="decorate-preview"
+            data-depth={chosen}
+            aria-hidden="true"
+            style={{
+              left: draft.preview.left,
+              top: draft.preview.top,
+              width: draft.preview.width,
+              height: draft.preview.height,
             }}
-            onClick={onCancel}
           >
-            Cancel
-          </button>
-        </div>,
-        target,
-      )}
+            <ShelfObjectArt kind={kind} />
+          </div>
+        ) : null}
+        <p className="decorate-place-hint" data-testid="decorate-place-hint">
+          {draft
+            ? "Drag to move it · choose where it stands below"
+            : `Tap a book on any shelf to place the ${label}`}
+        </p>
+        <button
+          type="button"
+          className="decorate-place-cancel"
+          data-testid="decorate-place-cancel"
+          aria-label="Cancel placing the piece"
+          onPointerDown={(event) => {
+            // A press on Cancel is not a shelf tap: it must not pick a spot
+            // on its way to discarding the draft.
+            event.stopPropagation();
+          }}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </div>
       {draft
         ? createPortal(
             <div
               className="object-depth-bar decorate-depth-bar"
               data-testid="decorate-depth-control"
-              data-anchor-book={draft.spot.anchorBookId}
+              data-anchor-book={draft.spot.anchorBookId ?? undefined}
+              data-shelf-id={draft.shelfId}
               role="group"
               aria-label="Where does it stand?"
               style={{

@@ -106,15 +106,18 @@ async function layoutBox(page: Page, id: number) {
   }, id);
 }
 
-/** Press a spine until its ghost lifts, without moving. */
-async function longPress(page: Page, id: number) {
+/** Direct-drag a spine until its ghost lifts (no hold required). */
+async function liftSpine(page: Page, id: number) {
   const box = await layoutBox(page, id);
   expect(box, `spine ${id} has a box`).not.toBeNull();
   if (!box) throw new Error("no box");
   await page.mouse.move(box.x, box.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
-  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  await page.mouse.move(box.x + 10, box.y, { steps: 2 });
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   return box;
 }
 
@@ -145,7 +148,7 @@ test("a deliberate vertical lift forms a pile, which is one row item spending it
     (before.length - 1) * SPINE_GAP_PX;
 
   // Lift book 1 and hold it well above the row, then lay it onto book 2.
-  const source = await longPress(page, 1);
+  const source = await liftSpine(page, 1);
   const target = await layoutBox(page, 2);
   expect(target).not.toBeNull();
   if (!target) return;
@@ -192,7 +195,7 @@ test("a deliberate vertical lift forms a pile, which is one row item spending it
 
 test("a sideways drag only reorders; it never stacks", async ({ page }) => {
   await seed(page, sixBooks());
-  const source = await longPress(page, 1);
+  const source = await liftSpine(page, 1);
   const last = await layoutBox(page, 6);
   expect(last).not.toBeNull();
   if (!last) return;
@@ -219,7 +222,9 @@ test("a quick sideways drag only reorders; it never stacks", async ({ page }) =>
   await touch("touchStart", { x: first.x, y: first.y });
   await touch("touchMove", { x: first.x + 20, y: first.y });
   await page.waitForTimeout(20);
-  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   // Aim past the last spine's right edge, but low in the row: the lower half
   // is "beside", not "onto", so this stays an ordinary reorder.
   await touch("touchMove", {
@@ -249,6 +254,11 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
       mockBook(4, "Delta", 1, 3),
     ],
   });
+  // The reader starts on the plain wall: Edit is off, and the direct drag
+  // alone must lay one book onto another.
+  await expect(
+    page.locator('section[data-shelf-id="1"]'),
+  ).not.toHaveAttribute("data-edit-mode", "true");
   const source = await layoutBox(page, 1);
   const target = await layoutBox(page, 2);
   expect(source).not.toBeNull();
@@ -260,7 +270,9 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
   await touch("touchStart", { x: source.x, y: source.y });
   await touch("touchMove", { x: source.x + 20, y: source.y });
   await page.waitForTimeout(20);
-  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   // Released over Beta's head (its upper half), so it is laid onto Beta.
   await touch("touchMove", {
     x: target.x,
@@ -305,7 +317,7 @@ test("a refused pile names both numbers and forms nothing", async ({ page }) => 
       mockBook(2, "Beta", 1, 1),
     ],
   });
-  const source = await longPress(page, 1);
+  const source = await liftSpine(page, 1);
   const target = await layoutBox(page, 2);
   expect(target).not.toBeNull();
   if (!target) return;
@@ -356,8 +368,11 @@ test("a lifted book dropped onto a pile joins it at the seam under the finger", 
   // seam on top, position 2).
   await page.mouse.move(gamma.x, gamma.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
-  await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
+  await page.mouse.move(gamma.x + 10, gamma.y, { steps: 2 });
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(gamma.x, gamma.y - 120, { steps: 8 });
   await page.mouse.move(
     pileBox.x + pileBox.width / 2,
@@ -450,7 +465,11 @@ test("a band dragged out of its pile stands up again", async ({ page }) => {
   expect(two).not.toBeNull();
   if (!one || !two) return;
   await touch("touchStart", { x: one.x, y: one.y });
-  await page.waitForTimeout(460);
+  await touch("touchMove", { x: one.x + 10, y: one.y });
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await touch("touchMove", { x: one.x, y: one.y - 120 });
   await page.waitForTimeout(20);
   await touch("touchMove", { x: two.x, y: two.y - 40 });
@@ -473,7 +492,15 @@ test("a band dragged out of its pile stands up again", async ({ page }) => {
     bandBox.y + bandBox.height / 2,
   );
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2 + 10,
+    bandBox.y + bandBox.height / 2,
+    { steps: 2 },
+  );
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(strip.x + strip.width + 20, bandBox.y, { steps: 8 });
   await page.mouse.up();
 
@@ -539,7 +566,15 @@ test("a band dragged out of a pile and back keeps the pile's order", async ({
     bandBox.y + bandBox.height / 2,
   );
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2 + 10,
+    bandBox.y + bandBox.height / 2,
+    { steps: 2 },
+  );
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(strip.x + strip.width + 20, bandBox.y, { steps: 8 });
   await page.mouse.up();
 
@@ -554,7 +589,11 @@ test("a band dragged out of a pile and back keeps the pile's order", async ({
   if (!standing || !pileBox) return;
   await page.mouse.move(standing.x, standing.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(standing.x + 10, standing.y, { steps: 2 });
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(standing.x, standing.y - 120, { steps: 8 });
   await page.mouse.move(
     pileBox.x + pileBox.width / 2,
@@ -805,7 +844,15 @@ test("a band's sideways drag inside its pile places its pose, not reorder", asyn
     bandBox.y + bandBox.height / 2,
   );
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2 + 10,
+    bandBox.y + bandBox.height / 2,
+    { steps: 2 },
+  );
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(bandBox.x + bandBox.width / 2 + 40, bandBox.y + bandBox.height / 2, {
     steps: 8,
   });
@@ -861,7 +908,15 @@ test("a band's vertical drag inside its pile still reorders", async ({
     bandBox.y + bandBox.height / 2,
   );
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2 + 10,
+    bandBox.y + bandBox.height / 2,
+    { steps: 2 },
+  );
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   await page.mouse.move(
     pile.x + pile.width / 2,
     pile.y + pile.height * 0.85,
@@ -924,7 +979,15 @@ test("a band dropped onto a neighbouring spine's upper half forms without a lift
     bandBox.y + bandBox.height / 2,
   );
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(
+    bandBox.x + bandBox.width / 2 + 10,
+    bandBox.y + bandBox.height / 2,
+    { steps: 2 },
+  );
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"], [data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
   const delta = page.locator('[data-testid="spine"][data-book-id="4"]');
   const deltaBox = await delta.boundingBox();
   expect(deltaBox).not.toBeNull();

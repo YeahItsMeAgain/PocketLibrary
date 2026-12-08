@@ -366,7 +366,7 @@ test("a board object on a board with no room refuses with numbers and stays fron
   expect(objects[0].depth).toBe("front");
 });
 
-test("a board object spends room and the shelf plate counts it", async ({
+test("a board object spends room, but the board no longer counts it", async ({
   page,
 }) => {
   const books = Array.from({ length: 2 }, (_, index) =>
@@ -389,34 +389,14 @@ test("a board object spends room and the shelf plate counts it", async ({
     ],
   });
 
-  const plate = page.getByTestId("shelf-room").first();
-  await expect(plate).toContainText("px free");
-  // The stored 640 is a floor plan; the phone paints the board at ~352.
-  const board = await page
-    .locator(".v4-cavity .spines")
-    .first()
-    .evaluate((element) => element.clientWidth);
-  // Two books and a skull are three row items with two hand-placed seams.
-  const objects = await page.evaluate(async () => {
-    const { platform } = await import("/src/platform.ts");
-    return platform.listShelfObjects();
-  });
-  expect(objects).toHaveLength(1);
-  const skullWidth = OBJECT_SIZES.skull.width;
-  const rows = await page.evaluate(() => {
-    const text = document.querySelector<HTMLElement>(
-      '[data-testid="shelf-room"]',
-    )?.textContent;
-    return text ?? "";
-  });
-  const free = Number(rows.match(/(\d+) px free/)?.[1]);
-  const bookWidths = await page.evaluate(() =>
-    Array.from(
-      document.querySelectorAll<HTMLElement>('.v4-books > .spine'),
-    ).map((spine) => spine.offsetWidth),
-  );
-  const used = bookWidths.reduce((sum, width) => sum + width, 0);
-  expect(free).toBe(board - (used + 2 * SPINE_GAP_PX + skullWidth));
+  // The skull is a real row item, drawn between the seam after the last book
+  // and the board's edge. Room still constrains drags and placements; the
+  // always-on leftover badge is gone.
+  const skull = page.getByTestId("shelf-object");
+  await expect(skull).toHaveCount(1);
+  await expect(skull).toHaveAttribute("data-depth", "board");
+  await expect(page.getByTestId("shelf-room")).toHaveCount(0);
+  await expect(page.locator(".v4-board")).not.toContainText("px free");
 });
 
 test("an anchored object stands on the strip floor beside its book", async ({
@@ -525,7 +505,7 @@ test("the Decorate catalogue stands an object on the board and counts its room",
   await expect(page.getByTestId("decorate-notice")).toContainText(
     "Skull placed.",
   );
-  // The skull spends room, so the plate's free count drops by its width + gap.
+  // The skull spends room; the platform's own room arithmetic is the proof.
   const before = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     const shelf = (await platform.listShelves())[0];
@@ -533,11 +513,11 @@ test("the Decorate catalogue stands an object on the board and counts its room",
   });
 
   // A second piece through Add another: the sheet reopens, the skull card is
-  // marked On the shelf but stays tappable, and the board spends again.
+  // marked On the wall but stays tappable, and the board spends again.
   await expect(page.getByTestId("edit-decorate")).toContainText("Add another");
   await page.getByTestId("edit-decorate").tap();
   await expect(page.getByTestId("decorate-card-skull")).toContainText(
-    "On the shelf",
+    "On the wall",
   );
   await page.getByTestId("decorate-card-skull").tap();
   const second = await page.locator('.spine[data-book-id="2"]').boundingBox();

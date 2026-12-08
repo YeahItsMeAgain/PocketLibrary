@@ -43,10 +43,8 @@ import { DecorateSheet } from "./DecorateSheet";
 import { DecoratePlacement } from "./DecoratePlacement";
 import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
-import { shelfMark } from "./spine";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
-import { LeanDragStrip } from "./LeanDragStrip";
 import { EditShelfPanel } from "./EditShelfBar";
 import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
@@ -129,7 +127,7 @@ export function LibraryWall({
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
-  const editShelfRef = useRef<number | null>(null);
+  const editModeRef = useRef(false);
   const [bandPreview, setBandPreview] = useState<{
     bookId: number;
     yawDeg: number;
@@ -228,7 +226,7 @@ export function LibraryWall({
     stacks,
     stacksRef,
     objectsRef,
-    editShelfRef,
+    editModeRef,
     onBandPreview: setBandPreview,
     wallRef,
     setBooks,
@@ -236,13 +234,9 @@ export function LibraryWall({
     dismissHint,
   });
 
-  const {
-    editShelfId,
-    exitEditMode,
-    toggleEditShelf,
-    openOrChooseBook,
-  } = useEditMode({ dismissHint, suppressClickRef, setOpenBookId });
-  editShelfRef.current = editShelfId;
+  const { editMode, exitEditMode, toggleEditMode, openOrChooseBook } =
+    useEditMode({ dismissHint, suppressClickRef, setOpenBookId });
+  editModeRef.current = editMode;
 
   const displayBookIds = useMemo(
     () => displayBooks.map((book) => book.id).join(","),
@@ -740,7 +734,7 @@ export function LibraryWall({
   );
 
   const {
-    decorateShelfId,
+    decorateOpen,
     placingKind,
     addedCount,
     openDecorate,
@@ -750,7 +744,7 @@ export function LibraryWall({
     placeDecorateObject,
     leaveEditMode,
   } = useDecorate({
-    editShelfId,
+    editMode,
     exitEditMode,
     setShelfObjects,
     flashAdded,
@@ -795,16 +789,15 @@ export function LibraryWall({
     return <LibrarySkeleton />;
   }
 
-  // The two Decorate surfaces resolve their case once, so the render below is
-  // a plain condition rather than an inline search.
-  const decorateShelf =
-    decorateShelfId === null
+  // The catalogue is wall-wide, so its badge says which kinds already stand
+  // somewhere rather than counting one case. The placement layer resolves its
+  // own target shelf from the reader's tap.
+  const kindsOnWall = new Set(shelfObjects.map((object) => object.kind));
+  // A leaning band paints in the case that owns it, not on every case.
+  const bandPreviewShelfId =
+    bandPreview === null
       ? null
-      : shelves.find((shelf) => shelf.id === decorateShelfId) ?? null;
-  const placingShelf =
-    placingKind === null || editShelfId === null
-      ? null
-      : shelves.find((shelf) => shelf.id === editShelfId) ?? null;
+      : (books.find((book) => book.id === bandPreview.bookId)?.shelfId ?? null);
 
   return (
     <main
@@ -866,11 +859,11 @@ export function LibraryWall({
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
-                  editMode={editShelfId === shelf.id}
+                  editMode={editMode}
                   bandPreview={
-                    editShelfId === shelf.id ? bandPreview : null
+                    bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  onEditToggle={toggleEditShelf}
+                  onEditToggle={toggleEditMode}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -913,15 +906,6 @@ export function LibraryWall({
         <Suspense fallback={null}>
           <DetailPanelHost
             bookId={openBookId}
-            shelfLabel={
-              shelfMark(
-                shelves.find(
-                  (shelf) =>
-                    shelf.id ===
-                    books.find((book) => book.id === openBookId)?.shelfId,
-                )?.ordinal ?? 0,
-              )
-            }
             onClose={closeDetail}
             onRead={(book) => {
               setReaderBook(book);
@@ -1011,50 +995,31 @@ export function LibraryWall({
           {objectNotice}
         </p>
       ) : null}
-      {lift ? (
-        // Complaint 8: the lean is decided while the hand already holds the
-        // book, not afterwards in the panel. The strip takes the drag hint's
-        // fixed slot for the gesture's lifetime.
-        <LeanDragStrip
-          book={{ id: lift.book.id, leanDeg: lift.book.leanDeg }}
-          onApplied={updateBook}
+      {/* Edit is one state for the whole wall: any case's plate enters it,
+          the books themselves are the control, and one bar exits. */}
+      {editMode ? (
+        <EditShelfPanel
+          // A lifted book or a piece in hand owns the bottom slot: the
+          // placement bar is the one control while the reader is choosing.
+          suspended={lift !== null || placingKind !== null}
+          addedCount={addedCount}
+          onDecorate={openDecorate}
+          onExit={leaveEditMode}
         />
       ) : null}
-      {/* Complaint 8, made direct: the shelf's own Lean plate enters the mode,
-          then the book itself is the control — drag it to lean, or drag a
-          lying band to turn it. The bar only names the mode and exits. */}
-      <EditShelfPanel
-        shelfId={editShelfId}
-        shelves={shelves}
-        // A lifted book or a piece in hand owns the bottom slot: the
-        // placement bar is the one control while the reader is choosing.
-        suspended={lift !== null || placingKind !== null}
-        addedCount={addedCount}
-        onDecorate={openDecorate}
-        onExit={leaveEditMode}
-      />
-      {placingKind !== null && placingShelf && editShelfId !== null ? (
+      {placingKind !== null ? (
         <DecoratePlacement
-          shelf={placingShelf}
           kind={placingKind}
-          objects={objectsByShelf.get(editShelfId) ?? []}
-          stackBases={(stacksByShelf.get(editShelfId) ?? []).map(
-            (stack) => stack.stackId,
-          )}
+          shelves={shelves}
+          objects={shelfObjects}
+          stacks={stacks}
           onPlace={placeDecorateObject}
           onCancel={cancelPlacement}
         />
       ) : null}
-      {decorateShelf ? (
+      {decorateOpen ? (
         <DecorateSheet
-          shelfLabel={shelfMark(decorateShelf.ordinal)}
-          kindsOnShelf={
-            new Set(
-              (objectsByShelf.get(decorateShelf.id) ?? []).map(
-                (object) => object.kind,
-              ),
-            )
-          }
+          kindsOnWall={kindsOnWall}
           onPick={pickDecorateKind}
           onClose={closeDecorate}
         />
