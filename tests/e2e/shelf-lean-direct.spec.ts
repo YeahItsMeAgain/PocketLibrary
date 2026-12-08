@@ -170,10 +170,18 @@ test("the shelf's Lean plate enters the mode and Done leaves it", async ({
   await expect(page.getByTestId("lean-shelf-strip")).toHaveCount(0);
   await expect(plate).toHaveAttribute("aria-pressed", "false");
 
-  // The plate itself leaves the mode too.
+  // The plate itself leaves the mode too. The prompt was a first-run lesson:
+  // the second entry shows the mode name and Done, not the instructions.
   await enterLean(page);
+  await expect(page.getByTestId("lean-shelf-prompt")).toHaveCount(0);
   await plate.tap();
   await expect(page.getByTestId("lean-shelf-strip")).toHaveCount(0);
+
+  // The lesson stays learned after a reload.
+  await page.reload();
+  await page.getByTestId("spine").first().waitFor();
+  await enterLean(page);
+  await expect(page.getByTestId("lean-shelf-prompt")).toHaveCount(0);
 });
 
 test("a horizontal drag leans a book live, and the angle survives a reload", async ({

@@ -1,5 +1,10 @@
+import { useEffect, useState } from "react";
+
 import type { Shelf } from "../platform";
 import { shelfMark } from "./spine";
+
+/** The one-time lean help, so the mode bar is quiet after the first entry. */
+export const LEAN_HELP_KEY = "pocketlibrary.leanHelpSeen";
 
 /**
  * The shelf's lean mode bar: discoverable, and no long press (complaint 8).
@@ -23,6 +28,24 @@ export function LeanShelfStrip({
   /** Leave lean mode and put the bar away. */
   onExit: () => void;
 }) {
+  // The prompt is a first-run lesson, not permanent chrome: it is read once,
+  // when the mode is first entered, and the flag is written on that same
+  // entry. Every later entry shows only the mode name and Done.
+  const [showHelp] = useState(() => {
+    try {
+      return window.localStorage.getItem(LEAN_HELP_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LEAN_HELP_KEY, "1");
+    } catch {
+      // A private WebView may refuse storage; the prompt simply returns.
+    }
+  }, []);
+
   return (
     <div
       className="drag-hint lean-strip lean-shelf-strip"
@@ -41,9 +64,11 @@ export function LeanShelfStrip({
           Done
         </button>
       </div>
-      <p className="lean-shelf-prompt" data-testid="lean-shelf-prompt">
-        Drag a book left or right to lean it · drag a lying book to turn it.
-      </p>
+      {showHelp ? (
+        <p className="lean-shelf-prompt" data-testid="lean-shelf-prompt">
+          Drag a book left or right to lean it · drag a lying book to turn it.
+        </p>
+      ) : null}
     </div>
   );
 }
