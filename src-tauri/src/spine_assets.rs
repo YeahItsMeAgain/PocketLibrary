@@ -579,9 +579,7 @@ pub fn mirror_logs_to_external(app: &tauri::AppHandle, data_dir: &Path) {
         };
         let _ = storage.write_new(
             None,
-            PublicDir::GeneralPurpose(
-                tauri_plugin_android_fs::PublicGeneralPurposeDir::Download,
-            ),
+            PublicDir::GeneralPurpose(tauri_plugin_android_fs::PublicGeneralPurposeDir::Download),
             format!("PocketLibrary-logs/{name}"),
             Some("text/plain"),
             text,

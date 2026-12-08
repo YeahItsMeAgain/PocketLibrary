@@ -90,7 +90,8 @@ fn a_board_object_spends_room_and_a_front_object_does_not() {
 #[test]
 fn a_board_object_can_stand_after_a_named_book() {
     let (_dir, api) = database();
-    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
     let shelf = shelf_id(&api, 0);
     api.set_shelf_width(shelf, 500).expect("widen");
     let beta = book_id(&api, "beta");
