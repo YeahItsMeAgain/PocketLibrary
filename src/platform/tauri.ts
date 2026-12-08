@@ -188,6 +188,8 @@ export function createTauriPlatform(call: Invoke): Platform {
     rescanLibrary: () => call<ScanReport>("rescan_library"),
     tidyLibraryQuietly: () => call<void>("tidy_library_quietly"),
     createShelf: (widthPx) => call<Shelf>("create_shelf", { widthPx }),
+    createShelfAt: (widthPx, ordinal) =>
+      call<Shelf>("create_shelf_at", { widthPx, ordinal }),
     setShelfWidth: (shelfId, widthPx) =>
       call<number>("set_shelf_width", { shelfId, widthPx }),
     deleteShelf: (shelfId) => call<void>("delete_shelf", { shelfId }),

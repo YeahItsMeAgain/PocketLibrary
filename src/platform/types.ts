@@ -974,6 +974,13 @@ export interface Platform {
   /** Ask the shell to file the library while the app is in the background. */
   tidyLibraryQuietly(): Promise<void>;
   createShelf(widthPx: number): Promise<Shelf>;
+  /**
+   * Insert a shelf at one ordinal, shifting later shelves up.
+   *
+   * The exact inverse of `deleteShelf` for Undo: the restored shelf keeps its
+   * old place and width instead of being appended at the end.
+   */
+  createShelfAt(widthPx: number, ordinal: number): Promise<Shelf>;
   setShelfWidth(shelfId: number, widthPx: number): Promise<number>;
   /**
    * Delete one empty shelf and close the ordinal gap it leaves.

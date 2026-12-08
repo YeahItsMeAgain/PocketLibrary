@@ -242,3 +242,71 @@ fn a_missing_shelf_is_the_usual_not_found_error() {
     let error = api.delete_shelf(9_999).expect_err("no such shelf");
     assert_eq!(error.code, "shelf_not_found");
 }
+
+#[test]
+fn create_shelf_at_restores_a_deleted_middle_shelf_in_place() {
+    let (_dir, api) = database();
+    let first = shelf_by_ordinal(&api, 0);
+    let middle = api.create_shelf(500).expect("middle shelf");
+    let last = api.create_shelf(600).expect("last shelf");
+    api.delete_shelf(middle.id)
+        .expect("delete the middle shelf");
+    assert_eq!(ordinals(&api), vec![0, 1]);
+
+    let restored = api
+        .create_shelf_at(middle.width_px, middle.ordinal)
+        .expect("restore the shelf where it stood");
+
+    let shelves = api.list_shelves().expect("shelves");
+    assert_eq!(
+        shelves.iter().map(|shelf| shelf.id).collect::<Vec<_>>(),
+        vec![first.id, restored.id, last.id],
+        "the restored shelf sits between its old neighbours"
+    );
+    assert_eq!(ordinals(&api), vec![0, 1, 2], "the wall stays contiguous");
+    assert_eq!(restored.width_px, 500, "the restored width is exact");
+    assert_eq!(shelves[2].width_px, 600, "the later shelf keeps its width");
+    let unique = shelves
+        .iter()
+        .map(|shelf| shelf.ordinal)
+        .collect::<HashSet<_>>();
+    assert_eq!(unique.len(), shelves.len(), "no ordinal is duplicated");
+}
+
+#[test]
+fn create_shelf_at_appends_at_the_end_when_asked() {
+    let (_dir, api) = database();
+    let first = shelf_by_ordinal(&api, 0);
+    let second = api.create_shelf(500).expect("second shelf");
+
+    let appended = api
+        .create_shelf_at(700, 2)
+        .expect("an ordinal at the wall's end appends");
+
+    assert_eq!(appended.ordinal, 2);
+    assert_eq!(ordinals(&api), vec![0, 1, 2]);
+    assert_eq!(
+        api.list_shelves()
+            .expect("shelves")
+            .iter()
+            .map(|shelf| shelf.id)
+            .collect::<Vec<_>>(),
+        vec![first.id, second.id, appended.id]
+    );
+}
+
+#[test]
+fn create_shelf_at_refuses_an_ordinal_outside_the_wall() {
+    let (_dir, api) = database();
+    let only = shelf_by_ordinal(&api, 0);
+
+    let beyond = api
+        .create_shelf_at(500, 2)
+        .expect_err("an ordinal past the end has no seam");
+    assert_eq!(beyond.code, "invalid_shelf_ordinal");
+    let negative = api
+        .create_shelf_at(500, -1)
+        .expect_err("a negative ordinal has no seam");
+    assert_eq!(negative.code, "invalid_shelf_ordinal");
+    assert_eq!(api.list_shelves().expect("unchanged"), vec![only]);
+}

@@ -21,6 +21,7 @@ import {
   tooNarrowError,
 } from "./shelves";
 import { shelfDeleteRefusal, shelvesAfterDelete } from "./shelfDelete";
+import { shelvesAfterInsert, shelfForInsert } from "./shelfInsert";
 import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
 import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
 import {
@@ -1605,6 +1606,12 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       if (invalid) throw invalid;
       const shelf = appendShelf(widthPx);
       shelves = [...shelves, shelf];
+      return { ...shelf };
+    },
+    createShelfAt: async (widthPx, ordinal) => {
+      const shelf = shelfForInsert(shelves, widthPx, ordinal, nextShelfId);
+      nextShelfId += 1;
+      shelves = shelvesAfterInsert(shelves, shelf);
       return { ...shelf };
     },
     setShelfWidth: async (shelfId, widthPx) => {

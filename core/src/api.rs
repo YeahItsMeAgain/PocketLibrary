@@ -679,6 +679,14 @@ impl Api {
         self.service.create_shelf(width_px).map_err(ApiError::from)
     }
 
+    /// Insert a shelf at one ordinal, shifting later shelves up. This restores
+    /// a deleted shelf exactly where it stood.
+    pub fn create_shelf_at(&self, width_px: i64, ordinal: i64) -> ApiResult<Shelf> {
+        self.service
+            .create_shelf_at(width_px, ordinal)
+            .map_err(ApiError::from)
+    }
+
     /// Resize one shelf. A width smaller than its contents is refused.
     pub fn set_shelf_width(&self, shelf_id: i64, width_px: i64) -> ApiResult<i64> {
         self.service

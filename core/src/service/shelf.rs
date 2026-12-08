@@ -56,6 +56,58 @@ impl Service {
         })
     }
 
+    /// Insert a shelf at one ordinal, shifting later shelves up one place.
+    ///
+    /// This is the exact inverse of [`Self::delete_shelf`] for Undo: the wall
+    /// is ordered, so restoring a removed shelf means putting it back where it
+    /// stood, not appending it. The later rows are parked above the wall before
+    /// they are lowered into their new ordinals, so `UNIQUE(ordinal)` holds at
+    /// every intermediate step and the whole change is one transaction.
+    pub fn create_shelf_at(&self, width_px: i64, ordinal: i64) -> Result<Shelf> {
+        if width_px < 1 {
+            return Err(Error::InvalidShelfWidth);
+        }
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM shelves", [], |row| row.get(0))?;
+        if ordinal < 0 || ordinal > count {
+            return Err(Error::InvalidShelfOrdinal { ordinal });
+        }
+
+        // Park every shelf at or after the seam above the wall, then lower the
+        // parked rows by one less than the parking shift, leaving exactly one
+        // free ordinal for the restored shelf.
+        let max_ordinal: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(ordinal), -1) FROM shelves",
+            [],
+            |row| row.get(0),
+        )?;
+        let shift = max_ordinal + 1;
+        if shift > 0 {
+            tx.execute(
+                "UPDATE shelves SET ordinal = ordinal + ?1 WHERE ordinal >= ?2",
+                params![shift, ordinal],
+            )?;
+            tx.execute(
+                "UPDATE shelves SET ordinal = ordinal - ?1 + 1 WHERE ordinal >= ?2",
+                params![shift, ordinal + shift],
+            )?;
+        }
+
+        tx.execute(
+            "INSERT INTO shelves (ordinal, width_px) VALUES (?1, ?2)",
+            params![ordinal, width_px],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(Shelf {
+            id,
+            ordinal,
+            width_px,
+        })
+    }
+
     /// Resize one shelf's board.
     ///
     /// A width narrower than what the shelf already holds is refused, naming

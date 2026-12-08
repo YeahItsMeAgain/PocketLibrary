@@ -51,6 +51,9 @@ pub enum Error {
     #[error("shelf {id} does not exist")]
     ShelfNotFound { id: i64 },
 
+    #[error("shelf position {ordinal} does not exist")]
+    InvalidShelfOrdinal { ordinal: i64 },
+
     #[error("shelf {id} is out of room: {needs_px} px is needed and {free_px} px is free")]
     ShelfFull {
         id: i64,
@@ -250,6 +253,7 @@ impl Error {
             Self::InvalidDownloadNaming => "invalid_download_naming",
             Self::InvalidTarget { .. } => "invalid_target",
             Self::ShelfNotFound { .. } => "shelf_not_found",
+            Self::InvalidShelfOrdinal { .. } => "invalid_shelf_ordinal",
             Self::ShelfFull { .. } => "shelf_full",
             Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
             Self::LastShelf => "last_shelf",
@@ -341,6 +345,7 @@ impl Error {
             Self::InvalidDownloadNaming => "Choose a pattern for downloaded file names.",
             Self::InvalidTarget { .. } => "That book cannot be placed there.",
             Self::ShelfNotFound { .. } => "That shelf could not be found.",
+            Self::InvalidShelfOrdinal { .. } => "That shelf position does not exist.",
             Self::ShelfFull { .. } => "That shelf has no room left for this book.",
             Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
             Self::LastShelf => "The last shelf cannot be deleted.",

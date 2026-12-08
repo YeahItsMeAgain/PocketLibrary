@@ -1593,6 +1593,16 @@ fn create_shelf(api: tauri::State<'_, Api>, width_px: i64) -> Result<Shelf, ApiE
     api.create_shelf(width_px)
 }
 
+/// Insert a shelf at one ordinal, shifting later shelves up: Delete's inverse.
+#[tauri::command]
+fn create_shelf_at(
+    api: tauri::State<'_, Api>,
+    width_px: i64,
+    ordinal: i64,
+) -> Result<Shelf, ApiError> {
+    api.create_shelf_at(width_px, ordinal)
+}
+
 #[tauri::command]
 fn set_shelf_width(
     api: tauri::State<'_, Api>,
@@ -2006,6 +2016,7 @@ pub fn run() {
             move_book,
             delete_book,
             create_shelf,
+            create_shelf_at,
             set_shelf_width,
             delete_shelf,
             shelf_room,
