@@ -458,7 +458,7 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   /** The page is ours until `ms` from now; only ever extend, never shorten. */
   const holdPageFor = page.hold;
 
-  // 0.2.0 holds Follow back; the chase stays mounted so a test can drive it.
+  // The chase is always mounted; followActive folds in the preference.
   const followOn = followActive(followEnabled);
 
   useFollowChase({

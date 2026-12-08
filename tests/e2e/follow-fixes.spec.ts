@@ -74,12 +74,6 @@ function map(): AlignmentArtifact {
 }
 
 async function boot(page: Page, options: { mode?: "paginated" | "scrolled" } = {}) {
-  // Follow is gated in 0.2.0; these tests exist to check the code that is
-  // gated, so they opt back in through the one documented hook.
-  await page.addInitScript(() => {
-    (window as unknown as { __POCKETLIBRARY_FOLLOW__?: boolean })
-      .__POCKETLIBRARY_FOLLOW__ = true;
-  });
   await page.addInitScript(
     ({ book, alignment, narration, mode }) => {
       (
@@ -347,6 +341,13 @@ test("1c. Follow catches up when the voice ran on while the page stayed put", as
   await expect
     .poll(async () => page.getByTestId("reader").getAttribute("data-spoken"))
     .toContain("By morning");
+  // data-follow/data-spoken only say the switch and the clock agree. The
+  // listener's claim is stronger: the page actually jumped to the voice and
+  // its sentence is on screen. Switching Follow back on must do that, not
+  // merely relabel itself.
+  await expect
+    .poll(async () => paintedInView(page, "By morning"))
+    .toBe(true);
 });
 
 

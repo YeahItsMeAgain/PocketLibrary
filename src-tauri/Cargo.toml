@@ -1,6 +1,6 @@
 [package]
 name = "pocketlibrary"
-version = "0.2.0"
+version = "0.3.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -24,6 +24,7 @@ tauri-plugin-android-fs = "=30.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures-util = "0.3"
+tokio = { version = "1", features = ["time"] }
 url = "2"
 wreq = { version = "=0.16.5", default-features = false, features = ["tokio-rt", "webpki-roots", "stream"] }
 pocketlibrary_core = { path = "../core" }

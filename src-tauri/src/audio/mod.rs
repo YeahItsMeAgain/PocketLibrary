@@ -23,6 +23,10 @@ mod position;
 #[cfg(target_os = "android")]
 mod request;
 
+// The Xing TOC correction lives in its own module: it prepares a patch for
+// the play path below, and mod.rs stays under the structure budget this way.
+pub(crate) mod toc;
+
 #[cfg(target_os = "android")]
 use position::{persist_position, persist_position_soon, restored_state};
 
@@ -781,6 +785,15 @@ async fn android_play(
         })
     };
 
+    // Register the corrected-Xing patch before the play command reaches the
+    // service: the extractor snapshots its seeker at prepare, so a patch
+    // registered afterwards is never read. A resume of the live service
+    // already carries the opener's registration (and its extractor is
+    // already open), so it needs no walk. A refusal or failure inside the
+    // preparation is logged there; playback proceeds unpatched.
+    if !resuming {
+        toc::prepare_for_play(&app, book_id).await;
+    }
     call_plugin(&app, "play", payload).await
 }
 

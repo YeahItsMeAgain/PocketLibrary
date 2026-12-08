@@ -28,14 +28,6 @@ pub(super) fn now_ms() -> i64 {
         .map_or(0, |duration| duration.as_millis() as i64)
 }
 
-/// Whether this release ships the map.
-///
-/// 0.2.0 holds Follow back and the map exists only to serve Follow, so
-/// transcribing ten-minute windows for it is battery spent on nothing. The
-/// model, the artifact writer and every measurement stay: flipping this to
-/// `true` restores the path untouched.
-pub(super) const ALIGNMENT_SHIPPED: bool = false;
-
 pub(super) fn run_worker(app: AppHandle) {
     // Alignment is minutes of inference; keep the interface ahead of it.
     let yielded = crate::priority::idle_this_thread();
