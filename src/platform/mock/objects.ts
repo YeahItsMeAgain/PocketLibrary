@@ -235,7 +235,13 @@ function bumpOccupant(
   context.setObjects(
     context.objects().map((object) =>
       object.id === occupant.id
-        ? { ...object, depth: "board", anchorBookId: null, x: 0 }
+        ? {
+            ...object,
+            depth: "board",
+            bookId: null,
+            afterBookId: null,
+            x: 0,
+          }
         : object,
     ),
   );

@@ -310,3 +310,52 @@ test("a Board piece placed over Volume 2 lands after it and shifts the row", asy
     threeBefore.x + OBJECT_SIZES.skull.width + SPINE_GAP_PX - 1,
   );
 });
+
+test("placing in front of an occupied book bumps the occupant onto the board", async ({
+  page,
+}) => {
+  // One front object per anchor: the second one is the honest bump, and the
+  // wall must show the bumped depth the platform stored, not its stale row.
+  const config: MockConfig = {
+    ...fourBooks(),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "candle",
+        depth: "front",
+        bookId: 3,
+        x: 8,
+      },
+    ],
+  };
+  await seed(page, config);
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  await tapBook(page, 3);
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveCount(2);
+
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(2);
+  const candle = objects.find((object) => object.kind === "candle");
+  const plant = objects.find((object) => object.kind === "plant");
+  expect(candle).toMatchObject({ depth: "board", bookId: null });
+  expect(plant).toMatchObject({ depth: "front", bookId: 3 });
+
+  // The painted candle is on the board too, so a reload would not surprise.
+  const paintedCandle = page.locator(
+    '[data-testid="shelf-object"][data-object-kind="candle"]',
+  );
+  await expect(paintedCandle).toHaveAttribute("data-depth", "board");
+  const paintedPlant = page.locator(
+    '[data-testid="shelf-object"][data-object-kind="plant"]',
+  );
+  await expect(paintedPlant).toHaveAttribute("data-depth", "front");
+  await expect(paintedPlant).toHaveAttribute("data-anchor-book", "3");
+});

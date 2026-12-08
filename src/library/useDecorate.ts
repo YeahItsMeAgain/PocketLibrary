@@ -91,7 +91,11 @@ export function useDecorate({
           input.x,
           input.afterBookId,
         );
-        setShelfObjects((current) => [...current, created]);
+        // Placing onto an occupied anchor can bump that occupant onto the
+        // board. The created row is not the whole answer then, so read the
+        // list back rather than appending and leaving a stale depth behind.
+        const objects = await platform.listShelfObjects();
+        setShelfObjects(objects);
         flashAdded(created.id);
         sayObject(`${KIND_LABELS[input.kind]} placed.`, 2600);
         setAddedCount((count) => count + 1);
