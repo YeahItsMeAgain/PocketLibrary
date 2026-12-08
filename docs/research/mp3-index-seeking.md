@@ -1,7 +1,10 @@
 # MP3 seeks land in the wrong place: the player's clock is not the voice's time
 
 **Status: implemented on this branch** (`feat/mp3-index-seeking`, from
-master `c59205e`), awaiting the owner's on-device acceptance test. The
+master `c59205e`), awaiting the owner's on-device acceptance test. A
+second independent review of the final commits found one blocker (the
+channel-mode byte, fixed in `f56b66c`) and behavioural notes recorded
+under "Final review follow-ups" below. The
 Follow Lab proved the mechanism and a working countermeasure (builds
 2016–2019 on `feat/follow-redesign`); this branch ports it into the
 shipped app's playback path behind a successful measurement. Full
@@ -111,6 +114,38 @@ at the old offset is re-walked (magic check), but one that keeps the magic
 would need a content hash; and the walk cannot help a file whose ID3 tag
 Media3 prefers `MLLT` for — those are refused, not patched.
 
+### Final review follow-ups (second review, final six commits)
+
+The second review verified the three blocker fixes in the final code and
+found one new blocker: the walker read MP3 **channel mode** (which selects
+the Xing side-information offset) from `header[2]` — the bitrate byte —
+instead of `header[3]` (`MpegAudioUtil`'s `headerData >> 6`). Mono 128 kbps
+and 320 kbps stereo files therefore looked 15 bytes away from the magic
+and were refused; the correction silently never applied to a common class
+of narration. Fixed in `f56b66c` with mono, 320k stereo and MPEG2/2.5
+offset tests, and the ignored real-file walk now asserts the offsets
+instead of only printing them.
+
+Recorded, not fixed (behavioural, safe, none corrupts playback):
+
+- **SAF resolution repeats on a cold first play.** `probe` resolves the
+  folder token and path even when it must report `NeedsWalk`, so a cold
+  play can walk the SAF tree up to three times (play-path probe,
+  background walk, post-budget probe). The 4 s wait bounds the wait, not
+  the resolution. Large libraries may therefore see the honest
+  "playing unpatched this session" on the very first play; the second
+  load is a cache hit. Follow-up: carry the play request's URI into
+  preparation, or cache `path → uri` for the play attempt.
+- **Two quick book switches share one patch slot.** A can be registered
+  and logged "corrected" just before B's `play()` replaces the patch;
+  A's stream then opens unpatched. URI binding keeps B safe; worst case
+  is a safe wrong-seek session for A, never spliced bytes.
+- **System-UI duration is unverified on a patched book.** The in-app
+  clock falls back to the catalogue `durationMs`, but Media3's own
+  duration is unset by design (unknown length is what forces
+  `IndexSeeker`). The lock-screen/notification duration until EOF needs a
+  device check.
+
 ## Lessons (the part that should outlive this bug)
 
 1. **Container metadata is a claim, not a fact.** XOR duration, TOCs and
@@ -157,5 +192,13 @@ Install the build from this branch and check, on the same book:
 - A far seek (e.g. to ~47 min) lands correctly after its one-time scan.
 - Non-MP3 narration (m4b) and a multi-file MP3 set still play and seek
   as before (no patch registered; no regression).
+- A mono narration (64/128 kbps) logs `audio toc corrected`, not a
+  refusal: the first play may honestly say "playing unpatched this
+  session" if the SAF walk exceeds the budget; the next load must be
+  `cached true`.
+- Book switch A → B → A: B never inherits A's patch; A is either
+  patched or honestly logged unpatched.
+- Lock screen during a patched book: note whether the notification shows
+  a duration or 0 (system-UI duration is unset by design).
 - Diagnostics export shows the correction prepared (log line
   `audio toc corrected … max shift … ms`) for the MP3 book.
