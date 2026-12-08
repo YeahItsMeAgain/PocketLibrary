@@ -50,7 +50,7 @@ import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
-import { objectUndo } from "./shelfUndo";
+import { objectsUndo } from "./shelfUndo";
 import { ShelfUndoToast } from "./ShelfUndoToast";
 import {
   HINT_KEY,
@@ -764,8 +764,8 @@ export function LibraryWall({
     setShelfObjects,
     flashAdded,
     sayObject,
-    onPlaced: (created) =>
-      recordUndo(objectUndo(null, created, "Placed a decoration")),
+    onPlaced: (before, after) =>
+      recordUndo(objectsUndo(before, after, "Placed a decoration")),
   });
 
   const pinnedShelfId = lift?.book.shelfId ?? null;

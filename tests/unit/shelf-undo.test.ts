@@ -14,6 +14,7 @@ import {
   leanUndo,
   moveUndo,
   objectUndo,
+  objectsUndo,
   restoreOrder,
   stackUndo,
   trimHistory,
@@ -170,6 +171,51 @@ describe("objectUndo", () => {
     const entry = objectUndo(null, after, "Placed a decoration");
     assert.equal(entry.before, null);
     assert.equal(entry.after?.id, 8);
+  });
+});
+
+describe("objectsUndo", () => {
+  test("keeps both lists so a bumped occupant can be put back", () => {
+    const before: ShelfObject[] = [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "candle",
+        depth: "front",
+        bookId: 3,
+        x: 8,
+      },
+    ];
+    const after: ShelfObject[] = [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "candle",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+      {
+        id: 2,
+        shelfId: 1,
+        kind: "plant",
+        depth: "front",
+        bookId: 3,
+        x: 4,
+      },
+    ];
+    const entry = objectsUndo(before, after, "Placed a decoration");
+    assert.equal(entry.kind, "objects");
+    assert.equal(entry.before.length, 1);
+    assert.equal(entry.after.length, 2);
+    assert.equal(entry.before[0].depth, "front");
+    assert.equal(entry.before[0].bookId, 3);
+    assert.equal(entry.before[0].x, 8);
+    // Copies, not live rows that a later gesture could rewrite.
+    before[0].depth = "board";
+    after[1].x = 99;
+    assert.equal(entry.before[0].depth, "front");
+    assert.equal(entry.after[1].x, 4);
   });
 });
 

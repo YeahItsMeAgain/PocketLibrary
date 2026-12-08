@@ -55,6 +55,20 @@ export interface ObjectUndo {
   after: ShelfObject | null;
 }
 
+/**
+ * One placement, reconciled as a whole object list.
+ *
+ * Placing a piece can bump an occupant (a candle in `front` of a book moves to
+ * the board). Removing only the new row would leave the wall changed, so the
+ * ledger keeps the list on both sides and restores every affected seat.
+ */
+export interface ObjectsUndo {
+  kind: "objects";
+  label: string;
+  before: ShelfObject[];
+  after: ShelfObject[];
+}
+
 export interface ShelfAddUndo {
   kind: "shelf-add";
   label: string;
@@ -73,6 +87,7 @@ export type UndoEntry =
   | WallUndo
   | LeanUndo
   | ObjectUndo
+  | ObjectsUndo
   | ShelfAddUndo
   | ShelfDeleteUndo;
 
@@ -176,6 +191,23 @@ export function objectUndo(
     label,
     before: before ? { ...before } : null,
     after: after ? { ...after } : null,
+  };
+}
+
+/**
+ * A placement that may have bumped other objects. Both lists are copied so the
+ * ledger keeps the wall exactly as it stood before and after the one action.
+ */
+export function objectsUndo(
+  before: readonly ShelfObject[],
+  after: readonly ShelfObject[],
+  label: string,
+): ObjectsUndo {
+  return {
+    kind: "objects",
+    label,
+    before: before.map((object) => ({ ...object })),
+    after: after.map((object) => ({ ...object })),
   };
 }
 

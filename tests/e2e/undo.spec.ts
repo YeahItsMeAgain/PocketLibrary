@@ -382,6 +382,28 @@ test("an object move and removal both undo", async ({ page }) => {
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 });
 
+function occupiedFront(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [shelf(1, 0, 640)],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "candle",
+        depth: "front",
+        bookId: 3,
+        x: 8,
+      },
+    ],
+    spine: { queueStartPaused: true },
+  };
+}
+
 test("a Decorate placement's Undo removes the piece", async ({ page }) => {
   await seed(page, oneShelf(4));
   await enterEdit(page);
@@ -410,6 +432,66 @@ test("a Decorate placement's Undo removes the piece", async ({ page }) => {
   await expect(page.getByTestId("shelf-object")).toHaveCount(0);
   expect(await platformObjects(page)).toEqual([]);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  // One placement is one step: there is nothing left to reverse.
+  await expect(undo).toBeDisabled();
+});
+
+test("Undo of a Decorate placement puts back the object it bumped", async ({
+  page,
+}) => {
+  await seed(page, occupiedFront());
+  await enterEdit(page);
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  const book = await spine(page, 3).boundingBox();
+  expect(book).not.toBeNull();
+  if (!book) return;
+  await page.touchscreen.tap(
+    book.x + book.width / 2,
+    book.y + book.height / 2,
+  );
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveCount(2);
+
+  const candle = page.locator(
+    '[data-testid="shelf-object"][data-object-kind="candle"]',
+  );
+  const plant = page.locator(
+    '[data-testid="shelf-object"][data-object-kind="plant"]',
+  );
+  await expect(candle).toHaveAttribute("data-depth", "board");
+  await expect(plant).toHaveAttribute("data-depth", "front");
+  await expect(plant).toHaveAttribute("data-anchor-book", "3");
+  const bumped = await platformObjects(page);
+  expect(bumped.find((object) => object.kind === "candle")).toMatchObject({
+    depth: "board",
+    bookId: null,
+  });
+
+  const undo = page.getByTestId("edit-undo");
+  await undo.tap();
+  await expect
+    .poll(async () => (await platformObjects(page)).length)
+    .toBe(1);
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
+  await expect(candle).toHaveAttribute("data-depth", "front");
+  await expect(candle).toHaveAttribute("data-anchor-book", "3");
+
+  const restored = await platformObjects(page);
+  expect(restored).toHaveLength(1);
+  expect(restored[0]).toMatchObject({
+    id: 1,
+    shelfId: 1,
+    kind: "candle",
+    depth: "front",
+    bookId: 3,
+    x: 8,
+  });
+  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
+  await expect(undo).toBeDisabled();
 });
 
 test("an Added shelf's Undo removes it and leaves Edit open", async ({

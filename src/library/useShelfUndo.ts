@@ -4,11 +4,13 @@ import {
   isApiError,
   platform,
   type Shelf,
+  type ShelfObject,
   type ShelfStack,
 } from "../platform";
 import {
   trimHistory,
   type ObjectUndo,
+  type ObjectsUndo,
   type UndoEntry,
   type WallUndo,
 } from "./shelfUndo";
@@ -138,6 +140,58 @@ async function applyObject(entry: ObjectUndo, context: UndoContext) {
   await context.refreshWall();
 }
 
+/** Do two object rows name the same seat? */
+function sameObjectSeat(left: ShelfObject, right: ShelfObject): boolean {
+  return (
+    left.depth === right.depth &&
+    left.bookId === right.bookId &&
+    left.x === right.x &&
+    (left.afterBookId ?? null) === (right.afterBookId ?? null)
+  );
+}
+
+/**
+ * Undo one placement as a list: a piece may have bumped another object's seat,
+ * so removing the new row alone is not enough. Remove what appeared first
+ * (freeing the anchor), put every changed object back, then re-place anything
+ * that vanished. The wall is re-read once at the end.
+ */
+async function applyObjects(entry: ObjectsUndo, context: UndoContext) {
+  const current = await platform.listShelfObjects();
+  const beforeIds = new Set(entry.before.map((object) => object.id));
+
+  for (const object of entry.after) {
+    if (beforeIds.has(object.id)) continue;
+    if (!current.some((candidate) => candidate.id === object.id)) continue;
+    await platform.removeShelfObject(object.id);
+  }
+
+  for (const before of entry.before) {
+    const live = current.find((object) => object.id === before.id);
+    if (!live) {
+      await platform.placeShelfObject(
+        before.shelfId,
+        before.kind,
+        before.depth,
+        before.bookId,
+        before.x,
+        before.afterBookId ?? null,
+      );
+      continue;
+    }
+    if (sameObjectSeat(live, before)) continue;
+    await platform.moveShelfObject(
+      before.id,
+      before.depth,
+      before.bookId,
+      before.x,
+      before.afterBookId ?? null,
+    );
+  }
+
+  await context.refreshWall();
+}
+
 async function applyEntry(entry: UndoEntry, context: UndoContext) {
   switch (entry.kind) {
     case "wall":
@@ -145,6 +199,9 @@ async function applyEntry(entry: UndoEntry, context: UndoContext) {
       return;
     case "object":
       await applyObject(entry, context);
+      return;
+    case "objects":
+      await applyObjects(entry, context);
       return;
     case "lean": {
       const books = await platform.listBooks();

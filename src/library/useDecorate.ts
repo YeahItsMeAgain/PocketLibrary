@@ -22,8 +22,8 @@ interface UseDecorateArgs {
   setShelfObjects: Dispatch<SetStateAction<ShelfObject[]>>;
   flashAdded: (objectId: number) => void;
   sayObject: (message: string | null, holdMs?: number) => void;
-  /** Offer a committed placement to the wall's Undo ledger. */
-  onPlaced?: (object: ShelfObject) => void;
+  /** Offer the placement's before/after object lists to the Undo ledger. */
+  onPlaced?: (before: ShelfObject[], after: ShelfObject[]) => void;
 }
 
 /**
@@ -88,6 +88,10 @@ export function useDecorate({
   const placeDecorateObject = useCallback(
     async (input: PlaceShelfObjectInput) => {
       try {
+        // Keep the wall as it stood immediately before the placement. A piece
+        // can bump an occupant, so the exact Undo needs both lists, not just
+        // the row it created.
+        const before = await platform.listShelfObjects();
         const created = await platform.placeShelfObject(
           input.shelfId,
           input.kind,
@@ -99,10 +103,10 @@ export function useDecorate({
         // Placing onto an occupied anchor can bump that occupant onto the
         // board. The created row is not the whole answer then, so read the
         // list back rather than appending and leaving a stale depth behind.
-        const objects = await platform.listShelfObjects();
-        setShelfObjects(objects);
+        const after = await platform.listShelfObjects();
+        setShelfObjects(after);
         flashAdded(created.id);
-        onPlaced?.(created);
+        onPlaced?.(before, after);
         sayObject(`${KIND_LABELS[input.kind]} placed.`, 2600);
         setAddedCount((count) => count + 1);
         setPlacingKind(null);
