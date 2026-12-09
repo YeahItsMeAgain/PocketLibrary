@@ -1518,3 +1518,243 @@ test("the top band of a pile restacks onto another pile (no already-stacked refu
   expect(stacks[0].bands.map((band) => band.bookId)).toContain(2);
   await expect(spine(page, 1)).toBeVisible();
 });
+
+test("a long-press on a stacked band never selects its lettering", async ({
+  page,
+}) => {
+  // On the phone, Android's WebView started a text selection (and dragged
+  // it with the finger) on a long-press of a band's SVG title, so the band
+  // never lifted. Desktop Chromium does not reproduce that native gesture,
+  // so the guard here is the surface itself: computed `user-select: none`
+  // on the band, its svg, its text and its spine art, the lettering taking
+  // no pointer events, and an empty selection through a >=600ms hold.
+  const strip =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='440'%3E%3Crect width='60' height='440' fill='%237a2a3a'/%3E%3C/svg%3E";
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      {
+        ...mockBook(2, "Volume 2", 1, 1),
+        authors: ["Some Author"],
+        spineDataUrl: strip,
+      },
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __selectionChanges: number };
+    w.__selectionChanges = 0;
+    document.addEventListener("selectionchange", () => {
+      w.__selectionChanges += 1;
+    });
+  });
+
+  const surface = await page.evaluate(() => {
+    const band = document.querySelector(
+      '[data-testid="stack-band"][data-book-id="2"]',
+    );
+    const svg = document.querySelector('[data-testid="stack"] svg');
+    return {
+      band: band ? getComputedStyle(band).userSelect : null,
+      svg: svg ? getComputedStyle(svg).userSelect : null,
+      texts: Array.from(band?.querySelectorAll("text") ?? []).map(
+        (text) => getComputedStyle(text).userSelect,
+      ),
+      textPointerEvents: Array.from(band?.querySelectorAll("text") ?? []).map(
+        (text) => getComputedStyle(text).pointerEvents,
+      ),
+      images: Array.from(band?.querySelectorAll("image") ?? []).map((image) => ({
+        userSelect: getComputedStyle(image).userSelect,
+        pointerEvents: getComputedStyle(image).pointerEvents,
+      })),
+    };
+  });
+  expect(surface.band).toBe("none");
+  expect(surface.svg).toBe("none");
+  expect(surface.texts.length).toBeGreaterThan(0);
+  expect(surface.texts.every((value) => value === "none")).toBe(true);
+  expect(surface.textPointerEvents.every((value) => value === "none")).toBe(
+    true,
+  );
+  expect(surface.images.length).toBeGreaterThan(0);
+  expect(
+    surface.images.every(
+      (image) => image.userSelect === "none" && image.pointerEvents === "none",
+    ),
+  ).toBe(true);
+
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  expect(bandBox).not.toBeNull();
+  if (!bandBox) return;
+  const centre = {
+    x: bandBox.x + bandBox.width / 2,
+    y: bandBox.y + bandBox.height / 2,
+  };
+  const selection = () =>
+    page.evaluate(() => {
+      const sel = window.getSelection();
+      const w = window as unknown as { __selectionChanges: number };
+      return {
+        text: sel?.toString() ?? null,
+        rangeCount: sel?.rangeCount ?? null,
+        changes: w.__selectionChanges,
+      };
+    });
+
+  const touch = await touchInput(page);
+  await touch("touchStart", centre);
+  // Past the WebView's long-press threshold, with no travel at all: the
+  // press-held lift shows, and nothing is selected.
+  await page.waitForTimeout(650);
+  await expect(band).toHaveClass(/is-pressing/);
+  expect(await selection()).toEqual({ text: "", rangeCount: 0, changes: 0 });
+
+  // A hold followed by travel lifts the band instead of extending a
+  // selection across its lettering.
+  await touch("touchMove", { x: centre.x + 24, y: centre.y });
+  await page.waitForTimeout(60);
+  expect(await selection()).toEqual({ text: "", rangeCount: 0, changes: 0 });
+  await touch("touchEnd");
+  await page.waitForTimeout(200);
+  expect(await selection()).toEqual({ text: "", rangeCount: 0, changes: 0 });
+  // A long hold is not a tap: it opens nothing.
+  await expect(page.getByTestId("book-detail")).toHaveCount(0);
+});
+
+test("hold-then-drag a top band onto another pile restacks, with no selection", async ({
+  page,
+}) => {
+  // The on-device sequence that failed: hold in one touch past the
+  // selection threshold, then travel and release over another pile.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 900)],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 1, 3),
+      mockBook(5, "Volume 5", 1, 4),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+      {
+        stackId: 3,
+        shelfId: 1,
+        bands: [
+          { bookId: 3, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 4, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  });
+  const before = await rowSnapshot(page);
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  const targetPile = page.locator(
+    '[data-testid="stack"][data-stack-id="3"]',
+  );
+  const pileBox = await targetPile.boundingBox();
+  expect(bandBox && pileBox).not.toBeNull();
+  if (!bandBox || !pileBox) return;
+  const centre = {
+    x: bandBox.x + bandBox.width / 2,
+    y: bandBox.y + bandBox.height / 2,
+  };
+
+  const touch = await touchInput(page);
+  await touch("touchStart", centre);
+  await page.waitForTimeout(650);
+  await expect(band).toHaveClass(/is-pressing/);
+  // The same touch now travels: lift, carry to the other pile, release.
+  await touch("touchMove", { x: centre.x + 24, y: centre.y });
+  await page.waitForTimeout(40);
+  await expect(page.locator('[data-testid="stack-band-drag-ghost"]')).toBeVisible();
+  // The lifted band's ghost surface is selection-proof too.
+  const ghostUserSelect = await page.evaluate(() => {
+    const ghost = document.querySelector(
+      '[data-testid="stack-band-drag-ghost"] svg',
+    );
+    return ghost ? getComputedStyle(ghost).userSelect : null;
+  });
+  expect(ghostUserSelect).toBe("none");
+  expect(await rowSnapshot(page)).toEqual(before);
+  await touch("touchMove", {
+    x: pileBox.x + pileBox.width / 2,
+    y: pileBox.y + pileBox.height * 0.5,
+  });
+  await page.waitForTimeout(40);
+  await expect(targetPile).toHaveClass(/is-stack-target/);
+  await touch("touchEnd");
+  await page.waitForTimeout(250);
+
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+  const stacks = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listStacks();
+  });
+  expect(stacks).toHaveLength(1);
+  expect(stacks[0].stackId).toBe(3);
+  expect(stacks[0].bands.map((band) => band.bookId)).toContain(2);
+  await expect(spine(page, 1)).toBeVisible();
+  const selection = await page.evaluate(() => {
+    const sel = window.getSelection();
+    return { text: sel?.toString() ?? null, rangeCount: sel?.rangeCount ?? null };
+  });
+  expect(selection).toEqual({ text: "", rangeCount: 0 });
+});
+
+test("a quick tap on a band still opens its book", async ({ page }) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+  await page
+    .locator('[data-testid="stack-band"][data-book-id="2"]')
+    .tap();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await expect(page.getByTestId("book-detail")).toContainText("Volume 2");
+});

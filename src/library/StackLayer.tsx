@@ -213,6 +213,8 @@ interface StackItemProps {
     stackId: number,
     event: ReactPointerEvent<SVGGElement>,
   ) => void;
+  /** Called on a quick tap (click) on a band, as a spine tap opens its book. */
+  onBandTap?: (bookId: number) => void;
 }
 
 /**
@@ -227,6 +229,7 @@ export const StackItem = memo(function StackItem({
   preview = null,
   spineStrips,
   onBandPress,
+  onBandTap,
 }: StackItemProps) {
   const layout = useMemo(() => {
     // A lean drag poses one band live: substitute its provisional turn and
@@ -368,8 +371,16 @@ export const StackItem = memo(function StackItem({
             opacity={liftedBookId === band.bookId ? 0.2 : 1}
             onPointerDown={
               onBandPress
-                ? (event) => onBandPress(band.bookId, stack.stackId, event)
+                ? (event) => {
+                    // The band is a drag surface: never let the press start
+                    // a WebView text selection or callout on its lettering.
+                    event.preventDefault();
+                    onBandPress(band.bookId, stack.stackId, event);
+                  }
                 : undefined
+            }
+            onClick={
+              onBandTap ? () => onBandTap(band.bookId) : undefined
             }
           >
             {band.faces.map((face) => (

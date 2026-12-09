@@ -817,6 +817,10 @@ export const ShelfCase = memo(function ShelfCase({
                       preview={bandPreview}
                       spineStrips={generatedSpines}
                       onBandPress={onBandPress}
+                      onBandTap={(bookId) => {
+                        const book = booksById.get(bookId);
+                        if (book) onOpen(book);
+                      }}
                     />
                   )}
                   {objectsByAnchor.get(id)?.map(boardObjectAt)}

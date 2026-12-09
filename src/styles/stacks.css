@@ -27,8 +27,35 @@
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
 
+/* A pile is dragged, never selected: Android's WebView starts a text
+   selection (with its magnifier) on a long-press of the SVG lettering, so
+   the whole pile surface mirrors a spine — no selection, no callout, and
+   `pan-y` so a vertical swipe still scrolls the wall while sideways or
+   rising travel drives the drag (the lift then locks touch-action via
+   `html.is-book-dragging`). The lifted band's ghost wears `.v4-stack` too,
+   so it is covered by the same rules. */
+.v4-stack-item > .v4-stack,
+.v4-stack-band,
+.stack-band-drag-ghost > .v4-stack {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .v4-stack-band {
   cursor: grab;
+}
+
+/* Band lettering and spine art are paint, never hit targets — like a
+   spine's lettering (`pointer-events: none` there too) — so a press always
+   lands on the band's own polygons and can never start selecting the text. */
+.v4-stack text,
+.v4-stack image {
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .v4-stack-band:active {
