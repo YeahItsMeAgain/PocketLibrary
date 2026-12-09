@@ -115,7 +115,6 @@ latency and reach**, not the seating.
 - CI serif is narrower than the dev machine, so spine-fit gates bind only in
   CI; do not chase a width failure that reproduces only under
   `FONTCONFIG_FILE`.
-<<<<<<< HEAD
 
 ## Fix-round-2 results — agent B (fix/shelf-objects-ux)
 
@@ -205,5 +204,3 @@ libraries; the tray row is right-aligned like the prototype's tools row.
   `check-guards`, `check-structure` all green.
 - core `shelf_objects` (9), `placement` (9), `stacks` (13) and lib (358)
   tests green with `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/core`.
-=======
->>>>>>> b006abf (fix(shelf): add a shelf from the wall, and lean a book while holding it)
