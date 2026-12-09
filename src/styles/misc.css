@@ -26,6 +26,10 @@
 
 .edit-shelf-label {
   color: #a89270;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
 }
 
 .edit-shelf-actions {
@@ -97,40 +101,142 @@
   background: linear-gradient(180deg, #efdca9, #c9a86a);
 }
 
-/* Add shelf, inside Edit: one plain button at the row's end. The width is
-   the drawn board's measured width, never a number the reader picks.
-   Delete lives in Edit too, so the wall owns its own structure instead of
-   sending the reader to Settings. */
-.edit-shelf-add {
+/* The shelves pair, inside Edit: Add and Remove under one mono micro-label,
+   the wall's structure changed from the wall itself rather than Settings.
+   Add's width is the drawn board's measured width, never a number the
+   reader picks. Both are the same plum secondary pill, 44px tall. */
+.edit-shelf-shelves {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
 }
 
-.edit-shelf-add-button {
-  min-height: 36px;
-  margin-left: auto;
-  padding: 0 10px;
-  border: 1px solid rgba(201, 168, 106, 0.55);
-  border-radius: 2px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #e2caa0;
-  font-family: var(--sans);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
+.edit-shelf-shelves-label {
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
 }
 
-.edit-shelf-add-button:active:not(:disabled) {
+.edit-shelf-shelves-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.edit-shelf-shelf-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24142d, #140b1b);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 214, 166, 0.14),
+    0 2px 5px rgba(0, 0, 0, 0.45);
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.edit-shelf-shelf-button:active:not(:disabled) {
   border-color: #ecd6a6;
   background: linear-gradient(180deg, #efdca9, #c9a86a);
   color: #1c1220;
 }
 
-.edit-shelf-add-button:disabled {
+/* Armed Remove wears the brass fill, the way a chosen lane does. */
+.edit-shelf-shelf-button[aria-pressed="true"] {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+.edit-shelf-shelf-button:disabled {
   opacity: 0.45;
+}
+
+/* Removal targeting speaks in the dock: one compact row whose prompt swaps
+   to a muted plate's reason (with real counts) when tapped, Cancel beside
+   it. Compact matters: the armed dock must stay clear of the first case's
+   plate at the top of the wall. */
+.edit-shelf-remove-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.edit-shelf-remove-prompt {
+  flex: 1;
+  margin: 0;
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.edit-shelf-remove-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.edit-shelf-remove-cancel,
+.edit-shelf-remove-keep {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 999px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.edit-shelf-remove-cancel:active,
+.edit-shelf-remove-keep:active {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+/* The destructive confirm borrows Take off's salmon accent. */
+.edit-shelf-remove-confirm {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(196, 96, 82, 0.55);
+  border-radius: 999px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #e2b0a4;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.edit-shelf-remove-confirm:active {
+  border-color: rgba(226, 138, 120, 0.9);
+  background: linear-gradient(180deg, #e8a08d, #b96a58);
+  color: #2a1010;
 }
 
 .edit-shelf-add-error {
@@ -182,7 +288,7 @@
 }
 
 .shelf-undo-toast.is-above-edit {
-  bottom: max(246px, calc(env(safe-area-inset-bottom) + 242px));
+  bottom: max(292px, calc(env(safe-area-inset-bottom) + 288px));
 }
 
 /* The wall's global Edit pill: the idle state of the Edit dock, fixed at the
@@ -260,7 +366,7 @@ html[data-mini-bar="on"] .wall-edit-button {
 }
 
 .stack-hint.is-in-edit {
-  bottom: max(246px, calc(env(safe-area-inset-bottom) + 242px));
+  bottom: max(292px, calc(env(safe-area-inset-bottom) + 288px));
 }
 
 html[data-mini-bar="on"] .stack-hint:not(.is-in-edit) {

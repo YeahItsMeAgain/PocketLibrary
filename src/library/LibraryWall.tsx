@@ -55,6 +55,7 @@ import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
+import { useShelfRemoval } from "./useShelfRemoval";
 import { useStackHint } from "./useStackHint";
 import { usePictureEditor } from "./usePictureEditor";
 import { objectsUndo } from "./shelfUndo";
@@ -740,6 +741,10 @@ export function LibraryWall({
     return grouped;
   }, [stacks]);
 
+  const removal = useShelfRemoval({
+    editMode, shelves, booksByShelf, objectsByShelf, stacksByShelf, onRemoveShelf: handleDeleteShelf,
+  });
+
   const updateObject = useCallback(
     (change: { object: ShelfObject | null; removedId?: number }) => {
       setShelfObjects((current) => {
@@ -899,7 +904,7 @@ export function LibraryWall({
                   bandPreview={
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  onDeleteShelf={handleDeleteShelf}
+                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -1019,10 +1024,7 @@ export function LibraryWall({
       <WallDocks
         editMode={editMode}
         suspended={
-          lift !== null ||
-          placingKind !== null ||
-          decorateOpen ||
-          pictureEditor !== null || pinnedObjectBar || editHud !== null
+          lift !== null || placingKind !== null || decorateOpen || pictureEditor !== null || pinnedObjectBar || editHud !== null
         }
         decorateOpen={decorateOpen}
         placing={placingKind !== null}
@@ -1034,14 +1036,12 @@ export function LibraryWall({
         undoing={undoing}
         showStackHint={showStackHint}
         hasBooks={books.length > 0}
-        overlayOpen={
-          openBookId !== null || readerBook !== null || showLabelManager
-        } pinnedDepthBar={pinnedObjectBar}
-        onAddShelf={addShelf}
-        onDecorate={openDecorate}
+        overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar} removeArmed={removal.armed}
+        removeConfirming={removal.confirmShelf !== null} removeReason={removal.reason}
+        onAddShelf={addShelf} onRemoveToggle={removal.toggleArmed} onRemoveCancel={removal.cancelArmed}
+        onDecorate={openDecorate} onRemoveConfirm={removal.confirmRemove} onRemoveKeep={removal.keepShelf}
         onExit={leaveEditMode}
-        onEdit={toggleEditMode}
-        onUndo={() => void undoLast()}
+        onEdit={toggleEditMode} onUndo={() => void undoLast()}
       />
       {placingKind !== null ? (
         <DecoratePlacement

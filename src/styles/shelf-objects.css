@@ -1189,8 +1189,12 @@ body.decorate-open {
   opacity: 0;
 }
 
+/* In Edit every case wears a brass top-edge glow, so the whole wall reads
+   as the thing being arranged. */
 .v4-shelf.is-edit-mode .v4-case {
   box-shadow:
+    0 -2px 0 rgba(236, 214, 166, 0.55),
+    0 -8px 22px rgba(236, 214, 166, 0.16),
     0 0 0 1px rgba(236, 214, 166, 0.28),
     0 16px 34px rgba(0, 0, 0, 0.6);
 }

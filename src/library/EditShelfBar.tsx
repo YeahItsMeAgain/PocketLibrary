@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { measuredBoardWidthPx } from "./window";
+import { measuredBoardWidthPx, revealLastShelf } from "./window";
 
 /** The one-time edit help, so the mode bar is quiet after the first entry. */
 export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
@@ -18,28 +18,52 @@ export const EDIT_HELP_KEY = "pocketlibrary.editHelpSeen";
  * wall. The instructions are a first-run lesson, not permanent chrome.
  * Undo lives on the transient toast after an action, never here.
  *
- * Add shelf lives here with Delete (not in Settings): the wall's structure
- * is changed from the wall itself. A plain tap adds a shelf at the width
- * the board is actually drawn at right now — the reader never picks a px
- * number — falling back to the phone default before layout has run.
+ * Add and Remove shelf live here as one labelled pair (not in Settings):
+ * the wall's structure is changed from the wall itself. A plain tap adds a
+ * shelf at the width the board is actually drawn at right now — the reader
+ * never picks a px number — falling back to the phone default before layout
+ * has run. Remove arms the wall's boards: each case's plate then says
+ * whether it may go, and the dock itself holds the prompt, the spoken
+ * reason for a shelf that may not, and the confirmation.
  */
 export function EditShelfBar({
   addedCount,
   busy,
+  removeArmed,
+  removeConfirming,
+  removeReason,
   onAddShelf,
   onDecorate,
   onExit,
+  onRemoveToggle,
+  onRemoveCancel,
+  onRemoveConfirm,
+  onRemoveKeep,
 }: {
   /** Pieces added this Edit session; the Decorate slot says Add another. */
   addedCount: number;
   /** The wall is already creating a shelf; the button waits. */
   busy: boolean;
+  /** Remove shelf is armed: the boards wear their plates. */
+  removeArmed: boolean;
+  /** A tapped empty shelf awaits its confirmation in the dock. */
+  removeConfirming: boolean;
+  /** The last muted plate's spoken reason, or null. */
+  removeReason: string | null;
   /** Append a shelf of this stored width; resolves to an error or null. */
   onAddShelf: (widthPx: number) => Promise<string | null>;
   /** Open the Decorate catalogue over the wall. */
   onDecorate: () => void;
   /** Leave Edit mode and put the bar away. */
   onExit: () => void;
+  /** Arm or disarm Remove shelf. */
+  onRemoveToggle: () => void;
+  /** Disarm targeting and put the prompt away. */
+  onRemoveCancel: () => void;
+  /** Commit the confirmed shelf's removal. */
+  onRemoveConfirm: () => void;
+  /** Keep the confirmed shelf; stay in targeting. */
+  onRemoveKeep: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -67,7 +91,11 @@ export function EditShelfBar({
     setAddError(null);
     const error = await onAddShelf(measuredBoardWidthPx());
     setAdding(false);
-    if (error) setAddError(error);
+    if (error) {
+      setAddError(error);
+    } else {
+      revealLastShelf();
+    }
   };
 
   return (
@@ -78,7 +106,7 @@ export function EditShelfBar({
       aria-label="Edit shelves"
     >
       <div className="edit-shelf-head">
-        <span className="edit-shelf-label">Edit</span>
+        <span className="edit-shelf-label">EDITING THE WALL</span>
         <span className="edit-shelf-actions">
           <button
             type="button"
@@ -100,17 +128,77 @@ export function EditShelfBar({
           </button>
         </span>
       </div>
-      <div className="edit-shelf-add">
-        <button
-          type="button"
-          className="edit-shelf-add-button"
-          data-testid="add-shelf"
-          disabled={adding || busy}
-          onClick={() => void addShelf()}
-        >
-          Add shelf
-        </button>
+      <div className="edit-shelf-shelves">
+        <span className="edit-shelf-shelves-label">SHELVES</span>
+        <span className="edit-shelf-shelves-actions">
+          <button
+            type="button"
+            className="edit-shelf-shelf-button"
+            data-testid="add-shelf"
+            disabled={adding || busy}
+            onClick={() => void addShelf()}
+          >
+            ＋ Add shelf
+          </button>
+          <button
+            type="button"
+            className="edit-shelf-shelf-button"
+            data-testid="remove-shelf"
+            aria-pressed={removeArmed}
+            disabled={removeConfirming}
+            onClick={onRemoveToggle}
+          >
+            − Remove shelf
+          </button>
+        </span>
       </div>
+      {removeConfirming ? (
+        <>
+          <p
+            className="edit-shelf-remove-prompt"
+            data-testid="remove-shelf-confirm-prompt"
+            role="status"
+          >
+            Remove this shelf? It's empty.
+          </p>
+          <div className="edit-shelf-remove-actions">
+            <button
+              type="button"
+              className="edit-shelf-remove-confirm"
+              data-testid="remove-shelf-confirm"
+              onClick={onRemoveConfirm}
+            >
+              Remove shelf
+            </button>
+            <button
+              type="button"
+              className="edit-shelf-remove-keep"
+              data-testid="remove-shelf-keep"
+              onClick={onRemoveKeep}
+            >
+              Keep it
+            </button>
+          </div>
+        </>
+      ) : removeArmed ? (
+        <div className="edit-shelf-remove-row">
+          <p
+            className="edit-shelf-remove-prompt"
+            data-testid="remove-shelf-prompt"
+            role="status"
+          >
+            {removeReason ?? "Tap an empty shelf to remove it."}
+          </p>
+          <button
+            type="button"
+            className="edit-shelf-remove-cancel"
+            data-testid="remove-shelf-cancel"
+            onClick={onRemoveCancel}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
       {addError ? (
         <p
           className="edit-shelf-add-error"
@@ -120,10 +208,10 @@ export function EditShelfBar({
           {addError}
         </p>
       ) : null}
-      {showHelp ? (
+      {showHelp && !removeArmed ? (
         <p className="edit-shelf-prompt" data-testid="edit-shelf-prompt">
-          Drag a book to lean it · lift a book up and drop it on another to
-          stack it · tap an object to move or remove it.
+          You're editing the whole wall. Drag a book to lean it ·
+          Decorate adds pieces · Shelves adds or removes a case.
         </p>
       ) : null}
       {addedCount > 0 ? (
@@ -144,26 +232,47 @@ export function EditShelfPanel({
   suspended,
   addedCount,
   busy,
+  removeArmed,
+  removeConfirming,
+  removeReason,
   onAddShelf,
   onDecorate,
   onExit,
+  onRemoveToggle,
+  onRemoveCancel,
+  onRemoveConfirm,
+  onRemoveKeep,
 }: {
   /** A higher dock owner is open; leave the slot to it. */
   suspended: boolean;
   addedCount: number;
   busy: boolean;
+  removeArmed: boolean;
+  removeConfirming: boolean;
+  removeReason: string | null;
   onAddShelf: (widthPx: number) => Promise<string | null>;
   onDecorate: () => void;
   onExit: () => void;
+  onRemoveToggle: () => void;
+  onRemoveCancel: () => void;
+  onRemoveConfirm: () => void;
+  onRemoveKeep: () => void;
 }) {
   if (suspended) return null;
   return (
     <EditShelfBar
       addedCount={addedCount}
       busy={busy}
+      removeArmed={removeArmed}
+      removeConfirming={removeConfirming}
+      removeReason={removeReason}
       onAddShelf={onAddShelf}
       onDecorate={onDecorate}
       onExit={onExit}
+      onRemoveToggle={onRemoveToggle}
+      onRemoveCancel={onRemoveCancel}
+      onRemoveConfirm={onRemoveConfirm}
+      onRemoveKeep={onRemoveKeep}
     />
   );
 }

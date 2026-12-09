@@ -34,6 +34,30 @@ export function measuredBoardWidthPx(): number {
 }
 
 /**
+ * Bring the wall's last case into view after Add shelf appends it. The new
+ * case mounts a beat later (and, past the eager limit, only once the scroll
+ * window reaches it), so jump to the foot of the wall first and retry the
+ * reveal until the last case is on screen.
+ */
+export function revealLastShelf(): void {
+  if (typeof window === "undefined") return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reveal = (attempt: number) => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "auto" });
+    window.setTimeout(() => {
+      const sections = document.querySelectorAll("section[data-shelf-id]");
+      const last = sections[sections.length - 1];
+      if (last) {
+        last.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+      } else if (attempt < 12) {
+        reveal(attempt + 1);
+      }
+    }, 60);
+  };
+  reveal(0);
+}
+
+/**
  * One case of lead on each side, as the wall design asks for. The engine's
  * `content-visibility` handles the cases that are just outside the window.
  */

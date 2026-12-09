@@ -155,17 +155,44 @@ async function reorderSpine(page: Page, bookId: number, toX: number) {
 }
 
 /**
- * A real tap on a board control, with the case lifted clear of the fixed
- * spine-preparation chip and the viewport's edge zone at the bottom.
+ * A real tap on a board's removal plate, with the case lifted clear of the
+ * fixed Edit dock and the viewport's edge zone at the bottom.
  */
-async function tapDelete(page: Page, shelfId: number) {
-  const del = page.locator(
-    `[data-testid="shelf-delete"][data-shelf-id="${shelfId}"]`,
+async function tapPlate(page: Page, shelfId: number) {
+  const plate = page.locator(
+    `[data-testid="shelf-remove-plate"][data-shelf-id="${shelfId}"]`,
   );
-  await del.scrollIntoViewIfNeeded();
-  await page.evaluate(() => window.scrollBy(0, -180));
-  await page.waitForTimeout(100);
-  await del.tap();
+  // Scroll the plate into the clear gap below the fixed Edit dock (the
+  // last case's plate sits under the dock at full scroll).
+  await plate.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const strip = document.querySelector(
+      '[data-testid="edit-shelf-strip"]',
+    );
+    const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
+    const target = Math.min(window.innerHeight - 80, stripBottom + 70);
+    const delta = rect.top + rect.height / 2 - target;
+    window.scrollTo({
+      top: window.scrollY + delta,
+      behavior: "instant",
+    });
+  });
+  await page.waitForTimeout(150);
+  // Muted plates carry aria-disabled yet stay tappable; a plain tap would
+  // wait forever for "enabled", so force the real tap at the point.
+  await plate.tap({ force: true });
+}
+
+/** Arm Remove shelf from the dock: the boards wear their plates. */
+async function armRemoval(page: Page) {
+  await page.getByTestId("remove-shelf").tap();
+  await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
+}
+
+/** Confirm the removal the tapped plate proposed, still in the dock. */
+async function confirmRemoval(page: Page) {
+  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toBeVisible();
+  await page.getByTestId("remove-shelf-confirm").tap();
 }
 
 /** Poll the painted lean of one spine, so Undo's re-pose is not a race. */
@@ -515,6 +542,9 @@ test("an Added shelf's Undo removes it and leaves Edit open", async ({
     "data-shelf-total",
     "2",
   );
+  await expect(page.getByTestId("decorate-notice")).toContainText(
+    "New shelf added at the end of the wall.",
+  );
   const undo = page.getByTestId("undo-toast");
   await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Added a shelf");
@@ -555,7 +585,7 @@ test("the toast undoes the newest of several wall actions once", async ({
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("Delete is Edit-only; Undo restores the shelf at its old place and width", async ({
+test("Removal is armed from the dock; Undo restores the shelf at its old place and width", async ({
   page,
 }) => {
   await seed(page, {
@@ -568,34 +598,47 @@ test("Delete is Edit-only; Undo restores the shelf at its old place and width", 
     ],
     spine: { queueStartPaused: true },
   });
-  // The control belongs to Edit, so the plain wall has none.
-  await expect(page.getByTestId("shelf-delete")).toHaveCount(0);
+  // No plate on the plain wall, and none in Edit until the dock arms it.
+  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
   await enterEdit(page, 1);
-  await expect(page.getByTestId("shelf-delete")).toHaveCount(3);
-  const del = page.locator(
-    '[data-testid="shelf-delete"][data-shelf-id="2"]',
+  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
+  await armRemoval(page);
+  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(3);
+  const plate = page.locator(
+    '[data-testid="shelf-remove-plate"][data-shelf-id="2"]',
   );
-  await expect(del).toBeVisible();
-  await expect(del).toHaveAttribute("aria-label", "Delete this shelf");
-  const buttonBox = await del.boundingBox();
+  await expect(plate).toBeVisible();
+  await expect(plate).toContainText("Remove");
+  await expect(plate).toHaveAttribute("data-removable", "true");
+  await plate.scrollIntoViewIfNeeded();
+  const buttonBox = await plate.boundingBox();
   expect(buttonBox).not.toBeNull();
   if (buttonBox) {
     expect(buttonBox.width).toBeGreaterThanOrEqual(44);
     expect(buttonBox.height).toBeGreaterThanOrEqual(40);
   }
 
-  await tapDelete(page, 2);
+  await tapPlate(page, 2);
+  await page.waitForTimeout(150);
+  // The confirmation lives in the dock; nothing is gone yet.
+  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toContainText(
+    "Remove this shelf? It's empty.",
+  );
+  expect(await shelfTotal(page)).toBe(3);
+  await confirmRemoval(page);
   await page.waitForTimeout(200);
-  // Deleting is not a mode tap and opens nothing.
+  // Removing is not a mode tap and opens nothing.
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(2);
   await expect(page.getByTestId("decorate-notice")).toContainText(
-    "Deleted the 500 px shelf",
+    "Shelf removed.",
   );
+  // The dock stays armed: the remaining boards keep their plates.
+  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
   const undo = page.getByTestId("undo-toast");
   await expect(undo).toBeVisible();
-  await expect(undo).toHaveAttribute("aria-label", "Undo Deleted a shelf");
+  await expect(undo).toHaveAttribute("aria-label", "Undo Removed a shelf");
   await undo.tap();
   await page.waitForTimeout(220);
 
@@ -609,7 +652,7 @@ test("Delete is Edit-only; Undo restores the shelf at its old place and width", 
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("deleting a shelf with a book is refused with its count", async ({
+test("a non-empty shelf's plate speaks its counts and removes nothing", async ({
   page,
 }) => {
   await seed(page, {
@@ -624,10 +667,20 @@ test("deleting a shelf with a book is refused with its count", async ({
     spine: { queueStartPaused: true },
   });
   await enterEdit(page, 1);
-  await tapDelete(page, 2);
+  await armRemoval(page);
+  const plate = page.locator(
+    '[data-testid="shelf-remove-plate"][data-shelf-id="2"]',
+  );
+  await expect(plate).toContainText("Not empty");
+  await expect(plate).toHaveAttribute("aria-disabled", "true");
+  await tapPlate(page, 2);
   await page.waitForTimeout(160);
 
-  await expect(page.getByTestId("decorate-notice")).toContainText("1 book");
+  // The refusal is spoken in the dock prompt with the real count.
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "This shelf still holds 1 book. Move it off first, then remove it.",
+  );
+  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(3);
   expect((await platformBooks(page)).map((book) => book.id)).toEqual([1]);
   // A refusal is not a history entry.
@@ -636,13 +689,22 @@ test("deleting a shelf with a book is refused with its count", async ({
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("the last shelf cannot be deleted", async ({ page }) => {
+test("the last shelf's plate names it and removes nothing", async ({ page }) => {
   await seed(page, oneShelf(0));
   await enterEdit(page);
-  await tapDelete(page, 1);
+  await armRemoval(page);
+  const plate = page.locator(
+    '[data-testid="shelf-remove-plate"][data-shelf-id="1"]',
+  );
+  await expect(plate).toContainText("Last shelf");
+  await expect(plate).toHaveAttribute("aria-disabled", "true");
+  await tapPlate(page, 1);
   await page.waitForTimeout(160);
 
-  await expect(page.getByTestId("decorate-notice")).toContainText("last shelf");
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "Every library needs at least one shelf.",
+  );
+  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(1);
   // A refusal is not a history entry: no bar Undo, and no toast either.
   await expect(page.getByTestId("edit-undo")).toHaveCount(0);

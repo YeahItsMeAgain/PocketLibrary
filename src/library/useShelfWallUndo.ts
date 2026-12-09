@@ -56,15 +56,12 @@ export function useShelfWallUndo({
         await refreshShelves();
         recordUndo({
           kind: "shelf-delete",
-          label: "Deleted a shelf",
+          label: "Removed a shelf",
           shelfId: shelf.id,
           ordinal: shelf.ordinal,
           widthPx: shelf.widthPx,
         });
-        say(
-          `Deleted the ${shelf.widthPx} px shelf. Undo brings it back.`,
-          3600,
-        );
+        say("Shelf removed.", 3600);
       } catch (error) {
         say(
           isApiError(error)
@@ -107,6 +104,7 @@ export function useShelfWallUndo({
             shelfId: created.id,
           });
         }
+        say("New shelf added at the end of the wall.", 3600);
       } catch {
         // The wall's own reload still retries the list.
       }
