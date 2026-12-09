@@ -359,9 +359,7 @@ impl Error {
             Self::LastShelf => "The last shelf cannot be deleted.",
             Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
             Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
-            Self::AnchoredObject { .. } => {
-                "A decoration stands against that book on this shelf."
-            }
+            Self::AnchoredObject { .. } => "A decoration stands against that book on this shelf.",
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::InvalidObjectPicture => {
                 "That picture can't be framed: choose a smaller photo or a gentler crop."

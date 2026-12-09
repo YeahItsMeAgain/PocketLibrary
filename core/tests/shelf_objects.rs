@@ -527,7 +527,8 @@ fn a_photo_frame_carries_its_picture_and_a_cat_frame_its_print() {
 #[test]
 fn moving_an_anchored_book_to_another_shelf_refuses_and_keeps_the_object() {
     let (_dir, api) = database();
-    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
     let first = shelf_id(&api, 0);
     api.set_shelf_width(first, 2000).expect("widen first");
     let second = api.create_shelf(2000).expect("second shelf");
@@ -579,7 +580,8 @@ fn moving_an_anchored_book_to_another_shelf_refuses_and_keeps_the_object() {
 
     // A book with no anchored object moves across shelves as before.
     let gamma = book_id(&api, "gamma");
-    api.move_book(gamma, second.id, 0).expect("gamma moves over");
+    api.move_book(gamma, second.id, 0)
+        .expect("gamma moves over");
 }
 
 #[test]
