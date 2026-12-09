@@ -18,12 +18,16 @@ import {
 import {
   LABEL_CHIP,
   artScrimCss,
-  labelChipReserve,
   planAuthorFoot,
   planLabelChips,
   type AuthorPlan,
   type TitlePlan,
 } from "./spine/layout";
+import {
+  spineFurnitureClass,
+  spineFurnitureVars,
+  spineReserveVars,
+} from "./spineVars";
 import { spineWear } from "./spine/dressing";
 import { boardObjectsByAnchor } from "./shelfObjectPlan";
 import {
@@ -73,6 +77,10 @@ interface ShelfCaseProps {
   bandPreview?: BandPreview | null;
   /** Remove-shelf targeting is armed: the board wears its plate. */
   removeArmed?: boolean;
+  removeConfirmShelfId?: number | null;
+  onRemoveConfirm?: () => void;
+  onRemoveKeep?: () => void;
+  onObjectLifted?: (lifted: boolean) => void;
   /** The wall has one shelf, so its plate names the last shelf. */
   isOnlyShelf?: boolean;
   /** A plate tap, for the dock to confirm or explain. */
@@ -112,40 +120,6 @@ export function paintsArt(spineStyle: SpineStyleName): boolean {
 /** Art's deep scrim foot exists when there is anything to put in it. */
 export function hasFootContent(book: Book): boolean {
   return Boolean(book.authors[0]) || book.labels.length > 0;
-}
-
-/** Non-band faces need to know what sits below the title block. */
-export function spineFurnitureClass(book: Book): string {
-  return `${book.labels.length > 0 ? " has-labels" : ""}${
-    book.labels.length > 2 ? " many-labels" : ""
-  }`;
-}
-
-export function spineFurnitureVars(book: Book): CSSProperties {
-  const chips = planLabelChips(book.labels).length;
-  return { "--label-count": chips } as CSSProperties;
-}
-
-/** Reserved layout space; a missing author/labels collapses the foot. */
-export function spineReserveVars(book: Book): CSSProperties {
-  // Cloth and Typography reserve the space actually occupied by their chips,
-  // so the title+author group can centre in what is left instead of a guessed
-  // 50px. Art's foot is the scrim's darkest 30%, so it needs no reserve.
-  const chips = planLabelChips(book.labels).length;
-  const chipRow =
-    chips > LABEL_CHIP.maxRows
-      ? LABEL_CHIP.compactRowHeight
-      : LABEL_CHIP.rowHeight;
-  return {
-    "--lower-reserve": `${labelChipReserve(chips)}px`,
-    // The band and chip row sizes have one home in the layout module; the
-    // stylesheet reads them from here.
-    "--band-row": `${LABEL_CHIP.bandRowHeight}px`,
-    "--band-gap": `${LABEL_CHIP.bandGap}px`,
-    "--band-inset": `${LABEL_CHIP.bandInset}px`,
-    "--chip-row": `${chipRow}px`,
-    "--chip-gap": `${LABEL_CHIP.gap}px`,
-  } as CSSProperties;
 }
 
 /** The ink, board and age variables shared by a shelf spine and its drag ghost. */
@@ -563,7 +537,7 @@ export const ShelfCase = memo(function ShelfCase({
   onBandPress,
   editMode = false,
   bandPreview = null,
-  removeArmed = false, isOnlyShelf = false, onRemoveTarget,
+  removeArmed = false, isOnlyShelf = false, onRemoveTarget, removeConfirmShelfId = null, onRemoveConfirm, onRemoveKeep, onObjectLifted,
   objects,
   stacks = [],
   onObjectChanged,
@@ -685,6 +659,12 @@ export const ShelfCase = memo(function ShelfCase({
       if (objectDrag.pinned) onDepthBarPinned?.(false);
     };
   }, [objectDrag.pinned, onDepthBarPinned]);
+  // An active object drag (not only a pinned bar) owns the dock's slot too.
+  useLayoutEffect(() => {
+    const lifted = objectDrag.liftedId !== null;
+    onObjectLifted?.(lifted);
+    return () => { if (lifted) onObjectLifted?.(false); };
+  }, [objectDrag.liftedId, onObjectLifted]);
   const boardObjects = objects.filter((object) => object.depth === "board");
   const anchoredObjects = objects.filter((object) => object.depth !== "board");
 
@@ -915,7 +895,7 @@ export const ShelfCase = memo(function ShelfCase({
               a per-case plate. This board carries the removal plate only
               while the dock is armed for Remove shelf. */}
           {editMode && removeArmed && onRemoveTarget ? (
-            <ShelfRemovePlate shelf={shelf} books={books} objects={objects} stacks={stacks} isOnlyShelf={isOnlyShelf} onTarget={onRemoveTarget} />
+            <ShelfRemovePlate shelf={shelf} books={books} objects={objects} stacks={stacks} isOnlyShelf={isOnlyShelf} onTarget={onRemoveTarget} confirming={removeConfirmShelfId === shelf.id} onConfirm={onRemoveConfirm} onKeep={onRemoveKeep} />
           ) : null}
         </div>
         <div className="v4-plinth" aria-hidden="true" />
@@ -928,6 +908,7 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
   if (prev.shelf !== next.shelf) return false;
   if (prev.editMode !== next.editMode) return false;
   if (prev.removeArmed !== next.removeArmed) return false;
+  if (prev.removeConfirmShelfId !== next.removeConfirmShelfId) return false;
   if (prev.isOnlyShelf !== next.isOnlyShelf) return false;
   if (prev.bandPreview !== next.bandPreview) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;

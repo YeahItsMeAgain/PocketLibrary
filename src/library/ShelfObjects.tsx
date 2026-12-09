@@ -14,7 +14,6 @@ import {
   platform,
   type ShelfObject,
   type ShelfObjectDepth,
-  type ShelfObjectKind,
 } from "../platform";
 
 /** A committed object move or removal, so the wall can fold it into its list. */
@@ -31,11 +30,16 @@ import {
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
   anchorAtX,
+  clampObjectX,
   depthPlan,
   objectXAtPoint,
 } from "./shelfObjectPlan";
-import { SPINE_GAP_PX } from "./shelfRoom";
 import { anchorElement } from "./shelfObjectAnchor";
+import {
+  anchorForPoint,
+  boardSeamFitsAt,
+  previewFor,
+} from "./objectPreview";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
 export { anchorElement, useAnchorObjects } from "./shelfObjectAnchor";
@@ -293,11 +297,23 @@ export function useShelfObjectDrag({
           );
           if (spine) {
             x = objectXAtPoint(
-              event.clientX,
+              event.clientX - stripRect.left,
               OBJECT_SIZES[object.kind].width,
-              spine.offsetLeft + stripRect.left,
+              spine.offsetLeft,
               stripRect.width,
             );
+          } else {
+            // A pile anchor has no spine to centre on: keep the stored x,
+            // clamped so its whole box stays inside the case interior.
+            const pileAnchor = anchorElement(strip, anchorBookId);
+            if (pileAnchor) {
+              x = clampObjectX(
+                x,
+                OBJECT_SIZES[object.kind].width,
+                pileAnchor.element.offsetLeft,
+                stripRect.width,
+              );
+            }
           }
         }
 
@@ -305,6 +321,12 @@ export function useShelfObjectDrag({
           objects,
           moving: object,
           anchorBookId,
+          boardSeamFit: boardSeamFitsAt(
+            strip,
+            objects.filter((entry) => entry.id !== object.id),
+            object.kind,
+            anchorBookId,
+          ),
           roomPx,
           stackBases,
           // The piles are row items too: a pile spends its footprint in the
@@ -453,9 +475,9 @@ export function useShelfObjectDrag({
               next = {
                 ...next,
                 x: objectXAtPoint(
-                  event.clientX,
+                  event.clientX - rect.left,
                   OBJECT_SIZES[next.object.kind].width,
-                  anchor.element.offsetLeft + rect.left,
+                  anchor.element.offsetLeft,
                   rect.width,
                 ),
               };
@@ -519,6 +541,27 @@ export function useShelfObjectDrag({
         gestureRef.current = null;
         setGesture(null);
         const depth = released ?? current.depth ?? current.object.depth;
+        if (depth === "board") {
+          // The seam may have carried to a place the box no longer fits the
+          // interior: refuse here, where the preview was clamped, rather
+          // than committing a box that paints over the frame.
+          const stripEl = event.currentTarget
+            .closest<HTMLElement>(".v4-cavity")
+            ?.querySelector<HTMLElement>(".v4-books");
+          if (
+            stripEl &&
+            !boardSeamFitsAt(
+              stripEl,
+              objects.filter((entry) => entry.id !== current.object.id),
+              current.object.kind,
+              current.anchorBookId,
+            )
+          ) {
+            onBoardReserve?.(0);
+            say("No room for it on the board here: its box would cross the case edge.");
+            return;
+          }
+        }
         // A drop that does not go to the board releases the reserve now; a
         // board drop keeps it until the object list re-settles the row.
         if (depth !== "board") onBoardReserve?.(0);
@@ -603,6 +646,24 @@ export function useShelfObjectDrag({
       current.release();
       gestureRef.current = null;
       setGesture(null);
+      if (depth === "board") {
+        const stripEl = document.querySelector<HTMLElement>(
+          `section[data-shelf-id="${current.object.shelfId}"] .v4-books`,
+        );
+        if (
+          stripEl &&
+          !boardSeamFitsAt(
+            stripEl,
+            objects.filter((entry) => entry.id !== current.object.id),
+            current.object.kind,
+            current.anchorBookId,
+          )
+        ) {
+          onBoardReserve?.(0);
+          say("No room for it on the board here: its box would cross the case edge.");
+          return;
+        }
+      }
       if (depth !== "board") onBoardReserve?.(0);
       void commit(
         current.object,
@@ -612,7 +673,7 @@ export function useShelfObjectDrag({
         depth === "board" ? current.anchorBookId : null,
       );
     },
-    [commit, onBoardReserve],
+    [commit, objects, onBoardReserve, say],
   );
 
   // The landing preview stays inside the case, in the anchored layer's
@@ -748,124 +809,6 @@ export function useShelfObjectDrag({
     control,
     preview,
     notice,
-  };
-}
-
-/**
- * The row item under a client x, and the offset that centres an object of
- * `kind` on it. The pickup and every over-row move share this one rule, so the
- * carried preview and the committed seat cannot disagree.
- */
-function anchorForPoint(
-  strip: HTMLElement,
-  clientX: number,
-  kind: ShelfObjectKind,
-): { anchorBookId: number | null; x: number } {
-  const stripRect = strip.getBoundingClientRect();
-  const rowItems = Array.from(
-    strip.querySelectorAll<HTMLElement>(
-      ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
-    ),
-  );
-  const anchorBookId = anchorAtX(
-    rowItems.map((item) => ({
-      bookId: Number(item.dataset.bookId),
-      left: item.offsetLeft,
-      right: item.offsetLeft + item.offsetWidth,
-    })),
-    clientX - stripRect.left,
-  );
-  if (anchorBookId === null) return { anchorBookId: null, x: 0 };
-  const anchor = anchorElement(strip, anchorBookId);
-  if (!anchor) return { anchorBookId, x: 0 };
-  return {
-    anchorBookId,
-    x: objectXAtPoint(
-      clientX,
-      OBJECT_SIZES[kind].width,
-      anchor.element.offsetLeft + stripRect.left,
-      stripRect.width,
-    ),
-  };
-}
-
-/**
- * Where the object will land, in the layer's own coordinates.
- *
- * This is what makes the preview and the drop agree. A `board` object is
- * placed after the row's own items, so its landing point is the measured right
- * edge of the last one; an anchored object sits at its anchor's laid-out left
- * edge plus the offset frozen at pickup. Nothing here re-reads the finger, so
- * a trip to the control cannot move the answer.
- */
-function previewFor(
-  gesture: ObjectGesture,
-  depth: ShelfObjectDepth,
-  strip: HTMLElement,
-  origin: { left: number; top: number },
-): { left: number; top: number; width: number; height: number } {
-  const size = OBJECT_SIZES[gesture.object.kind];
-  const stripRect = strip.getBoundingClientRect();
-  const height = size.height;
-  if (depth === "board") {
-    const items = Array.from(
-      strip.querySelectorAll<HTMLElement>(
-        ":scope > .spine, :scope > .v4-board-object, :scope > .v4-stack-item",
-      ),
-    );
-    let right = 0;
-    for (const item of items) {
-      right = Math.max(right, item.offsetLeft + item.offsetWidth);
-    }
-    // A board object may now be inserted after the book it was picked up
-    // against: the preview sits in that seam, not always at the row's end.
-    const anchorItem =
-      gesture.anchorBookId === null
-        ? null
-        : items.find(
-            (item) =>
-              item.dataset.bookId !== undefined &&
-              Number(item.dataset.bookId) === gesture.anchorBookId,
-          );
-    if (anchorItem) {
-      right = anchorItem.offsetLeft + anchorItem.offsetWidth;
-    }
-    return {
-      // The board object is one more item in the row: its gap after the last
-      // item is the same seam the row draws (SPINE_GAP_PX), or the preview and
-      // the committed drop would disagree by the seam's width.
-      left:
-        stripRect.left +
-        (items.length > 0 ? right + SPINE_GAP_PX : 0) -
-        origin.left,
-      top: stripRect.bottom - height - origin.top,
-      width: size.width,
-      height,
-    };
-  }
-  const anchor = gesture.anchorBookId
-    ? anchorElement(strip, gesture.anchorBookId)
-    : null;
-  // The anchored object is placed by `useAnchorObjects` at its anchor's
-  // *layout* offset plus the frozen x, so the preview must use the same two
-  // numbers rather than a painted rect a lean could have moved. A `top` object
-  // sits on the pile's painted top face, exactly as `useAnchorObjects` seats it.
-  const anchorLeft = anchor ? anchor.element.offsetLeft : 0;
-  let seat = 0;
-  if (depth === "top") {
-    // The pile's own painted top face: the same number the pile renders, read
-    // from the pure geometry so the preview cannot disagree with the drop.
-    const stackId = gesture.anchorBookId;
-    if (stackId !== null && gesture.stackTopFaces) {
-      seat = gesture.stackTopFaces.get(stackId) ?? 0;
-    }
-    if (!seat) seat = Number(anchor?.pile?.dataset.stackTopFace ?? 0);
-  }
-  return {
-    left: anchorLeft + gesture.x,
-    top: stripRect.bottom - origin.top - height - seat,
-    width: size.width,
-    height,
   };
 }
 

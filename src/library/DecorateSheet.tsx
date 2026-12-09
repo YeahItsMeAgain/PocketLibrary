@@ -42,8 +42,6 @@ interface CatalogueEntry {
   category: Exclude<CatalogueCategory, "all">;
   /** One caption, in the room's voice; never a sales line. */
   line: string;
-  /** Drawn with a New badge, for the pieces this catalogue has just gained. */
-  isNew?: boolean;
 }
 
 /**
@@ -62,39 +60,33 @@ const CATALOGUE: readonly CatalogueEntry[] = [
     kind: "lantern",
     category: "light",
     line: "A caged flame, flickering like the candle.",
-    isNew: true,
   },
   { kind: "frame", category: "prints", line: "The cat, three ways." },
   {
     kind: "photo",
     category: "prints",
     line: "Your photo, matted and framed.",
-    isNew: true,
   },
   { kind: "skull", category: "curiosities", line: "Memento mori, with a grin." },
   {
     kind: "hourglass",
     category: "curiosities",
     line: "Time, measured in gilt sand.",
-    isNew: true,
   },
   {
     kind: "alarmclock",
     category: "curiosities",
     line: "For readers who lose the hour.",
-    isNew: true,
   },
   {
     kind: "globe",
     category: "curiosities",
     line: "Everywhere else, on a stand.",
-    isNew: true,
   },
   {
     kind: "owl",
     category: "curiosities",
     line: "Watching over the late pages.",
-    isNew: true,
   },
   { kind: "car", category: "toys", line: "A small car for the shelf edge." },
 ];
@@ -237,11 +229,10 @@ export function DecorateSheet({
 
           <div className="decorate-grid">
             {visible.map((entry) => {
-              const onShelf = kindsOnWall.has(entry.kind);
               return (
                 <div
                   key={entry.kind}
-                  className={`decorate-card${onShelf ? " is-on-shelf" : ""}`}
+                  className="decorate-card"
                   data-kind={entry.kind}
                 >
                   <button
@@ -249,11 +240,7 @@ export function DecorateSheet({
                     className="decorate-card-main"
                     data-testid={`decorate-card-${entry.kind}`}
                     data-kind={entry.kind}
-                    aria-label={
-                      onShelf
-                        ? `${KIND_LABELS[entry.kind]} is on a shelf; add another`
-                        : `Add ${KIND_LABELS[entry.kind]} and place it on a shelf`
-                    }
+                    aria-label={`Add ${KIND_LABELS[entry.kind]} and place it on a shelf`}
                     onClick={() => pick(entry.kind)}
                   >
                     <span className="decorate-card-art" aria-hidden="true">
@@ -262,18 +249,6 @@ export function DecorateSheet({
                         printVariant={print}
                         picture={DEFAULT_PICTURE_STYLE}
                       />
-                      {entry.isNew ? (
-                        <span className="decorate-new-badge">New</span>
-                      ) : null}
-                      {onShelf ? (
-                        <span
-                          className="decorate-badge"
-                          data-testid={`decorate-on-shelf-${entry.kind}`}
-                        >
-                          <span className="decorate-badge-dot" aria-hidden="true" />
-                          On the wall
-                        </span>
-                      ) : null}
                     </span>
                     <span className="decorate-card-body">
                       <span className="decorate-card-name">

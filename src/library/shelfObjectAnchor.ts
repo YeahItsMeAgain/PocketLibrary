@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, type RefObject } from "react";
 
 import type { ShelfObject } from "../platform";
+import { clampObjectLeftPx } from "./shelfObjectPlan";
 
 /**
  * Where an anchored object sits: the element it describes (a spine, or the
@@ -63,7 +64,14 @@ export function useAnchorObjects(
       if (!anchorId) continue;
       const anchor = anchorElement(strip, anchorId);
       if (!anchor) continue;
-      element.style.left = `${anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0)}px`;
+      // The full box stays inside the drawn case interior even for a stored
+      // x written by an older build: paint is clamped, the stored value is
+      // the reader's own and is left alone.
+      element.style.left = `${clampObjectLeftPx(
+        anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0),
+        element.offsetWidth,
+        strip.clientWidth,
+      )}px`;
       if (element.dataset.depth === "top") {
         // The pile's own painted top face is the chair. The pure geometry has
         // it; the DOM attribute is the fallback for a pile mounted before the

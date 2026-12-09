@@ -236,3 +236,96 @@ export function previewShelfLean(
   );
   return room?.row.get(bookId) ?? 0;
 }
+
+/** The row clamp's fit margin, mirrored here for the single-book preview. */
+const SINGLE_FIT_MARGIN_PX = 2;
+
+/**
+ * Paint ONLY one book's provisional lean, clamped against the room the
+ * neighbours' committed poses leave, and return the signed angle applied.
+ *
+ * The whole-row preview (`previewShelfLean`) rewrites every spine's lean and
+ * margins on each move, so a neighbour visibly rotates and slides while a
+ * book is being leaned. The drag invariant forbids that: mid-gesture only the
+ * source book's own paint may move. This preview therefore freezes every
+ * spine's layout exactly as committed — margins are read as spent room,
+ * never written, not even the source's (a margin write on the source would
+ * push its followers in the flex row) — and the source only rotates about
+ * its own foot corner. Its wedge reaches into the neighbour's painted space
+ * transiently; the margin that reserves that wedge is written by the
+ * whole-row settle when the release commits the stored angle.
+ */
+export function previewSingleShelfLean(
+  strip: HTMLElement,
+  bookId: number,
+  deg: number,
+): number {
+  const spines = Array.from(
+    strip.querySelectorAll<HTMLElement>(":scope > .spine"),
+  );
+  const target = spines.find(
+    (spine) => Number(spine.dataset.bookId) === bookId,
+  );
+  if (!target) return 0;
+  const height = target.offsetHeight;
+  if (height <= 0) return 0;
+
+  // The flex seam between uprights, read without clearing any margin: the
+  // stylesheet's column gap is the upright seam the row clamp assumes.
+  const gap = Number.parseFloat(getComputedStyle(strip).columnGap) || 0;
+  const objectItems = Array.from(
+    strip.querySelectorAll<HTMLElement>(":scope > .v4-board-object"),
+  );
+  const objectSpend =
+    objectItems.reduce((sum, item) => sum + item.offsetWidth, 0) +
+    objectItems.length * gap;
+  const availableWidth = strip.clientWidth - objectSpend;
+  const upright =
+    spines.reduce((sum, spine) => sum + spine.offsetWidth, 0) +
+    Math.max(0, spines.length - 1) * gap;
+  const marginPx = (element: HTMLElement) => {
+    const style = getComputedStyle(element);
+    return (
+      (Number.parseFloat(style.marginLeft) || 0) +
+      (Number.parseFloat(style.marginRight) || 0)
+    );
+  };
+  const othersSpend = spines.reduce(
+    (sum, spine) => (spine === target ? sum : sum + marginPx(spine)),
+    0,
+  );
+  const freePx = Math.max(
+    0,
+    availableWidth - upright - othersSpend - SINGLE_FIT_MARGIN_PX,
+  );
+
+  const bounded = Math.max(-10, Math.min(10, deg));
+  let applied = Math.abs(bounded) < 0.5 ? 0 : bounded;
+  if (applied !== 0 && leanFootOut(height, Math.abs(applied)) > freePx) {
+    // footOut is monotone in the angle, so bisect the largest fit.
+    let low = 0;
+    let high = Math.abs(applied);
+    for (let step = 0; step < 24; step += 1) {
+      const mid = (low + high) / 2;
+      if (leanFootOut(height, mid) <= freePx) low = mid;
+      else high = mid;
+    }
+    applied = Math.sign(applied) * low;
+    if (Math.abs(applied) < 0.5) applied = 0;
+  }
+
+  const transition = target.style.transition;
+  target.style.transition = "none";
+  // Margins frozen mid-gesture (see the doc above): only the lean rotation
+  // about the source's own foot corner changes.
+  if (applied === 0) {
+    target.style.setProperty("--lean", "0deg");
+    target.style.transformOrigin = "";
+  } else {
+    target.style.setProperty("--lean", `${applied}deg`);
+    target.style.transformOrigin = applied > 0 ? "100% 100%" : "0% 100%";
+  }
+  void target.offsetWidth;
+  target.style.transition = transition;
+  return applied;
+}

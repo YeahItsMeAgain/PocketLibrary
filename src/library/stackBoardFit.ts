@@ -16,6 +16,8 @@
 import type { Book, ShelfObject, ShelfStack } from "../platform";
 import {
   bandOf,
+  defaultDxPx,
+  defaultDzPx,
   defaultYawDeg,
   pileFootprint,
 } from "./stackPose.ts";
@@ -56,7 +58,13 @@ function defaultBand(
   bookId: number,
   position: number,
 ): ShelfStack["bands"][number] {
-  return { bookId, position, yawDeg: defaultYawDeg(position), dxPx: 0, dzPx: 0 };
+  return {
+    bookId,
+    position,
+    yawDeg: defaultYawDeg(position),
+    dxPx: defaultDxPx(position),
+    dzPx: defaultDzPx(position),
+  };
 }
 
 /** The pile a plan would make, in the shelf's own terms. */

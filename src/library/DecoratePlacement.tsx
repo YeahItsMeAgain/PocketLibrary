@@ -19,10 +19,12 @@ import type {
 import { KIND_LABELS } from "./DecorateSheet";
 import { anchorElement } from "./ShelfObjects";
 import {
+  CASE_INTERIOR_MARGIN_PX,
   DEPTH_LABELS,
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
+  clampObjectLeftPx,
   depthPlan,
   objectXAtPoint,
   type DepthPlan,
@@ -150,9 +152,9 @@ function spotAt(
     return {
       anchorBookId: inside.bookId,
       x: objectXAtPoint(
-        clientX,
+        x,
         OBJECT_SIZES[kind].width,
-        stripRect.left + inside.left,
+        inside.left,
         stripRect.width,
       ),
       preferred: "front",
@@ -163,9 +165,9 @@ function spotAt(
     return {
       anchorBookId: items[0].bookId,
       x: objectXAtPoint(
-        clientX,
+        x,
         OBJECT_SIZES[kind].width,
-        stripRect.left + items[0].left,
+        items[0].left,
         stripRect.width,
       ),
       preferred: "front",
@@ -235,12 +237,15 @@ function previewBox(
       right += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
     }
     return {
+      // The whole box stays inside the drawn case interior, even at the
+      // row's end on a nearly full shelf.
       left:
         stripRect.left +
-        right +
-        // The first item on an empty shelf starts at the row's edge; a piece
-        // following a book keeps the hand-placed seam before it.
-        (items.length > 0 ? SPINE_GAP_PX : 0),
+        clampObjectLeftPx(
+          right + (items.length > 0 ? SPINE_GAP_PX : 0),
+          size.width,
+          stripRect.width,
+        ),
       top: stripRect.bottom - size.height,
       width: size.width,
       height: size.height,
@@ -253,8 +258,11 @@ function previewBox(
   return {
     left:
       stripRect.left +
-      (anchor ? anchor.element.offsetLeft : 0) +
-      spot.x,
+      clampObjectLeftPx(
+        (anchor ? anchor.element.offsetLeft : 0) + spot.x,
+        size.width,
+        stripRect.width,
+      ),
     top: stripRect.bottom - size.height - seat,
     width: size.width,
     height: size.height,
@@ -351,8 +359,32 @@ export function DecoratePlacement({
         shelf.widthPx,
         strip.clientWidth > 0 ? strip.clientWidth : shelf.widthPx,
       );
+      // The board lane is seam-aware: the piece's whole box must fit the
+      // interior at this seam (existing board pieces at the seam paint
+      // first), wherever the whole row stands.
+      const anchorItem =
+        spot.anchorBookId === null
+          ? undefined
+          : items.find((item) => item.bookId === spot.anchorBookId);
+      const atEnd =
+        items.length === 0 ||
+        items[items.length - 1].bookId === spot.anchorBookId;
+      let seamRight = anchorItem ? anchorItem.right : 0;
+      for (const object of objectsOnShelf) {
+        if (object.depth !== "board") continue;
+        const after = object.afterBookId ?? null;
+        if (after !== spot.anchorBookId && !(atEnd && after === null)) continue;
+        seamRight += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
+      }
+      const seamLeft =
+        seamRight + (items.length > 0 ? SPINE_GAP_PX : 0);
+      const boardSeamFit =
+        strip.clientWidth > 0 &&
+        seamLeft + OBJECT_SIZES[kind].width <=
+          strip.clientWidth - CASE_INTERIOR_MARGIN_PX;
       const plan = depthPlan({
         objects: objectsOnShelf,
+        boardSeamFit,
         // The draft has no id yet; `depthPlan` only uses the kind and ignores
         // the moving id when counting the row, so a sentinel is honest here.
         moving: {
@@ -472,11 +504,6 @@ export function DecoratePlacement({
             <ShelfObjectArt kind={kind} printVariant={printVariant} picture={picture} />
           </div>
         ) : null}
-        <p className="decorate-place-hint" data-testid="decorate-place-hint">
-          {draft
-            ? "Drag to move it · choose where it stands below"
-            : `Tap a book on any shelf to place the ${label}`}
-        </p>
         <button
           type="button"
           className="decorate-place-cancel"

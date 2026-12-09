@@ -252,8 +252,8 @@ test("Edit adds a shelf at the measured board width at the end of the wall", asy
   );
   const notice = page.getByTestId("library-notice");
   await expect(notice).toBeVisible();
-  // The new shelf gets the measured board width.
-  await expect(notice).toContainText(`Added a ${board} px shelf`);
+  // The notice names the shelf, never its px width.
+  await expect(notice).toContainText("Added a shelf at the end of the wall.");
 
   // The new case is mounted at the end of the wall, not a placeholder.
   await expect(

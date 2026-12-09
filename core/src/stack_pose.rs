@@ -61,6 +61,21 @@ pub fn default_yaw_deg(position: usize) -> f64 {
     STACK_YAW_STEPS[position % STACK_YAW_STEPS.len()]
 }
 
+/// The sideways slide the default pile gives a band, css px: a small
+/// deterministic stagger (−9, +1, +9…) so a fresh pile reads placed by hand.
+pub const STACK_DX_STEPS: [f64; 3] = [-9.0, 1.0, 9.0];
+
+pub fn default_dx_px(position: usize) -> f64 {
+    STACK_DX_STEPS[position % STACK_DX_STEPS.len()]
+}
+
+/// The depth step the default pile gives a band, css px: each higher band
+/// sits a little further back, the middle band nudged proud — the
+/// prototype's `stepBack` stagger under the pitched camera.
+pub fn default_dz_px(position: usize) -> f64 {
+    (-6.6 * position as f64 + if position == 1 { 10.2 } else { 0.0 }).round()
+}
+
 /// Half the width a band paints when turned `yaw_deg` about its own centre.
 ///
 /// A band is `length` along x and `depth` along z, so turning it in the shelf
@@ -308,5 +323,17 @@ mod tests {
         assert_eq!(default_yaw_deg(1), -9.0);
         assert_eq!(default_yaw_deg(2), 18.0);
         assert_eq!(default_yaw_deg(3), 18.0);
+    }
+
+    #[test]
+    fn the_default_pile_staggers_sideways_and_steps_back() {
+        assert_eq!(
+            (0..4).map(default_dx_px).collect::<Vec<_>>(),
+            vec![-9.0, 1.0, 9.0, -9.0]
+        );
+        assert_eq!(
+            (0..4).map(default_dz_px).collect::<Vec<_>>(),
+            vec![0.0, 4.0, -13.0, -20.0]
+        );
     }
 }

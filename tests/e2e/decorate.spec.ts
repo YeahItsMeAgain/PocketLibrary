@@ -247,7 +247,7 @@ test("a card tap closes the sheet, and a tap plus a depth lane persists the piec
   });
 });
 
-test("Add another reopens the sheet and marks the added kind On the shelf", async ({
+test("Add another reopens the sheet with no badges on the cards", async ({
   page,
 }) => {
   await seed(page);
@@ -255,13 +255,18 @@ test("Add another reopens the sheet and marks the added kind On the shelf", asyn
 
   await page.getByTestId("edit-decorate").tap();
   await expect(page.getByTestId("decorate-sheet")).toBeVisible();
-  await expect(page.getByTestId("decorate-card-plant")).toContainText(
+  // No "New" or "On the wall" tags on any card; the header still counts the
+  // kinds standing somewhere on the wall.
+  await expect(page.getByTestId("decorate-card-plant")).not.toContainText(
     "On the wall",
+  );
+  await expect(page.getByTestId("decorate-card-plant")).not.toContainText(
+    "New",
   );
   await expect(page.getByTestId("decorate-sheet")).toContainText(
     "1 of 11 on the wall",
   );
-  // The card is honest about the shelf and still tappable for another piece.
+  // The card stays tappable for another piece.
   await page.getByTestId("decorate-card-plant").tap();
   await expect(page.getByTestId("decorate-placement")).toBeVisible();
 
@@ -659,3 +664,80 @@ test("cancelling an existing object's picture page returns to the wall", async (
   });
   expect(objects).toHaveLength(1);
 });
+
+/** Eleven books: the row fills the whole strip, ends at both frame edges. */
+function fullRow(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 11 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    spine: { queueStartPaused: true },
+  };
+}
+
+for (const edge of [
+  { kind: "owl" as const, bookId: 11, side: "right" as const },
+  { kind: "alarmclock" as const, bookId: 1, side: "left" as const },
+]) {
+  test(`placing a ${edge.kind} at the ${edge.side} edge keeps its whole box inside the case`, async ({
+    page,
+  }) => {
+    await seed(page, fullRow());
+    await openDecorate(page);
+    await page.getByTestId(`decorate-card-${edge.kind}`).tap();
+    await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+    const interior = await page.evaluate(() => {
+      const cavity = document.querySelector<HTMLElement>(".v4-cavity");
+      if (!cavity) throw new Error("no cavity");
+      const rect = cavity.getBoundingClientRect();
+      return { left: rect.left + 26, right: rect.right - 26 };
+    });
+    // Tap just inside the end book's own layout edge (a leaned spine's
+    // painted box can overhang the cavity and miss the tap entirely).
+    const tap = await page.evaluate((bookId) => {
+      const strip = document.querySelector<HTMLElement>(
+        'section[data-shelf-id="1"] .v4-books',
+      );
+      const spine = strip?.querySelector<HTMLElement>(
+        `.spine[data-book-id="${bookId}"]`,
+      );
+      if (!strip || !spine) return null;
+      const stripRect = strip.getBoundingClientRect();
+      const left = stripRect.left + spine.offsetLeft;
+      return {
+        x: left,
+        right: left + spine.offsetWidth,
+        y: stripRect.top + stripRect.height / 2,
+        stripLeft: stripRect.left,
+        stripRight: stripRect.right,
+      };
+    }, edge.bookId);
+    expect(tap).not.toBeNull();
+    if (!tap) return;
+    const tapX =
+      edge.side === "right"
+        ? Math.min(tap.right - 2, tap.stripRight - 4)
+        : Math.max(tap.x + 2, tap.stripLeft + 4);
+    await page.touchscreen.tap(tapX, tap.y);
+
+    // The in-hand preview never paints outside the drawn interior.
+    const preview = await page.getByTestId("decorate-preview").boundingBox();
+    expect(preview).not.toBeNull();
+    if (!preview) return;
+    expect(preview.x).toBeGreaterThanOrEqual(interior.left - 1.5);
+    expect(preview.x + preview.width).toBeLessThanOrEqual(interior.right + 1.5);
+
+    await page.getByTestId("decorate-depth-front").tap();
+    const placed = page.locator('[data-testid="shelf-object"]');
+    await expect(placed).toBeVisible();
+    const landed = await placed.boundingBox();
+    expect(landed).not.toBeNull();
+    if (!landed) return;
+    expect(landed.x).toBeGreaterThanOrEqual(interior.left - 1.5);
+    expect(landed.x + landed.width).toBeLessThanOrEqual(interior.right + 1.5);
+  });
+}

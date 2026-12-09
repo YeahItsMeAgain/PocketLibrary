@@ -10,6 +10,8 @@ import {
   bandSpread,
   clampPosition,
   corners,
+  defaultDxPx,
+  defaultDzPx,
   defaultYawDeg,
   eye,
   faceVisible,
@@ -245,6 +247,18 @@ test("the default pile turns 18, then −9, then 18 again", () => {
   assert.equal(defaultYawDeg(2), 18);
   assert.equal(defaultYawDeg(3), 18);
   assert.equal(bandDepth(220), 154);
+});
+
+test("the default pile staggers sideways and steps back", () => {
+  // dx cycles −9, +1, +9; dz steps each band back with the middle proud.
+  assert.deepEqual(
+    [0, 1, 2, 3].map((position) => defaultDxPx(position)),
+    [-9, 1, 9, -9],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3].map((position) => defaultDzPx(position)),
+    [0, 4, -13, -20],
+  );
 });
 
 test("a band's corners sit on its own box and turn with its yaw", () => {

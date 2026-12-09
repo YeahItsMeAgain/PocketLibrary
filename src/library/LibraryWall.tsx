@@ -33,12 +33,14 @@ import {
   ShelfCase,
   SpineFace,
   paintsArt,
-  spineReserveVars,
-  spineFurnitureClass,
-  spineFurnitureVars,
   spinePaletteVars,
   spineStyleName,
 } from "./Shelf";
+import {
+  spineReserveVars,
+  spineFurnitureClass,
+  spineFurnitureVars,
+} from "./spineVars";
 import { DecorateSheet } from "./DecorateSheet";
 import { DecoratePlacement } from "./DecoratePlacement";
 import { EditPicturePage } from "./EditPicturePage";
@@ -56,11 +58,9 @@ import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
 import { useShelfRemoval } from "./useShelfRemoval";
-import { useStackHint } from "./useStackHint";
 import { usePictureEditor } from "./usePictureEditor";
 import { objectsUndo } from "./shelfUndo";
 import {
-  HINT_KEY,
   prefersReducedMotion,
   useShelfDrag,
 } from "./useShelfDrag";
@@ -171,13 +171,6 @@ export function LibraryWall({
   const [range, setRange] = useState<ShelfRange>({ start: 0, end: 0 });
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const [showHint, setShowHint] = useState(() => {
-    try {
-      return window.localStorage.getItem(HINT_KEY) !== "1";
-    } catch {
-      return true;
-    }
-  });
   const closeDetail = useCallback(() => setOpenBookId(null), []);
   const openLabelManager = useCallback(() => setShowLabelManager(true), []);
   const wallRef = useRef<HTMLElement>(null);
@@ -257,23 +250,15 @@ export function LibraryWall({
     say: sayObject,
   });
 
-  const dismissHint = useCallback(() => {
-    setShowHint(false);
-    try {
-      window.localStorage.setItem(HINT_KEY, "1");
-    } catch {
-      // A private WebView may refuse storage; the hint simply returns.
-    }
-  }, []);
-
-  const { showStackHint, dismissStackHint } = useStackHint();
   const [pinnedObjectBar, setPinnedObjectBar] = useState(false);
+  const [objectLifted, setObjectLifted] = useState(false);
 
   const {
     displayBooks,
     lift,
     moveNotice,
     footNotice,
+    footActive,
     editHud,
     startPress,
     suppressClickRef,
@@ -292,12 +277,10 @@ export function LibraryWall({
     setBooks,
     refreshStacks,
     onUndo: recordUndo,
-    dismissHint,
-    onStacked: dismissStackHint,
   });
 
   const { editMode, exitEditMode, toggleEditMode, openOrChooseBook } =
-    useEditMode({ dismissHint, suppressClickRef, setOpenBookId });
+    useEditMode({ suppressClickRef, setOpenBookId });
   editModeRef.current = editMode;
 
   const displayBookIds = useMemo(
@@ -635,12 +618,6 @@ export function LibraryWall({
     };
   }, [books, focusBookId, shelves]);
 
-  useEffect(() => {
-    if (!showHint) return;
-    const timer = window.setTimeout(dismissHint, 9000);
-    return () => window.clearTimeout(timer);
-  }, [showHint, dismissHint]);
-
   const applyFilterToDom = useCallback(
     (selected: number[], status: ReadingStatus | null) => {
       const wall = wallRef.current;
@@ -844,7 +821,7 @@ export function LibraryWall({
     <main
       ref={wallRef}
       id="library-main"
-      className="library-wall"
+      className={`library-wall${removal.armed ? " is-remove-armed" : ""}`}
       data-testid="library-wall"
       data-rendered-shelves={slots.length}
       onContextMenu={(event) => {
@@ -904,7 +881,7 @@ export function LibraryWall({
                   bandPreview={
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf}
+                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf} removeConfirmShelfId={removal.confirmShelf?.id ?? null} onRemoveConfirm={() => void removal.confirmRemove()} onRemoveKeep={removal.keepShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -919,7 +896,7 @@ export function LibraryWall({
                   onEditPicture={(object) =>
                     setPictureEditor({ object })
                   }
-                  justAddedObjectId={addedObjectId} onDepthBarPinned={setPinnedObjectBar}
+                  justAddedObjectId={addedObjectId} onDepthBarPinned={setPinnedObjectBar} onObjectLifted={setObjectLifted}
                 />
               </div>
             );
@@ -1012,7 +989,7 @@ export function LibraryWall({
         // Decorate's own receipt or refusal. It takes the old add tray's place
         // as a fixed line, so it never pushes the cases around.
         <p
-          className={`decorate-notice${
+          className={`decorate-notice${editMode ? " is-in-edit" : ""}${
             editMode && undoToast ? " is-above-toast" : ""
           }`}
           role="status"
@@ -1024,7 +1001,7 @@ export function LibraryWall({
       <WallDocks
         editMode={editMode}
         suspended={
-          lift !== null || placingKind !== null || decorateOpen || pictureEditor !== null || pinnedObjectBar || editHud !== null
+          lift !== null || placingKind !== null || decorateOpen || pictureEditor !== null || pinnedObjectBar || editHud !== null || footActive || objectLifted
         }
         decorateOpen={decorateOpen}
         placing={placingKind !== null}
@@ -1034,12 +1011,10 @@ export function LibraryWall({
         busy={busy}
         undoToast={undoToast}
         undoing={undoing}
-        showStackHint={showStackHint}
-        hasBooks={books.length > 0}
         overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar} removeArmed={removal.armed}
         removeConfirming={removal.confirmShelf !== null} removeReason={removal.reason}
         onAddShelf={addShelf} onRemoveToggle={removal.toggleArmed} onRemoveCancel={removal.cancelArmed}
-        onDecorate={openDecorate} onRemoveConfirm={removal.confirmRemove} onRemoveKeep={removal.keepShelf}
+        onDecorate={openDecorate}
         onExit={leaveEditMode}
         onEdit={toggleEditMode} onUndo={() => void undoLast()}
       />
@@ -1091,16 +1066,6 @@ export function LibraryWall({
         >
           {editHud.text}
         </p>
-      ) : null}
-      {showHint && books.length > 0 ? (
-        <button
-          type="button"
-          className="drag-hint"
-          data-testid="drag-hint"
-          onClick={dismissHint}
-        >
-          Drag a book onto another to stack it · drag along the shelf to move
-        </button>
       ) : null}
       {lift ? (
         <div className="book-drag-layer" aria-hidden="true">

@@ -218,7 +218,7 @@ test("the book panel no longer carries a lean control", async ({ page }) => {
   await page.getByTestId("detail-back").tap();
 });
 
-test("a long press no longer lifts a book, offers a lean, or opens the detail", async ({
+test("a long press lifts the book visually, offers no lean, and opens nothing on release", async ({
   page,
 }) => {
   await seed(page, sixBooks());
@@ -235,18 +235,32 @@ test("a long press no longer lifts a book, offers a lean, or opens the detail", 
     );
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   });
+  const rest = await page
+    .locator('[data-testid="spine"][data-book-id="1"]')
+    .boundingBox();
+  expect(rest).not.toBeNull();
+  if (!rest) return;
   await page.mouse.move(box.x, box.y);
   await page.mouse.down();
   await page.waitForTimeout(460);
 
-  // The hold is inert: no ghost, no lean strip, no panel.
+  // The still hold lifts the book before any travel: pressed paint on, and
+  // its painted top has risen well clear of hover/active distances.
+  const held = page.locator('[data-testid="spine"][data-book-id="1"]');
+  await expect(held).toHaveClass(/is-pressing/);
+  const lifted = await held.boundingBox();
+  expect(lifted).not.toBeNull();
+  if (!lifted) return;
+  expect(rest.y - lifted.y).toBeGreaterThanOrEqual(6);
+  // But it is visual only: no ghost, no lean strip, no panel.
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
   await expect(page.getByTestId("lean-strip")).toHaveCount(0);
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
 
   await page.mouse.up();
   await page.waitForTimeout(80);
-  // Releasing the long hold is not a tap either.
+  // The lift paint is gone, and releasing the long hold is not a tap either.
+  await expect(held).not.toHaveClass(/is-pressing/);
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
   await expect(page.getByTestId("lean-strip")).toHaveCount(0);
 
@@ -255,4 +269,43 @@ test("a long press no longer lifts a book, offers a lean, or opens the detail", 
   await page.waitForTimeout(560);
   await page.getByTestId("spine").first().tap();
   await expect(page.getByTestId("book-detail")).toBeVisible();
+});
+
+test("a 250ms hold lifts, then release opens the book and clears the lift", async ({
+  page,
+}) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+  const target = page.locator('[data-testid="spine"][data-book-id="1"]');
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(250);
+  // Past the 200ms press-hold threshold, before the 380ms long-press guard.
+  await expect(target).toHaveClass(/is-pressing/);
+  await page.mouse.up();
+
+  // The release is a tap-to-open (250ms is no long press), and the pressed
+  // paint is cleared with the pointer.
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await expect(target).not.toHaveClass(/is-pressing/);
+});
+
+test("a hold in the foot zone does not lift the book", async ({ page }) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+  const target = page.locator('[data-testid="spine"][data-book-id="1"]');
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  // The bottom sliver places a foot sideways; a still hold there must not
+  // paint the lift (the foot affordance is travel, not pickup).
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 4);
+  await page.mouse.down();
+  await page.waitForTimeout(320);
+  await expect(target).not.toHaveClass(/is-pressing/);
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await page.mouse.up();
 });

@@ -170,7 +170,7 @@ async function tapPlate(page: Page, shelfId: number) {
       '[data-testid="edit-shelf-strip"]',
     );
     const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
-    const target = Math.min(window.innerHeight - 80, stripBottom + 70);
+    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
     const delta = rect.top + rect.height / 2 - target;
     window.scrollTo({
       top: window.scrollY + delta,
@@ -180,7 +180,7 @@ async function tapPlate(page: Page, shelfId: number) {
   await page.waitForTimeout(150);
   // Muted plates carry aria-disabled yet stay tappable; a plain tap would
   // wait forever for "enabled", so force the real tap at the point.
-  await plate.tap({ force: true });
+  await plate.locator(".v4-remove-plate-pill").tap({ force: true });
 }
 
 /** Arm Remove shelf from the dock: the boards wear their plates. */
@@ -189,10 +189,10 @@ async function armRemoval(page: Page) {
   await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
 }
 
-/** Confirm the removal the tapped plate proposed, still in the dock. */
+/** Confirm the removal on the tapped plate itself: its Remove action. */
 async function confirmRemoval(page: Page) {
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toBeVisible();
-  await page.getByTestId("remove-shelf-confirm").tap();
+  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
+  await page.getByTestId("shelf-remove-plate-confirm").tap();
 }
 
 /** Poll the painted lean of one spine, so Undo's re-pose is not a race. */
@@ -620,10 +620,11 @@ test("Removal is armed from the dock; Undo restores the shelf at its old place a
 
   await tapPlate(page, 2);
   await page.waitForTimeout(150);
-  // The confirmation lives in the dock; nothing is gone yet.
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toContainText(
-    "Remove this shelf? It's empty.",
+  // The confirmation lives on the plate; nothing is gone yet.
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "Remove this shelf?",
   );
+  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
   expect(await shelfTotal(page)).toBe(3);
   await confirmRemoval(page);
   await page.waitForTimeout(200);

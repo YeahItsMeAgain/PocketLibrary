@@ -10,8 +10,6 @@ import {
 import type { Book } from "../platform";
 
 interface UseEditModeOptions {
-  /** A tap that starts an edit is also the end of the first-run hint. */
-  dismissHint: () => void;
   /** The drag hook suppresses the click that ends a drag; honour it here. */
   suppressClickRef: RefObject<number>;
   setOpenBookId: Dispatch<SetStateAction<number | null>>;
@@ -27,7 +25,6 @@ interface UseEditModeOptions {
  * case's plate edits every shelf, and the wall shows one bar.
  */
 export function useEditMode({
-  dismissHint,
   suppressClickRef,
   setOpenBookId,
 }: UseEditModeOptions) {
@@ -44,9 +41,8 @@ export function useEditMode({
 
   /** Any case's Edit plate enters the wall's one Edit mode; pressing again leaves. */
   const toggleEditMode = useCallback(() => {
-    dismissHint();
     setEditMode((current) => !current);
-  }, [dismissHint]);
+  }, []);
 
   /**
    * A tap in the mode does nothing: the mode is explicit, and the drag is the

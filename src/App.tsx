@@ -625,9 +625,9 @@ function AppShell() {
       setNotice(null);
       setNoticeFailed(false);
       try {
-        const shelf = await platform.createShelf(widthPx);
+        await platform.createShelf(widthPx);
         setReloadKey((key) => key + 1);
-        setNotice(`Added a ${shelf.widthPx} px shelf at the end of the wall.`);
+        setNotice("Added a shelf at the end of the wall.");
         return null;
       } catch (error) {
         noteFailure();

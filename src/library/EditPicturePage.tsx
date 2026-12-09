@@ -156,7 +156,6 @@ export function EditPicturePage({
           >
             <PhotoFrameArt picture={style} />
           </div>
-          <p className="edit-picture-hint">Drag the picture to reposition it.</p>
           <div className="edit-picture-board" aria-hidden="true" />
         </div>
 

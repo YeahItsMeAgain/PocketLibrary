@@ -23,7 +23,7 @@
   overflow: visible;
   /* A pitched pile is taller than the sum of its bands; the shadow grounds it
      on the board without thickening its silhouette. */
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
 }
 
 .v4-stack-band {
@@ -32,6 +32,25 @@
 
 .v4-stack-band:active {
   cursor: grabbing;
+}
+
+/* A still finger held on a band lifts it before any travel, as on a spine;
+   smaller in Edit, where travel only turns or slides the band. */
+.v4-stack-band.is-pressing {
+  transform: translateY(-6px);
+  filter: brightness(1.1);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.v4-shelf.is-edit-mode .v4-stack-band.is-pressing {
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v4-stack-band.is-pressing {
+    transform: none;
+    filter: brightness(1.1);
+  }
 }
 
 /* A lifted band's ghost: the same pitched projection at its own size, pinned

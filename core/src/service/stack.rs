@@ -23,8 +23,8 @@ use crate::shelf_room::{free_px, needed_px};
 use crate::spine_width::spine_identity_seed;
 use crate::stack_pose::{
     BandShape, MAX_BAND_DX_PX, MAX_BAND_DZ_PX, MAX_BAND_YAW_DEG, STACK_MAX_HEIGHT_PX,
-    band_depth_px, band_length_px, band_thickness_px, default_yaw_deg, pile_fits_height,
-    pile_footprint_px, pile_height_px,
+    band_depth_px, band_length_px, band_thickness_px, default_dx_px, default_dz_px,
+    default_yaw_deg, pile_fits_height, pile_footprint_px, pile_height_px,
 };
 
 impl Service {
@@ -200,8 +200,14 @@ impl Service {
         }
         tx.execute(
             "INSERT INTO stack_member (book_id, stack_id, position, yaw_deg, dx_px, dz_px)
-             VALUES (?1, ?2, 5000, ?3, 0, 0)",
-            params![book_id, stack_id, default_yaw_deg(position as usize)],
+             VALUES (?1, ?2, 5000, ?3, ?4, ?5)",
+            params![
+                book_id,
+                stack_id,
+                default_yaw_deg(position as usize),
+                default_dx_px(position as usize),
+                default_dz_px(position as usize)
+            ],
         )?;
         for (at, id) in order.iter().enumerate() {
             tx.execute(
@@ -540,8 +546,8 @@ fn shapes_of(conn: &Connection, book_ids: &[i64]) -> Result<Vec<BandShape>> {
                 depth_px: band_depth_px(length_px),
                 thickness_px: band_thickness_px(seed),
                 yaw_deg: default_yaw_deg(position),
-                dx_px: 0.0,
-                dz_px: 0.0,
+                dx_px: default_dx_px(position),
+                dz_px: default_dz_px(position),
             })
         })
         .collect()
@@ -597,8 +603,8 @@ fn shape_of_book(conn: &Connection, book_id: i64, position: usize) -> Result<Ban
         depth_px: band_depth_px(length_px),
         thickness_px: band_thickness_px(seed),
         yaw_deg: default_yaw_deg(position),
-        dx_px: 0.0,
-        dz_px: 0.0,
+        dx_px: default_dx_px(position),
+        dz_px: default_dz_px(position),
     })
 }
 
@@ -611,8 +617,15 @@ fn insert_member(
 ) -> Result<()> {
     conn.execute(
         "INSERT INTO stack_member (book_id, stack_id, position, yaw_deg, dx_px, dz_px)
-         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
-        params![book_id, stack_id, position, shape.yaw_deg, shape.dx_px],
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            book_id,
+            stack_id,
+            position,
+            shape.yaw_deg,
+            shape.dx_px,
+            shape.dz_px
+        ],
     )?;
     Ok(())
 }

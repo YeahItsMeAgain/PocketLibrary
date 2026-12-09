@@ -3,14 +3,14 @@ import { ShelfUndoToast } from "./ShelfUndoToast";
 import { WallEditButton } from "./WallEditButton";
 
 /**
- * The wall's bottom dock surfaces, one owner at a time by priority: a lift
- * or a piece in hand, then a pinned object depth bar, then the Edit picture
- * page, then the Decorate sheet, then the Edit dock, then the Undo toast,
- * then the stack hint. The global Edit pill is the dock's idle state (never
- * shown with the bar), the Undo toast docks immediately above the Edit bar
- * in Edit mode and floats on the plain wall, and the stack hint sits under
- * both. Modal owners (sheet, picture page, placement), a pinned depth bar
- * and a reader/detail overlay hide the surfaces beneath them.
+ * The wall's bottom dock surfaces, one owner at a time by priority: a lift,
+ * a foot drag, an object drag or a piece in hand, then a pinned object depth
+ * bar, then the Edit picture page, then the Decorate sheet, then the Edit
+ * dock, then the Undo toast. The global Edit pill is the dock's idle state
+ * (never shown with the bar); the Undo toast docks immediately above the
+ * Edit bar in Edit mode and floats on the plain wall. Modal owners (sheet,
+ * picture page, placement), a pinned depth bar and a reader/detail overlay
+ * hide the surfaces beneath them.
  */
 export function WallDocks({
   editMode,
@@ -23,8 +23,6 @@ export function WallDocks({
   busy,
   undoToast,
   undoing,
-  showStackHint,
-  hasBooks,
   overlayOpen,
   pinnedDepthBar,
   removeArmed,
@@ -37,8 +35,6 @@ export function WallDocks({
   onUndo,
   onRemoveToggle,
   onRemoveCancel,
-  onRemoveConfirm,
-  onRemoveKeep,
 }: {
   editMode: boolean;
   /** A higher owner (lift, placing, sheet, picture page) holds the dock. */
@@ -51,8 +47,6 @@ export function WallDocks({
   busy: boolean;
   undoToast: string | null;
   undoing: boolean;
-  showStackHint: boolean;
-  hasBooks: boolean;
   /** A book detail, reader or label manager is open over the wall. */
   overlayOpen: boolean;
   /** A tap pinned an object's depth bar; it outranks every dock below. */
@@ -72,17 +66,13 @@ export function WallDocks({
   onRemoveToggle: () => void;
   /** Disarm targeting and put the prompt away. */
   onRemoveCancel: () => void;
-  /** Commit the confirmed shelf's removal. */
-  onRemoveConfirm: () => void;
-  /** Keep the confirmed shelf; stay in targeting. */
-  onRemoveKeep: () => void;
 }) {
   const modalOpen = decorateOpen || placing || pictureEditorOpen;
   return (
     <>
       {editMode ? (
         <EditShelfPanel
-          suspended={suspended}
+          suspended={suspended || overlayOpen}
           addedCount={addedCount}
           busy={busy}
           removeArmed={removeArmed}
@@ -93,8 +83,6 @@ export function WallDocks({
           onExit={onExit}
           onRemoveToggle={onRemoveToggle}
           onRemoveCancel={onRemoveCancel}
-          onRemoveConfirm={onRemoveConfirm}
-          onRemoveKeep={onRemoveKeep}
         />
       ) : null}
       {!editMode && !modalOpen && !lifting && !overlayOpen ? (
@@ -107,21 +95,6 @@ export function WallDocks({
           aboveEdit={editMode}
           onUndo={onUndo}
         />
-      ) : null}
-      {showStackHint &&
-      hasBooks &&
-      !undoToast &&
-      !modalOpen &&
-      !lifting &&
-      !overlayOpen &&
-      !pinnedDepthBar ? (
-        <p
-          className={`stack-hint${editMode ? " is-in-edit" : ""}`}
-          data-testid="stack-hint"
-          role="status"
-        >
-          Lift a book up and drop it on another to stack it.
-        </p>
       ) : null}
     </>
   );

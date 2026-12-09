@@ -1,15 +1,35 @@
 /* ------------------------------------------------------------------ misc */
 
+/* The Edit dock's geometry, from which every dock-adjacent offset derives:
+   the dock sits above the safe area (and the player mini-bar when it is on),
+   one 60px row tall idle. Toasts, notices and the wall's remove-arm padding
+   all hang off these two vars instead of hard-coded heights that drift. */
+:root {
+  --edit-dock-bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 52px));
+  --edit-dock-h: 60px;
+}
+
+html[data-mini-bar="on"] {
+  --edit-dock-bottom: max(108px, calc(env(safe-area-inset-bottom, 0px) + 104px));
+}
+
+/* While Remove shelf is armed, the wall pads its foot by the dock's height
+   plus clearance, so the last case's plate can scroll clear of the dock. */
+.library-wall.is-remove-armed {
+  padding-bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 12px);
+}
+
 /* The wall's Edit bar. It keeps the drag hint's fixed slot and brass palette,
    stays put while the reader poses books, and every control is a 40px thumb
    target. */
 .edit-shelf-strip {
-  /* Sit clear of the spine-preparation chip and the player bar: the strip is
-     two rows tall, and its steps must stay reachable while spines are
-     preparing. It grows upward when a refusal adds a line. */
-  bottom: max(132px, calc(env(safe-area-inset-bottom) + 128px));
+  /* One slim row docked above the safe area / mini-bar: 8 + 44 + 8 = 60px
+     idle. Armed, it collapses to the prompt row alone (~52px). */
+  bottom: var(--edit-dock-bottom);
+  box-sizing: border-box;
+  height: var(--edit-dock-h);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -17,36 +37,30 @@
   text-transform: none;
 }
 
-.edit-shelf-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
+.edit-shelf-strip.is-armed {
+  height: auto;
+  min-height: 52px;
 }
 
-.edit-shelf-label {
-  color: #a89270;
-  font-family: var(--mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+.edit-shelf-spacer {
+  flex: 1 1 auto;
 }
 
-.edit-shelf-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
+/* Short shelf labels at very narrow widths; the full names stay in the
+   buttons' aria-labels. */
+.edit-shelf-btn-label-short {
+  display: none;
 }
 
-/* Decorate is the bar's one brass action: a room to enter, not a menu. It is
-   replaced by Add another after the first piece without moving its slot. */
+
+
+
 .edit-shelf-strip .edit-shelf-decorate {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid rgba(236, 214, 166, 0.8);
   border-radius: 2px;
@@ -67,23 +81,13 @@
   background: linear-gradient(180deg, #f7e9bf, #d8b979);
 }
 
-.edit-shelf-count {
-  width: 100%;
-  margin: 0;
-  color: #a89270;
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  text-align: right;
-  text-transform: uppercase;
-}
 
 .edit-shelf-strip .edit-shelf-done {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0 10px;
   border: 1px solid rgba(201, 168, 106, 0.4);
   border-radius: 2px;
@@ -105,26 +109,8 @@
    the wall's structure changed from the wall itself rather than Settings.
    Add's width is the drawn board's measured width, never a number the
    reader picks. Both are the same plum secondary pill, 44px tall. */
-.edit-shelf-shelves {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
 
-.edit-shelf-shelves-label {
-  color: #a89270;
-  font-family: var(--mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-}
 
-.edit-shelf-shelves-actions {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
 
 .edit-shelf-shelf-button {
   min-height: 44px;
@@ -183,15 +169,8 @@
   line-height: 1.4;
 }
 
-.edit-shelf-remove-actions {
-  display: flex;
-  gap: 6px;
-  width: 100%;
-  justify-content: flex-end;
-}
 
-.edit-shelf-remove-cancel,
-.edit-shelf-remove-keep {
+.edit-shelf-remove-cancel {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid rgba(201, 168, 106, 0.55);
@@ -208,44 +187,52 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.edit-shelf-remove-cancel:active,
-.edit-shelf-remove-keep:active {
+.edit-shelf-remove-cancel:active {
   border-color: #ecd6a6;
   background: linear-gradient(180deg, #efdca9, #c9a86a);
   color: #1c1220;
 }
 
-/* The destructive confirm borrows Take off's salmon accent. */
-.edit-shelf-remove-confirm {
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid rgba(196, 96, 82, 0.55);
-  border-radius: 999px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #e2b0a4;
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+
+
+
+/* Narrow phones: the dock tightens — Decorate goes icon-only at 44px square
+   (its name stays in aria-label) and the shelf buttons shed padding. The
+   breakpoint sits above the 390px phone because the full five-control row
+   measures wider than a 390px dock with every label spelled out. At
+   phone-mini widths the shelf labels shorten to + Add / − Remove. */
+@media (max-width: 410px) {
+  .edit-shelf-strip {
+    right: 12px;
+    left: 12px;
+  }
+
+  .edit-shelf-strip .edit-shelf-decorate {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .edit-shelf-btn-label {
+    display: none;
+  }
+
+  .edit-shelf-shelf-button {
+    padding: 0 10px;
+    font-size: 9.5px;
+    letter-spacing: 0.05em;
+  }
 }
 
-.edit-shelf-remove-confirm:active {
-  border-color: rgba(226, 138, 120, 0.9);
-  background: linear-gradient(180deg, #e8a08d, #b96a58);
-  color: #2a1010;
-}
+@media (max-width: 339px) {
+  .edit-shelf-btn-label-full {
+    display: none;
+  }
 
-.edit-shelf-add-error {
-  width: 100%;
-  margin: 0;
-  color: #e2a08e;
-  font-family: var(--mono);
-  font-size: 9px;
-  line-height: 1.35;
+  .edit-shelf-btn-label-short {
+    display: inline;
+  }
 }
 
 /* The transient Undo chip after a wall action, in either mode. On the plain
@@ -253,15 +240,15 @@
    the Edit strip (`.is-above-edit`), never over it. */
 .shelf-undo-toast {
   position: fixed;
-  right: 18px;
-  bottom: max(104px, calc(env(safe-area-inset-bottom) + 100px));
-  left: 18px;
+  right: 16px;
+  bottom: calc(var(--edit-dock-bottom) + 48px);
+  left: 16px;
   z-index: 604;
   display: flex;
   align-items: center;
   gap: 6px;
   width: fit-content;
-  max-width: calc(100vw - 36px);
+  max-width: min(440px, calc(100vw - 32px));
   margin: 0 auto;
   padding: 9px 14px;
   border: 1px solid rgba(201, 168, 106, 0.55);
@@ -288,7 +275,18 @@
 }
 
 .shelf-undo-toast.is-above-edit {
-  bottom: max(292px, calc(env(safe-area-inset-bottom) + 288px));
+  bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 12px);
+}
+
+.shelf-undo-toast-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+
+.shelf-undo-toast-action {
+  flex: none;
 }
 
 /* The wall's global Edit pill: the idle state of the Edit dock, fixed at the
@@ -298,7 +296,7 @@
 .wall-edit-button {
   position: fixed;
   right: 16px;
-  bottom: max(56px, calc(env(safe-area-inset-bottom) + 52px));
+  bottom: var(--edit-dock-bottom);
   z-index: 492;
   display: inline-flex;
   min-height: 44px;
@@ -337,40 +335,24 @@
   outline-offset: 2px;
 }
 
-html[data-mini-bar="on"] .wall-edit-button {
-  bottom: max(108px, calc(env(safe-area-inset-bottom) + 104px));
-}
-
-/* The persistent stack lesson, under the toast and the docks in priority:
-   LibraryWall mounts it only when nothing higher owns the bottom, and it
-   is dismissed only by the first successful stack, never by a press. It
-   takes no pointer events, so it can never steal a tap. */
-.stack-hint {
-  position: fixed;
-  right: 16px;
-  bottom: max(112px, calc(env(safe-area-inset-bottom) + 108px));
-  z-index: 491;
-  max-width: calc(100vw - 32px);
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid rgba(201, 168, 106, 0.5);
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(32, 20, 38, 0.96), rgba(12, 7, 16, 0.97));
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
-  color: #e2caa0;
-  font-family: var(--mono);
-  font-size: 8.5px;
-  letter-spacing: 0.06em;
-  text-align: center;
+/* The insertion seam under a dragging finger: a brass line at the seam the
+   drop will take. Zero layout — no neighbour moves mid-drag; the row only
+   reorders when the release commits. */
+.v4-books.has-insertion-marker::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: var(--insert-x, 0px);
+  z-index: 6;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ecd6a6, #c9a86a);
+  box-shadow:
+    0 0 0 1px rgba(20, 12, 26, 0.65),
+    0 2px 8px rgba(0, 0, 0, 0.6);
   pointer-events: none;
-}
-
-.stack-hint.is-in-edit {
-  bottom: max(292px, calc(env(safe-area-inset-bottom) + 288px));
-}
-
-html[data-mini-bar="on"] .stack-hint:not(.is-in-edit) {
-  bottom: max(164px, calc(env(safe-area-inset-bottom) + 160px));
 }
 
 /* A stack target under the finger: brass outline, no reorder preview. */

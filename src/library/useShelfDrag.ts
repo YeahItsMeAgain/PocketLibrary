@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -43,11 +42,10 @@ import { bookWidthPx, fits, freePx, neededPx, shelfUsedPx } from "./shelfRoom";
 import { stackBoardFit } from "./stackBoardFit";
 import {
   poseShelfLeans,
-  previewShelfLean,
+  previewSingleShelfLean,
   shelfBookPoses,
 } from "./spine/shelfLeans";
 import {
-  STACK_TRAVEL_PX,
   bandPositionAt,
   itemAtX,
   planStackDrop,
@@ -64,6 +62,12 @@ import {
 
 /** A press held this long and released without travel is a long press. */
 const HOLD_MS = 380;
+/**
+ * A still finger held this long lifts the book under it visually — before any
+ * travel — so the lift is discoverable by touch, not only by moving. Visual
+ * only: no text, no haptic, and a quicker tap still opens the book.
+ */
+export const PRESS_HOLD_MS = 200;
 const DRAG_THRESHOLD = 8;
 const EDGE_ZONE = 88;
 const EDGE_MAX_SPEED = 14;
@@ -71,9 +75,6 @@ const EDGE_MAX_SPEED = 14;
 // only for the few mounted cases, so a lift never forces layout across the
 // whole library.
 export { SHELF_UNIT_PX } from "./window";
-export const HINT_KEY = "pocketlibrary.dragHintSeen";
-/** The stack lesson's own key: dismissed only by a successful stack. */
-export const STACK_HINT_KEY = "pocketlibrary.stackHintSeen";
 
 interface DragPreview {
   bookId: number;
@@ -163,6 +164,10 @@ interface DragGesture {
   source: DragSource;
   /** Where the lifted pile's own band row sits, for a band press. */
   sourceStackId: number | null;
+  /** The press-hold lift timer; 0 once fired or cleared. */
+  pressTimer: number;
+  /** The still-finger lift paint is on the source element. */
+  pressing: boolean;
   cleanup: () => void;
 }
 
@@ -208,9 +213,6 @@ interface UseShelfDragOptions {
   refreshStacks: () => Promise<void>;
   /** Offer an inverse action to the wall's Undo ledger, once it committed. */
   onUndo?: (entry: UndoEntry) => void;
-  dismissHint: () => void;
-  /** A pile was actually formed or joined; the stack hint has done its job. */
-  onStacked?: () => void;
 }
 
 /** One stored band of a pile, or null when the book is not lying there. */
@@ -308,11 +310,11 @@ export function useShelfDrag({
   setBooks,
   refreshStacks,
   onUndo,
-  dismissHint,
-  onStacked,
 }: UseShelfDragOptions) {
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [lift, setLift] = useState<LiftVisual | null>(null);
+  /** A foot-placement drag is past its slop: the wall's dock stands down. */
+  const [footActive, setFootActive] = useState(false);
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
   const [footNotice, setFootNotice] = useState<string | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -323,6 +325,8 @@ export function useShelfDrag({
   const flipRef = useRef<Map<number, SpineSnapshot> | null>(null);
   /** The row item outlined as a stack target during an ordinary drag. */
   const stackOutlineRef = useRef<HTMLElement | null>(null);
+  /** The strip carrying the insertion marker, so it can be struck cleanly. */
+  const insertionRef = useRef<HTMLElement | null>(null);
   const flipAnimationsRef = useRef(new WeakMap<HTMLElement, Animation>());
   const suppressClickRef = useRef(0);
   const shelvesRef = useRef<Shelf[]>(shelves ?? []);
@@ -347,10 +351,9 @@ export function useShelfDrag({
   );
 
   useLayoutEffect(() => {
-    // A preview reorders the spines that are already mounted, so the slot
-    // centres cached at lift no longer describe the screen. Re-measure before
-    // the FLIP effect applies its visual offsets; the next pointer move and
-    // the drop then use the geometry the user can actually see.
+    // The mounted row never reorders mid-drag, so the cached slot centres
+    // stay truthful; re-measuring on a preview change keeps them fresh
+    // across an edge-scroll that happened between pointer moves.
     if (preview && gestureRef.current?.lifted) measureWall();
   }, [preview, measureWall]);
 
@@ -381,16 +384,78 @@ export function useShelfDrag({
     };
   }, [lift, measureWall]);
 
-  const displayBooks = useMemo(() => {
-    if (!preview || !shelves) return books;
-    return moveBookInList(
-      books,
-      shelves,
-      preview.bookId,
-      preview.shelfId,
-      preview.index,
+  // Mid-drag the row never reorders: neighbours keep their exact layout box,
+  // DOM order and margins from pointerdown to pointerup. The preview state
+  // still tracks the would-be insertion index for the drop, and a zero-layout
+  // insertion marker paints the seam; the committed move reorders at release.
+  const displayBooks = books;
+
+  /** Clear the still-finger press lift and its timer, whatever ended it. */
+  function clearPressLift(gesture: {
+    pressTimer: number;
+    pressing: boolean;
+    element: HTMLElement;
+  }) {
+    if (gesture.pressTimer) {
+      window.clearTimeout(gesture.pressTimer);
+      gesture.pressTimer = 0;
+    }
+    if (gesture.pressing) {
+      gesture.element.classList.remove("is-pressing");
+      gesture.pressing = false;
+    }
+  }
+
+  /** Strike the insertion marker from whichever strip wears it. */
+  function clearInsertionMarker() {
+    const strip = insertionRef.current;
+    if (!strip) return;
+    strip.classList.remove("has-insertion-marker");
+    strip.style.removeProperty("--insert-x");
+    delete strip.dataset.insertionIndex;
+    insertionRef.current = null;
+  }
+
+  /**
+   * Paint the insertion seam for `index` on one shelf without moving any
+   * book: a brass line on the strip at the seam's local x. The index counts
+   * standing spines excluding the book being dragged, as `insertionIndex`
+   * and the drop's `moveBookInList` both count it.
+   */
+  function showInsertionMarker(
+    geometry: ShelfGeometry,
+    shelfId: number,
+    index: number,
+    movingBookId: number,
+  ) {
+    const section = wallRef.current?.querySelector<HTMLElement>(
+      `section[data-shelf-id="${shelfId}"]`,
     );
-  }, [books, shelves, preview]);
+    const strip = section?.querySelector<HTMLElement>(".spines");
+    if (!strip) return;
+    if (insertionRef.current !== strip) clearInsertionMarker();
+    const items = geometry.items.filter(
+      (item) => !(item.kind === "spine" && item.bookId === movingBookId),
+    );
+    const spinesOnly = items.filter((item) => item.kind === "spine");
+    const stripRect = strip.getBoundingClientRect();
+    let seamClientX: number;
+    if (spinesOnly.length === 0) {
+      seamClientX = items[items.length - 1]?.right ?? stripRect.left;
+    } else if (index >= spinesOnly.length) {
+      seamClientX = items[items.length - 1]?.right ?? spinesOnly[spinesOnly.length - 1].right;
+    } else {
+      seamClientX = spinesOnly[index].left;
+    }
+    const localX = Math.max(
+      0,
+      Math.min(stripRect.width, seamClientX - stripRect.left),
+    );
+    strip.classList.add("has-insertion-marker");
+    strip.style.setProperty("--insert-x", `${localX}px`);
+    strip.dataset.insertionIndex = String(index);
+    insertionRef.current = strip;
+  }
 
   function updateGhost(gesture: DragGesture) {
     const ghost = ghostRef.current;
@@ -529,6 +594,7 @@ export function useShelfDrag({
     // draw it standing. It only ever reorders or stands up, and its own
     // painted pile is the target that matters; the preview is suppressed.
     if (gesture.source.kind === "band") {
+      clearInsertionMarker();
       if (gesture.previewShelfId !== null) {
         gesture.previewShelfId = null;
         setPreview(null);
@@ -565,12 +631,9 @@ export function useShelfDrag({
 
     if (shelfId === null || full || !geometry) {
       clearStackOutline();
+      clearInsertionMarker();
       setLeanHud(null);
       if (gesture.previewShelfId !== null) {
-        const affected = new Set<number>();
-        if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
-        if (moving.shelfId !== null) affected.add(moving.shelfId);
-        flipRef.current = captureSpines(affected);
         gesture.previewShelfId = null;
         gesture.previewIndex = gesture.sourceIndex;
         setPreview(null);
@@ -580,14 +643,15 @@ export function useShelfDrag({
 
     // A deliberate lift over a neighbour is a stack candidate, not a
     // reorder: paint the target and the pill, promise the refusal mid-drag
-    // when the drawn board cannot take the pile, and suppress the reorder
-    // preview for that target. The release re-plans identically
+    // when the drawn board cannot take the pile, and suppress the insertion
+    // marker for that target. The release re-plans identically
     // (`commitStackPlan`). The candidate is gated on the deliberate lift
     // itself — past the source's own head — not on the grab-and-lay
     // release rule: a sideways reorder whose finger rises a few px to a
-    // taller neighbour's centre must keep its reorder preview (and its
+    // taller neighbour's centre keeps its insertion marker (and its
     // slide-home when the finger leaves the shelf), even though releasing
-    // there on the upper half would still lay the book down.
+    // there on the upper half would still lay the book down. Either way no
+    // neighbour moves before the release commits.
     if (
       gesture.source.kind === "book" &&
       wantsStack(gesture.startY, gesture.peakY, gesture.sourceTop)
@@ -597,6 +661,7 @@ export function useShelfDrag({
         planShelfId === shelfId &&
         (plan.action === "form" || plan.action === "add")
       ) {
+        clearInsertionMarker();
         showStackTarget(
           plan.action === "form" ? plan.baseBookId : plan.stackId,
           stackFitRefusal(plan, shelfId, gesture.book.id) !== null,
@@ -615,17 +680,15 @@ export function useShelfDrag({
     setLeanHud(null);
 
     const index = insertionIndex(geometry, gesture.book.id, gesture.lastX);
+    // The marker paints on every move (a strip re-render can wipe it); the
+    // preview state only changes when the seam itself changes.
+    showInsertionMarker(geometry, shelfId, index, gesture.book.id);
     if (
       gesture.previewShelfId === shelfId &&
       gesture.previewIndex === index
     ) {
       return;
     }
-    const affected = new Set<number>();
-    if (moving.shelfId !== null) affected.add(moving.shelfId);
-    if (gesture.previewShelfId !== null) affected.add(gesture.previewShelfId);
-    affected.add(shelfId);
-    flipRef.current = captureSpines(affected);
     gesture.previewShelfId = shelfId;
     gesture.previewIndex = index;
     setPreview({ bookId: moving.id, shelfId, index });
@@ -633,6 +696,7 @@ export function useShelfDrag({
 
   function beginLift(gesture: DragGesture, direct = false) {
     if (gesture.lifted) return;
+    clearPressLift(gesture);
     gesture.direct = direct;
     measureWall();
     const rect = ownRect(gesture.element);
@@ -679,7 +743,6 @@ export function useShelfDrag({
           },
     );
     document.documentElement.classList.add("is-book-dragging");
-    dismissHint();
     if (navigator.vibrate) {
       try {
         navigator.vibrate(8);
@@ -714,6 +777,7 @@ export function useShelfDrag({
 
   function returnBook(gesture: DragGesture) {
     clearStackOutline();
+    clearInsertionMarker();
     setLeanHud(null);
     const reduced = prefersReducedMotion();
     // Capture what the reader is looking at before the preview disappears, so
@@ -742,6 +806,7 @@ export function useShelfDrag({
   /** Clear the lift and ghost after a stack command, with no return trip. */
   function settleStack(gesture: DragGesture) {
     clearStackOutline();
+    clearInsertionMarker();
     setLeanHud(null);
     setPreview(null);
     setLift(null);
@@ -806,6 +871,7 @@ export function useShelfDrag({
     // against stale geometry and its result could overwrite the first move.
     setBooks(nextBooks);
     clearStackOutline();
+    clearInsertionMarker();
     setLeanHud(null);
     setPreview(null);
     setLift(null);
@@ -997,11 +1063,11 @@ export function useShelfDrag({
         if (!base) return false;
         // The lifted book lands on top of the target, so the target is the
         // base. A pile is bottom-first: [target, moved].
-        void commitStack(gesture, () => platform.formStack([base.id, gesture.book.id]), { bookIds: [base.id, gesture.book.id], label: "Stacked a book" }, () => onStacked?.());
+        void commitStack(gesture, () => platform.formStack([base.id, gesture.book.id]), { bookIds: [base.id, gesture.book.id], label: "Stacked a book" });
         return true;
       }
       case "add":
-        void commitStack(gesture, () => platform.addToStack(gesture.book.id, plan.stackId, Math.max(0, plan.position)), { bookIds: [plan.stackId, gesture.book.id], label: "Stacked a book" }, () => onStacked?.());
+        void commitStack(gesture, () => platform.addToStack(gesture.book.id, plan.stackId, Math.max(0, plan.position)), { bookIds: [plan.stackId, gesture.book.id], label: "Stacked a book" });
         return true;
       case "lift":
         void commitStack(gesture, () => platform.liftStackBand(plan.bookId), { bookIds: [plan.bookId], label: "Stood a book up" });
@@ -1011,7 +1077,7 @@ export function useShelfDrag({
         // book under the finger as one pile. Storage has no direct
         // band-to-standing-book command; the two commands compose it, and the
         // band ends lying on the book the reader dropped it on.
-        void commitStack(gesture, async () => { await platform.liftStackBand(plan.bookId); await platform.formStack([plan.baseBookId, plan.bookId]); }, { bookIds: [plan.bookId, plan.baseBookId], label: "Stacked a book" }, () => onStacked?.());
+        void commitStack(gesture, async () => { await platform.liftStackBand(plan.bookId); await platform.formStack([plan.baseBookId, plan.bookId]); }, { bookIds: [plan.bookId, plan.baseBookId], label: "Stacked a book" });
         return true;
       case "place": {
         // Optimistic paint: the band keeps its pose in place while the command
@@ -1041,6 +1107,7 @@ export function useShelfDrag({
       const passedSlop = distance > DRAG_THRESHOLD;
       if (passedSlop) {
         gesture.movedPre = true;
+        clearPressLift(gesture);
       }
       // Direct lift: a mostly sideways drag moves the book on the first real
       // movement, with no hold. A rising drag lifts too — picking a book up
@@ -1067,6 +1134,7 @@ export function useShelfDrag({
     if (event.type !== "pointercancel" && event.pointerId !== gesture.pointerId) {
       return;
     }
+    clearPressLift(gesture);
     gesture.cleanup();
     gestureRef.current = null;
     window.cancelAnimationFrame(gesture.raf);
@@ -1207,6 +1275,7 @@ export function useShelfDrag({
           return;
         }
         gesture.active = true;
+        setFootActive(true);
         // The foot drag itself must not animate, and reduced motion is the
         // same rule: suspend the spine's transform transition for the drag.
         element.style.transition = "none";
@@ -1242,6 +1311,7 @@ export function useShelfDrag({
       }
       gesture.cleanup();
       footRef.current = null;
+      setFootActive(false);
       document.documentElement.classList.remove("is-placing-foot");
       element.style.transition = savedTransition;
       if (!gesture.active) {
@@ -1335,15 +1405,11 @@ export function useShelfDrag({
     startY: number;
     lastX: number;
     lastY: number;
-    /** The highest point the finger reached, in client y (smaller is higher). */
-    peakY: number;
-    /** The source book's own layout top, for the stack intent's head rule. */
-    sourceTop: number;
-    /** Began as a rising drag: a stack candidate, never a lean, until one forms. */
-    risingStack: boolean;
-    /** The row item outlined as the stack candidate, if any. */
-    stackTarget: HTMLElement | null;
     pressedAt: number;
+    /** The press-hold lift timer; 0 once fired or cleared. */
+    pressTimer: number;
+    /** The still-finger lift paint is on the source element. */
+    pressing: boolean;
     travelled: boolean;
     strip: HTMLElement | null;
     poses: ReturnType<typeof shelfBookPoses>;
@@ -1404,70 +1470,6 @@ export function useShelfDrag({
     });
   }
 
-  /**
-   * The ordinary drag gesture a lean release is judged as. In Edit mode the
-   * same finger travel means lean (purely horizontal) or stack (a lift that
-   * releases on a neighbour), split by the ordinary stack planner on
-   * release; the fields that planner never reads on this path are inert.
-   */
-  function leanDragStub(gesture: LeanGesture): DragGesture {
-    return {
-      book: gesture.book, element: gesture.element, pointerId: gesture.pointerId,
-      startX: gesture.startX, startY: gesture.startY, lastX: gesture.lastX, lastY: gesture.lastY,
-      peakY: gesture.peakY, sourceTop: gesture.sourceTop, liftScrollY: window.scrollY,
-      sourceRect: gesture.element.getBoundingClientRect(), sourceIndex: 0,
-      pressedAt: gesture.pressedAt, raf: 0, lifted: true, direct: true, movedPre: true,
-      previewShelfId: null, previewIndex: 0, source: { kind: "book", bookId: gesture.book.id },
-      sourceStackId: null, cleanup: () => {},
-    };
-  }
-
-  function clearLeanStackTarget(gesture: LeanGesture) {
-    if (gesture.stackTarget) {
-      gesture.stackTarget.classList.remove("is-stack-target");
-      gesture.stackTarget = null;
-    }
-  }
-
-  /**
-   * The stack candidate under a leaning finger, judged by the same intent
-   * rules as the plain wall: a deliberate lift (peak above the source's own
-   * head) or a rise of at least STACK_TRAVEL_PX ending on a neighbour's
-   * upper half. Purely horizontal travel never qualifies, so lean keeps
-   * every short sideways drag.
-   */
-  function leanStackCandidate(gesture: LeanGesture) {
-    if (gesture.book.shelfId === null) return null;
-    if (gesture.startY - gesture.peakY < STACK_TRAVEL_PX) return null;
-    measureWall();
-    const geometry = geometryRef.current.get(gesture.book.shelfId);
-    if (!geometry) return null;
-    const target = rowItemAt(geometry, gesture.lastX, gesture.book.id);
-    if (!target) return null;
-    const intent = stackIntentFor({
-      startY: gesture.startY,
-      peakY: gesture.peakY,
-      sourceTop: gesture.sourceTop,
-      releaseY: gesture.lastY,
-      target,
-      direct: true,
-    });
-    if (intent === "none") return null;
-    const { plan, shelfId } = stackPlanFor(leanDragStub(gesture));
-    if (shelfId !== gesture.book.shelfId) return null;
-    if (plan.action !== "form" && plan.action !== "add") return null;
-    const targetId = plan.action === "form" ? plan.baseBookId : plan.stackId;
-    const element = gesture.strip?.querySelector<HTMLElement>(
-      `:scope > .spine[data-book-id="${targetId}"], :scope > .v4-stack-item[data-book-id="${targetId}"]`,
-    );
-    if (!element) return null;
-    return {
-      element,
-      refused:
-        stackFitRefusal(plan, shelfId, gesture.book.id) !== null,
-    };
-  }
-
   function startLeanPress(
     book: Book,
     element: HTMLElement,
@@ -1489,11 +1491,9 @@ export function useShelfDrag({
       startY: event.clientY,
       lastX: event.clientX,
       lastY: event.clientY,
-      peakY: event.clientY,
-      sourceTop: ownRect(element).top,
-      risingStack: false,
-      stackTarget: null,
       pressedAt: performance.now(),
+      pressTimer: 0,
+      pressing: false,
       travelled: false,
       strip,
       poses: shelfBookPoses(booksRef.current),
@@ -1507,55 +1507,44 @@ export function useShelfDrag({
       cleanup: () => {},
       release: () => {},
     };
+    // A still finger lifts the book visually before any travel (item 7);
+    // lean travel or a release clears it again. In Edit the lift is smaller
+    // (CSS) so it promises a lean pickup, never a carry or stack.
+    gesture.pressTimer = window.setTimeout(() => {
+      gesture.pressTimer = 0;
+      const travel = Math.hypot(
+        gesture.lastX - gesture.startX,
+        gesture.lastY - gesture.startY,
+      );
+      if (!gesture.travelled && travel <= DRAG_THRESHOLD) {
+        gesture.pressing = true;
+        element.classList.add("is-pressing");
+      }
+    }, PRESS_HOLD_MS);
     const onMove = (next: PointerEvent) => {
       if (next.pointerId !== gesture.pointerId) return;
       gesture.lastX = next.clientX;
       gesture.lastY = next.clientY;
-      gesture.peakY = Math.min(gesture.peakY, next.clientY);
       const dx = next.clientX - gesture.startX;
       const dy = next.clientY - gesture.startY;
       if (!gesture.travelled) {
         if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
-        // A standing book leans on a sideways gesture and stacks on a
-        // rising one; only a downward swipe still belongs to the wall's
-        // scroll. A rising start is tracked as a stack candidate instead
-        // of being cancelled into that scroll.
-        if (gesture.stackId === null && Math.abs(dy) > Math.abs(dx)) {
-          if (dy >= 0) {
-            finishLean(gesture, false);
-            return;
-          }
-          gesture.risingStack = true;
+        // Edit mode is lean only: a rising drag leans by its sideways travel
+        // and never stacks (stacking lives on the plain wall). Only a
+        // downward swipe still belongs to the wall's scroll.
+        if (
+          gesture.stackId === null &&
+          Math.abs(dy) > Math.abs(dx) &&
+          dy >= 0
+        ) {
+          finishLean(gesture, false);
+          return;
         }
         gesture.travelled = true;
+        clearPressLift(gesture);
       }
       if (next.cancelable) next.preventDefault();
       if (gesture.stackId === null) {
-        const candidate = leanStackCandidate(gesture);
-        if (candidate) {
-          if (gesture.stackTarget !== candidate.element) {
-            clearLeanStackTarget(gesture);
-            candidate.element.classList.add("is-stack-target");
-            gesture.stackTarget = candidate.element;
-          }
-          setLeanHud({
-            text: candidate.refused
-              ? "No room to stack here"
-              : "Let go to stack",
-            x: next.clientX,
-            y: next.clientY - 18,
-            refused: candidate.refused,
-          });
-          return;
-        }
-        clearLeanStackTarget(gesture);
-        if (gesture.risingStack) {
-          // Lifting toward a neighbour: no lean is promised, and no stack
-          // candidate has formed yet. The release decides by the same
-          // intent rules (`finishLean`).
-          setLeanHud(null);
-          return;
-        }
         gesture.wanted = Math.max(
           -MAX_LEAN_DEGREES,
           Math.min(
@@ -1563,10 +1552,11 @@ export function useShelfDrag({
             gesture.baseLean + dx * LEAN_DEG_PER_PX,
           ),
         );
+        // Only the dragged book's paint moves; neighbours keep their exact
+        // committed pose for the whole gesture (see previewSingleShelfLean).
         gesture.applied = gesture.strip
-          ? previewShelfLean(
+          ? previewSingleShelfLean(
               gesture.strip,
-              gesture.poses,
               gesture.book.id,
               gesture.wanted,
             )
@@ -1624,10 +1614,10 @@ export function useShelfDrag({
   }
 
   function finishLean(gesture: LeanGesture, commit: boolean) {
+    clearPressLift(gesture);
     gesture.cleanup();
     if (leanGestureRef.current === gesture) leanGestureRef.current = null;
     setLeanHud(null);
-    clearLeanStackTarget(gesture);
     if (gesture.stackId !== null) onBandPreview(null);
     if (!commit) {
       if (gesture.stackId === null && gesture.strip) {
@@ -1638,17 +1628,8 @@ export function useShelfDrag({
     }
     suppressClickRef.current = performance.now() + 700;
     if (gesture.stackId === null) {
-      // A release that rose and came down on a neighbour is a stack, judged
-      // by the ordinary planner (which also refuses an unpaintable pile
-      // with its numbers). The lean preview is restored first, so the row
-      // the stack commits against is the committed row, not the posed one.
-      if (gesture.travelled) {
-        measureWall();
-        if (commitStackPlan(leanDragStub(gesture))) {
-          if (gesture.strip) poseShelfLeans(gesture.strip, gesture.poses);
-          return;
-        }
-      }
+      // Edit mode never stacks: a release commits only the lean the finger
+      // posed, however high it rose. Stacking lives on the plain wall.
       const applied = gesture.applied;
       void platform
         .setBookLean(gesture.book.id, applied)
@@ -1708,7 +1689,6 @@ export function useShelfDrag({
 
   function startPress(book: Book, event: ReactPointerEvent<Element>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    dismissHint();
     setMoveNotice(null);
     window.clearTimeout(footNoticeTimer.current);
     setFootNotice(null);
@@ -1756,8 +1736,23 @@ export function useShelfDrag({
           ? { kind: "book", bookId: book.id }
           : { kind: "band", bookId: book.id, stackId },
       sourceStackId: stackId,
+      pressTimer: 0,
+      pressing: false,
       cleanup: () => {},
     };
+    // A still finger lifts the book visually before any travel (item 7);
+    // travel past the slop or a release clears it again.
+    gesture.pressTimer = window.setTimeout(() => {
+      gesture.pressTimer = 0;
+      const travel = Math.hypot(
+        gesture.lastX - gesture.startX,
+        gesture.lastY - gesture.startY,
+      );
+      if (!gesture.lifted && travel <= DRAG_THRESHOLD) {
+        gesture.pressing = true;
+        element.classList.add("is-pressing");
+      }
+    }, PRESS_HOLD_MS);
     const onMove = (next: PointerEvent) => handlePointerMove(next);
     const onUp = (next: PointerEvent) => handlePointerUp(next);
     // `touch-action: none` is added with the lift class, but the browser fixes
@@ -1793,6 +1788,7 @@ export function useShelfDrag({
     lift,
     moveNotice,
     footNotice,
+    footActive,
     startPress,
     suppressClickRef,
     ghostRef,

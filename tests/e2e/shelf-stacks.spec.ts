@@ -89,6 +89,31 @@ function spine(page: Page, id: number) {
   return page.locator(`[data-testid="spine"][data-book-id="${id}"]`).first();
 }
 
+/**
+ * Every row item's layout box and margins, in DOM order. The drag invariant:
+ * from pointerdown to pointerup none of these may change — neighbours keep
+ * their exact painted position, and only the lifted book (ghost) moves.
+ */
+async function rowSnapshot(page: Page, shelfId = 1) {
+  return page.evaluate((id) => {
+    const strip = document.querySelector<HTMLElement>(
+      `section[data-shelf-id="${id}"] .spines`,
+    );
+    if (!strip) return null;
+    return Array.from(
+      strip.querySelectorAll<HTMLElement>(
+        ":scope > .spine, :scope > .v4-stack-item",
+      ),
+    ).map((element) => ({
+      id: element.dataset.bookId,
+      left: element.offsetLeft,
+      width: element.offsetWidth,
+      marginLeft: getComputedStyle(element).marginLeft,
+      marginRight: getComputedStyle(element).marginRight,
+    }));
+  }, shelfId);
+}
+
 /** The layout box of a spine with its lean suspended. */
 async function layoutBox(page: Page, id: number) {
   return page.evaluate((bookId) => {
@@ -191,6 +216,74 @@ test("a deliberate vertical lift forms a pile, which is one row item spending it
     ).map((band) => Number(band.dataset.bookId)),
   );
   expect(bands).toEqual([2, 1]);
+
+  // A UI-formed pile stores the prototype's seeded stagger, not zeros:
+  // base book 2 at dx −9/dz 0, top book 1 at dx +1/dz +4.
+  const stored = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listStacks();
+  });
+  expect(stored).toHaveLength(1);
+  expect(
+    [...stored[0].bands].sort((a, b) => a.position - b.position),
+  ).toEqual([
+    { bookId: 2, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+    { bookId: 1, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+  ]);
+
+  // Surface treatment: a contact shadow grounds the pile, the front face
+  // paints from its c1→c2 gradient, and the cover (top) face is lighter
+  // than the front's dark stop.
+  await expect(page.getByTestId("stack-contact-shadow")).toBeVisible();
+  const surface = await page.evaluate(() => {
+    const svg = document.querySelector('[data-testid="stack"] svg');
+    const front = svg?.querySelector<SVGPolygonElement>(
+      '[data-testid="stack-band"] polygon[fill^="url(#stack-front-"]',
+    );
+    const hexFills = svg
+      ? Array.from(
+          svg.querySelectorAll<SVGPolygonElement>(
+            '[data-testid="stack-band"] polygon[fill^="#"]',
+          ),
+        ).map((polygon) => polygon.getAttribute("fill"))
+      : [];
+    const gradientId = front?.getAttribute("fill")?.slice(5, -1);
+    const gradient = gradientId
+      ? document.getElementById(gradientId)
+      : null;
+    const stops = gradient
+      ? Array.from(gradient.querySelectorAll("stop")).map((stop) =>
+          stop.getAttribute("stop-color"),
+        )
+      : [];
+    const luminance = (hex: string | null) => {
+      if (!hex || !hex.startsWith("#")) return -1;
+      const rgb = [1, 3, 5].map((i) =>
+        Number.parseInt(hex.slice(i, i + 2), 16),
+      );
+      const lin = rgb.map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.28 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    };
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .v4-books',
+    );
+    return {
+      frontFill: front?.getAttribute("fill") ?? null,
+      stops,
+      // The cover is the lightest flat fill in the pile (ends are darkened).
+      topLuminance: Math.max(...hexFills.map((fill) => luminance(fill))),
+      darkStopLuminance: luminance(stops[stops.length - 1] ?? null),
+      stripWidth: strip?.clientWidth ?? 0,
+    };
+  });
+  expect(surface.frontFill).toMatch(/^url\(#stack-front-/);
+  expect(surface.stops).toHaveLength(2);
+  expect(surface.topLuminance).toBeGreaterThan(surface.darkStopLuminance);
+  const stripWidth = surface.stripWidth;
+  expect(pileWidth).toBeLessThanOrEqual(0.8 * stripWidth);
 });
 
 test("a sideways drag only reorders; it never stacks", async ({ page }) => {
@@ -265,6 +358,7 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
   expect(target).not.toBeNull();
   if (!source || !target) return;
 
+  const before = await rowSnapshot(page);
   // Real touch, no wait at all: the first sideways movement lifts Alpha.
   const touch = await touchInput(page);
   await touch("touchStart", { x: source.x, y: source.y });
@@ -279,6 +373,9 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
     y: target.top + target.height * 0.25,
   });
   await page.waitForTimeout(20);
+  // Grab-and-lay mid-drag: Beta (and every neighbour) has not moved — the
+  // stack happens at the release, never as a travelling target.
+  expect(await rowSnapshot(page)).toEqual(before);
   await touch("touchEnd");
 
   const pile = page.getByTestId("stack").first();
@@ -305,7 +402,7 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
   await expect(page.getByTestId("move-notice")).toHaveCount(0);
 });
 
-test("a vertical-first touch lift stacks on the plain wall and dismisses the hint", async ({
+test("a vertical-first touch lift stacks on the plain wall", async ({
   page,
 }) => {
   // Regression for "stack didn't work outside of the edit mode": a real
@@ -313,15 +410,12 @@ test("a vertical-first touch lift stacks on the plain wall and dismisses the hin
   // mouse specs always nudged sideways to lift, hiding that a rising start
   // never lifted at all (and the wall's scroll claimed the gesture instead).
   await seed(page, fourBooks());
-  // The stack lesson is persistent: shown until a stack actually commits.
-  await expect(page.getByTestId("stack-hint")).toBeVisible();
-  await expect(page.getByTestId("stack-hint")).toContainText(
-    "Lift a book up and drop it on another to stack it.",
-  );
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
   const source = await layoutBox(page, 1);
   const target = await layoutBox(page, 2);
   expect(source && target).not.toBeNull();
   if (!source || !target) return;
+  const before = await rowSnapshot(page);
 
   const touch = await touchInput(page);
   await touch("touchStart", { x: source.x, y: source.y });
@@ -338,20 +432,16 @@ test("a vertical-first touch lift stacks on the plain wall and dismisses the hin
     y: target.top + target.height * 0.25,
   });
   await page.waitForTimeout(20);
-  // Live feedback: the target is outlined and the pill promises the stack.
+  // Live feedback: the target is outlined and the pill promises the stack —
+  // but the target itself has not moved a pixel (outline only).
   await expect(page.getByTestId("edit-hud")).toContainText("Let go to stack");
   await expect(spine(page, 2)).toHaveClass(/is-stack-target/);
+  expect(await rowSnapshot(page)).toEqual(before);
   await touch("touchEnd");
 
   await expect(page.getByTestId("stack").first()).toBeVisible();
   await expect(spine(page, 1)).toHaveCount(0);
   await expect(spine(page, 2)).toHaveCount(0);
-  // Only the successful commit dismisses the lesson.
-  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
-  const seen = await page.evaluate(() =>
-    window.localStorage.getItem("pocketlibrary.stackHintSeen"),
-  );
-  expect(seen).toBe("1");
 });
 
 test("a refused pile names both numbers and forms nothing", async ({ page }) => {

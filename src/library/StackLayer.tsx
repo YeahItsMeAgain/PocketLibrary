@@ -2,6 +2,7 @@ import { memo, useMemo, type CSSProperties, type PointerEvent as ReactPointerEve
 
 import type { Book, ShelfStack } from "../platform";
 import { shelfSpineStyle } from "./spine";
+import { mix } from "./spine/geometry";
 import {
   STACK_PITCH_DEG,
   bandOf,
@@ -26,28 +27,75 @@ import {
  * uprights remain the flat DOM spines they already are.
  */
 
-/** The colours one band paints, read off the book's own binding. */
-function bandColours(book: Book | undefined): Record<FaceName, string> {
-  if (!book) {
-    return {
-      front: "#2a2433",
-      back: "#141019",
-      left: "#141019",
-      right: "#141019",
-      top: "#3a3244",
-      bottom: "#141019",
-    };
-  }
-  const style = shelfSpineStyle(book);
+/**
+ * One band's binding colours, read off the book itself, with the surface
+ * treatment the agreed prototype (`free.html`'s `.band`) carries: the front
+ * (spine) face is a c1→c2 vertical gradient, the top (cover) face is the
+ * board lightened toward cream, and the ends are darkened cover board —
+ * never cream page block (the two-pitch README's trap).
+ */
+interface BandPalette {
+  c1: string;
+  c2: string;
+  top: string;
+  end: string;
+  frontId: string;
+  sheenId: string;
+}
+
+function bandPalette(
+  book: Book | undefined,
+  frontId: string,
+  sheenId: string,
+): BandPalette {
+  const style = book
+    ? shelfSpineStyle(book)
+    : { c1: "#3a3244", c2: "#141019" };
   return {
-    // The cover is the top face, lit slightly above the boards.
-    top: style.c1,
-    front: style.c2,
-    back: style.c2,
-    left: style.c2,
-    right: style.c2,
-    bottom: style.c2,
+    c1: style.c1,
+    c2: style.c2,
+    top: mix(style.c1, "#f4e6c4", 0.22),
+    end: mix(style.c2, "#000000", 0.15),
+    frontId,
+    sheenId,
   };
+}
+
+function bandColours(palette: BandPalette): Record<FaceName, string> {
+  return {
+    front: `url(#${palette.frontId})`,
+    back: palette.end,
+    left: palette.end,
+    right: palette.end,
+    top: palette.top,
+    bottom: palette.end,
+  };
+}
+
+/** The gradient defs one band's faces reference. */
+function BandDefs({ palette }: { palette: BandPalette }) {
+  return (
+    <>
+      <linearGradient id={palette.frontId} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor={palette.c1} />
+        <stop offset="1" stopColor={palette.c2} />
+      </linearGradient>
+      <linearGradient id={palette.sheenId} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="rgba(255,255,255,.14)" />
+        <stop offset="1" stopColor="rgba(255,255,255,0)" />
+      </linearGradient>
+    </>
+  );
+}
+
+/** The cloth weave one pile shares: two 1px stripes in a 2px tile. */
+function WeavePattern({ id }: { id: string }) {
+  return (
+    <pattern id={id} width="2" height="2" patternUnits="userSpaceOnUse">
+      <rect width="1" height="2" fill="rgba(255,255,255,.03)" />
+      <rect x="1" width="1" height="2" fill="rgba(0,0,0,.05)" />
+    </pattern>
+  );
 }
 
 export { bandOf } from "./stackPose";
@@ -150,16 +198,34 @@ export const StackItem = memo(function StackItem({
         : stack;
     const bands = stackBands(posed, byId);
     const laid = layoutPile(bands);
+    // Mid-drag the pile's box is the committed box: a provisional turn may
+    // widen the painted bands, but the row item must not resize and push its
+    // neighbours before the release commits (the drag invariant). The posed
+    // bands paint centred in the committed box, bottom-aligned, and may
+    // overflow it; the committed footprint takes over at release.
+    const base =
+      posed === stack ? laid : layoutPile(stackBands(stack, byId));
     const geometry = stackGeometry(stack, byId);
     return {
-      width: laid.width,
-      height: laid.height,
-      topFace: laid.topFace,
-      bands: laid.bands.map((band) => ({
-        ...band,
-        bookId: stack.bands[band.index].bookId,
-        colours: bandColours(byId.get(stack.bands[band.index].bookId)),
-      })),
+      width: base.width,
+      height: base.height,
+      topFace: base.topFace,
+      offsetX: (base.width - laid.width) / 2,
+      offsetY: base.height - laid.height,
+      bands: laid.bands.map((band) => {
+        const bookId = stack.bands[band.index].bookId;
+        const palette = bandPalette(
+          byId.get(bookId),
+          `stack-front-${stack.stackId}-${band.index}`,
+          `stack-sheen-${stack.stackId}-${band.index}`,
+        );
+        return {
+          ...band,
+          bookId,
+          palette,
+          colours: bandColours(palette),
+        };
+      }),
       // The geometry is the same numbers; keep it in the object so a caller can
       // read a pile's footprint and top face without recomputing bands.
       geometry,
@@ -195,6 +261,27 @@ export const StackItem = memo(function StackItem({
         aria-label={`Stack of ${stack.bands.length} books, bottom first: ${title}`}
         role="img"
       >
+        <ellipse
+          data-testid="stack-contact-shadow"
+          cx={layout.width / 2}
+          cy={layout.height - 2}
+          rx={layout.width * 0.42}
+          ry={5}
+          fill="rgba(0,0,0,.55)"
+        />
+        <defs>
+          {layout.bands.map((band) => (
+            <BandDefs key={band.index} palette={band.palette} />
+          ))}
+          <WeavePattern id={`stack-weave-${stack.stackId}`} />
+        </defs>
+        <g
+          transform={
+            layout.offsetX || layout.offsetY
+              ? `translate(${layout.offsetX.toFixed(2)} ${layout.offsetY.toFixed(2)})`
+              : undefined
+          }
+        >
         {layout.bands.map((band) => (
           <g
             key={band.index}
@@ -220,9 +307,37 @@ export const StackItem = memo(function StackItem({
                 strokeWidth={0.55}
               />
             ))}
+            {/* Cloth weave over front and top, then the cover's sheen. */}
+            {band.faces
+              .filter((face) => face.name === "front" || face.name === "top")
+              .map((face) => (
+                <polygon
+                  key={`weave-${face.name}`}
+                  points={face.points
+                    .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                    .join(" ")}
+                  fill={`url(#stack-weave-${stack.stackId})`}
+                  stroke="none"
+                  pointerEvents="none"
+                />
+              ))}
+            {band.faces
+              .filter((face) => face.name === "top")
+              .map((face) => (
+                <polygon
+                  key="sheen-top"
+                  points={face.points
+                    .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                    .join(" ")}
+                  fill={`url(#${band.palette.sheenId})`}
+                  stroke="none"
+                  pointerEvents="none"
+                />
+              ))}
             {renderBandLabel(stack, band.index, band.faces, byId)}
           </g>
         ))}
+        </g>
       </svg>
     </li>
   );
@@ -263,9 +378,19 @@ function renderBandLabel(
   const withAuthor = faceHeight >= 22;
   let titleSize = faceHeight * (withAuthor ? 0.42 : 0.54);
   const authorSize = titleSize * 0.54;
-  const maxWidth = longEdge * 0.88;
+  // Shear allowance: on a yawed face the text block's ends ride up/down the
+  // parallelogram, so the usable width shrinks by the face's own slant.
+  const maxWidth = Math.max(
+    longEdge * 0.5,
+    longEdge * 0.88 -
+      faceHeight * Math.abs(Math.tan((angle * Math.PI) / 180)),
+  );
   const need = book.title.length * 0.52 * titleSize;
-  if (need > maxWidth) titleSize = Math.max(4, titleSize * (maxWidth / need));
+  if (need > maxWidth) titleSize = Math.max(4.5, titleSize * (maxWidth / need));
+  // Gold end rules, 6px in from each end of the spine face — the prototype's
+  // hairlines framing the lettering (free.html `.band::after`).
+  const ruleInset = longEdge / 2 - 6;
+  const ruleHalf = faceHeight / 2;
   const clipId = `stack-clip-${stack.stackId}-${index}`;
   return (
     <>
@@ -282,6 +407,22 @@ function renderBandLabel(
         <g
           transform={`translate(${centreX.toFixed(2)} ${centreY.toFixed(2)}) rotate(${angle.toFixed(2)})`}
         >
+          <line
+            x1={-ruleInset}
+            y1={-ruleHalf}
+            x2={-ruleInset}
+            y2={ruleHalf}
+            stroke="rgba(232,203,143,.72)"
+            strokeWidth={1}
+          />
+          <line
+            x1={ruleInset}
+            y1={-ruleHalf}
+            x2={ruleInset}
+            y2={ruleHalf}
+            stroke="rgba(232,203,143,.72)"
+            strokeWidth={1}
+          />
           <text
             textAnchor="middle"
             fontFamily="Georgia, serif"
@@ -331,7 +472,15 @@ export const BandGhost = memo(function BandGhost({
   band: ShelfStack["bands"][number];
 }) {
   const layout = useMemo(() => layoutPile([bandOf(book, band)]), [book, band]);
-  const colours = bandColours(book);
+  // The ghost shares the pile's surface treatment; its gradient ids are
+  // keyed by the book so a ghost never collides with a pile's defs.
+  const palette = bandPalette(
+    book,
+    `stack-front-ghost-${book.id}`,
+    `stack-sheen-ghost-${book.id}`,
+  );
+  const colours = bandColours(palette);
+  const weaveId = `stack-weave-ghost-${book.id}`;
   const width = Math.max(1, Math.ceil(layout.width) + 1);
   const height = Math.max(1, Math.ceil(layout.height) + 1);
   return (
@@ -344,19 +493,51 @@ export const BandGhost = memo(function BandGhost({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {layout.bands.map((laid) =>
-        laid.faces.map((face) => (
-          <polygon
-            key={`${laid.index}-${face.name}`}
-            points={face.points
-              .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-              .join(" ")}
-            fill={colours[face.name]}
-            stroke="rgba(0,0,0,.45)"
-            strokeWidth={0.55}
-          />
-        )),
-      )}
+      <defs>
+        <BandDefs palette={palette} />
+        <WeavePattern id={weaveId} />
+      </defs>
+      {layout.bands.map((laid) => (
+        <g key={laid.index}>
+          {laid.faces.map((face) => (
+            <polygon
+              key={`${laid.index}-${face.name}`}
+              points={face.points
+                .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                .join(" ")}
+              fill={colours[face.name]}
+              stroke="rgba(0,0,0,.45)"
+              strokeWidth={0.55}
+            />
+          ))}
+          {laid.faces
+            .filter((face) => face.name === "front" || face.name === "top")
+            .map((face) => (
+              <polygon
+                key={`weave-${face.name}`}
+                points={face.points
+                  .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                  .join(" ")}
+                fill={`url(#${weaveId})`}
+                stroke="none"
+                pointerEvents="none"
+              />
+            ))}
+          {laid.faces
+            .filter((face) => face.name === "top")
+            .map((face) => (
+              <polygon
+                key="sheen-top"
+                points={face.points
+                  .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                  .join(" ")}
+                fill={`url(#${palette.sheenId})`}
+                stroke="none"
+                pointerEvents="none"
+              />
+            ))}
+        </g>
+      ))}
     </svg>
   );
 });

@@ -693,10 +693,6 @@ body.decorate-open {
   border-color: rgba(236, 214, 166, 0.85);
 }
 
-.decorate-card.is-on-shelf {
-  border-color: rgba(236, 214, 166, 0.7);
-}
-
 .decorate-card-art {
   position: relative;
   display: flex;
@@ -735,35 +731,6 @@ body.decorate-open {
   height: 100%;
   overflow: visible;
   filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.5));
-}
-
-.decorate-badge {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  transform: translateX(-50%);
-  border: 1px solid rgba(236, 214, 166, 0.8);
-  border-radius: 1px;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
-  color: #1c1220;
-  font-family: var(--mono);
-  font-size: 7px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.decorate-badge-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #1c1220;
 }
 
 .decorate-card-body {
@@ -816,22 +783,6 @@ body.decorate-open {
   font: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.decorate-new-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 3px 8px;
-  border: 1px solid rgba(201, 168, 106, 0.8);
-  border-radius: 999px;
-  background: rgba(87, 64, 42, 0.92);
-  color: #ffe9bb;
-  font-family: var(--mono);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .decorate-card-art .object-photo-frame {
@@ -899,26 +850,6 @@ body.decorate-open {
   user-select: none;
 }
 
-.decorate-place-hint {
-  position: absolute;
-  top: 10px;
-  right: 110px;
-  left: 10px;
-  margin: 0;
-  padding: 5px 10px;
-  border: 1px solid rgba(201, 168, 106, 0.5);
-  border-radius: 2px;
-  background: rgba(14, 8, 18, 0.92);
-  color: #e2caa0;
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.1em;
-  line-height: 1.35;
-  text-align: left;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
 .decorate-preview {
   z-index: 41;
   opacity: 0.95;
@@ -949,7 +880,7 @@ body.decorate-open {
 .decorate-notice {
   position: fixed;
   right: 18px;
-  bottom: max(238px, calc(env(safe-area-inset-bottom) + 234px));
+  bottom: max(104px, calc(env(safe-area-inset-bottom, 0px) + 100px));
   left: 18px;
   z-index: 600;
   width: fit-content;
@@ -970,10 +901,15 @@ body.decorate-open {
   text-align: center;
 }
 
-/* With the Undo toast docked above the Edit bar, the placement receipt
-   rides one dock higher still, so the two never paint over each other. */
+/* In Edit the receipt docks above the Edit bar by the same formula as the
+   Undo toast; with the toast also up, it rides 48px higher still, so the
+   two never paint over each other. */
+.decorate-notice.is-in-edit {
+  bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 12px);
+}
+
 .decorate-notice.is-above-toast {
-  bottom: max(296px, calc(env(safe-area-inset-bottom) + 292px));
+  bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 60px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1054,13 +990,6 @@ body.decorate-open {
 
 .edit-picture-preview:active {
   cursor: grabbing;
-}
-
-.edit-picture-hint {
-  margin: 10px 0 0;
-  color: #b7a58e;
-  font-size: 12.5px;
-  text-align: center;
 }
 
 .edit-picture-board {

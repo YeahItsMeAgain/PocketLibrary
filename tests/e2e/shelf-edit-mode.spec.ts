@@ -161,16 +161,22 @@ test("the global Edit pill enters the mode and Done leaves it", async ({
   await expect(shelfSection(page)).not.toHaveAttribute("data-edit-mode", "true");
 
   await enterEdit(page);
-  await expect(page.getByTestId("edit-shelf-prompt")).toContainText(
-    "You're editing the whole wall. Drag a book to lean it · Decorate adds pieces · Shelves adds or removes a case.",
-  );
-  await expect(page.getByTestId("edit-shelf-strip")).toContainText(
+  // No first-run help line and no section labels: the dock is one slim row
+  // of actions (Add shelf | Remove shelf | Decorate | Done), 60px tall.
+  await expect(page.getByTestId("edit-shelf-prompt")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
     "EDITING THE WALL",
   );
-  await expect(page.getByTestId("edit-shelf-strip")).toContainText("SHELVES");
+  await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
+    "SHELVES",
+  );
   await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
     "Shelf I",
   );
+  const dockBox = await page.getByTestId("edit-shelf-strip").boundingBox();
+  expect(dockBox).not.toBeNull();
+  if (!dockBox) return;
+  expect(dockBox.height).toBeLessThanOrEqual(60);
   // Every case wears the brass top-edge glow while the wall is being edited.
   const glow = await shelfSection(page)
     .locator(".v4-case")
@@ -184,15 +190,14 @@ test("the global Edit pill enters the mode and Done leaves it", async ({
   await expect(plate).toBeVisible();
   await expect(plate).toHaveAttribute("aria-pressed", "false");
 
-  // The prompt was a first-run lesson: the second entry shows the mode name
-  // and Done, not the instructions. Done is the way out (the pill is hidden
-  // while the bar is open).
+  // Re-entry is equally quiet: no help line on any entry. Done is the way
+  // out (the pill is hidden while the bar is open).
   await enterEdit(page);
   await expect(page.getByTestId("edit-shelf-prompt")).toHaveCount(0);
   await page.getByTestId("edit-shelf-done").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(0);
 
-  // The lesson stays learned after a reload.
+  // And after a reload.
   await page.reload();
   await page.getByTestId("spine").first().waitFor();
   await enterEdit(page);
@@ -210,6 +215,21 @@ test("a horizontal drag leans a book live, and the angle survives a reload", asy
   if (!box) return;
   const touch = await touchInput(page);
   const start = { x: box.x + box.width / 2, y: box.y + box.height * 0.4 };
+  const rowLayout = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'section[data-shelf-id="1"] .spines > .spine',
+        ),
+      ).map((element) => ({
+        id: element.dataset.bookId,
+        left: element.offsetLeft,
+        width: element.offsetWidth,
+        marginLeft: getComputedStyle(element).marginLeft,
+        marginRight: getComputedStyle(element).marginRight,
+      })),
+    );
+  const before = await rowLayout();
   await touch("touchStart", start);
   await touch("touchMove", { x: start.x + 36, y: start.y });
   await page.waitForTimeout(80);
@@ -218,6 +238,10 @@ test("a horizontal drag leans a book live, and the angle survives a reload", asy
   await expect(page.getByTestId("edit-hud")).toBeVisible();
   await expect(page.getByTestId("edit-hud")).toContainText("°");
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
+  // The drag invariant: neighbours (and the source's own layout box and
+  // margins) are exactly as committed — only the source's rotation paint
+  // moves, about its own foot. Margins settle at the release commit.
+  expect(await rowLayout()).toEqual(before);
   const liveLean = await target.evaluate((element) =>
     parseFloat(
       (element as HTMLElement).style.getPropertyValue("--lean") || "0",
@@ -246,6 +270,28 @@ test("a horizontal drag leans a book live, and the angle survives a reload", asy
     ),
   );
   expect(painted).toBeCloseTo(stored, 0);
+});
+
+test("a still hold in Edit lifts the book visually and writes no lean", async ({
+  page,
+}) => {
+  await seed(page, row());
+  await enterEdit(page);
+  const target = spine(page, 2);
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  const touch = await touchInput(page);
+  const start = { x: box.x + box.width / 2, y: box.y + box.height * 0.4 };
+  await touch("touchStart", start);
+  await page.waitForTimeout(280);
+  // Smaller Edit lift paint, present before any travel.
+  await expect(target).toHaveClass(/is-pressing/);
+  await touch("touchEnd");
+  await page.waitForTimeout(150);
+  await expect(target).not.toHaveClass(/is-pressing/);
+  // Release without travel stores nothing.
+  expect(await storedLeans(page)).toEqual({});
 });
 
 test("a tap in Edit mode opens nothing and writes nothing", async ({ page }) => {
@@ -279,14 +325,20 @@ test("a lying band turns with a horizontal drag and slides with a vertical one",
   const hud = page.getByTestId("edit-hud");
   await expect(hud).toBeVisible();
   await expect(hud).toContainText("°");
-  // The live turn changes the pile's footprint, so the preview is real.
+  // The live turn paints inside the committed footprint: the pile's box
+  // does not resize mid-drag, so no neighbour shifts before the commit.
   const widthLive = Number(
     await page.getByTestId("stack").getAttribute("data-stack-width"),
   );
-  expect(widthLive).not.toBe(widthBefore);
+  expect(widthLive).toBe(widthBefore);
 
   await touch("touchEnd");
   await page.waitForTimeout(250);
+  // After the commit the turned band's real footprint takes over.
+  const widthAfter = Number(
+    await page.getByTestId("stack").getAttribute("data-stack-width"),
+  );
+  expect(widthAfter).not.toBe(widthBefore);
   const stacks = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     return platform.listStacks();
@@ -477,10 +529,11 @@ async function layoutPoint(page: Page, id: number) {
   }, id);
 }
 
-test("in Edit mode a lift onto a neighbour stacks, while a horizontal drag leans", async ({
+test("in Edit mode a lift onto a neighbour never stacks — it leans or settles back", async ({
   page,
 }) => {
-  // Four books: pile plus two spines fits the drawn board (six would not).
+  // Stacking is plain-wall only. In Edit a rising drag is a lean by its
+  // sideways travel: no stack intent, no outline, no pile on release.
   await seed(page, row(SIX.slice(0, 4)));
   await enterEdit(page);
   const source = await layoutPoint(page, 1);
@@ -490,7 +543,7 @@ test("in Edit mode a lift onto a neighbour stacks, while a horizontal drag leans
 
   const touch = await touchInput(page);
   await touch("touchStart", { x: source.x, y: source.y });
-  // Up first, as a hand picking a book up does: no sideways lean is promised.
+  // Up first, as a hand picking a book up does.
   await touch("touchMove", { x: source.x, y: source.y - 120 });
   await page.waitForTimeout(20);
   await touch("touchMove", {
@@ -498,13 +551,16 @@ test("in Edit mode a lift onto a neighbour stacks, while a horizontal drag leans
     y: target.top + target.height * 0.25,
   });
   await page.waitForTimeout(20);
-  await expect(page.getByTestId("edit-hud")).toContainText("Let go to stack");
-  await expect(spine(page, 2)).toHaveClass(/is-stack-target/);
+  // No stack promise of any kind: no pill text, no target outline.
+  await expect(page.getByTestId("edit-hud")).not.toContainText("stack");
+  await expect(spine(page, 2)).not.toHaveClass(/is-stack-target/);
   await touch("touchEnd");
+  await page.waitForTimeout(250);
 
-  await expect(page.getByTestId("stack").first()).toBeVisible();
-  await expect(spine(page, 1)).toHaveCount(0);
-  await expect(spine(page, 2)).toHaveCount(0);
+  // Both books still stand as spines; no pile was formed.
+  await expect(page.getByTestId("stack")).toHaveCount(0);
+  await expect(spine(page, 1)).toBeVisible();
+  await expect(spine(page, 2)).toBeVisible();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
@@ -541,7 +597,7 @@ async function tapPlate(page: Page, shelfId: number) {
       '[data-testid="edit-shelf-strip"]',
     );
     const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
-    const target = Math.min(window.innerHeight - 80, stripBottom + 70);
+    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
     const delta = rect.top + rect.height / 2 - target;
     window.scrollTo({
       top: window.scrollY + delta,
@@ -551,7 +607,7 @@ async function tapPlate(page: Page, shelfId: number) {
   await page.waitForTimeout(150);
   // Muted plates carry aria-disabled yet stay tappable; a plain tap would
   // wait forever for "enabled", so force the real tap at the point.
-  await plate.tap({ force: true });
+  await plate.locator(".v4-remove-plate-pill").tap({ force: true });
 }
 
 /** Books and a plant, a pile, then an empty case: every plate state at once. */
@@ -597,7 +653,7 @@ function removalWall(): MockConfig {
   };
 }
 
-test("Remove arms plates that name empty and held shelves; the dock confirms or explains", async ({
+test("Remove arms plates that name empty and held shelves; the plate confirms", async ({
   page,
 }) => {
   await seed(page, removalWall());
@@ -613,10 +669,15 @@ test("Remove arms plates that name empty and held shelves; the dock confirms or 
   await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
     "Tap an empty shelf to remove it.",
   );
-  await expect(page.getByTestId("remove-shelf")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  // Armed, the dock is only the prompt row: every idle action leaves the
+  // DOM, and the row stays slim (<=60px).
+  await expect(page.getByTestId("add-shelf")).toHaveCount(0);
+  await expect(page.getByTestId("edit-decorate")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-done")).toHaveCount(0);
+  const armedDock = await page.getByTestId("edit-shelf-strip").boundingBox();
+  expect(armedDock).not.toBeNull();
+  if (!armedDock) return;
+  expect(armedDock.height).toBeLessThanOrEqual(60);
 
   await expect(removalPlate(page, 1)).toContainText("Not empty");
   await expect(removalPlate(page, 1)).toHaveAttribute("aria-disabled", "true");
@@ -633,21 +694,34 @@ test("Remove arms plates that name empty and held shelves; the dock confirms or 
   await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
     "This shelf still holds 3 books and a pile.",
   );
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
 
-  // Keep it returns to targeting; confirming there removes the empty case
-  // and stays armed for the next one.
+  // Tapping the empty shelf's plate expands its own confirmation in place:
+  // the pill turns "Tap again to remove" beside Remove | Keep, and the dock
+  // prompt swaps to the question. Nothing is gone yet.
   await tapPlate(page, 3);
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toContainText(
-    "Remove this shelf? It's empty.",
+  await expect(removalPlate(page, 3)).toContainText("Tap again to remove");
+  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
+  await expect(page.getByTestId("shelf-remove-plate-keep")).toBeVisible();
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "Remove this shelf?",
   );
-  await page.getByTestId("remove-shelf-keep").tap();
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
-  await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
+  await expect(page.getByTestId("shelf-window")).toHaveAttribute(
+    "data-shelf-total",
+    "3",
+  );
+
+  // Keep returns to targeting, plates still showing.
+  await page.getByTestId("shelf-remove-plate-keep").tap();
+  await expect(page.getByTestId("shelf-remove-plate-confirm")).toHaveCount(0);
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "Tap an empty shelf to remove it.",
+  );
   await expect(removalPlate(page, 3)).toBeVisible();
 
+  // Two taps on the shelf itself — arm, plate, then the plate's Remove —
+  // and the case is gone, still armed for the next one.
   await tapPlate(page, 3);
-  await page.getByTestId("remove-shelf-confirm").tap();
+  await page.getByTestId("shelf-remove-plate-confirm").tap();
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
@@ -655,8 +729,18 @@ test("Remove arms plates that name empty and held shelves; the dock confirms or 
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
   await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
 
-  // The dock button again disarms.
-  await page.getByTestId("remove-shelf").tap();
+  // The Undo toast docks clear above the armed dock, never under it.
+  const toast = page.getByTestId("undo-toast");
+  await expect(toast).toBeVisible();
+  const toastBox = await toast.boundingBox();
+  expect(toastBox).not.toBeNull();
+  if (!toastBox) return;
+  expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(
+    armedDock.y - 8,
+  );
+
+  // Cancel disarms.
+  await page.getByTestId("remove-shelf-cancel").tap();
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
   await expect(page.getByTestId("remove-shelf-prompt")).toHaveCount(0);
 });
@@ -675,6 +759,10 @@ test("Cancel disarms targeting, and Done leaves it disarmed", async ({
 
   await page.getByTestId("remove-shelf").tap();
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
+  // Done leaves the DOM while armed (the dock is prompt + Cancel only), so
+  // disarm first; leaving Edit then keeps it disarmed.
+  await expect(page.getByTestId("edit-shelf-done")).toHaveCount(0);
+  await page.getByTestId("remove-shelf-cancel").tap();
   await page.getByTestId("edit-shelf-done").tap();
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
 

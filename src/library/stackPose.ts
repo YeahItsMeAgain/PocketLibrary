@@ -447,6 +447,27 @@ export function defaultYawDeg(position: number): number {
   return STACK_YAW_STEPS[position % STACK_YAW_STEPS.length];
 }
 
+/**
+ * The sideways slide the default pile gives the band at one position, css px:
+ * a small deterministic stagger (−9, +1, +9…) so a fresh pile reads placed
+ * by hand instead of centred slabs. Mirrors `core/src/stack_pose.rs`.
+ */
+export const STACK_DX_STEPS = [-9, 1, 9] as const;
+
+export function defaultDxPx(position: number): number {
+  return STACK_DX_STEPS[position % STACK_DX_STEPS.length];
+}
+
+/**
+ * The depth step the default pile gives the band at one position, css px:
+ * each higher band sits a little further back, with the middle band nudged
+ * proud — the prototype's `stepBack` stagger, so every spine face stays
+ * visible under the pitched camera. Mirrors the Rust table.
+ */
+export function defaultDzPx(position: number): number {
+  return Math.round(-6.6 * position + (position === 1 ? 10.2 : 0));
+}
+
 /** A lying book's length: the same number as its standing spine's height. */
 export function bandLength(heightPx: number): number {
   return heightPx;

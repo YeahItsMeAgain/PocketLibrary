@@ -213,6 +213,15 @@ export interface DepthPlanArgs {
    * means no shelf has a pile, so `top` is withheld.
    */
   stackBases?: readonly number[];
+  /**
+   * Whether the object's whole box fits the drawn case interior at the
+   * specific board seam the gesture names. When given, it replaces the
+   * global row fit for the `board` lane: a piece inserted mid-row can sit
+   * wholly inside the interior even when the whole row (books included)
+   * runs past it, and a piece at the row's end is refused when its own box
+   * would cross the interior edge even if the strip could hold it.
+   */
+  boardSeamFit?: boolean;
 }
 
 function findOccupant(
@@ -247,6 +256,7 @@ export function depthPlan({
   roomPx,
   bookWidths,
   stackBases = [],
+  boardSeamFit,
 }: DepthPlanArgs): DepthPlan {
   const others = objects.filter((object) => object.id !== moving.id);
   // The gaps are counted against the items already there, so removing the
@@ -278,9 +288,15 @@ export function depthPlan({
       continue;
     }
     if (depth === "board") {
-      if (boardFits) options.push(depth);
+      // Both fits must hold: the whole row spends the strip (global room),
+      // and this piece's own box stays inside the interior at its seam.
+      const fitsHere =
+        boardFits && (boardSeamFit === undefined || boardSeamFit);
+      if (fitsHere) options.push(depth);
       else if (!withheld) {
-        withheld = `The board needs ${needed} px and has ${free} px free.`;
+        withheld = boardFits
+          ? "No room for it on the board here: its box would cross the case edge."
+          : `The board needs ${needed} px and has ${free} px free.`;
       }
       continue;
     }
@@ -335,9 +351,37 @@ export function anchorAtX(
 }
 
 /**
- * The horizontal offset of an object from its anchor's left edge, kept inside
- * the strip. A negative offset would be clipped by the cavity's `overflow:
- * hidden`, so the object never hangs past the shelf's own edge.
+ * The drawn case interior's margin inside the books strip, in css px.
+ *
+ * The strip (`.v4-books`, and the anchored-object layer with the same box)
+ * is inset 7 px inside the cavity, while the case's drawn back panel
+ * (`.v4-back`) is inset 26 px a side — the pilasters and frame live in
+ * between. An object's full box must stay inside that back panel, so inside
+ * the strip it keeps 26 − 7 = 19 px clear on each side. Clamping to the
+ * strip alone let an owl or clock at either end paint over the frame.
+ */
+export const CASE_INTERIOR_MARGIN_PX = 19;
+
+/**
+ * A strip-relative box left kept so the whole box (`left` … `left + width`)
+ * stays inside the drawn case interior. When the strip cannot hold the box
+ * inside the interior at all, the left interior edge wins.
+ */
+export function clampObjectLeftPx(
+  left: number,
+  width: number,
+  stripWidth: number,
+): number {
+  const min = CASE_INTERIOR_MARGIN_PX;
+  const max = stripWidth - CASE_INTERIOR_MARGIN_PX - width;
+  if (max <= min) return Math.round(min);
+  return Math.round(Math.max(min, Math.min(max, left)));
+}
+
+/**
+ * The horizontal offset of an object from its anchor's left edge, kept so the
+ * object's full box stays inside the drawn case interior (see
+ * `CASE_INTERIOR_MARGIN_PX`), not merely inside the wider strip.
  */
 export function clampObjectX(
   x: number,
@@ -345,13 +389,20 @@ export function clampObjectX(
   anchorLeft: number,
   stripWidth: number,
 ): number {
-  const min = -anchorLeft;
-  const max = stripWidth - anchorLeft - width;
+  const min = CASE_INTERIOR_MARGIN_PX - anchorLeft;
+  const max = stripWidth - CASE_INTERIOR_MARGIN_PX - anchorLeft - width;
   if (max <= min) return Math.round(min);
   return Math.round(Math.max(min, Math.min(max, x)));
 }
 
-/** The x that centres an object's box on a point, relative to its anchor. */
+/**
+ * The x that centres an object's box on a point, relative to its anchor.
+ * All coordinates are strip-relative (0 at the strip's left edge): callers
+ * convert client points with the strip's own rect before asking. (Passing a
+ * client anchorLeft here once shifted the clamp by the strip's screen x,
+ * letting a box paint past the case's left frame while over-clamping the
+ * right — the owl/clock screenshot bug.)
+ */
 export function objectXAtPoint(
   x: number,
   width: number,

@@ -14,6 +14,7 @@ import {
   OBJECT_SIZES,
   anchorAtX,
   boardFreePx,
+  clampObjectLeftPx,
   clampObjectX,
   depthPlan,
   objectSize,
@@ -203,12 +204,18 @@ describe("anchorAtX", () => {
 });
 
 describe("clampObjectX", () => {
-  test("an object never hangs past the strip's own edges", () => {
-    // Its left edge may sit left of the anchor, but never before the strip.
+  test("an object never hangs past the drawn case interior", () => {
+    // Interior margin inside the strip is 19 px a side (26 px back panel
+    // inset less the strip's 7 px inset): the box's left edge may sit left
+    // of the anchor, but never before x=19, nor past 352-19-width.
     assert.equal(clampObjectX(-40, 50, 100, 352), -40);
-    assert.equal(clampObjectX(-140, 50, 100, 352), -100);
-    assert.equal(clampObjectX(400, 50, 100, 352), 202);
+    assert.equal(clampObjectX(-140, 50, 100, 352), -81);
+    assert.equal(clampObjectX(400, 50, 100, 352), 183);
     assert.equal(clampObjectX(20, 50, 100, 352), 20);
+    // The owl (64 px) at the right edge and the clock (84 px) at the left
+    // edge keep their whole boxes inside the interior.
+    assert.equal(clampObjectLeftPx(400, 64, 352), 352 - 19 - 64);
+    assert.equal(clampObjectLeftPx(-30, 84, 352), 19);
   });
 
   test("the pickup x centres the object on the finger", () => {

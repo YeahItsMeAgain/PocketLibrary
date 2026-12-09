@@ -191,6 +191,17 @@ test("dragging a book into the middle inserts it before the next book", async ({
 
   const spines = page.getByTestId("spine");
   await expect(spines).toHaveCount(5);
+  // Every neighbour's layout box before the drag: the invariant is that
+  // none of them moves until the release commits the reorder.
+  const before = await spines.evaluateAll((elements) =>
+    elements.map((element) => ({
+      id: element.dataset.bookId,
+      left: (element as HTMLElement).offsetLeft,
+      width: (element as HTMLElement).offsetWidth,
+      marginLeft: getComputedStyle(element).marginLeft,
+      marginRight: getComputedStyle(element).marginRight,
+    })),
+  );
   const start = await liftSpine(page, spine(page, "Alpha"));
 
   const gammaBox = await spine(page, "Gamma").boundingBox();
@@ -204,20 +215,25 @@ test("dragging a book into the middle inserts it before the next book", async ({
   // Past Gamma's centre and before Delta's, so Alpha belongs third.
   await page.mouse.move(start.x, y, { steps: 4 });
   await page.mouse.move(deltaBox.x + 2, y, { steps: 8 });
-  const expected = ["Beta", "Gamma", "Alpha", "Delta", "Epsilon"];
-  await expect(spines).toHaveText(expected);
 
-  // Follow the gap the preview opened: the dragged source still occupies its
-  // new slot invisibly. Moving onto it must not flip the insertion point.
-  const gap = await page
-    .locator('[data-testid="spine"][data-dragging="true"]')
-    .boundingBox();
-  expect(gap).not.toBeNull();
-  if (!gap) return;
-  await page.mouse.move(gap.x + gap.width / 2, y, { steps: 4 });
-  await expect(spines).toHaveText(expected);
+  // Mid-drag: DOM order and every layout box are exactly as they were; the
+  // insertion seam is only a marker on the strip (index 2, before Delta).
+  const strip = page.locator('section[data-shelf-id="1"] .spines');
+  await expect(strip).toHaveAttribute("data-insertion-index", "2");
+  expect(
+    await spines.evaluateAll((elements) =>
+      elements.map((element) => ({
+        id: element.dataset.bookId,
+        left: (element as HTMLElement).offsetLeft,
+        width: (element as HTMLElement).offsetWidth,
+        marginLeft: getComputedStyle(element).marginLeft,
+        marginRight: getComputedStyle(element).marginRight,
+      })),
+    ),
+  ).toEqual(before);
+
   await page.mouse.up();
-
+  const expected = ["Beta", "Gamma", "Alpha", "Delta", "Epsilon"];
   await expect(spines).toHaveText(expected);
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
 });
@@ -405,7 +421,7 @@ test("a short tap still opens the book detail", async ({ page }) => {
   await expect(page.getByTestId("detail-title")).toHaveText("Alpha");
 });
 
-test("the drag hint appears once and stays dismissed", async ({ page }) => {
+test("no drag or stack hint is shown on the wall", async ({ page }) => {
   await page.addInitScript((nextConfig) => {
     (
       window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
@@ -418,13 +434,13 @@ test("the drag hint appears once and stays dismissed", async ({ page }) => {
   } satisfies MockConfig);
   await page.goto("/");
 
-  const hint = page.getByTestId("drag-hint");
-  await expect(hint).toBeVisible();
-  await hint.click();
-  await expect(hint).toHaveCount(0);
-
+  // The tutorial helpers are gone for good: no first-run drag lesson and no
+  // persistent stack pill, on first load or after a reload.
+  await expect(page.getByTestId("drag-hint")).toHaveCount(0);
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId("drag-hint")).toHaveCount(0);
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
 });
 
 test("dropping outside a shelf returns the book to its original slot", async ({

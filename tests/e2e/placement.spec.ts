@@ -109,7 +109,7 @@ test("Edit appends a shelf at the measured board width", async ({ page }) => {
     "2",
   );
   await expect(page.getByTestId("library-notice")).toContainText(
-    /Added a \d+ px shelf/,
+    /Added a shelf at the end of the wall./
   );
   await expect(
     page.locator('section[data-shelf-id="2"]').getByTestId("spine"),

@@ -273,6 +273,104 @@ for (const depth of ["behind", "board", "front"] as const) {
   });
 }
 
+/**
+ * The drawn case interior from the live DOM: the cavity rect inset by the
+ * back panel's 26 px a side. A placed or dragged object's whole box must
+ * stay inside it — the owl/clock screenshots showed boxes painting over
+ * the pilasters and frame at either end.
+ */
+async function caseInterior(page: Page) {
+  return page.evaluate(() => {
+    const cavity = document.querySelector<HTMLElement>(".v4-cavity");
+    if (!cavity) throw new Error("no cavity");
+    const rect = cavity.getBoundingClientRect();
+    return { left: rect.left + 26, right: rect.right - 26 };
+  });
+}
+
+function expectInsideInterior(
+  box: { x: number; width: number },
+  interior: { left: number; right: number },
+) {
+  expect(box.x).toBeGreaterThanOrEqual(interior.left - 1.5);
+  expect(box.x + box.width).toBeLessThanOrEqual(interior.right + 1.5);
+}
+
+for (const edge of [
+  { kind: "owl" as const, anchorBookId: 7, side: "right" as const },
+  { kind: "alarmclock" as const, anchorBookId: 1, side: "left" as const },
+]) {
+  test(`a dragged ${edge.kind} keeps its whole box inside the case interior at the ${edge.side} edge`, async ({
+    page,
+  }) => {
+    const books = Array.from({ length: 7 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    );
+    const piece: ShelfObject = {
+      id: 1,
+      shelfId: 1,
+      kind: edge.kind,
+      depth: "front",
+      bookId: edge.anchorBookId,
+      x: 0,
+    };
+    await seed(page, {
+      state: "ready",
+      folderName: "PocketLibrary",
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+      books,
+      shelfObjects: [piece],
+    });
+    await enterEdit(page);
+    const interior = await caseInterior(page);
+    const strip = await page
+      .locator('section[data-shelf-id="1"] .v4-books')
+      .boundingBox();
+    expect(strip).not.toBeNull();
+    if (!strip) return;
+    const object = page.getByTestId("shelf-object");
+    const objectBox0 = await object.boundingBox();
+    expect(objectBox0).not.toBeNull();
+    if (!objectBox0) return;
+    const grab = {
+      x: objectBox0.x + objectBox0.width / 2,
+      y: objectBox0.y + objectBox0.height / 2,
+    };
+    const touch = await touchInput(page);
+    await liftObject(page, touch, grab);
+
+    // Carry the finger to the very edge of the strip, sideways along the row.
+    const edgeX =
+      edge.side === "right" ? strip.x + strip.width - 2 : strip.x + 2;
+    await touch("touchMove", { x: edgeX, y: grab.y });
+    await page.waitForTimeout(40);
+    // The preview already respects the interior — it never paints outside.
+    const preview = await page.getByTestId("object-preview").boundingBox();
+    expect(preview).not.toBeNull();
+    if (!preview) return;
+    expectInsideInterior(preview, interior);
+
+    // Release on the Front lane: the commit lands where the preview showed.
+    const lane = page.getByTestId("object-depth-front");
+    const laneBox = await lane.boundingBox();
+    expect(laneBox).not.toBeNull();
+    if (!laneBox) return;
+    await touch("touchMove", {
+      x: laneBox.x + laneBox.width / 2,
+      y: laneBox.y + laneBox.height / 2,
+    });
+    await page.waitForTimeout(20);
+    await touch("touchEnd");
+
+    await expect(object).toHaveAttribute("data-depth", "front");
+    const landed = await object.boundingBox();
+    expect(landed).not.toBeNull();
+    if (!landed) return;
+    expectInsideInterior(landed, interior);
+    expect(Math.abs(landed.x - preview.x)).toBeLessThanOrEqual(1.5);
+  });
+}
+
 test("a front candle carried sideways keeps its pickup anchor and glides in free x", async ({
   page,
 }) => {
@@ -572,15 +670,18 @@ test("the Decorate catalogue stands an object on the board and counts its room",
     return platform.shelfRoom(shelf.id);
   });
 
-  // A second piece through Add another: the sheet reopens, the skull card is
-  // marked On the wall but stays tappable, and the board spends again.
+  // A second piece through Add another: the sheet reopens, the skull card
+  // carries no badge but stays tappable, and the board spends again.
   await expect(page.getByTestId("edit-decorate")).toContainText("Add another");
   await page.getByTestId("edit-decorate").tap();
-  await expect(page.getByTestId("decorate-card-skull")).toContainText(
+  await expect(page.getByTestId("decorate-card-skull")).not.toContainText(
     "On the wall",
   );
   await page.getByTestId("decorate-card-skull").tap();
-  const second = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  // Tap the first book: the second skull joins the board at the seam after
+  // it (behind the first skull), where its whole box still fits the drawn
+  // case interior. At the row's end its box would cross the interior edge.
+  const second = await page.locator('.spine[data-book-id="1"]').boundingBox();
   expect(second).not.toBeNull();
   if (!second) return;
   await page.touchscreen.tap(

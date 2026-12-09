@@ -1,5 +1,7 @@
 import type { Book, Shelf, ShelfObject, ShelfStack, StackBand } from "../types";
 import {
+  defaultDxPx,
+  defaultDzPx,
   defaultYawDeg,
   bandDepth,
   pileFitsHeight,
@@ -160,8 +162,8 @@ export function formStack(
     bookId: book.id,
     position,
     yawDeg: defaultYawDeg(position),
-    dxPx: 0,
-    dzPx: 0,
+    dxPx: defaultDxPx(position),
+    dzPx: defaultDzPx(position),
   }));
   const probe: ShelfStack = { stackId: chosen[0].id, shelfId, bands };
   const shapes = stackBands(probe, books);
@@ -254,7 +256,13 @@ export function addToStack(
     ...stack,
     bands: [
       ...order.slice(0, position),
-      { bookId, position, yawDeg: defaultYawDeg(position), dxPx: 0, dzPx: 0 },
+      {
+        bookId,
+        position,
+        yawDeg: defaultYawDeg(position),
+        dxPx: defaultDxPx(position),
+        dzPx: defaultDzPx(position),
+      },
       ...order.slice(position),
     ].map((band, index) => ({ ...band, position: index })),
   };
