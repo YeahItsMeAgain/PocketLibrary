@@ -25,10 +25,10 @@ import type { StackPlan } from "./stackDrag.ts";
 import { SPINE_GAP_PX, bookWidthPx } from "./shelfRoom.ts";
 import { shelfItemsUsedPx } from "./shelfObjectPlan.ts";
 
-/** The three stack plans that add a pile to the row. */
+/** The stack plans that add a pile to the row. */
 export type PilePlan = Extract<
   StackPlan,
-  { action: "form" | "add" | "liftThenForm" }
+  { action: "form" | "add" | "liftThenForm" | "liftThenAdd" }
 >;
 
 export interface StackBoardFit {
@@ -120,7 +120,7 @@ export function stackBoardFit(args: {
       ...order.slice(at),
     ].map((band, index) => ({ ...band, position: index }));
     newPile = { ...target, bands: grown };
-  } else {
+  } else if (plan.action === "liftThenForm") {
     // A band leaves its pile, stands up, then is laid onto a standing book.
     excludedBooks.add(plan.baseBookId);
     const source = pileOf(plan.bookId);
@@ -148,6 +148,39 @@ export function stackBoardFit(args: {
         defaultBand(plan.bookId, 1),
       ],
     };
+  } else {
+    // liftThenAdd: a band leaves its pile, stands up, then joins another
+    // pile at the seam. The source pile's remainder keeps spending its
+    // (smaller) footprint or a lone spine; the target pile grows by the
+    // band at its default pose for that seam.
+    const source = pileOf(plan.bookId);
+    if (source) {
+      excludedPiles.add(source.stackId);
+      const remaining = orderBands(source).filter(
+        (band) => band.bookId !== plan.bookId,
+      );
+      if (remaining.length >= 2) {
+        widths.push(
+          pileFootprint(
+            remaining.map((band) => bandOf(byId.get(band.bookId), band)),
+          ),
+        );
+      } else if (remaining.length === 1) {
+        const book = byId.get(remaining[0].bookId);
+        widths.push(book ? bookWidthPx(book) : 0);
+      }
+    }
+    const target = piles.find((stack) => stack.stackId === plan.stackId);
+    if (!target) return null;
+    excludedPiles.add(target.stackId);
+    const order = orderBands(target);
+    const at = Math.max(0, Math.min(order.length, plan.position));
+    const grown = [
+      ...order.slice(0, at),
+      defaultBand(plan.bookId, at),
+      ...order.slice(at),
+    ].map((band, index) => ({ ...band, position: index }));
+    newPile = { ...target, bands: grown };
   }
 
   if (!newPile) return null;

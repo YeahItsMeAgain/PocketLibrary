@@ -21,6 +21,16 @@ export const STACK_PITCH_DEG = 10;
 /** A lying book's depth as a fraction of its length. */
 export const STACK_DEPTH_RATIO = 0.7;
 
+/**
+ * A lying book's painted length against its standing spine, owner-set after
+ * the cf0a6b9 pile spanned ~80% of the case: at full standing height a lying
+ * book reads enormous on a phone case, so length paints at 0.8× (thickness
+ * stays the spine-width identity; depth follows the scaled length). Room
+ * math charges this painted footprint (`bandOf`), so the smaller pile is
+ * also the honest one. Mirrors `core/src/stack_pose.rs`.
+ */
+export const STACK_LENGTH_SCALE = 0.8;
+
 /** The tallest a pile may paint: the cavity's 264 px less a little air. */
 export const STACK_MAX_HEIGHT_PX = 256;
 
@@ -468,9 +478,14 @@ export function defaultDzPx(position: number): number {
   return Math.round(-6.6 * position + (position === 1 ? 10.2 : 0));
 }
 
-/** A lying book's length: the same number as its standing spine's height. */
+/**
+ * A lying book's painted length: its standing spine's height at
+ * {@link STACK_LENGTH_SCALE} — a full-length lying book spanned ~80% of the
+ * case, so length paints at 0.8× while thickness keeps the spine-width
+ * identity.
+ */
 export function bandLength(heightPx: number): number {
-  return heightPx;
+  return Math.round(heightPx * STACK_LENGTH_SCALE);
 }
 
 /** A lying book's depth into the room. */
@@ -489,10 +504,11 @@ export function bandOf(
   band: ShelfStack["bands"][number],
 ): Band {
   const style = book ? shelfSpineStyle(book) : { width: 30, height: 220 };
+  const length = bandLength(style.height);
   return {
-    width: style.height,
+    width: length,
     thickness: style.width,
-    depth: bandDepth(style.height),
+    depth: bandDepth(length),
     yaw: band.yawDeg,
     dx: band.dxPx,
     dz: band.dzPx,

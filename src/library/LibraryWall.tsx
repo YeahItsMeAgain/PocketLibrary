@@ -1085,7 +1085,7 @@ export function LibraryWall({
                 } as CSSProperties
               }
             >
-              <BandGhost book={lift.book} band={lift.band} />
+              <BandGhost book={lift.book} band={lift.band} strip={generatedSpines[lift.book.id] || lift.book.spineDataUrl || null} />
             </div>
           ) : (
             <div

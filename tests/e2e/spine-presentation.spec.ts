@@ -343,7 +343,10 @@ async function longPress(page: Page, spine: Locator) {
   await page.mouse.move(start.x + 10, start.y, { steps: 2 });
   await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
-  await page.mouse.move(start.x + 44, start.y + 26, { steps: 5 });
+  // Park low, below every neighbour's drop zone: a stationary hold over a
+  // target now dwells into a stack on release, which would eat the next
+  // book's spine before its own ghost comparison runs.
+  await page.mouse.move(start.x + 44, start.y + 90, { steps: 5 });
   await page.waitForTimeout(120);
   return start;
 }

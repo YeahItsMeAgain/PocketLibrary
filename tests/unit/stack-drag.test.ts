@@ -7,7 +7,9 @@ import {
   STACK_LIFT_PX,
   STACK_TRAVEL_PX,
   bandPositionAt,
-  droppedOnUpperHalf,
+  inStackZone,
+  stackZoneTarget,
+  targetAcceptsRelease,
   itemAtX,
   peakLiftPx,
   planStackDrop,
@@ -48,16 +50,18 @@ test("a sideways nudge is never a stack gesture", () => {
   );
 });
 
-test("a rise inside the source book's own height is still a reorder", () => {
-  // Dragging from a short book to a taller neighbour's head, as
-  // tests/e2e/shelf-lean.spec.ts does: the finger rises 40 px but never clears
-  // the source's own top edge. It must stay an ordinary reorder.
+test("a 24px rise is a lift even inside the source book's own height", () => {
+  // Device testing killed the clear-the-head rule: a natural pickup travels
+  // sideways before it clears a 200px source, so stacks almost never formed.
+  // The release zone, not head clearance, now keeps reorders honest (a
+  // low release beside the target still reorders in the e2e specs).
   const sourceTop = 220;
   const start = 300;
   const peak = 300 - STACK_LIFT_PX;
-  assert.equal(peak, 260);
+  assert.equal(peak, 276);
   assert.ok(peak > sourceTop, "still inside the source's own height");
-  assert.equal(wantsStack(start, peak, sourceTop), false);
+  assert.equal(wantsStack(start, peak, sourceTop), true);
+  assert.equal(STACK_LIFT_PX, 24);
 });
 
 test("the lift is the peak, not the finger's final height", () => {
@@ -137,28 +141,61 @@ test("a release on a neighbour's upper half forms without a lift", () => {
     position: 0,
     sameShelf: true,
   };
-  // Above the midline (300 + 105): onto the book.
+  // Above the two-thirds line (300 + 140): onto the book.
   assert.deepEqual(
     planStackDrop({ ...base, target, clientY: 380 }),
     { action: "form", baseBookId: 2 },
   );
-  // At the midline exactly: still the upper half.
+  // At the old midline (300 + 105): comfortably in the upper two-thirds.
   assert.deepEqual(
     planStackDrop({ ...base, target, clientY: 405 }),
     { action: "form", baseBookId: 2 },
   );
-  // Below it: beside the book, an ordinary reorder — never a pile.
+  // In the lower third: beside the book, an ordinary reorder — never a pile.
   assert.deepEqual(
     planStackDrop({ ...base, target, clientY: 480 }),
     { action: "none" },
   );
 });
 
-test("droppedOnUpperHalf is false without geometry and true above the midline", () => {
-  assert.equal(droppedOnUpperHalf(item("spine", 2, 100, 30), 10), false);
-  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 149), true);
-  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 151), false);
-  assert.equal(droppedOnUpperHalf({ ...item("spine", 2, 100, 30), top: 100, height: 100 }, 150), true);
+test("targetAcceptsRelease: upright upper two-thirds, pile anywhere", () => {
+  const spine = { ...item("spine", 2, 100, 30), top: 100, height: 210 };
+  assert.equal(targetAcceptsRelease(spine, 90), true, "above the head");
+  assert.equal(targetAcceptsRelease(spine, 200), true, "upper two-thirds");
+  assert.equal(targetAcceptsRelease(spine, 240), true, "at the two-thirds line");
+  assert.equal(targetAcceptsRelease(spine, 241), false, "lower third is beside");
+  const pile = { ...item("stack", 9, 200, 210), top: 300, height: 120 };
+  assert.equal(targetAcceptsRelease(pile, 410), true, "anywhere on the pile");
+  assert.equal(targetAcceptsRelease(pile, 430), true, "just below the pile foot");
+  assert.equal(targetAcceptsRelease(pile, 500), false, "well below");
+  assert.equal(targetAcceptsRelease(item("spine", 2, 100, 30), 10), false, "no geometry");
+});
+
+test("inStackZone expands the box sideways by 20px a side", () => {
+  const spine = { ...item("spine", 2, 100, 30), top: 100, height: 210 };
+  assert.equal(inStackZone(spine, 85, 150), true, "15px off the left edge");
+  assert.equal(inStackZone(spine, 145, 150), true, "15px off the right edge");
+  assert.equal(inStackZone(spine, 79, 150), false, "past the expansion");
+  assert.equal(inStackZone(spine, 115, 280), false, "lower third, centred");
+  const row = [spine, { ...item("stack", 9, 200, 210), top: 300, height: 120 }];
+  assert.equal(stackZoneTarget(row, 145, 150)?.bookId, 2);
+  assert.equal(stackZoneTarget(row, 500, 150), null, "nowhere near either");
+});
+
+test("a dwelled-over target is lift intent even with no rise", () => {
+  const target = { ...item("spine", 2, 100, 30), top: 300, height: 210 };
+  assert.equal(
+    stackIntentFor({
+      startY: 380,
+      peakY: 380,
+      sourceTop: 320,
+      releaseY: 380,
+      target,
+      direct: true,
+      dwelled: true,
+    }),
+    STACK_INTENT.lift,
+  );
 });
 
 test("a sideways drag is no stack intent even over a target's upper half", () => {
@@ -327,6 +364,39 @@ test("a band released on a standing book's upper half lays itself onto that book
       position: 0,
       sameShelf: false,
       clientY: 380,
+    }),
+    { action: "lift", bookId: 2 },
+  );
+});
+
+test("a band dropped on another pile restacks via lift-then-add, never a bare add", () => {
+  const source = { kind: "band", bookId: 2, stackId: 1 } as const;
+  const target = { ...item("stack", 9, 400, 210), top: 300, height: 120 };
+  // The cf0a6b9 dead-end: a bare `add` for a book still in its own pile,
+  // which the service rightly refuses ("already in a stack"). The band must
+  // lift out first, then join — top, middle, or bottom band alike.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target,
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 2,
+      sameShelf: true,
+      clientY: 400,
+    }),
+    { action: "liftThenAdd", bookId: 2, stackId: 9, position: 2 },
+  );
+  // Its own pile (expanded edge) is not a restack target: it stands up.
+  assert.deepEqual(
+    planStackDrop({
+      source,
+      target: { ...target, stackId: 1, bookId: 1 },
+      stackIntent: "none",
+      withinSourceSpan: false,
+      position: 0,
+      sameShelf: true,
+      clientY: 400,
     }),
     { action: "lift", bookId: 2 },
   );

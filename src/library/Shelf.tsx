@@ -13,7 +13,10 @@ import {
   SPINE_GOLD,
   SPINE_INK,
   STATUS_LABELS,
+  paintsArt,
   shelfSpineStyle,
+  spineStyleName,
+  type SpineStyleName,
 } from "./spine";
 import {
   LABEL_CHIP,
@@ -102,20 +105,9 @@ interface ShelfCaseProps {
   onDepthBarPinned?: (pinned: boolean) => void;
 }
 
-const TYPOGRAPHY = "typography" as const;
-type SpineStyleName = "art" | "cloth" | typeof TYPOGRAPHY;
-
-/**
- * A missing or unknown style is the Art default.
- */
-export function spineStyleName(book: Book): SpineStyleName {
-  const value = book.spineStyle as string | undefined;
-  return value === "cloth" || value === TYPOGRAPHY ? value : "art";
-}
-
-export function paintsArt(spineStyle: SpineStyleName): boolean {
-  return spineStyle === "art";
-}
+// The style names live in spine.ts beside the style it selects; re-exported
+// here for the wall's existing imports.
+export { spineStyleName, paintsArt, type SpineStyleName } from "./spine";
 
 /** Art's deep scrim foot exists when there is anything to put in it. */
 export function hasFootContent(book: Book): boolean {
@@ -823,6 +815,7 @@ export const ShelfCase = memo(function ShelfCase({
                       byId={booksById}
                       liftedBookId={draggedBookId}
                       preview={bandPreview}
+                      spineStrips={generatedSpines}
                       onBandPress={onBandPress}
                     />
                   )}

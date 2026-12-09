@@ -17,9 +17,8 @@
 /// The pile's camera pitch. The uprights have their own camera and stay at 0.
 pub const STACK_PITCH_DEG: f64 = 10.0;
 
-/// A lying book's depth as a fraction of its length. A book is longer than it
-/// is deep; the prototype's bands measured ~210 × 146, i.e. 0.70, and the app's
-/// spine height is 198–238, so a pile reads at the same proportions.
+/// A lying book's depth as a fraction of its (scaled) length. A book is longer
+/// than it is deep; the prototype's bands measured ~210 × 146, i.e. 0.70.
 pub const STACK_DEPTH_RATIO: f64 = 0.70;
 
 /// The tallest a pile may paint: the case's cavity (264 px), less a little air
@@ -40,13 +39,20 @@ pub const MAX_BAND_DX_PX: f64 = 80.0;
 /// The furthest a band may be pushed into or out of the room, in CSS pixels.
 pub const MAX_BAND_DZ_PX: f64 = 160.0;
 
-/// A lying book's length along the shelf: the same number as its standing
-/// spine's height, because the book did not change size when it lay down.
+/// A lying book's painted length against its standing spine, owner-set after
+/// the cf0a6b9 pile spanned ~80% of the case: length paints at 0.8× (thickness
+/// stays the spine-width identity; depth follows the scaled length). Room
+/// math charges this painted footprint. Mirrors `STACK_LENGTH_SCALE` in
+/// `src/library/stackPose.ts`.
+pub const STACK_LENGTH_SCALE: f64 = 0.8;
+
+/// A lying book's length along the shelf: its standing spine's height at
+/// [`STACK_LENGTH_SCALE`].
 pub fn band_length_px(seed: u32) -> f64 {
-    (198 + i64::from((seed >> 3) % 41)) as f64
+    (198 + i64::from((seed >> 3) % 41)) as f64 * STACK_LENGTH_SCALE
 }
 
-/// A lying book's thickness: its standing spine's width.
+/// A lying book's thickness: its standing spine's width, unchanged.
 pub fn band_thickness_px(seed: u32) -> f64 {
     (crate::spine_width::SPINE_MIN_WIDTH_PX + i64::from(seed % 8)) as f64
 }
@@ -317,7 +323,7 @@ mod tests {
     fn lengths_and_thicknesses_come_from_the_binding_identity() {
         let seed = crate::spine_width::spine_identity_seed("hash", "T", &[]);
         let length = band_length_px(seed);
-        assert!((198.0..=238.0).contains(&length));
+        assert!((198.0 * STACK_LENGTH_SCALE..=238.0 * STACK_LENGTH_SCALE).contains(&length));
         assert!((27.0..=34.0).contains(&band_thickness_px(seed)));
         assert_eq!(default_yaw_deg(0), 18.0);
         assert_eq!(default_yaw_deg(1), -9.0);

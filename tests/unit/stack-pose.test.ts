@@ -9,6 +9,8 @@ import {
   bandHalfExtent,
   bandSpread,
   clampPosition,
+  bandLength,
+  bandOf,
   corners,
   defaultDxPx,
   defaultDzPx,
@@ -247,6 +249,41 @@ test("the default pile turns 18, then −9, then 18 again", () => {
   assert.equal(defaultYawDeg(2), 18);
   assert.equal(defaultYawDeg(3), 18);
   assert.equal(bandDepth(220), 154);
+});
+
+test("bandOf paints at the 0.8 length scale, thickness identity kept", () => {
+  assert.equal(bandLength(220), 176);
+  const book = {
+    id: 1,
+    contentHash: "stack-hash-1",
+    format: "epub",
+    title: "T",
+    authors: [],
+    series: null,
+    language: null,
+    description: null,
+    publisher: null,
+    publishedDate: null,
+    identifier: null,
+    pageCount: null,
+    addedAt: 0,
+    shelfId: 1,
+    slotIndex: 0,
+    readingStatus: "unread",
+    labels: [],
+  } as Parameters<typeof bandOf>[0];
+  const band = bandOf(book, {
+    bookId: 1,
+    position: 0,
+    yawDeg: 0,
+    dxPx: 0,
+    dzPx: 0,
+  });
+  // Length is 0.8x the standing height (198-238 -> 158-190), depth follows
+  // the scaled length, thickness is the spine width unchanged (27-34).
+  assert.ok(band.width >= 158 && band.width <= 191, `scaled length ${band.width}`);
+  assert.equal(band.depth, Math.round(band.width * 0.7));
+  assert.ok(band.thickness >= 27 && band.thickness <= 34, "thickness identity");
 });
 
 test("the default pile staggers sideways and steps back", () => {

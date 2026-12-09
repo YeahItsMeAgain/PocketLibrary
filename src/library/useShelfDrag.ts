@@ -46,13 +46,16 @@ import {
   shelfBookPoses,
 } from "./spine/shelfLeans";
 import {
+  STACK_DWELL_MS, STACK_TRAVEL_PX,
   bandPositionAt,
-  itemAtX,
+  peakLiftPx,
   planStackDrop,
   stackIntentFor,
+  dwellSatisfied,
+  noteDwell,
+  rowItemInZone,
   wantsStack,
   type DragSource,
-  type RowItem,
   type StackIntent,
 } from "./stackDrag";
 import {
@@ -168,6 +171,7 @@ interface DragGesture {
   pressTimer: number;
   /** The still-finger lift paint is on the source element. */
   pressing: boolean;
+  dwellKey: string | null; dwellSince: number; dwellTimer: number; // dwelled-over zone target
   cleanup: () => void;
 }
 
@@ -499,28 +503,6 @@ export function useShelfDrag({
    * it is never its own target. The painted `top`/`height` travel with the item
    * so the drop can tell "laid onto" (upper half) from "placed beside" (lower).
    */
-  function rowItemAt(
-    geometry: ShelfGeometry,
-    x: number,
-    movingBookId: number,
-  ): RowItem | null {
-    const items: RowItem[] = geometry.items
-      .filter(
-        (item) =>
-          item.kind === "stack" || item.bookId !== movingBookId,
-      )
-      .map((item) => ({
-        kind: item.kind,
-        bookId: item.bookId,
-        stackId: item.stackId,
-        left: item.left,
-        right: item.right,
-        top: item.top,
-        height: item.bottom - item.top,
-      }));
-    return itemAtX(items, x);
-  }
-
   /** The bottom-first seam a finger points at inside one pile. */
   function stackSeam(
     geometry: ShelfGeometry,
@@ -590,14 +572,30 @@ export function useShelfDrag({
     );
     if (!moving) return;
 
-    // A band already lying flat is not a spine, so the ordinary preview would
-    // draw it standing. It only ever reorders or stands up, and its own
-    // painted pile is the target that matters; the preview is suppressed.
+    // Band preview stays suppressed; carrying over a book/pile outlines a restack.
     if (gesture.source.kind === "band") {
       clearInsertionMarker();
       if (gesture.previewShelfId !== null) {
         gesture.previewShelfId = null;
         setPreview(null);
+      }
+      const { plan, shelfId: planShelfId } = stackPlanFor(gesture);
+      const outlineId =
+        plan.action === "liftThenForm"
+          ? plan.baseBookId
+          : plan.action === "liftThenAdd"
+            ? plan.stackId
+            : null;
+      if (outlineId !== null && planShelfId !== null) {
+        showStackTarget(
+          outlineId,
+          stackFitRefusal(plan, planShelfId, gesture.book.id) !== null,
+          gesture.lastX,
+          gesture.lastY,
+        );
+      } else {
+        clearStackOutline();
+        setLeanHud(null);
       }
       return;
     }
@@ -641,20 +639,23 @@ export function useShelfDrag({
       return;
     }
 
-    // A deliberate lift over a neighbour is a stack candidate, not a
-    // reorder: paint the target and the pill, promise the refusal mid-drag
-    // when the drawn board cannot take the pile, and suppress the insertion
-    // marker for that target. The release re-plans identically
-    // (`commitStackPlan`). The candidate is gated on the deliberate lift
-    // itself — past the source's own head — not on the grab-and-lay
-    // release rule: a sideways reorder whose finger rises a few px to a
-    // taller neighbour's centre keeps its insertion marker (and its
-    // slide-home when the finger leaves the shelf), even though releasing
-    // there on the upper half would still lay the book down. Either way no
-    // neighbour moves before the release commits.
+    // Zone candidate once risen a little or dwelled; sideways carry reorders.
+    const zoneTarget = rowItemInZone(
+      geometry.items,
+      gesture.lastX,
+      gesture.lastY,
+      moving.id,
+    );
+    const dwelled = noteDwell(gesture, zoneTarget, performance.now());
+    if (zoneTarget && !dwelled) {
+      // Stationary fingers fire no moves: re-run targeting at dwell maturity.
+      window.clearTimeout(gesture.dwellTimer);
+      const fireDwell = () => { gesture.dwellTimer = 0; if (gestureRef.current !== gesture || !gesture.lifted) return; updateTarget(gesture); if (gesture.dwellKey) gesture.dwellTimer = window.setTimeout(fireDwell, 140); };
+      gesture.dwellTimer = window.setTimeout(fireDwell, Math.max(0, STACK_DWELL_MS - (performance.now() - gesture.dwellSince)) + 8);
+    }
     if (
-      gesture.source.kind === "book" &&
-      wantsStack(gesture.startY, gesture.peakY, gesture.sourceTop)
+      zoneTarget &&
+      (peakLiftPx(gesture.startY, gesture.peakY) >= STACK_TRAVEL_PX || dwelled)
     ) {
       const { plan, shelfId: planShelfId } = stackPlanFor(gesture);
       if (
@@ -901,11 +902,7 @@ export function useShelfDrag({
     plan: ReturnType<typeof planStackDrop>;
     shelfId: number | null;
   } {
-    // A lifted finger is usually above the row by the time it is over the
-    // destination, so the shelf is resolved from x alone. Only a deliberate
-    // lift consults it: an ordinary sideways drag still resolves its shelf
-    // from the pointer's y in `handlePointerUp`, so leaving the case vertically
-    // keeps meaning "return home".
+    // Lifted/band fingers resolve shelf from x; plain drags from y (leaving = home).
     const lifted = wantsStack(
       gesture.startY,
       gesture.peakY,
@@ -920,15 +917,20 @@ export function useShelfDrag({
 
     if (gesture.source.kind === "band") {
       const sourceStackId = gesture.source.stackId;
-      // A band reorders, places its own pose, stands up, or — the grab-and-lay
-      // path — is laid onto a standing book. Leaving the pile's span onto
-      // nothing lifts it out; onto a book's upper half it forms a pile with
-      // that book. Inside the span the *travel direction* decides: more
-      // sideways than vertical was a sideways lay (place), more vertical was
-      // a lift and drop (reorder).
+      // A band reorders/places inside its pile, stands up leaving it, or
+      // restacks onto a book/pile in its zone (travel direction decides
+      // place vs reorder inside the span).
       const withinSourceSpan =
         !!geometry &&
         withinPile(geometry, sourceStackId, gesture.lastX);
+      const target = geometry
+        ? rowItemInZone(
+            geometry.items,
+            gesture.lastX,
+            gesture.lastY,
+            gesture.book.id,
+          )
+        : null;
       const position =
         geometry && withinSourceSpan
           ? stackSeam(
@@ -937,10 +939,14 @@ export function useShelfDrag({
               gesture.lastY,
               gesture.book.id,
             )
-          : 0;
-      const target = geometry
-        ? rowItemAt(geometry, gesture.lastX, gesture.book.id)
-        : null;
+          : geometry && target?.kind === "stack"
+            ? stackSeam(
+                geometry,
+                target.stackId ?? target.bookId,
+                gesture.lastY,
+                gesture.book.id,
+              )
+            : 0;
       const sameShelf = gesture.book.shelfId !== null && gesture.book.shelfId === shelfId;
       // A place only staggers the band; its stored turn must survive, so the
       // committed `poseStackBand` reads the yaw the pile currently paints.
@@ -971,17 +977,19 @@ export function useShelfDrag({
     if (!geometry || !shelfId) {
       return { plan: { action: "none" }, shelfId: null };
     }
-    const target = rowItemAt(geometry, gesture.lastX, gesture.book.id);
+    const target = rowItemInZone(
+      geometry.items,
+      gesture.lastX,
+      gesture.lastY,
+      gesture.book.id,
+    );
     const sameShelf =
       gesture.book.shelfId !== null && gesture.book.shelfId === shelfId;
     const position =
       target?.kind === "stack"
         ? stackSeam(geometry, target.stackId ?? target.bookId, gesture.lastY)
         : 0;
-    // No full lift, but the drag rose and came down on a neighbour's upper
-    // half: the grab-and-lay path names the target without the hold-and-lift
-    // cost. A pure sideways drag rises by nothing and stays a reorder, even
-    // when the rows' heights put its release point inside an upper half.
+    // Zone-resolved; intent = rise, grab-and-lay rise, or dwell.
     const intent: StackIntent = stackIntentFor({
       startY: gesture.startY,
       peakY: gesture.peakY,
@@ -989,6 +997,7 @@ export function useShelfDrag({
       releaseY: gesture.lastY,
       target,
       direct: gesture.direct,
+      dwelled: dwellSatisfied(gesture, target, performance.now()),
     });
     return {
       plan: planStackDrop({
@@ -1020,7 +1029,8 @@ export function useShelfDrag({
       shelfId === null ||
       (plan.action !== "form" &&
         plan.action !== "add" &&
-        plan.action !== "liftThenForm")
+        plan.action !== "liftThenForm" &&
+        plan.action !== "liftThenAdd")
     ) {
       return null;
     }
@@ -1078,6 +1088,10 @@ export function useShelfDrag({
         // band-to-standing-book command; the two commands compose it, and the
         // band ends lying on the book the reader dropped it on.
         void commitStack(gesture, async () => { await platform.liftStackBand(plan.bookId); await platform.formStack([plan.baseBookId, plan.bookId]); }, { bookIds: [plan.bookId, plan.baseBookId], label: "Stacked a book" });
+        return true;
+      case "liftThenAdd":
+        // Restack: lift out first (a bare add refuses an already-stacked book).
+        void commitStack(gesture, async () => { await platform.liftStackBand(plan.bookId); await platform.addToStack(plan.bookId, plan.stackId, Math.max(0, plan.position)); }, { bookIds: [plan.stackId, plan.bookId], label: "Stacked a book" });
         return true;
       case "place": {
         // Optimistic paint: the band keeps its pose in place while the command
@@ -1738,6 +1752,7 @@ export function useShelfDrag({
       sourceStackId: stackId,
       pressTimer: 0,
       pressing: false,
+      dwellKey: null, dwellSince: 0, dwellTimer: 0,
       cleanup: () => {},
     };
     // A still finger lifts the book visually before any travel (item 7);

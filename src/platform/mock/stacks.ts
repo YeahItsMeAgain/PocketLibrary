@@ -4,6 +4,7 @@ import {
   defaultDzPx,
   defaultYawDeg,
   bandDepth,
+  bandLength,
   pileFitsHeight,
   pileFootprint,
   pileHeight,
@@ -84,7 +85,7 @@ export function rowWidths(
 export function stackBands(stack: ShelfStack, books: readonly Book[]): Band[] {
   return stack.bands.map((band) => {
     const book = books.find((candidate) => candidate.id === band.bookId);
-    const length = book ? standingHeight(book) : 220;
+    const length = bandLength(book ? standingHeight(book) : 220);
     return {
       width: length,
       thickness: book ? bookWidthPx(book) : 30,

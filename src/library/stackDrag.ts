@@ -27,8 +27,18 @@
 
 /**
  * How far the finger must rise above its press point to count as a lift.
+ * Deliberately forgiving: the old 40px-plus-clear-the-source's-head rule made
+ * stacking hard on device (a natural pickup rarely clears the source's own
+ * top before travelling sideways). A 24px upward displacement is a lift;
+ * the release *zone* (see {@link inStackZone}) decides where it lands.
  */
-export const STACK_LIFT_PX = 40;
+export const STACK_LIFT_PX = 24;
+
+/** How long a lifted finger must dwell over one target to mean "stack it". */
+export const STACK_DWELL_MS = 150;
+
+/** How far a target's drop zone extends past its painted box, each side. */
+export const STACK_ZONE_EXPAND_PX = 20;
 
 /**
  * How far a gesture must travel in one axis before the direction means
@@ -51,51 +61,145 @@ export function peakLiftPx(startY: number, peakY: number): number {
 }
 
 /**
- * Whether a gesture is a deliberate lift that means "pick this up".
+ * Whether a gesture is a deliberate lift that means "pick this up": the
+ * finger rose at least {@link STACK_LIFT_PX} at its peak.
  *
- * Two conditions, because either alone lies:
+ * The old second condition — clearing the source book's own head — was
+ * removed by the owner after device testing: a natural pickup travels
+ * sideways before it clears a 200px-tall source, so stacks almost never
+ * formed. What keeps a sideways reorder honest now is the release *zone*
+ * (see {@link inStackZone}): a reorder drag releases low beside the target
+ * or with no rise at all, and both stay reorders.
  *
- * - the finger must rise at least {@link STACK_LIFT_PX}; and
- * - the highest point must be **above the source book's own head**.
- *
- * The second is what keeps a sideways reorder honest. Books are bottom-aligned
- * and 198–238 px tall, so dragging from a short book to a taller neighbour's
- * head rises ~40 px without ever leaving the book's own height — the exact move
- * `tests/e2e/shelf-lean.spec.ts` makes, which must stay a reorder. Requiring
- * the finger to clear the source's own top edge means the book is visibly
- * picked up out of the row. The prototype fired on a 24 px nudge because it
- * tested the bare rise alone.
- *
- * `sourceTop` is the source element's layout top in client y.
+ * `sourceTop` is retained in the signature for callers that measure it; the
+ * rule no longer consults it.
  */
 export function wantsStack(
   startY: number,
   peakY: number,
-  sourceTop: number,
+  _sourceTop: number,
 ): boolean {
-  return (
-    peakLiftPx(startY, peakY) >= STACK_LIFT_PX && peakY < sourceTop - 2
-  );
+  return peakLiftPx(startY, peakY) >= STACK_LIFT_PX;
 }
 
 /**
- * Whether the release point names the target book's **upper half**.
+ * Whether a release at client y lands *on* this target rather than beside it.
  *
- * This is the grab-and-lay path: the prototype's feel was "pick a book up, put
- * it on another", with no hold and no measurable lift. A release on the upper
- * half of a neighbour (above its painted vertical midline) is putting the book
- * down *onto* it; a release on the lower half is putting it down *beside* it,
- * which stays an ordinary reorder. Books stand 198–238 px tall, so the halves
- * are ~100 px each: the boundary sits far enough inside a target that a hand
- * aiming at the head cannot miss into "reorder" by a few px, and a hand aiming
- * at the row's body cannot accidentally stack.
- *
- * `y` is the release point in client y; `target.top`/`target.height` are the
- * painted box `rowItemAt` measured.
+ * A standing book accepts a release across its **upper two-thirds** (and
+ * anywhere above its head — the hand carries the book over the top), down to
+ * a line a third of its height from the board; below that is beside.
+ * A pile accepts anywhere on or above its painted box (the hand lays the
+ * book down onto the pile). The old upper-half midline was halved by device
+ * testing: aiming at a 30px-wide upright's head from a moving finger misses
+ * the midline by a few px and silently reorders instead of stacking.
  */
-export function droppedOnUpperHalf(target: RowItem, y: number): boolean {
+export function targetAcceptsRelease(target: RowItem, y: number): boolean {
   if (target.top === undefined || target.height === undefined) return false;
-  return y <= target.top + target.height / 2;
+  if (target.kind === "stack") {
+    return y >= target.top - 36 && y <= target.top + target.height + 20;
+  }
+  return y >= target.top - 36 && y <= target.top + (2 * target.height) / 3;
+}
+
+/**
+ * Whether a pointer at (x, y) is inside a target's forgiving drop zone: the
+ * painted box expanded by {@link STACK_ZONE_EXPAND_PX} on each side, with
+ * the y rule of {@link targetAcceptsRelease} (expanded zone, upper two-thirds
+ * for an upright, anywhere on/above a pile).
+ */
+export function inStackZone(target: RowItem, x: number, y: number): boolean {
+  if (x < target.left - STACK_ZONE_EXPAND_PX || x > target.right + STACK_ZONE_EXPAND_PX) {
+    return false;
+  }
+  return targetAcceptsRelease(target, y);
+}
+
+/** The nearest row item whose drop zone contains (x, y), or null. */
+export function stackZoneTarget(
+  items: readonly RowItem[],
+  x: number,
+  y: number,
+): RowItem | null {
+  return itemAtX(
+    items.filter((item) => inStackZone(item, x, y)),
+    x,
+  );
+}
+
+/** One measured shelf item, as `shelfGeometry` reports it. */
+export interface MeasuredRowItem {
+  kind: "spine" | "stack";
+  bookId: number;
+  stackId: number | null;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Measured items as planner RowItems, excluding the dragged book itself. */
+export function rowItemsOf(
+  items: readonly MeasuredRowItem[],
+  movingBookId: number,
+): RowItem[] {
+  return items
+    .filter((item) => item.kind === "stack" || item.bookId !== movingBookId)
+    .map((item) => ({
+      kind: item.kind,
+      bookId: item.bookId,
+      stackId: item.stackId,
+      left: item.left,
+      right: item.right,
+      top: item.top,
+      height: item.bottom - item.top,
+    }));
+}
+
+/** The row item whose forgiving drop zone contains (x, y), if any. */
+export function rowItemInZone(
+  items: readonly MeasuredRowItem[],
+  x: number,
+  y: number,
+  movingBookId: number,
+): RowItem | null {
+  return stackZoneTarget(rowItemsOf(items, movingBookId), x, y);
+}
+
+/** The dwell state a drag gesture carries across pointer moves. */
+export interface DwellState {
+  dwellKey: string | null;
+  dwellSince: number;
+}
+
+export function zoneKeyOf(target: RowItem | null): string | null {
+  return target ? `${target.kind}:${target.bookId}` : null;
+}
+
+/** Track dwell over one zone target; true once it reaches the dwell. */
+export function noteDwell(
+  state: DwellState,
+  target: RowItem | null,
+  now: number,
+): boolean {
+  const key = zoneKeyOf(target);
+  if (key !== state.dwellKey) {
+    state.dwellKey = key;
+    state.dwellSince = now;
+    return false;
+  }
+  return key !== null && now - state.dwellSince >= STACK_DWELL_MS;
+}
+
+export function dwellSatisfied(
+  state: DwellState,
+  target: RowItem | null,
+  now: number,
+): boolean {
+  return (
+    target !== null &&
+    state.dwellKey === zoneKeyOf(target) &&
+    now - state.dwellSince >= STACK_DWELL_MS
+  );
 }
 
 /** One row item that a lifted or dropped book can be laid onto. */
@@ -174,6 +278,7 @@ export type StackPlan =
   | { action: "lift"; bookId: number }
   | { action: "place"; bookId: number; stackId: number; yawDeg: number; dxPx: number }
   | { action: "liftThenForm"; bookId: number; baseBookId: number }
+  | { action: "liftThenAdd"; bookId: number; stackId: number; position: number }
   | { action: "reorder"; position: number };
 
 /**
@@ -216,7 +321,14 @@ export function stackIntentFor(args: {
    * the book onto a neighbour without a measurable lift.
    */
   direct: boolean;
+  /**
+   * The lifted finger dwelled over this target for at least
+   * {@link STACK_DWELL_MS}: a slow, deliberate hover means stack even with
+   * little rise. The caller tracks the dwell; the zone decides where.
+   */
+  dwelled?: boolean;
 }): StackIntent {
+  if (args.dwelled) return STACK_INTENT.lift;
   if (wantsStack(args.startY, args.peakY, args.sourceTop)) {
     return STACK_INTENT.lift;
   }
@@ -224,7 +336,7 @@ export function stackIntentFor(args: {
     args.direct &&
     args.target &&
     peakLiftPx(args.startY, args.peakY) >= STACK_TRAVEL_PX &&
-    droppedOnUpperHalf(args.target, args.releaseY)
+    targetAcceptsRelease(args.target, args.releaseY)
   ) {
     return STACK_INTENT.droppedOn;
   }
@@ -291,21 +403,29 @@ export function planStackDrop(args: {
 
   if (source.kind === "band") {
     // A band leaving its pile stands up — unless the release named a standing
-    // book's upper half, which is the grab-and-lay path: the band joins that
-    // book as a new pile, without a second gesture. Storage has no direct
-    // band-to-standing-book command, so the caller composes lift + form; the
-    // plan just names it.
+    // book (grab-and-lay: lift then form) or another pile (lift then add):
+    // the band joins it without a second gesture. Storage has no direct
+    // band-to-book/pile command, so the caller composes lift + form/add; the
+    // plan just names it. (The cf0a6b9 "already in a stack" dead-end came
+    // from planning a bare `add` for a band that was still in its own pile:
+    // the service rightly refused a book already stacked. Lifting first is
+    // the actionable path — top, middle, or bottom band alike.)
     if (!withinSourceSpan) {
-      const onUpperHalf =
+      const inZone =
         !!target &&
-        droppedOnUpperHalf(target, clientY ?? Number.NEGATIVE_INFINITY) &&
+        targetAcceptsRelease(target, clientY ?? Number.NEGATIVE_INFINITY) &&
         sameShelf;
-      if (onUpperHalf && target.kind === "spine" && target.bookId !== source.bookId) {
+      if (inZone && target.kind === "spine" && target.bookId !== source.bookId) {
         return { action: "liftThenForm", baseBookId: target.bookId, bookId: source.bookId };
       }
-      if (onUpperHalf && target.kind === "stack") {
+      if (
+        inZone &&
+        target.kind === "stack" &&
+        (target.stackId ?? target.bookId) !== source.stackId
+      ) {
         return {
-          action: "add",
+          action: "liftThenAdd",
+          bookId: source.bookId,
           stackId: target.stackId ?? target.bookId,
           position,
         };
@@ -339,11 +459,12 @@ export function planStackDrop(args: {
   if (stackIntent === "none" || !target || !sameShelf) return NONE;
   if (
     stackIntent === "droppedOn" &&
-    (clientY === undefined || !droppedOnUpperHalf(target, clientY))
+    (clientY === undefined || !targetAcceptsRelease(target, clientY))
   ) {
-    // The grab-and-lay path never fires without the midline under the finger:
-    // a release on the lower half is putting the book down beside it, which
-    // stays an ordinary reorder.
+    // The grab-and-lay path never fires outside the release zone: a release
+    // low beside the target is putting the book down beside it, which stays
+    // an ordinary reorder. ("lift" intent is zone-resolved by the caller —
+    // a null zone target never reaches this plan.)
     return NONE;
   }
   if (target.kind === "stack") {

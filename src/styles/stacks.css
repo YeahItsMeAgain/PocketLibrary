@@ -21,9 +21,10 @@
 .v4-stack-item > .v4-stack {
   display: block;
   overflow: visible;
-  /* A pitched pile is taller than the sum of its bands; the shadow grounds it
-     on the board without thickening its silhouette. */
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+  /* A tight shadow only: a wide silhouette-following shadow paints a detached
+     blob below the board line and reads as the pile levitating. The contact
+     ellipses in the SVG ground the pile itself. */
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
 
 .v4-stack-band {

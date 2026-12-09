@@ -23,7 +23,7 @@ export interface ShelfGeometry {
     top: number;
     /**
      * The item's painted bottom, in client coordinates. The drop rule reads
-     * the vertical midline off it (`droppedOnUpperHalf`).
+     * the release zone reads off it (`targetAcceptsRelease`).
      */
     bottom: number;
   }>;
