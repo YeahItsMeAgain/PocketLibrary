@@ -305,6 +305,55 @@ test("a standing spine dragged with no hold onto another's upper half forms a pi
   await expect(page.getByTestId("move-notice")).toHaveCount(0);
 });
 
+test("a vertical-first touch lift stacks on the plain wall and dismisses the hint", async ({
+  page,
+}) => {
+  // Regression for "stack didn't work outside of the edit mode": a real
+  // finger picks a book up by going up first, with no sideways nudge. The
+  // mouse specs always nudged sideways to lift, hiding that a rising start
+  // never lifted at all (and the wall's scroll claimed the gesture instead).
+  await seed(page, fourBooks());
+  // The stack lesson is persistent: shown until a stack actually commits.
+  await expect(page.getByTestId("stack-hint")).toBeVisible();
+  await expect(page.getByTestId("stack-hint")).toContainText(
+    "Lift a book up and drop it on another to stack it.",
+  );
+  const source = await layoutBox(page, 1);
+  const target = await layoutBox(page, 2);
+  expect(source && target).not.toBeNull();
+  if (!source || !target) return;
+
+  const touch = await touchInput(page);
+  await touch("touchStart", { x: source.x, y: source.y });
+  // Up first, never sideways: the book must lift from the rising start.
+  await touch("touchMove", { x: source.x, y: source.y - 20 });
+  await page.waitForTimeout(20);
+  await expect(
+    page.locator('[data-testid="spine-drag-ghost"]'),
+  ).toBeVisible();
+  // Rise well clear, then come down over Volume 2's head.
+  await touch("touchMove", { x: source.x, y: source.y - 120 });
+  await touch("touchMove", {
+    x: target.x,
+    y: target.top + target.height * 0.25,
+  });
+  await page.waitForTimeout(20);
+  // Live feedback: the target is outlined and the pill promises the stack.
+  await expect(page.getByTestId("edit-hud")).toContainText("Let go to stack");
+  await expect(spine(page, 2)).toHaveClass(/is-stack-target/);
+  await touch("touchEnd");
+
+  await expect(page.getByTestId("stack").first()).toBeVisible();
+  await expect(spine(page, 1)).toHaveCount(0);
+  await expect(spine(page, 2)).toHaveCount(0);
+  // Only the successful commit dismisses the lesson.
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
+  const seen = await page.evaluate(() =>
+    window.localStorage.getItem("pocketlibrary.stackHintSeen"),
+  );
+  expect(seen).toBe("1");
+});
+
 test("a refused pile names both numbers and forms nothing", async ({ page }) => {
   // A board exactly as wide as its two spines plus their seam: a ~200 px pile
   // cannot fit. 31px per spine, one 11px seam.
@@ -429,6 +478,9 @@ test("an object can be lifted onto a pile through the depth control", async ({
       { id: 1, shelfId: 1, kind: "skull", depth: "front", bookId: 1, x: 0 },
     ],
   });
+  // Objects lift only in Edit mode now.
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   const object = page.getByTestId("shelf-object").first();
   const objectBox = await object.boundingBox();
   expect(objectBox).not.toBeNull();

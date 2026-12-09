@@ -75,6 +75,12 @@ async function touchInput(page: Page) {
     });
 }
 
+/** Objects move only in Edit mode: enter it through the global pill. */
+async function enterEdit(page: Page) {
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+}
+
 /** Press an object until the fan appears, then hold still. */
 async function liftObject(
   page: Page,
@@ -130,6 +136,7 @@ test("a lifted object's depth bar sits under the case, clear of the item", async
   page,
 }) => {
   await seed(page, sixBooksAndACandle());
+  await enterEdit(page);
   const candle = page
     .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
     .first();
@@ -181,6 +188,7 @@ for (const depth of ["behind", "board", "front"] as const) {
     page,
   }) => {
     await seed(page, sixBooksAndACandle());
+    await enterEdit(page);
     const candle = page
       .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
       .first();
@@ -265,13 +273,18 @@ for (const depth of ["behind", "board", "front"] as const) {
   });
 }
 
-test("a front candle carried sideways moves to the book under the finger", async ({
+test("a front candle carried sideways keeps its pickup anchor and glides in free x", async ({
   page,
 }) => {
   // The reader's report: a candle put in front could not be moved again. The
   // anchor and x used to be frozen at pickup, so a sideways drag re-committed
-  // the seat it already had and the object looked stuck.
+  // the seat it already had and the object looked stuck. The carry is now
+  // free (the free.html prototype): the anchor stays the pickup book and
+  // only x changes, clamped to the strip, so the object glides across book
+  // boundaries instead of snapping to the book under the finger — and
+  // preview and commit read the same anchor+x.
   await seed(page, sixBooksAndACandle());
+  await enterEdit(page);
   const candle = page
     .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
     .first();
@@ -305,13 +318,60 @@ test("a front candle carried sideways moves to the book under the finger", async
   await touch("touchEnd");
 
   await expect(candle).toHaveAttribute("data-depth", "front");
-  await expect(candle).toHaveAttribute("data-anchor-book", "5");
+  // No re-anchor to the book under the finger: the anchor is still the
+  // pickup book, and the free x carries the object across its neighbours.
+  await expect(candle).toHaveAttribute("data-anchor-book", "3");
+  expect(Number(await candle.getAttribute("data-object-x"))).toBeGreaterThan(12);
   await expect(page.getByTestId("object-notice")).toHaveCount(0);
   const landed = await candle.boundingBox();
   expect(landed).not.toBeNull();
   if (landed && previewBox) {
     expect(Math.abs(landed.x - previewBox.x)).toBeLessThanOrEqual(1);
   }
+  // The persisted seat is the same anchor + free x the preview showed.
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].bookId).toBe(3);
+  expect(objects[0].x).toBeGreaterThan(12);
+});
+
+test("outside Edit mode an object is inert and the press reaches the book behind it", async ({
+  page,
+}) => {
+  await seed(page, sixBooksAndACandle());
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  await expect(candle).toHaveAttribute("data-inert", "true");
+  const pointerEvents = await candle.evaluate(
+    (element) => getComputedStyle(element).pointerEvents,
+  );
+  expect(pointerEvents).toBe("none");
+
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height * 0.35,
+  };
+  // A long press where the candle stands opens no depth bar outside Edit.
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("object-depth-control")).toHaveCount(0);
+  await touch("touchEnd");
+  // The held press suppresses the tap that follows it for half a second.
+  await page.waitForTimeout(650);
+
+  // A tap there behaves like a tap on the book behind the candle (Volume 3):
+  // its detail opens, exactly as if the candle were unpainted.
+  await page.touchscreen.tap(grab.x, grab.y);
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await expect(page.getByTestId("book-detail")).toContainText("Volume 3");
 });
 
 test("a board object on a board with no room refuses with numbers and stays front", async ({
@@ -622,6 +682,7 @@ test("taking an object off the shelf removes it and frees its room", async ({
       },
     ],
   });
+  await enterEdit(page);
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 
   const car = page.getByTestId("shelf-object").first();
@@ -696,6 +757,7 @@ test("a board object stands between the book it names and the next one", async (
 
 test("a board object moves to the seam under the finger", async ({ page }) => {
   await seed(page, carAfterSecond());
+  await enterEdit(page);
   const car = page
     .locator('[data-testid="shelf-object"][data-object-kind="car"]')
     .first();
@@ -732,4 +794,111 @@ test("a board object moves to the seam under the finger", async ({ page }) => {
     "shelf-object-slot",
     "book-4",
   ]);
+});
+
+/** A spine's layout centre, without its lean. */
+async function layoutBox(page: Page, id: number) {
+  return page.evaluate((bookId) => {
+    const element = document.querySelector<HTMLElement>(
+      `[data-testid="spine"][data-book-id="${bookId}"]`,
+    );
+    if (!element) return null;
+    return window.__pocketLibraryLayout!.untransformed(element, (rect) => ({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    }));
+  }, id);
+}
+
+/** Two shelves; a candle stands in front of Volume 2 on the first. */
+function anchoredBookConfig(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "candle", depth: "front", bookId: 2, x: 4 },
+    ],
+  };
+}
+
+test("moving a book with an anchored object to another shelf refuses and keeps both", async ({
+  page,
+}) => {
+  await seed(page, anchoredBookConfig());
+  const source = await layoutBox(page, 2);
+  const target = await layoutBox(page, 4);
+  expect(source && target).not.toBeNull();
+  if (!source || !target) return;
+
+  // A plain-wall drag of Volume 2 onto the second shelf. The candle stands
+  // against it on the first shelf, so the move must refuse by name rather
+  // than carrying the candle or stranding it at the origin.
+  await page.mouse.move(source.x, source.y);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 12, source.y, { steps: 2 });
+  await page.mouse.move(target.x, target.y, { steps: 12 });
+  await page.mouse.up();
+
+  await expect(page.getByTestId("move-notice")).toBeVisible();
+  await expect(page.getByTestId("move-notice")).toContainText(
+    "stands against that book",
+  );
+  await expect(
+    page.locator('section[data-shelf-id="1"] [data-book-id="2"]'),
+  ).toHaveCount(1);
+  const state = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return {
+      books: await platform.listBooks(),
+      objects: await platform.listShelfObjects(),
+    };
+  });
+  expect(state.books.find((book) => book.id === 2)?.shelfId).toBe(1);
+  expect(state.objects).toEqual([
+    expect.objectContaining({
+      id: 1,
+      shelfId: 1,
+      kind: "candle",
+      depth: "front",
+      bookId: 2,
+      x: 4,
+    }),
+  ]);
+});
+
+test("reordering an anchored book on its own shelf still works", async ({
+  page,
+}) => {
+  await seed(page, anchoredBookConfig());
+  const source = await layoutBox(page, 2);
+  const last = await layoutBox(page, 3);
+  expect(source && last).not.toBeNull();
+  if (!source || !last) return;
+
+  await page.mouse.move(source.x, source.y);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 12, source.y, { steps: 2 });
+  // Past the shelf's last spine, at the row's own height: a reorder.
+  await page.mouse.move(last.x + 40, source.y, { steps: 10 });
+  await page.mouse.up();
+
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+  const titles = await page
+    .locator('section[data-shelf-id="1"] [data-testid="spine"]')
+    .allTextContents();
+  expect(titles[titles.length - 1]).toBe("Volume 2");
+  // The candle still describes its book, now at its new slot on this shelf.
+  const candle = page.locator('[data-testid="shelf-object"]').first();
+  await expect(candle).toHaveAttribute("data-anchor-book", "2");
 });

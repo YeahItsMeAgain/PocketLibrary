@@ -2,10 +2,11 @@
  * Undo for shelf edits, at true phone size.
  *
  * The reader can reverse a lean, a plain-wall move/reorder/stack, an object move
- * or removal, a Decorate placement, an added shelf and a deleted shelf. Edit
- * actions use the bar's Undo; plain-wall actions show a transient chip. History
- * is wall-wide and survives entering Edit. These specs use real CDP touch for
- * the shelf gestures and the app's own mock platform for persistence.
+ * or removal, a Decorate placement, an added shelf and a deleted shelf. Every
+ * action — plain-wall or Edit — is reversed from the transient Undo toast
+ * (docked above the Edit bar while Edit is open; the bar has no Undo).
+ * History is wall-wide and survives entering Edit. These specs use real CDP
+ * touch for the shelf gestures and the app's own mock platform for persistence.
  */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -74,10 +75,9 @@ function spine(page: Page, id: number) {
   return page.locator(`[data-testid="spine"][data-book-id="${id}"]`).first();
 }
 
-function editPlate(page: Page, shelfId = 1) {
-  return page.locator(
-    `[data-testid="shelf-edit"][data-shelf-id="${shelfId}"]`,
-  );
+function editPlate(page: Page, _shelfId = 1) {
+  void _shelfId;
+  return page.getByTestId("shelf-edit");
 }
 
 async function enterEdit(page: Page, shelfId = 1) {
@@ -180,7 +180,9 @@ async function paintedLean(page: Page, bookId: number) {
   }, bookId);
 }
 
-test("Edit's Undo puts a book's previous lean back", async ({ page }) => {
+test("the toast's Undo puts a leaned book's previous lean back", async ({
+  page,
+}) => {
   await seed(page, oneShelf(6));
   await enterEdit(page);
   const naturalLean = await paintedLean(page, 2);
@@ -200,8 +202,10 @@ test("Edit's Undo puts a book's previous lean back", async ({ page }) => {
   const stored = await storedLeans(page);
   expect(Math.abs(stored["2"] ?? 0)).toBeGreaterThan(2);
 
-  const undo = page.getByTestId("edit-undo");
-  await expect(undo).toBeEnabled();
+  // No Undo in the Edit bar: the toast, docked above it, reverses the lean.
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Leaned a book");
   await undo.tap();
   await page.waitForTimeout(220);
@@ -210,7 +214,7 @@ test("Edit's Undo puts a book's previous lean back", async ({ page }) => {
   await expect
     .poll(() => paintedLean(page, 2), { timeout: 3000 })
     .toBeCloseTo(naturalLean, 1);
-  await expect(undo).toBeDisabled();
+  await expect(undo).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
@@ -227,12 +231,12 @@ test("a plain-wall reorder's undo survives entering Edit", async ({ page }) => {
   await expect(toast).toBeVisible();
   await expect(toast).toContainText("Moved a book");
 
-  // The plain-wall chip steps aside for the Edit bar, but the history remains.
+  // The chip stays docked above the Edit bar (history is wall-wide), and
+  // reverses the plain-wall reorder from inside Edit too.
   await enterEdit(page);
-  await expect(toast).toHaveCount(0);
-  const undo = page.getByTestId("edit-undo");
-  await expect(undo).toBeEnabled();
-  await undo.tap();
+  await expect(toast).toBeVisible();
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  await toast.tap();
   await page.waitForTimeout(220);
   await expect(page.getByTestId("spine").nth(0)).toHaveText("Volume 1");
   await expect(page.getByTestId("spine").nth(2)).toHaveText("Volume 3");
@@ -317,6 +321,8 @@ function candleBooks(): MockConfig {
 
 test("an object move and removal both undo", async ({ page }) => {
   await seed(page, candleBooks());
+  // Objects move only in Edit mode now.
+  await enterEdit(page);
   const candle = page
     .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
     .first();
@@ -345,12 +351,16 @@ test("an object move and removal both undo", async ({ page }) => {
     await page.waitForTimeout(16);
   }
   await touch("touchEnd");
-  await expect(candle).toHaveAttribute("data-anchor-book", "5");
+  // The carry is free: the anchor stays the pickup book and only x moved
+  // (from 12 toward the fifth book), exactly as the preview showed.
+  await expect(candle).toHaveAttribute("data-anchor-book", "3");
+  expect(Number(await candle.getAttribute("data-object-x"))).toBeGreaterThan(12);
   const moveToast = page.getByTestId("undo-toast");
   await expect(moveToast).toContainText("Moved a decoration");
   await moveToast.tap();
   await page.waitForTimeout(220);
   await expect(candle).toHaveAttribute("data-anchor-book", "3");
+  await expect(candle).toHaveAttribute("data-object-x", "12");
 
   // Take it off, then bring it back through the same chip.
   const restored = await candle.boundingBox();
@@ -422,18 +432,18 @@ test("a Decorate placement's Undo removes the piece", async ({ page }) => {
   await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
   await page.getByTestId("decorate-depth-front").tap();
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
-  // An Edit action uses the bar, never the plain-wall chip.
-  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
-
-  const undo = page.getByTestId("edit-undo");
-  await expect(undo).toBeEnabled();
+  // An Edit action is reversed from the toast docked above the Edit bar —
+  // the bar itself carries no Undo any more.
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await undo.tap();
   await page.waitForTimeout(220);
   await expect(page.getByTestId("shelf-object")).toHaveCount(0);
   expect(await platformObjects(page)).toEqual([]);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   // One placement is one step: there is nothing left to reverse.
-  await expect(undo).toBeDisabled();
+  await expect(undo).toHaveCount(0);
 });
 
 test("Undo of a Decorate placement puts back the object it bumped", async ({
@@ -471,7 +481,8 @@ test("Undo of a Decorate placement puts back the object it bumped", async ({
     bookId: null,
   });
 
-  const undo = page.getByTestId("edit-undo");
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await undo.tap();
   await expect
     .poll(async () => (await platformObjects(page)).length)
@@ -491,7 +502,6 @@ test("Undo of a Decorate placement puts back the object it bumped", async ({
     x: 8,
   });
   await expect(page.getByTestId("undo-toast")).toHaveCount(0);
-  await expect(undo).toBeDisabled();
 });
 
 test("an Added shelf's Undo removes it and leaves Edit open", async ({
@@ -499,13 +509,14 @@ test("an Added shelf's Undo removes it and leaves Edit open", async ({
 }) => {
   await seed(page, oneShelf(1));
   await enterEdit(page);
-  await page.getByTestId("new-shelf-width").fill("500");
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   await page.getByTestId("add-shelf").tap();
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
   );
-  const undo = page.getByTestId("edit-undo");
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Added a shelf");
   await undo.tap();
   await page.waitForTimeout(220);
@@ -513,13 +524,14 @@ test("an Added shelf's Undo removes it and leaves Edit open", async ({
   expect(await shelfTotal(page)).toBe(1);
   expect((await platformShelves(page)).map((entry) => entry.id)).toEqual([1]);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
-  await expect(undo).toBeDisabled();
+  await expect(undo).toHaveCount(0);
 });
 
-test("Undo steps back through several wall actions", async ({ page }) => {
+test("the toast undoes the newest of several wall actions once", async ({
+  page,
+}) => {
   await seed(page, oneShelf(1));
   await enterEdit(page);
-  await page.getByTestId("new-shelf-width").fill("500");
   await page.getByTestId("add-shelf").tap();
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
@@ -531,13 +543,15 @@ test("Undo steps back through several wall actions", async ({ page }) => {
     "3",
   );
 
-  const undo = page.getByTestId("edit-undo");
+  // The toast names only the newest action and clears itself on use; the
+  // older entry stays in the ledger but has no second toast to ride.
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await undo.tap();
   await expect.poll(() => shelfTotal(page)).toBe(2);
-  await expect(undo).toBeEnabled();
-  await undo.tap();
-  await expect.poll(() => shelfTotal(page)).toBe(1);
-  await expect(undo).toBeDisabled();
+  await expect(undo).toHaveCount(0);
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  expect(await shelfTotal(page)).toBe(2);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
@@ -579,7 +593,8 @@ test("Delete is Edit-only; Undo restores the shelf at its old place and width", 
   await expect(page.getByTestId("decorate-notice")).toContainText(
     "Deleted the 500 px shelf",
   );
-  const undo = page.getByTestId("edit-undo");
+  const undo = page.getByTestId("undo-toast");
+  await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Deleted a shelf");
   await undo.tap();
   await page.waitForTimeout(220);
@@ -616,7 +631,8 @@ test("deleting a shelf with a book is refused with its count", async ({
   expect(await shelfTotal(page)).toBe(3);
   expect((await platformBooks(page)).map((book) => book.id)).toEqual([1]);
   // A refusal is not a history entry.
-  await expect(page.getByTestId("edit-undo")).toBeDisabled();
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
@@ -628,7 +644,9 @@ test("the last shelf cannot be deleted", async ({ page }) => {
 
   await expect(page.getByTestId("decorate-notice")).toContainText("last shelf");
   expect(await shelfTotal(page)).toBe(1);
-  await expect(page.getByTestId("edit-undo")).toBeDisabled();
+  // A refusal is not a history entry: no bar Undo, and no toast either.
+  await expect(page.getByTestId("edit-undo")).toHaveCount(0);
+  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 

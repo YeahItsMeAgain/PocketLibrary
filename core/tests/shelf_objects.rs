@@ -525,6 +525,64 @@ fn a_photo_frame_carries_its_picture_and_a_cat_frame_its_print() {
 }
 
 #[test]
+fn moving_an_anchored_book_to_another_shelf_refuses_and_keeps_the_object() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"])).expect("scan");
+    let first = shelf_id(&api, 0);
+    api.set_shelf_width(first, 2000).expect("widen first");
+    let second = api.create_shelf(2000).expect("second shelf");
+    let alpha = book_id(&api, "alpha");
+    let beta = book_id(&api, "beta");
+    api.move_book(alpha, first, 0).expect("alpha first");
+    api.move_book(beta, first, 1).expect("beta first");
+    let candle = api
+        .place_shelf_object(
+            first,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            12,
+        )
+        .expect("front candle");
+
+    // The candle describes alpha on the first shelf. Carrying alpha to the
+    // second would strand it there or silently move a decoration placed in
+    // Edit, so the move refuses and names the object instead.
+    let refused = api.move_book(alpha, second.id, 0).expect_err("anchored");
+    assert_eq!(refused.code, "anchored_object");
+    assert!(refused.message.contains("candle"), "{refused:?}");
+    let alpha_after = api
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.id == alpha)
+        .expect("alpha");
+    assert_eq!(alpha_after.shelf_id, Some(first), "alpha did not move");
+    let objects = api.list_shelf_objects().expect("objects");
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].id, candle.id);
+    assert_eq!(objects[0].shelf_id, first);
+    assert_eq!(objects[0].book_id, Some(alpha));
+    assert_eq!(objects[0].x, 12);
+
+    // The same book reordering on its own shelf is untouched: the anchor
+    // stays valid and the object keeps describing it.
+    api.move_book(alpha, first, 1).expect("alpha reorders");
+    let alpha_after = api
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .find(|book| book.id == alpha)
+        .expect("alpha");
+    assert_eq!(alpha_after.shelf_id, Some(first));
+    assert_eq!(alpha_after.slot_index, Some(1));
+
+    // A book with no anchored object moves across shelves as before.
+    let gamma = book_id(&api, "gamma");
+    api.move_book(gamma, second.id, 0).expect("gamma moves over");
+}
+
+#[test]
 fn the_shelf_object_kinds_are_the_eleven_the_wall_draws() {
     // A wire-spelling guard: the UI's table and this one must agree.
     let spellings = [

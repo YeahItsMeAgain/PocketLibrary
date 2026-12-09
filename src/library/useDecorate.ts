@@ -50,8 +50,8 @@ export function useDecorate({
   onPlaced,
 }: UseDecorateArgs) {
   const [decorateOpen, setDecorateOpen] = useState(false);
-  // A queue, not a single kind: a pack puts its pieces in hand one after
-  // another, each placed by its own tap on a shelf before the next arrives.
+  // A queue, not a single kind: placing always advances through it one
+  // piece at a time, each placed by its own tap on a shelf.
   const [placingQueue, setPlacingQueue] = useState<PlacingSelection[]>([]);
   const [addedCount, setAddedCount] = useState(0);
   const placingSelection = placingQueue[0] ?? null;
@@ -85,15 +85,6 @@ export function useDecorate({
     (kind: ShelfObjectKind, selection?: DecorateSelection) => {
       setDecorateOpen(false);
       setPlacingQueue([{ kind, ...selection }]);
-    },
-    [],
-  );
-
-  /** A pack tap queues its pieces: place one, the next goes in hand. */
-  const pickDecoratePack = useCallback(
-    (kinds: readonly ShelfObjectKind[]) => {
-      setDecorateOpen(false);
-      setPlacingQueue(kinds.map((kind) => ({ kind })));
     },
     [],
   );
@@ -139,7 +130,7 @@ export function useDecorate({
         onPlaced?.(before, after);
         sayObject(`${KIND_LABELS[input.kind]} placed.`, 2600);
         setAddedCount((count) => count + 1);
-        // The next pack piece, if any, goes straight into hand.
+        // The next queued piece, if any, goes straight into hand.
         setPlacingQueue((queue) => queue.slice(1));
         return true;
       } catch (error) {
@@ -162,7 +153,6 @@ export function useDecorate({
     openDecorate,
     closeDecorate,
     pickDecorateKind,
-    pickDecoratePack,
     cancelPlacement,
     placeDecorateObject,
     leaveEditMode,

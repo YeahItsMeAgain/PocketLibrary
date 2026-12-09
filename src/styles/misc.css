@@ -97,72 +97,15 @@
   background: linear-gradient(180deg, #efdca9, #c9a86a);
 }
 
-/* Undo sits beside Done and names the newest action through its aria-label.
-   It is the same quiet chrome until there is something to reverse; the brass
-   fill appears only on press, like the other secondary controls. */
-.edit-shelf-strip .edit-shelf-undo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  min-width: 40px;
-  padding: 0 10px;
-  border: 1px solid rgba(201, 168, 106, 0.4);
-  border-radius: 2px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #cbb891;
-  font-family: var(--sans);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.edit-shelf-strip .edit-shelf-undo:active:not(:disabled) {
-  border-color: #ecd6a6;
-  color: #1c1220;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-}
-
-.edit-shelf-strip .edit-shelf-undo:disabled {
-  opacity: 0.4;
-}
-
-/* Add shelf, inside Edit: one compact width row, the same Stored plan the
-   Settings form used to ask for. Delete lives in Edit too, so the wall owns
-   its own structure instead of sending the reader to Settings. */
+/* Add shelf, inside Edit: one plain button at the row's end. The width is
+   the drawn board's measured width, never a number the reader picks.
+   Delete lives in Edit too, so the wall owns its own structure instead of
+   sending the reader to Settings. */
 .edit-shelf-add {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-}
-
-.edit-shelf-add-label,
-.edit-shelf-add-unit {
-  color: #a89270;
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.edit-shelf-add-width {
-  width: 64px;
-  min-height: 36px;
-  padding: 0 6px;
-  border: 1px solid rgba(201, 168, 106, 0.4);
-  border-radius: 2px;
-  background: rgba(14, 8, 18, 0.9);
-  color: #efdfbe;
-  font-family: var(--mono);
-  font-size: 11px;
-  text-align: right;
-}
-
-.edit-shelf-add-width:disabled {
-  opacity: 0.5;
 }
 
 .edit-shelf-add-button {
@@ -199,9 +142,9 @@
   line-height: 1.35;
 }
 
-/* The transient Undo chip after a plain-wall move, stack or object change.
-   It sits above the player bar and below the Edit strip's slot, and is never
-   drawn while Edit is open (the bar owns Undo there). */
+/* The transient Undo chip after a wall action, in either mode. On the plain
+   wall it floats above the player bar; in Edit it docks immediately above
+   the Edit strip (`.is-above-edit`), never over it. */
 .shelf-undo-toast {
   position: fixed;
   right: 18px;
@@ -238,6 +181,102 @@
   opacity: 0.55;
 }
 
+.shelf-undo-toast.is-above-edit {
+  bottom: max(246px, calc(env(safe-area-inset-bottom) + 242px));
+}
+
+/* The wall's global Edit pill: the idle state of the Edit dock, fixed at the
+   bottom-right, clear of the drawer pull and chips, rising above the
+   nearly full-width player MiniBar while it is on. Dark plum idle, brass
+   border, fully rounded — never both pill and bar at once. */
+.wall-edit-button {
+  position: fixed;
+  right: 16px;
+  bottom: max(56px, calc(env(safe-area-inset-bottom) + 52px));
+  z-index: 492;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24142d, #140b1b);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(236, 214, 166, 0.14);
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wall-edit-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wall-edit-button:active {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #2e1c38, #1a1022);
+}
+
+.wall-edit-button:focus-visible {
+  outline: 2px solid #f2dda0;
+  outline-offset: 2px;
+}
+
+html[data-mini-bar="on"] .wall-edit-button {
+  bottom: max(108px, calc(env(safe-area-inset-bottom) + 104px));
+}
+
+/* The persistent stack lesson, under the toast and the docks in priority:
+   LibraryWall mounts it only when nothing higher owns the bottom, and it
+   is dismissed only by the first successful stack, never by a press. It
+   takes no pointer events, so it can never steal a tap. */
+.stack-hint {
+  position: fixed;
+  right: 16px;
+  bottom: max(112px, calc(env(safe-area-inset-bottom) + 108px));
+  z-index: 491;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(32, 20, 38, 0.96), rgba(12, 7, 16, 0.97));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  pointer-events: none;
+}
+
+.stack-hint.is-in-edit {
+  bottom: max(246px, calc(env(safe-area-inset-bottom) + 242px));
+}
+
+html[data-mini-bar="on"] .stack-hint:not(.is-in-edit) {
+  bottom: max(164px, calc(env(safe-area-inset-bottom) + 160px));
+}
+
+/* A stack target under the finger: brass outline, no reorder preview. */
+.spine.is-stack-target,
+.v4-stack-item.is-stack-target {
+  outline: 2px solid #ecd6a6;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 4px rgba(236, 214, 166, 0.28),
+    0 8px 18px rgba(0, 0, 0, 0.55);
+}
+
 .shelf-undo-toast-action {
   color: #f6e4b8;
   font-weight: 700;
@@ -249,6 +288,12 @@
 }
 
 /* The live angle follows the finger while a book is being posed. */
+.edit-hud.is-refusal {
+  border-color: rgba(226, 160, 142, 0.8);
+  background: rgba(42, 20, 24, 0.95);
+  color: #e2a08e;
+}
+
 .edit-hud {
   position: fixed;
   z-index: 494;

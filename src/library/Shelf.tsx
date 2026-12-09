@@ -71,8 +71,6 @@ interface ShelfCaseProps {
   editMode?: boolean;
   /** A band's provisional turn/stagger, painted live while it is dragged. */
   bandPreview?: BandPreview | null;
-  /** Toggle the wall's one Edit mode from the plate on this board. */
-  onEditToggle?: () => void;
   /** Delete this empty shelf, from the board's Edit-only control. */
   onDeleteShelf?: (shelf: Shelf) => void;
   /** The objects standing on this shelf, in creation order. */
@@ -88,6 +86,8 @@ interface ShelfCaseProps {
   onEditPicture?: (object: ShelfObject) => void;
   /** The object just added, so it can settle with a visible flash. */
   justAddedObjectId?: number | null;
+  /** A pinned object depth bar owns the wall's dock while it is open. */
+  onDepthBarPinned?: (pinned: boolean) => void;
 }
 
 const TYPOGRAPHY = "typography" as const;
@@ -559,7 +559,6 @@ export const ShelfCase = memo(function ShelfCase({
   onBandPress,
   editMode = false,
   bandPreview = null,
-  onEditToggle,
   onDeleteShelf,
   objects,
   stacks = [],
@@ -568,6 +567,7 @@ export const ShelfCase = memo(function ShelfCase({
   onObjectCommitted,
   onEditPicture,
   justAddedObjectId = null,
+  onDepthBarPinned,
 }: ShelfCaseProps) {
   const empty = books.length === 0 && stacks.length === 0;
   // A book lying flat in a pile is drawn by the pile, never as a spine.
@@ -660,6 +660,7 @@ export const ShelfCase = memo(function ShelfCase({
 
   const objectDrag = useShelfObjectDrag({
     objects,
+    editMode,
     roomPx,
     stackBases,
     stackTopFaces,
@@ -670,6 +671,16 @@ export const ShelfCase = memo(function ShelfCase({
     onEditPicture,
   });
   useAnchorObjects(objectLayerRef, objects, stackTopFaces);
+  // A pinned depth bar outranks the Edit dock: tell the wall, which
+  // suspends the dock (and the toast/hint beneath it) while it is open.
+  useLayoutEffect(() => {
+    onDepthBarPinned?.(objectDrag.pinned);
+    // A case recycled while its bar is pinned must not leave the wall
+    // believing a bar is open (the Edit dock would never return).
+    return () => {
+      if (objectDrag.pinned) onDepthBarPinned?.(false);
+    };
+  }, [objectDrag.pinned, onDepthBarPinned]);
   const boardObjects = objects.filter((object) => object.depth === "board");
   const anchoredObjects = objects.filter((object) => object.depth !== "board");
 
@@ -768,6 +779,7 @@ export const ShelfCase = memo(function ShelfCase({
       key={`object-${object.id}`}
       object={object}
       bind={objectDrag.bind}
+      interactive={editMode}
       lifted={objectDrag.liftedId === object.id}
       justAdded={justAddedObjectId === object.id}
     />
@@ -845,6 +857,7 @@ export const ShelfCase = memo(function ShelfCase({
                 key={`object-${object.id}`}
                 object={object}
                 bind={objectDrag.bind}
+                interactive={editMode}
                 lifted={objectDrag.liftedId === object.id}
                 justAdded={justAddedObjectId === object.id}
               />
@@ -894,34 +907,15 @@ export const ShelfCase = memo(function ShelfCase({
         </div>
         <div className="v4-lip" aria-hidden="true" />
         <div className="v4-board">
-          {/* Edit lives on the shelf's own board. Any case's plate enters the
-              wall's one Edit mode, so an empty case is a way in too. The pill
-              is drawn on the board while the button's hit area runs down the
-              plinth into the gap, so it never covers a spine's foot. */}
+          {/* Entering Edit is the wall's one global pill at the bottom of
+              the screen (LibraryWall's WallEditButton), never a per-case
+              plate. This board carries only Edit's Delete control. */}
           {editMode && onDeleteShelf ? (
             <ShelfDeleteButton
               shelfId={shelf.id}
               onDelete={() => onDeleteShelf(shelf)}
             />
           ) : null}
-          <button
-            type="button"
-            className="v4-edit"
-            data-testid="shelf-edit"
-            data-shelf-id={shelf.id}
-            aria-label="Edit shelves"
-            aria-pressed={editMode}
-            onClick={() => onEditToggle?.()}
-          >
-            <span className="v4-edit-pill" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path
-                  fill="currentColor"
-                  d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"
-                />
-              </svg>
-            </span>
-          </button>
         </div>
         <div className="v4-plinth" aria-hidden="true" />
       </div>

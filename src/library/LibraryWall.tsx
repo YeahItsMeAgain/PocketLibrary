@@ -50,14 +50,14 @@ import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
-import { EditShelfPanel } from "./EditShelfBar";
+import { WallDocks } from "./WallDocks";
 import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
+import { useStackHint } from "./useStackHint";
 import { usePictureEditor } from "./usePictureEditor";
 import { objectsUndo } from "./shelfUndo";
-import { ShelfUndoToast } from "./ShelfUndoToast";
 import {
   HINT_KEY,
   prefersReducedMotion,
@@ -245,14 +245,11 @@ export function LibraryWall({
     recordUndo,
     undo: undoLast,
     applying: undoing,
-    canUndo,
-    undoLabel,
     undoToast,
     deleteShelf: handleDeleteShelf,
     objectCommitted: handleObjectCommitted,
     addShelf,
   } = useShelfWallUndo({
-    editModeRef,
     onAddShelf,
     refreshWall: refreshUndoWall,
     refreshShelves,
@@ -267,6 +264,9 @@ export function LibraryWall({
       // A private WebView may refuse storage; the hint simply returns.
     }
   }, []);
+
+  const { showStackHint, dismissStackHint } = useStackHint();
+  const [pinnedObjectBar, setPinnedObjectBar] = useState(false);
 
   const {
     displayBooks,
@@ -292,6 +292,7 @@ export function LibraryWall({
     refreshStacks,
     onUndo: recordUndo,
     dismissHint,
+    onStacked: dismissStackHint,
   });
 
   const { editMode, exitEditMode, toggleEditMode, openOrChooseBook } =
@@ -762,7 +763,6 @@ export function LibraryWall({
     openDecorate,
     closeDecorate,
     pickDecorateKind,
-    pickDecoratePack,
     cancelPlacement,
     placeDecorateObject,
     leaveEditMode,
@@ -899,7 +899,6 @@ export function LibraryWall({
                   bandPreview={
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  onEditToggle={toggleEditMode}
                   onDeleteShelf={handleDeleteShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
@@ -915,7 +914,7 @@ export function LibraryWall({
                   onEditPicture={(object) =>
                     setPictureEditor({ object })
                   }
-                  justAddedObjectId={addedObjectId}
+                  justAddedObjectId={addedObjectId} onDepthBarPinned={setPinnedObjectBar}
                 />
               </div>
             );
@@ -1008,38 +1007,42 @@ export function LibraryWall({
         // Decorate's own receipt or refusal. It takes the old add tray's place
         // as a fixed line, so it never pushes the cases around.
         <p
-          className="decorate-notice"
+          className={`decorate-notice${
+            editMode && undoToast ? " is-above-toast" : ""
+          }`}
           role="status"
           data-testid="decorate-notice"
         >
           {objectNotice}
         </p>
       ) : null}
-      {/* Edit is one state for the whole wall: any case's plate enters it,
-          the books themselves are the control, and one bar exits. */}
-      {editMode ? (
-        <EditShelfPanel
-          // A lifted book or a piece in hand owns the bottom slot: the
-          // placement bar is the one control while the reader is choosing.
-          suspended={lift !== null || placingKind !== null}
-          addedCount={addedCount}
-          busy={busy}
-          canUndo={canUndo}
-          undoLabel={undoLabel}
-          undoBusy={undoing || busy}
-          onAddShelf={addShelf}
-          onDecorate={openDecorate}
-          onUndo={() => void undoLast()}
-          onExit={leaveEditMode}
-        />
-      ) : null}
-      {!editMode && undoToast ? (
-        <ShelfUndoToast
-          label={undoToast}
-          disabled={undoing}
-          onUndo={() => void undoLast()}
-        />
-      ) : null}
+      <WallDocks
+        editMode={editMode}
+        suspended={
+          lift !== null ||
+          placingKind !== null ||
+          decorateOpen ||
+          pictureEditor !== null || pinnedObjectBar || editHud !== null
+        }
+        decorateOpen={decorateOpen}
+        placing={placingKind !== null}
+        pictureEditorOpen={pictureEditor !== null}
+        lifting={lift !== null}
+        addedCount={addedCount}
+        busy={busy}
+        undoToast={undoToast}
+        undoing={undoing}
+        showStackHint={showStackHint}
+        hasBooks={books.length > 0}
+        overlayOpen={
+          openBookId !== null || readerBook !== null || showLabelManager
+        } pinnedDepthBar={pinnedObjectBar}
+        onAddShelf={addShelf}
+        onDecorate={openDecorate}
+        onExit={leaveEditMode}
+        onEdit={toggleEditMode}
+        onUndo={() => void undoLast()}
+      />
       {placingKind !== null ? (
         <DecoratePlacement
           kind={placingKind}
@@ -1058,7 +1061,6 @@ export function LibraryWall({
           onPick={pickDecorateKind}
           onClose={closeDecorate}
           onMakePicture={openMakePicture}
-          onAddPack={pickDecoratePack}
         />
       ) : null}
       {pictureEditor ? (
@@ -1070,12 +1072,19 @@ export function LibraryWall({
           }
           title={"object" in pictureEditor ? "Edit picture" : "Your picture"}
           onDone={(style) => void savePicture(style)}
-          onCancel={() => setPictureEditor(null)}
+          onCancel={() => {
+            // Cancelling a fresh framing returns to the catalogue it came
+            // from; cancelling an existing picture just leaves the page.
+            const draft =
+              pictureEditor !== null && "draft" in pictureEditor;
+            setPictureEditor(null);
+            if (draft) openDecorate();
+          }}
         />
       ) : null}
       {editHud ? (
         <p
-          className="edit-hud"
+          className={`edit-hud${editHud.refused ? " is-refusal" : ""}`}
           data-testid="edit-hud"
           role="status"
           style={{ left: editHud.x, top: editHud.y }}

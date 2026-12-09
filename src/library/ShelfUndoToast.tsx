@@ -1,24 +1,30 @@
 /**
- * The transient Undo chip after a plain-wall action.
+ * The transient Undo chip after a wall action, in either mode.
  *
- * Stacking, moving, reordering and object changes happen with Edit closed, so
- * there is no Edit bar to reach. The chip names the action and reverses it, sits
- * above the player bar and clear of the Edit strip, and disappears on its own.
- * It is never drawn while Edit is open: the bar owns Undo there.
+ * Stacking, moving, reordering, leaning, placing and deleting all record
+ * into the wall's one Undo ledger; this chip is how the newest action is
+ * reversed, on the plain wall and inside Edit alike (there, docked
+ * immediately above the Edit bar). It names the action, sits clear of the
+ * player bar, and disappears on its own. Modal surfaces (the Decorate
+ * sheet, the Edit picture page, a piece in hand) own the screen instead:
+ * LibraryWall does not mount the chip while one is open.
  */
 export function ShelfUndoToast({
   label,
   disabled,
+  aboveEdit = false,
   onUndo,
 }: {
   label: string;
   disabled: boolean;
+  /** Edit is open: dock immediately above the Edit bar, not over it. */
+  aboveEdit?: boolean;
   onUndo: () => void;
 }) {
   return (
     <button
       type="button"
-      className="shelf-undo-toast"
+      className={`shelf-undo-toast${aboveEdit ? " is-above-edit" : ""}`}
       data-testid="undo-toast"
       aria-label={`Undo ${label}`}
       disabled={disabled}

@@ -244,7 +244,10 @@ impl Service {
     /// book compacts the source shelf and shifts the target shelf so both stay
     /// contiguous; a cross-shelf move needs room on the target for the moving
     /// spine and its gap. A shelf with no room refuses and names the numbers,
-    /// never squeezing or dropping a book.
+    /// never squeezing or dropping a book. A cross-shelf move of a book with
+    /// an anchored object refuses too, naming the object: the object stands
+    /// on the source shelf against this book, and moving either without the
+    /// other would strand or silently carry it.
     /// Only the book's placement changes: status, labels, progress and locator
     /// stay untouched.
     pub fn move_book(&self, book_id: i64, shelf_id: i64, slot_index: i64) -> Result<()> {
@@ -283,6 +286,24 @@ impl Service {
         let same_shelf = source_shelf == Some(shelf_id);
         let mut target_ids = ordered_book_ids(&tx, shelf_id)?;
         if !same_shelf {
+            // An anchored object (front, behind or on top) describes this
+            // book on this shelf. Carrying the book away would strand the
+            // object on a shelf whose books no longer include its anchor —
+            // or silently move a decoration the reader placed in Edit.
+            // Refuse, naming the object; objects move only in Edit mode.
+            // (A same-shelf reorder is untouched: the anchor stays valid
+            // and the object's stored row does not change.)
+            let anchored_kind: Option<String> = tx
+                .query_row(
+                    "SELECT kind FROM shelf_object
+                     WHERE book_id = ?1 AND depth != 'board' ORDER BY id LIMIT 1",
+                    [book_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(kind) = anchored_kind {
+                return Err(Error::AnchoredObject { book_id, kind });
+            }
             let moving_width = book_spine_width(&tx, book_id)?;
             // The target's row includes any board objects, so a book cannot be
             // dropped on top of them; they are as real as a spine.

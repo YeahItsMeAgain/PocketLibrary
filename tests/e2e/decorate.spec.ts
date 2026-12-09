@@ -127,11 +127,14 @@ async function addPlantFront(page: Page) {
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 }
 
-test("Edit's Decorate action opens the eleven-piece sheet with a pinned Done", async ({
+test("Edit's Decorate action opens the eleven-piece sheet with a pinned Close", async ({
   page,
 }) => {
   await seed(page);
   await openDecorate(page);
+  // No marketplace packs section: pieces are placed one card at a time.
+  await expect(page.getByTestId("decorate-packs")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-done")).toContainText("Close");
 
   await expect(
     page.getByTestId("decorate-sheet").getByRole("heading", { name: "Decorate" }),
@@ -415,10 +418,9 @@ test("Edit entered from an empty shelf decorates the wall, and the board takes t
     books: [mockBook(1, "Volume 1", 1, 0)],
   });
 
-  // An empty case is a way into the wall's one Edit mode.
-  await page
-    .locator('[data-testid="shelf-edit"][data-shelf-id="2"]')
-    .tap();
+  // The wall's one global pill enters Edit (there is no per-case plate).
+  await expect(page.getByTestId("shelf-edit")).toHaveCount(1);
+  await page.getByTestId("shelf-edit").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   await expect(page.locator('section[data-shelf-id="1"]')).toHaveAttribute(
     "data-edit-mode",
@@ -499,6 +501,16 @@ test("the Prints filter holds the cat frame and the photo, by variant", async ({
   await expect(page.getByTestId("decorate-card-frame")).toBeVisible();
   await expect(page.getByTestId("decorate-card-photo")).toBeVisible();
   await expect(page.getByTestId("decorate-card-lantern")).toHaveCount(0);
+  // The cat prints are letters only: no descriptive names anywhere on the
+  // sheet.
+  await expect(page.getByTestId("decorate-print-current")).toHaveText("A");
+  await expect(page.getByTestId("decorate-print-profile")).toHaveText("B");
+  await expect(page.getByTestId("decorate-print-sleep")).toHaveText("D");
+  await expect(page.getByTestId("decorate-sheet")).not.toContainText("Current");
+  await expect(page.getByTestId("decorate-sheet")).not.toContainText(
+    "Sitting profile",
+  );
+  await expect(page.getByTestId("decorate-sheet")).not.toContainText("Asleep");
 
   // The B print travels with the piece in hand, through placement.
   await page.getByTestId("decorate-print-profile").tap();
@@ -567,20 +579,13 @@ test("Make it yours opens the Edit picture page, and the framing persists", asyn
   expect(objects[0].finish).toBe("walnut");
 });
 
-test("a pack places its pieces one after another, and the lantern flame flickers", async ({
+test("the lantern placed from its card has a flickering flame", async ({
   page,
 }) => {
   await seed(page);
   await openDecorate(page);
-  await page.getByTestId("decorate-pack-late-night-light").tap();
-  await expect(page.getByTestId("decorate-placement")).toHaveAttribute(
-    "data-kind",
-    "candle",
-  );
-  await tapBook(page, 2);
-  await page.getByTestId("decorate-depth-front").tap();
-
-  // Placing the candle puts the lantern straight into hand.
+  // Marketplace packs are gone: the lantern is placed by its own card tap.
+  await page.getByTestId("decorate-card-lantern").tap();
   await expect(page.getByTestId("decorate-placement")).toHaveAttribute(
     "data-kind",
     "lantern",
@@ -588,7 +593,7 @@ test("a pack places its pieces one after another, and the lantern flame flickers
   await tapBook(page, 3);
   await page.getByTestId("decorate-depth-front").tap();
   await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
-  await expect(page.getByTestId("shelf-object")).toHaveCount(2);
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 
   // The lantern's flame runs the candle's flicker animation.
   const animation = await page.evaluate(() => {
@@ -604,7 +609,53 @@ test("a pack places its pieces one after another, and the lantern flame flickers
     return platform.listShelfObjects();
   });
   expect(objects.map((object: { kind: string }) => object.kind)).toEqual([
-    "candle",
     "lantern",
   ]);
+});
+
+test("cancelling a draft picture page reopens the Decorate sheet", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-make-yours").tap();
+  await expect(page.getByTestId("edit-picture-page")).toBeVisible();
+  // The page is a full takeover, above the Edit strip's dock slot.
+  const pageZ = await page.getByTestId("edit-picture-page").evaluate(
+    (element) => Number(getComputedStyle(element).zIndex),
+  );
+  expect(pageZ).toBeGreaterThanOrEqual(770);
+  await page.getByTestId("edit-picture-cancel").tap();
+  await expect(page.getByTestId("edit-picture-page")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-sheet")).toBeVisible();
+  // Nothing was framed or placed.
+  await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
+});
+
+test("cancelling an existing object's picture page returns to the wall", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-make-yours").tap();
+  await page.getByTestId("edit-picture-done").tap();
+  await tapBook(page, 2);
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveCount(1);
+
+  await page.locator('[data-testid="object-hit-1"]').tap();
+  await expect(page.getByTestId("object-edit-picture")).toBeVisible();
+  await page.getByTestId("object-edit-picture").tap();
+  await expect(page.getByTestId("edit-picture-page")).toBeVisible();
+  await page.getByTestId("edit-picture-cancel").tap();
+
+  // Back to the wall in Edit — not to the catalogue, and nothing changed.
+  await expect(page.getByTestId("edit-picture-page")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
 });

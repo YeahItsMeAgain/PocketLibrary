@@ -38,7 +38,7 @@ async function seed(page: Parameters<typeof test>[0]["page"], config: MockConfig
   await page.goto("/");
 }
 
-test("Add shelf lives in Edit mode, and the plate is a pencil", async ({
+test("Add shelf lives in Edit mode, entered from the global pill", async ({
   page,
 }) => {
   await seed(page, {
@@ -51,24 +51,28 @@ test("Add shelf lives in Edit mode, and the plate is a pencil", async ({
   await expect(page.getByTestId("add-shelf")).toHaveCount(0);
   await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
 
-  // The per-case plate is a pencil with the mode's name for assistive tech,
-  // not the word Edit.
+  // One global pill at the bottom of the wall: a pencil glyph and the word
+  // Edit, with the mode's name for assistive tech. There is no per-case
+  // plate on any board.
   const plate = page.getByTestId("shelf-edit");
+  await expect(plate).toHaveCount(1);
   await expect(plate).toHaveAttribute("aria-label", "Edit shelves");
   await expect(plate).toHaveAttribute("aria-pressed", "false");
   await expect(plate.locator("svg")).toHaveCount(1);
-  await expect(plate).not.toContainText("Edit");
+  await expect(plate).toContainText("Edit");
 
   await plate.tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
-  await expect(plate).toHaveAttribute("aria-pressed", "true");
+  // The pill is the dock's idle state: the bar replaces it, never both.
+  await expect(page.getByTestId("shelf-edit")).toHaveCount(0);
   await expect(page.getByTestId("add-shelf")).toBeVisible();
-  await expect(page.getByTestId("new-shelf-width")).toBeVisible();
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   await expect(
     page.getByTestId("edit-shelf-strip").getByTestId("add-shelf"),
   ).toBeVisible();
 
   await page.getByTestId("edit-shelf-done").tap();
+  await expect(page.getByTestId("shelf-edit")).toBeVisible();
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page
     .getByRole("dialog", { name: "Navigation" })
@@ -82,7 +86,7 @@ test("Add shelf lives in Edit mode, and the plate is a pencil", async ({
   await expect(page.getByTestId("shelf-room-list")).toHaveCount(0);
 });
 
-test("Edit appends a shelf of the width the reader enters", async ({ page }) => {
+test("Edit appends a shelf at the measured board width", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
@@ -92,23 +96,20 @@ test("Edit appends a shelf of the width the reader enters", async ({ page }) => 
   await page.getByTestId("shelf-edit").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 
-  // The width is a whole number of pixels, as the Settings form asked.
-  await page.getByTestId("new-shelf-width").fill("0");
-  await expect(page.getByTestId("add-shelf")).toBeDisabled();
-  await page.getByTestId("new-shelf-width").fill("1.5");
-  await expect(page.getByTestId("add-shelf")).toBeDisabled();
-  await page.getByTestId("new-shelf-width").fill("500");
+  // No px field: the plain button adds at the width the board is drawn at
+  // right now, measured at tap time.
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   await expect(page.getByTestId("add-shelf")).toBeEnabled();
   await page.getByTestId("add-shelf").tap();
 
   // The wall reloads under the open bar: the new case is appended, empty, and
-  // the form stays available for another add.
+  // the button stays available for another add.
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
   );
   await expect(page.getByTestId("library-notice")).toContainText(
-    "Added a 500 px shelf",
+    /Added a \d+ px shelf/,
   );
   await expect(
     page.locator('section[data-shelf-id="2"]').getByTestId("spine"),

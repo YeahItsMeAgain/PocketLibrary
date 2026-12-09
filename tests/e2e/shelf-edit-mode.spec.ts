@@ -2,8 +2,8 @@
  * Leaning from the shelf itself, at true phone size, with no hold and no
  * book-panel detour.
  *
- * A tap on the case's Edit plate enters the mode; the book itself is then the
- * control. A standing book is dragged left/right to lean; a lying band is
+ * A tap on the wall's global Edit pill enters the mode; the book itself is
+ * then the control. A standing book is dragged left/right to lean; a lying band is
  * dragged left/right to turn (and up/down to slide along its pile). The row
  * clamps every value, the angle follows the finger, and the release stores
  * exactly the angle the shelf can paint. These specs use CDP touch, as the
@@ -110,11 +110,10 @@ async function seed(page: Page, config: MockConfig) {
   await page.waitForTimeout(120);
 }
 
-/** The Edit plate on one case's board. */
-function editPlate(page: Page, shelfId = 1) {
-  return page.locator(
-    `[data-testid="shelf-edit"][data-shelf-id="${shelfId}"]`,
-  );
+/** The wall's one global Edit pill (there is no per-case plate any more). */
+function editPlate(page: Page, _shelfId?: number) {
+  void _shelfId;
+  return page.getByTestId("shelf-edit");
 }
 
 function shelfSection(page: Page, shelfId = 1) {
@@ -151,11 +150,12 @@ async function touchInput(page: Page) {
     });
 }
 
-test("the shelf's Edit plate enters the mode and Done leaves it", async ({
+test("the global Edit pill enters the mode and Done leaves it", async ({
   page,
 }) => {
   await seed(page, row());
   const plate = editPlate(page);
+  await expect(plate).toHaveCount(1);
   await expect(plate).toBeVisible();
   await expect(plate).toHaveAttribute("aria-pressed", "false");
   await expect(shelfSection(page)).not.toHaveAttribute("data-edit-mode", "true");
@@ -168,17 +168,20 @@ test("the shelf's Edit plate enters the mode and Done leaves it", async ({
   await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
     "Shelf I",
   );
-  await expect(plate).toHaveAttribute("aria-pressed", "true");
+  // Pill and bar are two states of one dock: never both visible.
+  await expect(plate).toHaveCount(0);
 
   await page.getByTestId("edit-shelf-done").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(0);
+  await expect(plate).toBeVisible();
   await expect(plate).toHaveAttribute("aria-pressed", "false");
 
-  // The plate itself leaves the mode too. The prompt was a first-run lesson:
-  // the second entry shows the mode name and Done, not the instructions.
+  // The prompt was a first-run lesson: the second entry shows the mode name
+  // and Done, not the instructions. Done is the way out (the pill is hidden
+  // while the bar is open).
   await enterEdit(page);
   await expect(page.getByTestId("edit-shelf-prompt")).toHaveCount(0);
-  await plate.tap();
+  await page.getByTestId("edit-shelf-done").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(0);
 
   // The lesson stays learned after a reload.
@@ -426,14 +429,12 @@ test("Edit is one wall-wide state, entered from any case and left once", async (
 }) => {
   await seed(page, twoShelves());
 
-  // Entering from the second case poses the first one too.
+  // The one global pill poses every case at once.
   await editPlate(page, 2).tap();
   await expect(page.getByTestId("edit-shelf-strip")).toHaveCount(1);
   await expect(shelfSection(page, 1)).toHaveAttribute("data-edit-mode", "true");
   await expect(shelfSection(page, 2)).toHaveAttribute("data-edit-mode", "true");
-  await expect(
-    page.locator('[data-testid="shelf-edit"][data-shelf-id="1"]'),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("shelf-edit")).toHaveCount(0);
 
   // A tap on a book on either case opens nothing while the wall is posing.
   await spine(page, 1).tap();
@@ -450,6 +451,53 @@ test("Edit is one wall-wide state, entered from any case and left once", async (
     "data-edit-mode",
     "true",
   );
+});
+
+/** A spine's layout centre at 35% of its height, without its lean. */
+async function layoutPoint(page: Page, id: number) {
+  return page.evaluate((bookId) => {
+    const element = document.querySelector<HTMLElement>(
+      `[data-testid="spine"][data-book-id="${bookId}"]`,
+    );
+    if (!element) return null;
+    return window.__pocketLibraryLayout!.untransformed(element, (rect) => ({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height * 0.35,
+      top: rect.top,
+      height: rect.height,
+    }));
+  }, id);
+}
+
+test("in Edit mode a lift onto a neighbour stacks, while a horizontal drag leans", async ({
+  page,
+}) => {
+  // Four books: pile plus two spines fits the drawn board (six would not).
+  await seed(page, row(SIX.slice(0, 4)));
+  await enterEdit(page);
+  const source = await layoutPoint(page, 1);
+  const target = await layoutPoint(page, 2);
+  expect(source && target).not.toBeNull();
+  if (!source || !target) return;
+
+  const touch = await touchInput(page);
+  await touch("touchStart", { x: source.x, y: source.y });
+  // Up first, as a hand picking a book up does: no sideways lean is promised.
+  await touch("touchMove", { x: source.x, y: source.y - 120 });
+  await page.waitForTimeout(20);
+  await touch("touchMove", {
+    x: target.x,
+    y: target.top + target.height * 0.25,
+  });
+  await page.waitForTimeout(20);
+  await expect(page.getByTestId("edit-hud")).toContainText("Let go to stack");
+  await expect(spine(page, 2)).toHaveClass(/is-stack-target/);
+  await touch("touchEnd");
+
+  await expect(page.getByTestId("stack").first()).toBeVisible();
+  await expect(spine(page, 1)).toHaveCount(0);
+  await expect(spine(page, 2)).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
 test("an empty case is a way into Edit and can be decorated", async ({

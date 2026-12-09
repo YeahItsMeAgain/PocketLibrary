@@ -82,6 +82,9 @@ pub enum Error {
     #[error("book {book_id} is not on shelf {shelf_id}, so no object can stand against it")]
     ObjectAnchor { book_id: i64, shelf_id: i64 },
 
+    #[error("a {kind} stands against book {book_id} on this shelf")]
+    AnchoredObject { book_id: i64, kind: String },
+
     #[error("shelf object {id} does not exist")]
     ShelfObjectNotFound { id: i64 },
 
@@ -262,6 +265,7 @@ impl Error {
             Self::LastShelf => "last_shelf",
             Self::ShelfNotEmpty { .. } => "shelf_not_empty",
             Self::ObjectAnchor { .. } => "invalid_object_anchor",
+            Self::AnchoredObject { .. } => "anchored_object",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
             Self::InvalidObjectPicture => "invalid_object_picture",
             Self::StackTooShort => "stack_too_short",
@@ -355,6 +359,9 @@ impl Error {
             Self::LastShelf => "The last shelf cannot be deleted.",
             Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
             Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
+            Self::AnchoredObject { .. } => {
+                "A decoration stands against that book on this shelf."
+            }
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::InvalidObjectPicture => {
                 "That picture can't be framed: choose a smaller photo or a gentler crop."
@@ -500,6 +507,11 @@ impl From<Error> for ApiError {
             }
             Error::ObjectAnchor { .. } => {
                 "That book is not on the shelf the object is standing on.".to_owned()
+            }
+            Error::AnchoredObject { kind, .. } => {
+                format!(
+                    "The {kind} stands against that book on this shelf — move it in Edit first."
+                )
             }
             other => other.user_message().to_owned(),
         };

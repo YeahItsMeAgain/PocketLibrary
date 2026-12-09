@@ -92,7 +92,11 @@ const ALLOWLIST = [
     // 2026-12-08: the direct lift (no hold), the drawn-board refusal for a
     // pile the stored plan would accept, and lean mode's live pose drag
     // (spines by direct row re-plan, bands by a preview the pile paints).
-    baseline: 1533,
+    // 2026-12-09: stacking joined Edit mode and the plain wall's rising
+    // lift: the lean press now tracks a stack candidate (outline, pill and
+    // mid-drag room refusal), a lean release commits through the ordinary
+    // stack planner, and a cross-shelf move of an anchored book refuses.
+    baseline: 1789,
     reason: "Every spine gesture shares one pointer lifecycle; splitting mid-gesture would fork the cleanup rules.",
     followUp: "Move the stack drop planner's UI calls into a thin adapter the hook consumes.",
   },
@@ -141,7 +145,8 @@ const ALLOWLIST = [
     // Stacks (ticket 03) moved their command bodies to
     // src/platform/mock/stacks.ts; the closure still seeds and persists the
     // pile list, drops piles with a deleted base and offers `on-top`.
-    baseline: 2349,
+    // 2026-12-09: moveBook's anchored-object refusal joined the closure.
+    baseline: 2386,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:

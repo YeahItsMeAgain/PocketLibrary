@@ -1,4 +1,4 @@
-import { useCallback, useRef, type RefObject } from "react";
+import { useCallback, useRef } from "react";
 
 import {
   isApiError,
@@ -10,8 +10,6 @@ import { objectUndo, type UndoEntry } from "./shelfUndo";
 import { useShelfUndo } from "./useShelfUndo";
 
 interface UseShelfWallUndoArgs {
-  /** A plain-wall action shows the chip; an Edit action uses the bar. */
-  editModeRef: RefObject<boolean>;
   onAddShelf: (widthPx: number) => Promise<string | null>;
   refreshWall: () => Promise<void>;
   refreshShelves: () => Promise<Shelf[]>;
@@ -23,32 +21,29 @@ interface UseShelfWallUndoArgs {
  * pair and the Add-shelf receipt all in one place, outside the already-large
  * wall component.
  *
- * The ledger itself is wall-wide and survives leaving and re-entering Edit. A
- * plain-wall move, stack or object change also shows the transient chip; Edit
- * actions are reversed from the bar. Nothing here records while an undo is
- * applying, and the history is capped by `useShelfUndo`.
+ * The ledger itself is wall-wide and survives leaving and re-entering Edit.
+ * Every recorded action — plain-wall or Edit — shows the transient Undo
+ * chip; the Edit bar carries no Undo control of its own. Nothing here
+ * records while an undo is applying, and the history is capped by
+ * `useShelfUndo`.
  */
 export function useShelfWallUndo({
-  editModeRef,
   onAddShelf,
   refreshWall,
   refreshShelves,
   say,
 }: UseShelfWallUndoArgs) {
-  const {
-    record,
-    undo,
-    applying,
-    canUndo,
-    nextLabel,
-    toast,
-  } = useShelfUndo({ refreshWall, refreshShelves, say });
+  const { record, undo, applying, toast } = useShelfUndo({
+    refreshWall,
+    refreshShelves,
+    say,
+  });
 
   const recordUndo = useCallback(
     (entry: UndoEntry) => {
-      record(entry, !editModeRef.current);
+      record(entry, true);
     },
-    [editModeRef, record],
+    [record],
   );
 
   const deletingRef = useRef(false);
@@ -124,8 +119,6 @@ export function useShelfWallUndo({
     recordUndo,
     undo,
     applying,
-    canUndo,
-    undoLabel: nextLabel,
     undoToast: toast,
     deleteShelf,
     objectCommitted,

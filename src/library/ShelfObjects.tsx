@@ -49,9 +49,11 @@ interface ObjectGesture {
   startY: number;
   lifted: boolean;
   /**
-   * The book the object describes. Decided at pickup and re-decided while the
-   * finger is over the row, so an anchored object can be carried to another
-   * book; the last row point wins once the finger leaves for the bar.
+   * The book the object describes, fixed at pickup for an anchored depth:
+   * sideways travel then changes only `x`, clamped to the strip, even past
+   * the anchor's own width onto its neighbours (the free prototype's
+   * absolute-x carry). A `board` choice has no `x`, so its seam is the one
+   * anchor still re-decided under the finger; `top` never carries at all.
    */
   anchorBookId: number | null;
   /** The offset the drop will commit, from the same row point as the anchor. */
@@ -80,6 +82,8 @@ interface ObjectGesture {
 
 interface UseShelfObjectDragArgs {
   objects: ShelfObject[];
+  /** Objects move only in Edit mode; leaving it dismisses any pinned bar. */
+  editMode?: boolean;
   /** The shelf's width budget, from the shelf row. */
   roomPx: number;
   /**
@@ -121,6 +125,8 @@ export interface ShelfObjectDrag {
   };
   /** The lifted object's id, so the source can fade. */
   liftedId: number | null;
+  /** A tap pinned the depth bar: it owns the dock until dismissed. */
+  pinned: boolean;
   /** The depth bar while an object is lifted; the portal it draws into. */
   control: ReactNode;
   /** The landing preview, drawn inside the case's own layer. */
@@ -149,6 +155,7 @@ export interface ShelfObjectDrag {
  */
 export function useShelfObjectDrag({
   objects,
+  editMode = false,
   roomPx,
   stackBases = [],
   stackTopFaces,
@@ -414,14 +421,14 @@ export function useShelfObjectDrag({
           next = { ...next, depth };
         }
 
-        // Carry the object along the row while the finger is over it and the
-        // drag is sideways. Without this, the anchor and x frozen at pickup
-        // made a front or behind object impossible to move: dragging it
-        // sideways only re-committed the seat it already had. A mostly
-        // downward trip is a reach for the bar, so it keeps the pickup seat;
-        // that is what stops choosing a lane from dragging the object across
-        // the shelf on the way. A `top` object keeps its pile: its anchor must
-        // stay a pile's base, which a point on a lone book is not.
+        // Carry along the row on a sideways drag (a mostly downward trip
+        // is a reach for the bar and keeps the pickup seat). The carry is
+        // free, as in free.html: the anchor stays the pickup book and only
+        // `x` changes, clamped to the strip, so the preview glides across
+        // book boundaries instead of snapping to each book under the
+        // finger — preview and commit read the same anchor+x. A `board`
+        // object has no `x` (its position is its seam), so only the board
+        // choice re-decides its anchor; `top` never carries.
         const sideways =
           Math.abs(event.clientX - current.startX) >
           Math.abs(event.clientY - current.startY);
@@ -431,13 +438,26 @@ export function useShelfObjectDrag({
             event.clientY <= rect.bottom + 12 &&
             event.clientX >= rect.left - 8 &&
             event.clientX <= rect.right + 8;
-          if (overRow) {
+          if (overRow && next.depth === "board") {
             const spot = anchorForPoint(strip, event.clientX, next.object.kind);
             if (spot.anchorBookId !== null) {
               next = {
                 ...next,
                 anchorBookId: spot.anchorBookId,
                 x: spot.x,
+              };
+            }
+          } else if (overRow && next.anchorBookId !== null) {
+            const anchor = anchorElement(strip, next.anchorBookId);
+            if (anchor) {
+              next = {
+                ...next,
+                x: objectXAtPoint(
+                  event.clientX,
+                  OBJECT_SIZES[next.object.kind].width,
+                  anchor.element.offsetLeft + rect.left,
+                  rect.width,
+                ),
               };
             }
           }
@@ -530,6 +550,18 @@ export function useShelfObjectDrag({
       takeOff,
     ],
   );
+
+  // Leaving Edit mode dismisses any object gesture: outside Edit, objects
+  // are inert scenery and no depth bar may outlive the mode that opened it.
+  useEffect(() => {
+    if (editMode) return;
+    const current = gestureRef.current;
+    if (!current) return;
+    current.release();
+    gestureRef.current = null;
+    setGesture(null);
+    onBoardReserve?.(0);
+  }, [editMode, onBoardReserve]);
 
   // A pinned selection is dismissed by a press anywhere outside its bar.
   // Pressing another object or a book is outside, and starts its own gesture.
@@ -712,6 +744,7 @@ export function useShelfObjectDrag({
   return {
     bind,
     liftedId: gesture?.lifted ? gesture.object.id : null,
+    pinned: gesture?.pinned ?? false,
     control,
     preview,
     notice,
@@ -858,11 +891,14 @@ function reserveWidthFor(
 export function BoardObjectSlot({
   object,
   bind,
+  interactive = true,
   lifted,
   justAdded,
 }: {
   object: ShelfObject;
   bind: ShelfObjectDrag["bind"];
+  /** False outside Edit mode: the object takes no press at all. */
+  interactive?: boolean;
   lifted: boolean;
   justAdded: boolean;
 }) {
@@ -875,6 +911,7 @@ export function BoardObjectSlot({
       <ShelfObjectView
         object={object}
         bind={bind}
+        interactive={interactive}
         lifted={lifted}
         justAdded={justAdded}
       />
@@ -900,31 +937,39 @@ export function objectBoxStyle(kind: ShelfObject["kind"]): CSSProperties {
 export const ShelfObjectView = memo(function ShelfObjectView({
   object,
   bind,
+  interactive = true,
   lifted,
   justAdded = false,
 }: {
   object: ShelfObject;
   bind: ShelfObjectDrag["bind"];
+  /** False outside Edit: no handlers/role/tab stop, and no pointer events. */
+  interactive?: boolean;
   lifted: boolean;
   justAdded?: boolean;
 }) {
-  const handlers = bind(object);
+  const handlers = interactive ? bind(object) : null;
   const size = OBJECT_SIZES[object.kind];
   return (
     <div
       className={`shelf-object ${object.depth}${lifted ? " is-lifted" : ""}${
         justAdded ? " is-just-added" : ""
-      }`}
+      }${interactive ? "" : " is-inert"}`}
       data-testid="shelf-object"
       data-object-id={object.id}
       data-object-kind={object.kind}
       data-depth={object.depth}
       data-anchor-book={object.bookId ?? undefined}
       data-object-x={object.x}
+      data-inert={interactive ? undefined : "true"}
       title={`${object.kind} · ${DEPTH_LABELS[object.depth]}`}
-      aria-label={`${object.kind}, ${DEPTH_LABELS[object.depth]}. Press to move it.`}
-      role="button"
-      tabIndex={0}
+      aria-label={
+        interactive
+          ? `${object.kind}, ${DEPTH_LABELS[object.depth]}. Press to move it.`
+          : `${object.kind}, ${DEPTH_LABELS[object.depth]}`
+      }
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
       style={
         {
           ...objectBoxStyle(object.kind),
@@ -932,7 +977,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
           "--object-w": `${size.width}px`,
         } as CSSProperties
       }
-      {...handlers}
+      {...(handlers ?? {})}
     >
       {object.kind === "candle" ? (
         // The glow never takes pointer events: a wash that extends the hit

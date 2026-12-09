@@ -51,9 +51,9 @@ interface CatalogueEntry {
  * every kind the shelf can draw has exactly one row here, so the market can
  * never list a piece the shelf cannot stand. The five originals keep their
  * order and captions; the new pieces follow in their categories. The cat
- * prints (A current, B profile, D asleep) are variants of the one `frame`
- * kind, picked on its card; packs are groupings only — each piece still
- * places through the same honest room rules, one tap of the shelf at a time.
+ * prints (A, B and D) are variants of the one `frame` kind, picked on its
+ * card; each piece places through the same honest room rules, one tap of
+ * the shelf at a time.
  */
 const CATALOGUE: readonly CatalogueEntry[] = [
   { kind: "plant", category: "plants", line: "Something alive in the room." },
@@ -99,33 +99,6 @@ const CATALOGUE: readonly CatalogueEntry[] = [
   { kind: "car", category: "toys", line: "A small car for the shelf edge." },
 ];
 
-/** Dressed shelves: groupings of catalogue pieces, added one placement at a time. */
-export const DECORATE_PACKS: ReadonlyArray<{
-  id: string;
-  label: string;
-  line: string;
-  kinds: readonly ShelfObjectKind[];
-}> = [
-  {
-    id: "late-night-light",
-    label: "Late-night light",
-    line: "Candle + Lantern",
-    kinds: ["candle", "lantern"],
-  },
-  {
-    id: "curio-cabinet",
-    label: "Curio cabinet",
-    line: "Skull + Hourglass + Owl",
-    kinds: ["skull", "hourglass", "owl"],
-  },
-  {
-    id: "around-the-shelf",
-    label: "Around the shelf",
-    line: "Clock + Globe + Car",
-    kinds: ["alarmclock", "globe", "car"],
-  },
-];
-
 const PRINTS: ReadonlyArray<{ id: ShelfPrintVariant; label: string }> = [
   { id: "current", label: "A" },
   { id: "profile", label: "B" },
@@ -146,12 +119,10 @@ interface DecorateSheetProps {
   kindsOnWall: ReadonlySet<ShelfObjectKind>;
   /** A card was chosen: close the sheet and put that piece in hand. */
   onPick: (kind: ShelfObjectKind, selection?: DecorateSelection) => void;
-  /** Done, the scrim or Escape: back to Edit without writing anything. */
+  /** Close, the scrim or Escape: back to Edit without writing anything. */
   onClose: () => void;
   /** The photo card's "Make it yours": open the Edit picture page (draft). */
   onMakePicture?: () => void;
-  /** A pack was chosen: its pieces go in hand one after another. */
-  onAddPack?: (kinds: readonly ShelfObjectKind[]) => void;
 }
 
 /**
@@ -170,7 +141,6 @@ export function DecorateSheet({
   onPick,
   onClose,
   onMakePicture,
-  onAddPack,
 }: DecorateSheetProps) {
   const [filter, setFilter] = useState<CatalogueCategory>("all");
   const [print, setPrint] = useState<ShelfPrintVariant>("current");
@@ -235,7 +205,7 @@ export function DecorateSheet({
             data-testid="decorate-done"
             onClick={onClose}
           >
-            Done
+            Close
           </button>
         </header>
 
@@ -264,28 +234,6 @@ export function DecorateSheet({
             {CATALOGUE.length} small pieces for the shelves. Tap one and the
             catalogue closes so you can place it on any shelf.
           </p>
-
-          {filter === "all" ? (
-            <div className="decorate-packs" data-testid="decorate-packs">
-              <p className="decorate-packs-title">Shelves, dressed</p>
-              {DECORATE_PACKS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  className="decorate-pack"
-                  data-testid={`decorate-pack-${pack.id}`}
-                  aria-label={`Add the ${pack.label} pack: ${pack.line}`}
-                  onClick={() => onAddPack?.(pack.kinds)}
-                >
-                  <span>
-                    <span className="decorate-pack-name">{pack.label}</span>
-                    <span className="decorate-pack-line">{pack.line}</span>
-                  </span>
-                  <span aria-hidden="true">Add pack +</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
 
           <div className="decorate-grid">
             {visible.map((entry) => {
@@ -353,14 +301,6 @@ export function DecorateSheet({
                           {option.label}
                         </button>
                       ))}
-                      <span className="decorate-print-name">
-                        {PRINTS.find((option) => option.id === print)?.label ===
-                        "A"
-                          ? "Current"
-                          : print === "profile"
-                            ? "Sitting profile"
-                            : "Asleep"}
-                      </span>
                     </div>
                   ) : null}
                   {entry.kind === "photo" && onMakePicture ? (

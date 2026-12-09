@@ -1693,6 +1693,18 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
       if (!sameShelf) {
+        // An anchored object describes this book on its current shelf;
+        // carrying the book away would strand it or silently move it.
+        // Refuse, naming the object — mirrors core `move_book`.
+        const anchored = shelfObjects.find(
+          (object) => object.bookId === bookId && object.depth !== "board",
+        );
+        if (anchored) {
+          throw {
+            code: "anchored_object",
+            message: `The ${anchored.kind} stands against that book on this shelf — move it in Edit first.`,
+          };
+        }
         // The target's row includes its board objects: they are as real as a
         // spine, so a book cannot be dropped on top of them.
         const boardObjects = objectsOnShelf(shelfId).filter(

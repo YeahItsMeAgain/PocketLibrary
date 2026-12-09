@@ -225,7 +225,7 @@ test("a newly created shelf appends last and takes a book", async ({ page }) => 
   expect(result.room.freePx).toBe(500);
 });
 
-test("Edit adds a shelf of the entered width at the end of the wall", async ({
+test("Edit adds a shelf at the measured board width at the end of the wall", async ({
   page,
 }) => {
   const only = mockBook(1, "Alpha", "shelf-lean-556", 1, 0);
@@ -239,7 +239,8 @@ test("Edit adds a shelf of the entered width at the end of the wall", async ({
   const board = await boardWidthPx(page);
   await page.getByTestId("shelf-edit").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
-  await page.getByTestId("new-shelf-width").fill(String(board));
+  // No px field any more: the button measures the drawn board itself.
+  await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   const addButton = page.getByTestId("add-shelf");
   await expect(addButton).toBeVisible();
   await addButton.tap();
@@ -251,7 +252,7 @@ test("Edit adds a shelf of the entered width at the end of the wall", async ({
   );
   const notice = page.getByTestId("library-notice");
   await expect(notice).toBeVisible();
-  // The new shelf gets the width the reader entered.
+  // The new shelf gets the measured board width.
   await expect(notice).toContainText(`Added a ${board} px shelf`);
 
   // The new case is mounted at the end of the wall, not a placeholder.
