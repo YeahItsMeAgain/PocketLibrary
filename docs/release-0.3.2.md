@@ -33,3 +33,5 @@ come back.
 ## Numbers
 
 - Version 0.3.2 (versionCode 3002), Android 8.0+, arm64-v8a
+- APK: `PocketLibrary-0.3.2.apk` · 148,764,352 bytes
+- SHA-256 `3fa1e034636b0b63946e123c636904026a0e770d74e254b37627e09cbd8912a4`
