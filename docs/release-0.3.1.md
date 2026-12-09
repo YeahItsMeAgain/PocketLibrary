@@ -33,3 +33,5 @@ Libgen directly for the title and author, which finds the English files.
 ## Numbers
 
 - Version 0.3.1 (versionCode 3001), Android 8.0+, arm64-v8a
+- APK: `PocketLibrary-0.3.1.apk` · 148,758,900 bytes
+- SHA-256 `193156461259732bb5b3d03b96728b0bf8ffc411a61aa002762b43a37903f407`
