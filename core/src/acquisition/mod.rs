@@ -43,7 +43,7 @@ pub use motw::MotwProvider;
 use open_library::OpenLibraryIndex;
 pub use parse::{AudioPart, LibgenResult, MediaFilter, MediaKind, MirrorLink, SearchQuery};
 use parse::{ParseOutcome, parse_search_page, search_url};
-pub(crate) use rank::rank_results;
+pub(crate) use rank::{page_answers_query, rank_results};
 pub use torrent::TorrentProvider;
 
 /// Libgen always serves 25 rows per page; `res` is ignored.
@@ -312,10 +312,13 @@ impl LibgenProvider {
                 ..SearchQuery::default()
             };
             match self.search_mirrors(&indexed).await {
-                Ok(page) if page.total > 0 || !page.results.is_empty() => return Ok(page),
+                Ok(page) if page_answers_query(&page.results, query) => return Ok(page),
                 // Open Library knows the work but this batch has no files for
-                // it (or the batch was rejected): the text search is still a
-                // useful answer.
+                // it, the client filters emptied it, or its rows answer a
+                // different title (a translation whose Libgen edition carries
+                // these ISBNs, say): the text search is still a useful answer.
+                // The mirror's badge total alone proves none of that row is
+                // the book the user named.
                 Ok(_) | Err(_) => {}
             }
         }

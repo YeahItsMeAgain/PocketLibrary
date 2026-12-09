@@ -11,6 +11,9 @@ use tempfile::TempDir;
 
 const PAGE_ONE: &str = include_str!("fixtures/libgen-rock-paper-scissors.html");
 const PAGE_TWO: &str = include_str!("fixtures/libgen-rock-paper-scissors-p2.html");
+const PAGE_DUNE: &str = include_str!("fixtures/libgen-dune.html");
+const MIMIC_PIETA_ISBN: &str = include_str!("fixtures/libgen-mimic-pieta-isbn.html");
+const MIMIC_TEXT: &str = include_str!("fixtures/libgen-mimic-text.html");
 const SLUM_CHANGED: &str = include_str!("fixtures/slum-status-changed.json");
 
 /// A trimmed Open Library answer: the sequel outranks the novel in a naive
@@ -732,7 +735,7 @@ fn live_cover_preview_returns_the_flatiron_cover() {
 
 #[test]
 fn a_title_is_indexed_to_the_works_isbns_before_the_mirror_is_asked() {
-    let libgen = FakeServer::start(vec![Reply::Html(PAGE_ONE.to_owned())]);
+    let libgen = FakeServer::start(vec![Reply::Html(PAGE_DUNE.to_owned())]);
     let index = FakeServer::start(vec![Reply::Html(OPEN_LIBRARY_DUNE.to_owned())]);
     let provider = provider(vec![&libgen])
         .with_open_library_base(index.base.clone())
@@ -745,7 +748,8 @@ fn a_title_is_indexed_to_the_works_isbns_before_the_mirror_is_asked() {
         }))
         .expect("search");
 
-    assert_eq!(page.results.len(), 18, "the mirror page is still filtered");
+    assert_eq!(page.results.len(), 2, "the mirror page is still filtered");
+    assert!(page.results.iter().all(|row| row.title == "Dune"));
 
     let index_requests = index.requests();
     assert_eq!(index_requests.len(), 1);
@@ -762,6 +766,70 @@ fn a_title_is_indexed_to_the_works_isbns_before_the_mirror_is_asked() {
         request.contains("req=9780441172719%7c9780593099322"),
         "the exact work's ISBNs, not the whole text search: {request}"
     );
+}
+
+/// Open Library's answer for Daniel Cole's *Mimic* (live, 2026-12-09): the
+/// Orion ISBNs of the English editions.
+const OPEN_LIBRARY_MIMIC: &str = r#"{
+  "docs": [
+    {"key": "/works/OL25314956W", "title": "Mimic", "author_name": ["Daniel Cole"], "first_publish_year": 2021, "isbn": ["9781409198024", "1409198006", "9781409198000", "1409198014", "1409198022", "9781409198017"]}
+  ]
+}"#;
+
+#[test]
+fn an_isbn_page_for_a_translation_does_not_hide_the_named_book() {
+    // Libgen's French *Pietà* edition carries Mimic's Orion ISBNs in its
+    // identifier list, so the ISBN batch answers with French files titled
+    // Pietà. That page must not be accepted as the answer to "Mimic by
+    // Daniel Cole": the mirror's own text search, which does hold the
+    // English Mimic EPUBs, has to run instead.
+    let libgen = FakeServer::start(vec![
+        Reply::Html(MIMIC_PIETA_ISBN.to_owned()),
+        Reply::Html(MIMIC_TEXT.to_owned()),
+    ]);
+    let index = FakeServer::start(vec![Reply::Html(OPEN_LIBRARY_MIMIC.to_owned())]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            title: "Mimic".into(),
+            author: "Daniel Cole".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert!(
+        page.results.iter().all(|row| row.title == "Mimic"),
+        "the named book, not its French translation: {:?}",
+        page.results
+            .iter()
+            .map(|row| row.title.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        page.results.iter().any(|row| {
+            row.md5 == "45724eeb7bc540c4671dd07d140040a4"
+                && row.language.as_deref() == Some("English")
+                && row.extension == "epub"
+        }),
+        "the English EPUB Libgen holds: {:?}",
+        page.results
+            .iter()
+            .map(|row| row.md5.as_str())
+            .collect::<Vec<_>>()
+    );
+
+    let mirror_requests = libgen.requests();
+    assert_eq!(mirror_requests.len(), 2, "ISBN batch, then the text search");
+    let first = mirror_requests[0].to_ascii_lowercase();
+    assert!(first.contains("columns%5b%5d=i"), "{first}");
+    assert!(first.contains("9781409198000"), "{first}");
+    let second = mirror_requests[1].to_ascii_lowercase();
+    assert!(second.contains("req=mimic+daniel+cole"), "{second}");
+    assert!(second.contains("columns%5b%5d=t"), "{second}");
+    assert!(second.contains("columns%5b%5d=a"), "{second}");
 }
 
 #[test]
