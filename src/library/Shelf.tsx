@@ -84,6 +84,8 @@ interface ShelfCaseProps {
   onObjectNotice: (message: string | null) => void;
   /** Offer a committed object move or removal to the wall's Undo ledger. */
   onObjectCommitted?: (before: ShelfObject, after: ShelfObject | null) => void;
+  /** Open the Edit picture page for a framed photo on this shelf. */
+  onEditPicture?: (object: ShelfObject) => void;
   /** The object just added, so it can settle with a visible flash. */
   justAddedObjectId?: number | null;
 }
@@ -564,6 +566,7 @@ export const ShelfCase = memo(function ShelfCase({
   onObjectChanged,
   onObjectNotice,
   onObjectCommitted,
+  onEditPicture,
   justAddedObjectId = null,
 }: ShelfCaseProps) {
   const empty = books.length === 0 && stacks.length === 0;
@@ -664,6 +667,7 @@ export const ShelfCase = memo(function ShelfCase({
     onNotice: onObjectNotice,
     onCommitted: onObjectCommitted,
     onBoardReserve: reserveBoardObject,
+    onEditPicture,
   });
   useAnchorObjects(objectLayerRef, objects, stackTopFaces);
   const boardObjects = objects.filter((object) => object.depth === "board");

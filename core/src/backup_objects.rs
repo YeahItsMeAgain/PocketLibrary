@@ -10,7 +10,19 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::error::Result;
-use crate::models::{ShelfObjectDepth, ShelfObjectKind};
+use crate::models::{ShelfObjectDepth, ShelfObjectKind, ShelfPhotoFinish, ShelfPrintVariant};
+
+fn default_mat() -> bool {
+    true
+}
+
+fn default_crop() -> i64 {
+    100
+}
+
+fn default_pan() -> i64 {
+    50
+}
 
 /// One object standing on a shelf, as the archive carries it.
 ///
@@ -29,13 +41,31 @@ pub(crate) struct ManifestShelfObject {
     pub(crate) after: Option<String>,
     #[serde(default)]
     pub(crate) x: i64,
+    /// The cat print / framed-photo dressing (schema 20). Archives written
+    /// before it restore with the defaults an upgraded row would take.
+    #[serde(default)]
+    pub(crate) print_variant: ShelfPrintVariant,
+    #[serde(default)]
+    pub(crate) finish: ShelfPhotoFinish,
+    #[serde(default = "default_mat")]
+    pub(crate) mat: bool,
+    #[serde(default = "default_crop")]
+    pub(crate) crop_zoom: i64,
+    #[serde(default = "default_pan")]
+    pub(crate) pan_x: i64,
+    #[serde(default = "default_pan")]
+    pub(crate) pan_y: i64,
+    #[serde(default)]
+    pub(crate) image_data_url: Option<String>,
 }
 
 /// The archive's objects, in creation order.
 pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
     let mut objects = Vec::new();
     let mut statement = conn.prepare(
-        "SELECT s.ordinal, o.kind, o.depth, b.content_hash, o.x, a.content_hash
+        "SELECT s.ordinal, o.kind, o.depth, b.content_hash, o.x, a.content_hash,
+                o.print_variant, o.finish, o.mat, o.crop_zoom, o.pan_x, o.pan_y,
+                o.image_data_url
          FROM shelf_object o
          JOIN shelves s ON s.id = o.shelf_id
          LEFT JOIN books b ON b.id = o.book_id
@@ -50,6 +80,13 @@ pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
             book: row.get(3)?,
             x: row.get(4)?,
             after: row.get(5)?,
+            print_variant: row.get(6)?,
+            finish: row.get(7)?,
+            mat: row.get::<_, i64>(8)? != 0,
+            crop_zoom: row.get(9)?,
+            pan_x: row.get(10)?,
+            pan_y: row.get(11)?,
+            image_data_url: row.get(12)?,
         })
     })?;
     for row in rows {
@@ -69,6 +106,14 @@ pub(super) fn validate(
     for object in objects {
         if !ordinals.contains(&object.shelf_ordinal) {
             return Err(corrupt("a shelf object points at a missing shelf"));
+        }
+        if object.kind == ShelfObjectKind::Photo
+            && !object
+                .image_data_url
+                .as_deref()
+                .is_some_and(|url| !url.is_empty() && url.len() <= 600_000)
+        {
+            return Err(corrupt("a framed photo in the archive carries no picture"));
         }
         match (object.depth.is_anchored(), &object.book) {
             (false, None) => {
@@ -177,8 +222,9 @@ pub(super) fn install(
         };
         tx.execute(
             "INSERT INTO shelf_object
-                (shelf_id, kind, depth, book_id, x, after_book_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
+                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 shelf_id,
                 object.kind,
@@ -186,7 +232,14 @@ pub(super) fn install(
                 book_id,
                 object.x.max(0),
                 after_book_id,
-                unix_timestamp()
+                unix_timestamp(),
+                object.print_variant,
+                object.finish,
+                i64::from(object.mat),
+                object.crop_zoom.clamp(100, 220),
+                object.pan_x.clamp(0, 100),
+                object.pan_y.clamp(0, 100),
+                object.image_data_url
             ],
         )?;
     }

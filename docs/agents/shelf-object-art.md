@@ -1,10 +1,18 @@
 # Shelf object art
 
-How the shelf objects on the case (plant, candle, car, skull, frame) are drawn,
-and what has already been learned the hard way. A shelf object is furniture, not
+How the shelf objects on the case (plant, candle, car, skull, frame, lantern,
+hourglass, alarm clock, globe, owl, photo) are drawn, and what has already been
+learned the hard way. A shelf object is furniture, not
 a book: it has no jacket, spine or reading state. The prototypes are
 `ordered.html` (variant B) and `free.html` (variant C) in
 [`prototype/`](../../.scratch/shelf-alive/prototype/).
+
+Two kinds carry variants instead of new boxes: the `frame` stands one of three
+cat prints (`current` / `profile` / `sleep`), and the `photo` kind wears the
+frame's box with the reader's own picture — a bounded data URL plus finish,
+mat, crop and pan, edited on the Edit picture page. The lantern's flame runs
+the candle's flicker keyframes, pivoted at its own wick (`50% 52.7%` of its
+56×110 viewBox); the wick and cage never move.
 
 This page is about **art**: shape, value and what reads at shelf size. For the
 interaction rules (dragging, collision, invariants) see

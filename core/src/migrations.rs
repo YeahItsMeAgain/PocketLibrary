@@ -12,6 +12,7 @@ use rusqlite::Connection;
 mod shelf_object;
 use shelf_object::MIGRATE_V10_TO_V11 as SHELF_OBJECT_MIGRATION;
 use shelf_object::MIGRATE_V18_TO_V19 as SHELF_OBJECT_AFTER_MIGRATION;
+use shelf_object::MIGRATE_V19_TO_V20 as SHELF_OBJECT_STYLE_MIGRATION;
 
 #[path = "migrations/stack.rs"]
 mod stack;
@@ -786,6 +787,19 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         )?;
         if has_after == 0 {
             tx.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)?;
+        }
+    }
+    if version < 20 {
+        // Pragma-guarded like the v19 arm: a database rewound after a partial
+        // run must not rebuild twice.
+        let has_style: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+             WHERE name = 'print_variant'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_style == 0 {
+            tx.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)?;
         }
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;

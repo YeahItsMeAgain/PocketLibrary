@@ -536,7 +536,36 @@ export interface Shelf {
 export type ShelfObjectDepth = "behind" | "board" | "front" | "top";
 
 /** The little objects the reader may stand on a shelf. */
-export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car";
+export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car"
+  | "lantern" | "hourglass" | "alarmclock" | "globe" | "owl" | "photo";
+
+/** Which cat print a `frame` stands. */
+export type ShelfPrintVariant = "current" | "profile" | "sleep";
+
+/** The moulding a `photo` kind is framed in. */
+export type ShelfPhotoFinish = "black" | "gilt" | "walnut" | "silver";
+
+/** A styled kind's dressing, as sent to place/update (a frame reads
+ * `printVariant`; a photo reads the rest). */
+export interface ShelfObjectStyleInput {
+  printVariant?: ShelfPrintVariant;
+  finish?: ShelfPhotoFinish;
+  mat?: boolean;
+  cropZoom?: number;
+  panX?: number;
+  panY?: number;
+  imageDataUrl?: string | null;
+}
+
+/** A framed photo's complete dressing, as the Edit picture page edits it. */
+export interface ShelfPictureStyle {
+  finish: ShelfPhotoFinish;
+  mat: boolean;
+  cropZoom: number;
+  panX: number;
+  panY: number;
+  imageDataUrl: string | null;
+}
 
 /**
  * Mirrors `pocketlibrary_core::ShelfObject`.
@@ -567,6 +596,14 @@ export interface ShelfObject {
   afterBookId?: number | null;
   /** Left-edge offset from the anchor's left edge, in CSS pixels. */
   x: number;
+  /** Cat print / photo dressing (schema 20); concrete on stored rows. */
+  printVariant?: ShelfPrintVariant;
+  finish?: ShelfPhotoFinish;
+  mat?: boolean;
+  cropZoom?: number;
+  panX?: number;
+  panY?: number;
+  imageDataUrl?: string | null;
 }
 
 /** One band of a pile: a book lying flat, bottom-first. */
@@ -1007,6 +1044,12 @@ export interface Platform {
     anchorBookId: number | null,
     x?: number,
     afterBookId?: number | null,
+    style?: ShelfObjectStyleInput,
+  ): Promise<ShelfObject>;
+  /** Re-dress a framed photo from its Edit picture page. */
+  updateShelfObjectPicture(
+    objectId: number,
+    style: ShelfObjectStyleInput,
   ): Promise<ShelfObject>;
   /**
    * Move an object to another depth, or to another book at the same depth.

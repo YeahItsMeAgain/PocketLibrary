@@ -12,6 +12,8 @@ import type {
   ShelfObject,
   ShelfObjectDepth,
   ShelfObjectKind,
+  ShelfPictureStyle,
+  ShelfPrintVariant,
   ShelfStack,
 } from "../platform";
 import { KIND_LABELS } from "./DecorateSheet";
@@ -36,10 +38,17 @@ export interface PlaceShelfObjectInput {
   anchorBookId: number | null;
   x: number;
   afterBookId: number | null;
+  /** The cat print a `frame` carries, chosen on its catalogue card. */
+  printVariant?: ShelfPrintVariant;
+  /** The dressing a `photo` carries, from its Edit picture page. */
+  picture?: ShelfPictureStyle;
 }
 
 interface DecoratePlacementProps {
   kind: ShelfObjectKind;
+  /** Dressing for the preview, from the card that put this piece in hand. */
+  printVariant?: ShelfPrintVariant;
+  picture?: ShelfPictureStyle;
   /** Every case on the wall, so a tap can name any of them. */
   shelves: readonly Shelf[];
   /** Every object on the wall; the target shelf filters its own. */
@@ -265,6 +274,8 @@ function previewBox(
  */
 export function DecoratePlacement({
   kind,
+  printVariant,
+  picture,
   shelves,
   objects,
   stacks,
@@ -402,11 +413,13 @@ export function DecoratePlacement({
             ? null
             : draft.spot.anchorBookId
           : null,
+        printVariant,
+        picture,
       });
       setBusy(false);
       if (written) setDraft(null);
     },
-    [busy, draft, kind, onPlace],
+    [busy, draft, kind, onPlace, picture, printVariant],
   );
 
   const label = KIND_LABELS[kind].toLowerCase();
@@ -456,7 +469,7 @@ export function DecoratePlacement({
               height: draft.preview.height,
             }}
           >
-            <ShelfObjectArt kind={kind} />
+            <ShelfObjectArt kind={kind} printVariant={printVariant} picture={picture} />
           </div>
         ) : null}
         <p className="decorate-place-hint" data-testid="decorate-place-hint">

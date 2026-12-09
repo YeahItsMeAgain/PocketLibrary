@@ -102,7 +102,9 @@ const ALLOWLIST = [
     // per-band pose each added their block beside the existing groups.
     // 2026-12-08: delete_shelf joined the same group; api/shelf.rs remains the
     // follow-up.
-    baseline: 1121,
+    // 2026-12-09: styled placement and the framed-photo update joined the
+    // shelf group; api/shelf.rs is now the overdue split.
+    baseline: 1158,
     reason: "One command dispatcher over one Service; grouping by feature is the existing seam.",
     followUp: "Split the shelf group into api/shelf.rs when the next feature lands.",
   },
@@ -114,7 +116,9 @@ const ALLOWLIST = [
     // `scripts/check-contract.mjs`, which is the check that matters.
     // 2026-12-07: the shelf-scenes batch added Shelf.widthPx, Room, ShelfObject,
     // ShelfStack and StackBand plus the eight commands that carry them.
-    baseline: 1128,
+    // 2026-12-09: six marketplace kinds, the cat-print variants and the
+    // framed-photo dressing (schema 20) joined the same seam.
+    baseline: 1198,
     reason:
       "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
     followUp:
@@ -159,7 +163,9 @@ const ALLOWLIST = [
     // 2026-12-06: the per-book lean and foot-offset commands, then the four
     // shelf-object commands, then the five stack commands, joined the handler
     // list. Each is a one-line call into `Api`.
-    baseline: 2098,
+    // 2026-12-09: the styled-placement and picture-update commands joined
+    // them, still one-line calls into `Api`.
+    baseline: 2166,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",

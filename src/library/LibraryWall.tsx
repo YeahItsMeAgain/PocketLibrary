@@ -41,6 +41,11 @@ import {
 } from "./Shelf";
 import { DecorateSheet } from "./DecorateSheet";
 import { DecoratePlacement } from "./DecoratePlacement";
+import { EditPicturePage } from "./EditPicturePage";
+import {
+  DEFAULT_PICTURE_STYLE,
+  pictureStyleOf,
+} from "./shelfPicture";
 import { BandGhost } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
 import { textDirection } from "./spineRenderer";
@@ -50,6 +55,7 @@ import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
+import { usePictureEditor } from "./usePictureEditor";
 import { objectsUndo } from "./shelfUndo";
 import { ShelfUndoToast } from "./ShelfUndoToast";
 import {
@@ -751,10 +757,12 @@ export function LibraryWall({
   const {
     decorateOpen,
     placingKind,
+    placingSelection,
     addedCount,
     openDecorate,
     closeDecorate,
     pickDecorateKind,
+    pickDecoratePack,
     cancelPlacement,
     placeDecorateObject,
     leaveEditMode,
@@ -767,6 +775,17 @@ export function LibraryWall({
     onPlaced: (before, after) =>
       recordUndo(objectsUndo(before, after, "Placed a decoration")),
   });
+
+  const { pictureEditor, setPictureEditor, savePicture } = usePictureEditor({
+    setShelfObjects,
+    recordUndo,
+    sayObject,
+    onDraft: (style) => pickDecorateKind("photo", { picture: style }),
+  });
+  const openMakePicture = useCallback(() => {
+    closeDecorate();
+    setPictureEditor({ draft: true });
+  }, [closeDecorate, setPictureEditor]);
 
   const pinnedShelfId = lift?.book.shelfId ?? null;
   const pinnedIndex =
@@ -893,6 +912,9 @@ export function LibraryWall({
                   onObjectChanged={updateObject}
                   onObjectNotice={ignoreObjectNotice}
                   onObjectCommitted={handleObjectCommitted}
+                  onEditPicture={(object) =>
+                    setPictureEditor({ object })
+                  }
                   justAddedObjectId={addedObjectId}
                 />
               </div>
@@ -1021,6 +1043,8 @@ export function LibraryWall({
       {placingKind !== null ? (
         <DecoratePlacement
           kind={placingKind}
+          printVariant={placingSelection?.printVariant}
+          picture={placingSelection?.picture}
           shelves={shelves}
           objects={shelfObjects}
           stacks={stacks}
@@ -1033,6 +1057,20 @@ export function LibraryWall({
           kindsOnWall={kindsOnWall}
           onPick={pickDecorateKind}
           onClose={closeDecorate}
+          onMakePicture={openMakePicture}
+          onAddPack={pickDecoratePack}
+        />
+      ) : null}
+      {pictureEditor ? (
+        <EditPicturePage
+          initial={
+            "object" in pictureEditor
+              ? pictureStyleOf(pictureEditor.object)
+              : DEFAULT_PICTURE_STYLE
+          }
+          title={"object" in pictureEditor ? "Edit picture" : "Your picture"}
+          onDone={(style) => void savePicture(style)}
+          onCancel={() => setPictureEditor(null)}
         />
       ) : null}
       {editHud ? (

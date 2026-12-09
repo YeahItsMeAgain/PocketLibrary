@@ -18,7 +18,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::Service;
 use super::placement::{items_on_shelf, used_px_of_shelf};
 use crate::error::{Error, Result};
-use crate::models::{ShelfObject, ShelfObjectDepth, ShelfObjectKind, object_size_px};
+use crate::models::{
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, object_size_px,
+};
 use crate::shelf_room::{free_px, needed_px};
 
 impl Service {
@@ -26,7 +28,8 @@ impl Service {
     pub fn list_shelf_objects(&self) -> Result<Vec<ShelfObject>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
-            "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
+            "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
+                    print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
              FROM shelf_object ORDER BY id",
         )?;
         let objects = statement
@@ -65,6 +68,31 @@ impl Service {
         x: i64,
         after_book_id: Option<i64>,
     ) -> Result<ShelfObject> {
+        self.place_shelf_object_styled(
+            shelf_id,
+            kind,
+            depth,
+            book_id,
+            x,
+            after_book_id,
+            ShelfObjectStyle::default(),
+        )
+    }
+
+    /// Stand a new styled object: a cat `frame` with its chosen print, or a
+    /// `photo` with its picture and dressing from the Edit picture page.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_shelf_object_styled(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+        style: ShelfObjectStyle,
+    ) -> Result<ShelfObject> {
+        checked_style(kind, &style)?;
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let width_px = shelf_width(&tx, shelf_id)?;
@@ -81,8 +109,9 @@ impl Service {
         let x = if anchor.is_some() { x.max(0) } else { 0 };
         tx.execute(
             "INSERT INTO shelf_object
-                (shelf_id, kind, depth, book_id, x, after_book_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
+                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 shelf_id,
                 kind,
@@ -90,7 +119,14 @@ impl Service {
                 anchor,
                 x,
                 after,
-                super::unix_timestamp()
+                super::unix_timestamp(),
+                style.print_variant,
+                style.finish,
+                i64::from(style.mat),
+                style.crop_zoom,
+                style.pan_x,
+                style.pan_y,
+                style.image_data_url
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -103,6 +139,54 @@ impl Service {
             book_id: anchor,
             after_book_id: after,
             x,
+            print_variant: style.print_variant,
+            finish: style.finish,
+            mat: style.mat,
+            crop_zoom: style.crop_zoom,
+            pan_x: style.pan_x,
+            pan_y: style.pan_y,
+            image_data_url: style.image_data_url,
+        })
+    }
+
+    /// Re-dress a `photo` object from the Edit picture page: its picture,
+    /// finish, mat and crop. The shelf, depth and anchor do not move.
+    pub fn update_shelf_object_picture(
+        &self,
+        object_id: i64,
+        style: ShelfObjectStyle,
+    ) -> Result<ShelfObject> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let current = object_row(&tx, object_id)?;
+        if current.kind != ShelfObjectKind::Photo {
+            return Err(Error::InvalidObjectPicture);
+        }
+        checked_style(current.kind, &style)?;
+        tx.execute(
+            "UPDATE shelf_object
+             SET finish = ?1, mat = ?2, crop_zoom = ?3, pan_x = ?4, pan_y = ?5,
+                 image_data_url = ?6
+             WHERE id = ?7",
+            params![
+                style.finish,
+                i64::from(style.mat),
+                style.crop_zoom,
+                style.pan_x,
+                style.pan_y,
+                style.image_data_url,
+                object_id
+            ],
+        )?;
+        tx.commit()?;
+        Ok(ShelfObject {
+            finish: style.finish,
+            mat: style.mat,
+            crop_zoom: style.crop_zoom,
+            pan_x: style.pan_x,
+            pan_y: style.pan_y,
+            image_data_url: style.image_data_url,
+            ..current
         })
     }
 
@@ -171,6 +255,13 @@ impl Service {
             book_id: anchor,
             after_book_id: after,
             x,
+            print_variant: current.print_variant,
+            finish: current.finish,
+            mat: current.mat,
+            crop_zoom: current.crop_zoom,
+            pan_x: current.pan_x,
+            pan_y: current.pan_y,
+            image_data_url: current.image_data_url,
         })
     }
 
@@ -186,6 +277,31 @@ impl Service {
     }
 }
 
+/// What a styled kind may carry. The crop and pan ranges mirror the DB CHECKs;
+/// a `photo` must arrive with a bounded data-URL picture, never an empty frame.
+fn checked_style(kind: ShelfObjectKind, style: &ShelfObjectStyle) -> Result<()> {
+    if !(100..=220).contains(&style.crop_zoom)
+        || !(0..=100).contains(&style.pan_x)
+        || !(0..=100).contains(&style.pan_y)
+    {
+        return Err(Error::InvalidObjectPicture);
+    }
+    if let Some(url) = &style.image_data_url
+        && (url.len() > 600_000 || !url.starts_with("data:image/"))
+    {
+        return Err(Error::InvalidObjectPicture);
+    }
+    if kind == ShelfObjectKind::Photo
+        && !style
+            .image_data_url
+            .as_deref()
+            .is_some_and(|url| !url.is_empty())
+    {
+        return Err(Error::InvalidObjectPicture);
+    }
+    Ok(())
+}
+
 fn object_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfObject> {
     Ok(ShelfObject {
         id: row.get(0)?,
@@ -195,12 +311,20 @@ fn object_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfObject> {
         book_id: row.get(4)?,
         x: row.get(5)?,
         after_book_id: row.get(6)?,
+        print_variant: row.get(7)?,
+        finish: row.get(8)?,
+        mat: row.get::<_, i64>(9)? != 0,
+        crop_zoom: row.get(10)?,
+        pan_x: row.get(11)?,
+        pan_y: row.get(12)?,
+        image_data_url: row.get(13)?,
     })
 }
 
 fn object_row(conn: &Connection, object_id: i64) -> Result<ShelfObject> {
     conn.query_row(
-        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
+        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
          FROM shelf_object WHERE id = ?1",
         [object_id],
         object_from_row,
@@ -314,7 +438,8 @@ fn anchored_occupant(
     depth: ShelfObjectDepth,
 ) -> Result<Option<ShelfObject>> {
     conn.query_row(
-        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id
+        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
          FROM shelf_object WHERE shelf_id = ?1 AND book_id = ?2 AND depth = ?3",
         params![shelf_id, book_id, depth],
         object_from_row,

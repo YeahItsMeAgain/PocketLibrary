@@ -13,7 +13,8 @@ pub use narration_issue::{NarrationIssue, NarrationIssueReason};
 #[path = "models/shelf_object.rs"]
 mod shelf_object;
 pub use self::shelf_object::{
-    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, object_size_px,
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, ShelfObjectStyle,
+    ShelfPhotoFinish, ShelfPrintVariant, object_size_px,
 };
 
 /// Stacks: books lying flat, ordered bottom first.

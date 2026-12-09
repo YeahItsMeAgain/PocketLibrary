@@ -2,8 +2,10 @@ import type { ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack } from 
 import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
 
 /**
- * Shelf objects: the little plant, candle, frame, skull and toy car that stand
- * on a shelf, and the room they spend.
+ * Shelf objects: the little plant, candle, frame, skull, toy car, lantern,
+ * hourglass, alarm clock, globe, owl and framed photo that stand on a shelf,
+ * and the room they spend. A frame's cat print and a photo's dressing are
+ * variants on their kinds; depths and sizes are kind-level, as before.
  *
  * A shelf object has a depth: `behind` or `front` of one book it is anchored
  * to, `board`, standing on the board as part of the row, or `top`, resting on
@@ -60,6 +62,12 @@ export const OBJECT_KINDS: readonly ShelfObjectKind[] = [
   "frame",
   "skull",
   "car",
+  "lantern",
+  "hourglass",
+  "alarmclock",
+  "globe",
+  "owl",
+  "photo",
 ];
 
 /** Declared box of each kind, in css px, bottom edge on the shelf floor. */
@@ -77,6 +85,13 @@ export const OBJECT_SIZES: Record<
   frame: { width: 70, height: 85 },
   skull: { width: 128, height: 128 },
   car: { width: 74, height: 36 },
+  lantern: { width: 56, height: 110 },
+  hourglass: { width: 54, height: 96 },
+  alarmclock: { width: 84, height: 92 },
+  globe: { width: 92, height: 128 },
+  owl: { width: 64, height: 96 },
+  // A photo wears the cat frame's box; only the print slot differs.
+  photo: { width: 70, height: 85 },
 };
 
 /**

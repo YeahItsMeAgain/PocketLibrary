@@ -202,6 +202,7 @@ export function createTauriPlatform(call: Invoke): Platform {
       anchorBookId,
       x = 0,
       afterBookId = null,
+      style,
     ) =>
       call<ShelfObject>("place_shelf_object", {
         shelfId,
@@ -210,6 +211,23 @@ export function createTauriPlatform(call: Invoke): Platform {
         bookId: anchorBookId,
         x,
         afterBookId,
+        printVariant: style?.printVariant ?? null,
+        finish: style?.finish ?? null,
+        mat: style?.mat ?? null,
+        cropZoom: style?.cropZoom ?? null,
+        panX: style?.panX ?? null,
+        panY: style?.panY ?? null,
+        imageDataUrl: style?.imageDataUrl ?? null,
+      }),
+    updateShelfObjectPicture: (objectId, style) =>
+      call<ShelfObject>("update_shelf_object_picture", {
+        objectId,
+        finish: style.finish ?? null,
+        mat: style.mat ?? null,
+        cropZoom: style.cropZoom ?? null,
+        panX: style.panX ?? null,
+        panY: style.panY ?? null,
+        imageDataUrl: style.imageDataUrl ?? null,
       }),
     moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
       call<ShelfObject>("move_shelf_object", {

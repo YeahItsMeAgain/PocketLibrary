@@ -85,6 +85,9 @@ pub enum Error {
     #[error("shelf object {id} does not exist")]
     ShelfObjectNotFound { id: i64 },
 
+    #[error("a framed picture needs a bounded picture, crop and frame")]
+    InvalidObjectPicture,
+
     #[error("a stack needs at least two books lying flat")]
     StackTooShort,
 
@@ -260,6 +263,7 @@ impl Error {
             Self::ShelfNotEmpty { .. } => "shelf_not_empty",
             Self::ObjectAnchor { .. } => "invalid_object_anchor",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
+            Self::InvalidObjectPicture => "invalid_object_picture",
             Self::StackTooShort => "stack_too_short",
             Self::AlreadyStacked { .. } => "already_stacked",
             Self::StackNeedsOneShelf => "stack_needs_one_shelf",
@@ -352,6 +356,9 @@ impl Error {
             Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
             Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
+            Self::InvalidObjectPicture => {
+                "That picture can't be framed: choose a smaller photo or a gentler crop."
+            }
             Self::StackTooShort => "A stack needs at least two books lying flat.",
             Self::AlreadyStacked { .. } => "That book is already in a stack.",
             Self::StackNeedsOneShelf => "A stack is made from books on one shelf.",

@@ -4,6 +4,7 @@ import type {
   ShelfObject,
   ShelfObjectDepth,
   ShelfObjectKind,
+  ShelfObjectStyleInput,
   ShelfStack,
 } from "../types";
 import {
@@ -252,6 +253,45 @@ export function listShelfObjects(context: ShelfObjectContext): ShelfObject[] {
   return context.objects().map((object) => ({ ...object }));
 }
 
+/**
+ * The stored dressing for a placement, with the service's refusals: crop and
+ * pan in range, a bounded data-URL picture, and a photo never stands empty.
+ */
+function checkedStyle(
+  kind: ShelfObjectKind,
+  style: ShelfObjectStyleInput | undefined,
+): Omit<ShelfObject, "id" | "shelfId" | "kind" | "depth" | "bookId" | "afterBookId" | "x"> {
+  const cropZoom = style?.cropZoom ?? 100;
+  const panX = style?.panX ?? 50;
+  const panY = style?.panY ?? 50;
+  const imageDataUrl = style?.imageDataUrl ?? null;
+  const bad =
+    cropZoom < 100 ||
+    cropZoom > 220 ||
+    panX < 0 ||
+    panX > 100 ||
+    panY < 0 ||
+    panY > 100 ||
+    (imageDataUrl !== null &&
+      (imageDataUrl.length > 600_000 || !imageDataUrl.startsWith("data:image/"))) ||
+    (kind === "photo" && !imageDataUrl);
+  if (bad) {
+    throw objectError(
+      "invalid_object_picture",
+      "That picture can't be framed: choose a smaller photo or a gentler crop.",
+    );
+  }
+  return {
+    printVariant: style?.printVariant ?? "current",
+    finish: style?.finish ?? "black",
+    mat: style?.mat ?? true,
+    cropZoom,
+    panX,
+    panY,
+    imageDataUrl,
+  };
+}
+
 /** Stand a new object on a shelf at one depth. */
 export function placeShelfObject(
   context: ShelfObjectContext,
@@ -261,6 +301,7 @@ export function placeShelfObject(
   anchorBookId: number | null,
   x = 0,
   afterBookId: number | null = null,
+  style?: ShelfObjectStyleInput,
 ): ShelfObject {
   const shelf = shelfOf(context, shelfId);
   const anchor = checkAnchor(context, shelfId, depth, anchorBookId);
@@ -284,6 +325,7 @@ export function placeShelfObject(
     bookId: anchor,
     afterBookId: after,
     x: anchor === null ? 0 : Math.max(0, x),
+    ...checkedStyle(kind, style),
   };
   context.setObjects([...context.objects(), object]);
   return { ...object };
@@ -333,6 +375,38 @@ export function moveShelfObject(
     bookId: anchor,
     afterBookId: after,
     x: anchor === null ? 0 : Math.max(0, x ?? current.x),
+  };
+  context.setObjects(
+    context.objects().map((object) => (object.id === objectId ? next : object)),
+  );
+  return { ...next };
+}
+
+/** Re-dress a framed photo from its Edit picture page. */
+export function updateShelfObjectPicture(
+  context: ShelfObjectContext,
+  objectId: number,
+  style: ShelfObjectStyleInput,
+): ShelfObject {
+  const current = context
+    .objects()
+    .find((object) => object.id === objectId);
+  if (!current) {
+    throw objectError(
+      "shelf_object_not_found",
+      "That shelf object could not be found.",
+    );
+  }
+  if (current.kind !== "photo") {
+    throw objectError(
+      "invalid_object_picture",
+      "That picture can't be framed: choose a smaller photo or a gentler crop.",
+    );
+  }
+  const next: ShelfObject = {
+    ...current,
+    ...checkedStyle(current.kind, style),
+    printVariant: current.printVariant ?? "current",
   };
   context.setObjects(
     context.objects().map((object) => (object.id === objectId ? next : object)),

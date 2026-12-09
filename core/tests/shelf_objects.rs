@@ -10,7 +10,10 @@ mod common;
 
 use common::{FakeDir, database, database_at};
 use pocketlibrary_core::shelf_room::SPINE_GAP_PX;
-use pocketlibrary_core::{Api, ShelfObjectDepth, ShelfObjectKind, object_size_px};
+use pocketlibrary_core::{
+    Api, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant,
+    object_size_px,
+};
 
 fn source(titles: &[&str]) -> FakeDir {
     let mut source = FakeDir::new();
@@ -413,7 +416,116 @@ fn removing_an_object_that_is_gone_is_an_error() {
 }
 
 #[test]
-fn the_shelf_object_kinds_are_the_five_the_wall_draws() {
+fn a_photo_frame_carries_its_picture_and_a_cat_frame_its_print() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    api.set_shelf_width(shelf, 800).expect("widen");
+
+    // A photo stands with its bounded picture and its Edit-page dressing.
+    let photo = api
+        .place_shelf_object_styled(
+            shelf,
+            ShelfObjectKind::Photo,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+            None,
+            ShelfObjectStyle {
+                finish: ShelfPhotoFinish::Gilt,
+                mat: false,
+                crop_zoom: 150,
+                pan_x: 25,
+                pan_y: 75,
+                image_data_url: Some("data:image/jpeg;base64,AAAA".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("board photo");
+    assert_eq!(photo.finish, ShelfPhotoFinish::Gilt);
+    assert!(!photo.mat);
+    assert_eq!(photo.crop_zoom, 150);
+    assert_eq!(
+        photo.image_data_url.as_deref(),
+        Some("data:image/jpeg;base64,AAAA")
+    );
+
+    // Re-dressing from the Edit picture page changes the dressing only.
+    let redressed = api
+        .update_shelf_object_picture(
+            photo.id,
+            ShelfObjectStyle {
+                finish: ShelfPhotoFinish::Walnut,
+                mat: true,
+                crop_zoom: 100,
+                pan_x: 50,
+                pan_y: 50,
+                image_data_url: Some("data:image/png;base64,BBBB".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("re-dress the photo");
+    assert_eq!(redressed.finish, ShelfPhotoFinish::Walnut);
+    assert_eq!(redressed.kind, ShelfObjectKind::Photo);
+    assert_eq!(redressed.depth, ShelfObjectDepth::Board);
+
+    // A photo with no picture is refused, never an empty frame.
+    let empty = api.place_shelf_object_styled(
+        shelf,
+        ShelfObjectKind::Photo,
+        ShelfObjectDepth::Board,
+        None,
+        0,
+        None,
+        ShelfObjectStyle::default(),
+    );
+    assert_eq!(
+        empty.expect_err("no picture").code,
+        "invalid_object_picture"
+    );
+
+    // A cat frame carries its chosen print through a restart.
+    let frame = api
+        .place_shelf_object_styled(
+            shelf,
+            ShelfObjectKind::Frame,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+            None,
+            ShelfObjectStyle {
+                print_variant: ShelfPrintVariant::Profile,
+                ..Default::default()
+            },
+        )
+        .expect("board cat frame");
+    assert_eq!(frame.print_variant, ShelfPrintVariant::Profile);
+    let listed = api.list_shelf_objects().expect("list");
+    assert_eq!(
+        listed
+            .iter()
+            .find(|object| object.id == frame.id)
+            .expect("the frame is listed")
+            .print_variant,
+        ShelfPrintVariant::Profile
+    );
+
+    // The picture editor only dresses photos.
+    let not_a_photo = api.update_shelf_object_picture(
+        frame.id,
+        ShelfObjectStyle {
+            image_data_url: Some("data:image/jpeg;base64,AAAA".to_string()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        not_a_photo.expect_err("not a photo").code,
+        "invalid_object_picture"
+    );
+}
+
+#[test]
+fn the_shelf_object_kinds_are_the_eleven_the_wall_draws() {
     // A wire-spelling guard: the UI's table and this one must agree.
     let spellings = [
         (ShelfObjectKind::Plant, "plant"),
@@ -421,6 +533,12 @@ fn the_shelf_object_kinds_are_the_five_the_wall_draws() {
         (ShelfObjectKind::Frame, "frame"),
         (ShelfObjectKind::Skull, "skull"),
         (ShelfObjectKind::Car, "car"),
+        (ShelfObjectKind::Lantern, "lantern"),
+        (ShelfObjectKind::Hourglass, "hourglass"),
+        (ShelfObjectKind::AlarmClock, "alarmclock"),
+        (ShelfObjectKind::Globe, "globe"),
+        (ShelfObjectKind::Owl, "owl"),
+        (ShelfObjectKind::Photo, "photo"),
     ];
     for (kind, spelling) in spellings {
         assert_eq!(kind.as_str(), spelling);

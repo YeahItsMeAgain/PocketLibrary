@@ -38,7 +38,7 @@ import {
   listShelfObjects,
   moveShelfObject,
   placeShelfObject,
-  removeShelfObject,
+  removeShelfObject, updateShelfObjectPicture,
   type ShelfObjectContext,
 } from "./objects";
 import { MOCK_SHELF_OBJECTS_KEY, MOCK_STACKS_KEY, seedStacks } from "./fixtures";
@@ -1745,8 +1745,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       }
     },
     listShelfObjects: async () => listShelfObjects(objectContext),
-    placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId) =>
-      placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId),
+    placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId, style) => placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId, style),
+    updateShelfObjectPicture: async (objectId, style) => updateShelfObjectPicture(objectContext, objectId, style),
     moveShelfObject: async (objectId, depth, anchorBookId, x, afterBookId) =>
       moveShelfObject(objectContext, objectId, depth, anchorBookId, x, afterBookId),
     removeShelfObject: async (objectId) =>

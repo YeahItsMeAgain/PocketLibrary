@@ -25,7 +25,7 @@ use crate::models::{
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
     ReadingState, ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth,
-    ShelfObjectKind, ShelfStack, SpineStyle, StackBand,
+    ShelfObjectKind, ShelfObjectStyle, ShelfStack, SpineStyle, StackBand,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -737,6 +737,35 @@ impl Api {
     ) -> ApiResult<ShelfObject> {
         self.service
             .place_shelf_object_after(shelf_id, kind, depth, book_id, x, after_book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Place a styled object (a cat print variant, or a framed photo with its
+    /// picture and dressing from the Edit picture page).
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_shelf_object_styled(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+        style: ShelfObjectStyle,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .place_shelf_object_styled(shelf_id, kind, depth, book_id, x, after_book_id, style)
+            .map_err(ApiError::from)
+    }
+
+    /// Re-dress a framed photo from its Edit picture page.
+    pub fn update_shelf_object_picture(
+        &self,
+        object_id: i64,
+        style: ShelfObjectStyle,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .update_shelf_object_picture(object_id, style)
             .map_err(ApiError::from)
     }
 

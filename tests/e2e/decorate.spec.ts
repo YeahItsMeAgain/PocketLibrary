@@ -2,7 +2,7 @@
  * Decorate inside Edit mode, at true phone size.
  *
  * The reader-approved flow: the shelf's Edit plate enters Edit; the Edit bar's
- * Decorate action opens the five-piece catalogue; a card tap closes the sheet
+ * Decorate action opens the eleven-piece catalogue; a card tap closes the sheet
  * and puts the piece in hand; a tap on the shelf names the book; a depth lane
  * commits through `placeShelfObject`. Nothing is written by the card itself.
  *
@@ -127,7 +127,7 @@ async function addPlantFront(page: Page) {
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 }
 
-test("Edit's Decorate action opens the five-piece sheet with a pinned Done", async ({
+test("Edit's Decorate action opens the eleven-piece sheet with a pinned Done", async ({
   page,
 }) => {
   await seed(page);
@@ -137,13 +137,27 @@ test("Edit's Decorate action opens the five-piece sheet with a pinned Done", asy
     page.getByTestId("decorate-sheet").getByRole("heading", { name: "Decorate" }),
   ).toBeVisible();
   await expect(page.getByTestId("decorate-sheet")).not.toContainText("Shelf I");
-  // The whole catalogue is exactly the five real kinds, each with its art.
+  // The whole catalogue is exactly the eleven real kinds. The photo card's
+  // art is a framed div, not an svg; every other card carries one svg.
   const cards = page.locator('[data-testid^="decorate-card-"]');
-  await expect(cards).toHaveCount(5);
-  for (const kind of ["plant", "candle", "frame", "skull", "car"]) {
+  await expect(cards).toHaveCount(11);
+  for (const kind of [
+    "plant",
+    "candle",
+    "lantern",
+    "frame",
+    "photo",
+    "skull",
+    "hourglass",
+    "alarmclock",
+    "globe",
+    "owl",
+    "car",
+  ]) {
     const card = page.getByTestId(`decorate-card-${kind}`);
+    await card.scrollIntoViewIfNeeded();
     await expect(card).toBeVisible();
-    await expect(card.locator("svg")).toHaveCount(1);
+    await expect(card.locator("svg")).toHaveCount(kind === "photo" ? 0 : 1);
   }
   await expect(page.getByTestId("decorate-end")).toContainText(
     "whole catalogue",
@@ -242,7 +256,7 @@ test("Add another reopens the sheet and marks the added kind On the shelf", asyn
     "On the wall",
   );
   await expect(page.getByTestId("decorate-sheet")).toContainText(
-    "1 of 5 on the wall",
+    "1 of 11 on the wall",
   );
   // The card is honest about the shelf and still tappable for another piece.
   await page.getByTestId("decorate-card-plant").tap();
@@ -474,4 +488,123 @@ test("a piece in hand can be placed on a different shelf than the one that enter
     depth: "front",
     bookId: 3,
   });
+});
+
+test("the Prints filter holds the cat frame and the photo, by variant", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-chip-prints").tap();
+  await expect(page.getByTestId("decorate-card-frame")).toBeVisible();
+  await expect(page.getByTestId("decorate-card-photo")).toBeVisible();
+  await expect(page.getByTestId("decorate-card-lantern")).toHaveCount(0);
+
+  // The B print travels with the piece in hand, through placement.
+  await page.getByTestId("decorate-print-profile").tap();
+  await page.getByTestId("decorate-card-frame").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  await tapBook(page, 2);
+  await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveAttribute(
+    "data-object-kind",
+    "frame",
+  );
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects[0]).toMatchObject({ kind: "frame", printVariant: "profile" });
+});
+
+test("Make it yours opens the Edit picture page, and the framing persists", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-make-yours").tap();
+  await expect(page.getByTestId("edit-picture-page")).toBeVisible();
+  await page.getByTestId("edit-picture-preset-portrait").tap();
+  await page.getByTestId("edit-picture-finish-gilt").tap();
+  await page.getByTestId("edit-picture-done").tap();
+
+  // Done from a draft puts the framed photo in hand for normal placement.
+  await expect(page.getByTestId("edit-picture-page")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-placement")).toHaveAttribute(
+    "data-kind",
+    "photo",
+  );
+  await tapBook(page, 2);
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("shelf-object")).toHaveAttribute(
+    "data-object-kind",
+    "photo",
+  );
+  let objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].kind).toBe("photo");
+  expect(objects[0].finish).toBe("gilt");
+  expect(objects[0].imageDataUrl).toMatch(/^data:image\//);
+
+  // Tapping the standing photo (its Edit-mode hit box) pins its bar; Edit
+  // picture reopens the page, and Done there re-dresses the same object.
+  await page.locator('[data-testid="object-hit-1"]').tap();
+  await expect(page.getByTestId("object-edit-picture")).toBeVisible();
+  await page.getByTestId("object-edit-picture").tap();
+  await expect(page.getByTestId("edit-picture-page")).toBeVisible();
+  await page.getByTestId("edit-picture-finish-walnut").tap();
+  await page.getByTestId("edit-picture-done").tap();
+  await expect(page.getByTestId("edit-picture-page")).toHaveCount(0);
+  objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].finish).toBe("walnut");
+});
+
+test("a pack places its pieces one after another, and the lantern flame flickers", async ({
+  page,
+}) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-pack-late-night-light").tap();
+  await expect(page.getByTestId("decorate-placement")).toHaveAttribute(
+    "data-kind",
+    "candle",
+  );
+  await tapBook(page, 2);
+  await page.getByTestId("decorate-depth-front").tap();
+
+  // Placing the candle puts the lantern straight into hand.
+  await expect(page.getByTestId("decorate-placement")).toHaveAttribute(
+    "data-kind",
+    "lantern",
+  );
+  await tapBook(page, 3);
+  await page.getByTestId("decorate-depth-front").tap();
+  await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-object")).toHaveCount(2);
+
+  // The lantern's flame runs the candle's flicker animation.
+  const animation = await page.evaluate(() => {
+    const flame = document.querySelector(
+      '[data-object-kind="lantern"] .lantern-flame',
+    );
+    return flame ? getComputedStyle(flame).animationName : null;
+  });
+  expect(animation).toBe("shelf-object-flicker");
+
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects.map((object: { kind: string }) => object.kind)).toEqual([
+    "candle",
+    "lantern",
+  ]);
 });

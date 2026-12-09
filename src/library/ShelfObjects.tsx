@@ -2,7 +2,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -36,7 +35,10 @@ import {
   objectXAtPoint,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
+import { anchorElement } from "./shelfObjectAnchor";
 import { ShelfObjectArt } from "./shelfObjectArt";
+
+export { anchorElement, useAnchorObjects } from "./shelfObjectAnchor";
 
 /** How far a finger may move before it counts as travel, not a still release. */
 const MOVE_SLOP_PX = 8;
@@ -102,6 +104,11 @@ interface UseShelfObjectDragArgs {
    * "Board" is chosen, and with 0 when the choice leaves the board or aborts.
    */
   onBoardReserve?: (widthPx: number) => void;
+  /**
+   * Open the Edit picture page for a `photo` object. Offered from the depth
+   * bar, where a tap already selects the object; the drag itself is untouched.
+   */
+  onEditPicture?: (object: ShelfObject) => void;
 }
 
 export interface ShelfObjectDrag {
@@ -149,6 +156,7 @@ export function useShelfObjectDrag({
   onNotice,
   onCommitted,
   onBoardReserve,
+  onEditPicture,
 }: UseShelfObjectDragArgs): ShelfObjectDrag {
   const gestureRef = useRef<ObjectGesture | null>(null);
   const [gesture, setGesture] = useState<ObjectGesture | null>(null);
@@ -592,7 +600,11 @@ export function useShelfObjectDrag({
           height: gesture.preview.height,
         }}
       >
-        <ShelfObjectArt kind={gesture.object.kind} />
+        <ShelfObjectArt
+          kind={gesture.object.kind}
+          printVariant={gesture.object.printVariant}
+          picture={gesture.object}
+        />
       </div>
     ) : null;
 
@@ -670,6 +682,25 @@ export function useShelfObjectDrag({
                 <span className="object-depth-sub">remove from shelf</span>
               </button>
             </div>
+            {gesture.object.kind === "photo" && onEditPicture ? (
+              <button
+                type="button"
+                className="object-edit-picture-btn"
+                data-testid="object-edit-picture"
+                aria-label="Edit this picture"
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  const object = gesture.object;
+                  gestureRef.current?.release();
+                  gestureRef.current = null;
+                  setGesture(null);
+                  onBoardReserve?.(0);
+                  onEditPicture(object);
+                }}
+              >
+                ✎ Edit picture
+              </button>
+            ) : null}
             {gesture.withheld ? (
               <p className="object-depth-note">{gesture.withheld}</p>
             ) : null}
@@ -908,88 +939,11 @@ export const ShelfObjectView = memo(function ShelfObjectView({
         // target invisibly is the prototype's documented trap.
         <span className="object-glow" aria-hidden="true" />
       ) : null}
-      <ShelfObjectArt kind={object.kind} />
+      <ShelfObjectArt
+        kind={object.kind}
+        printVariant={object.printVariant}
+        picture={object}
+      />
     </div>
   );
 });
-
-/**
- * The element an anchored object describes: a standing spine, or the pile a
- * band lies in. A pile is addressed by its base book, but a stored anchor can
- * name any band of it, so a band id resolves to its pile rather than dropping
- * the object at the row's edge.
- */
-export function anchorElement(
-  strip: HTMLElement,
-  anchorId: number,
-): { element: HTMLElement; pile: HTMLElement | null } | null {
-  const direct = strip.querySelector<HTMLElement>(
-    `:scope > .spine[data-book-id="${anchorId}"], ` +
-      `:scope > .v4-stack-item[data-book-id="${anchorId}"]`,
-  );
-  if (direct) {
-    return {
-      element: direct,
-      pile: direct.classList.contains("v4-stack-item") ? direct : null,
-    };
-  }
-  const band = strip.querySelector<HTMLElement>(
-    `:scope > .v4-stack-item [data-testid="stack-band"][data-book-id="${anchorId}"]`,
-  );
-  const pile = band?.closest<HTMLElement>(".v4-stack-item") ?? null;
-  return pile ? { element: pile, pile } : null;
-}
-
-/**
- * Positions the anchored objects from their anchors' laid-out offsets.
- *
- * A lean moves a spine's painted box; its layout offset does not move, so an
- * object anchored to a leaning book stays on the book's foot rather than
- * drifting. A `top` object seats its chin on its pile's **painted top face**,
- * read from the pile's own `data-stack-top-face`, never from the base book's
- * declared box — the prototype's skull floated until its sprite's viewBox
- * matched its ink bbox, and the same mistake here would float it again.
- */
-export function useAnchorObjects(
-  layerRef: React.RefObject<HTMLDivElement | null>,
-  objects: ShelfObject[],
-  stackTopFaces?: ReadonlyMap<number, number>,
-) {
-  const place = useCallback(() => {
-    const layer = layerRef.current;
-    const cavity = layer?.parentElement;
-    const strip = cavity?.querySelector<HTMLElement>(".v4-books");
-    if (!layer || !strip) return;
-    for (const element of Array.from(
-      layer.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
-    )) {
-      const anchorId = Number(element.dataset.anchorBook);
-      if (!anchorId) continue;
-      const anchor = anchorElement(strip, anchorId);
-      if (!anchor) continue;
-      element.style.left = `${anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0)}px`;
-      if (element.dataset.depth === "top") {
-        // The pile's own painted top face is the chair. The pure geometry has
-        // it; the DOM attribute is the fallback for a pile mounted before the
-        // map caught up.
-        const stackId = Number(anchor.element.dataset.bookId);
-        const fromGeometry = stackTopFaces?.get(stackId);
-        const topFace =
-          fromGeometry ?? Number(anchor.pile?.dataset.stackTopFace ?? 0);
-        element.style.bottom = `${topFace}px`;
-      }
-    }
-  }, [layerRef, stackTopFaces]);
-
-  useLayoutEffect(place, [place, objects, stackTopFaces]);
-
-  useLayoutEffect(() => {
-    const layer = layerRef.current;
-    const cavity = layer?.parentElement;
-    const strip = cavity?.querySelector<HTMLElement>(".v4-books");
-    if (!strip || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(place);
-    observer.observe(strip);
-    return () => observer.disconnect();
-  }, [layerRef, place]);
-}

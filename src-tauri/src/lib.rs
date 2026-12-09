@@ -24,7 +24,8 @@ use pocketlibrary_core::{
     DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
     NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
-    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfStack, StackBand, TextCandidate,
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, ShelfPhotoFinish,
+    ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
 };
 
 mod align_assets;
@@ -1633,6 +1634,7 @@ fn list_shelf_objects(api: tauri::State<'_, Api>) -> Result<Vec<ShelfObject>, Ap
 /// `behind`/`front` object and refused for a `board` one. `after_book_id` is
 /// the board object's row position: it stands immediately after that book.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn place_shelf_object(
     api: tauri::State<'_, Api>,
     shelf_id: i64,
@@ -1641,8 +1643,48 @@ fn place_shelf_object(
     book_id: Option<i64>,
     x: i64,
     after_book_id: Option<i64>,
+    print_variant: Option<ShelfPrintVariant>,
+    finish: Option<ShelfPhotoFinish>,
+    mat: Option<bool>,
+    crop_zoom: Option<i64>,
+    pan_x: Option<i64>,
+    pan_y: Option<i64>,
+    image_data_url: Option<String>,
 ) -> Result<ShelfObject, ApiError> {
-    api.place_shelf_object_after(shelf_id, kind, depth, book_id, x, after_book_id)
+    let style = ShelfObjectStyle {
+        print_variant: print_variant.unwrap_or_default(),
+        finish: finish.unwrap_or_default(),
+        mat: mat.unwrap_or(true),
+        crop_zoom: crop_zoom.unwrap_or(100),
+        pan_x: pan_x.unwrap_or(50),
+        pan_y: pan_y.unwrap_or(50),
+        image_data_url,
+    };
+    api.place_shelf_object_styled(shelf_id, kind, depth, book_id, x, after_book_id, style)
+}
+
+/// Re-dress a framed photo from its Edit picture page.
+#[tauri::command]
+fn update_shelf_object_picture(
+    api: tauri::State<'_, Api>,
+    object_id: i64,
+    finish: Option<ShelfPhotoFinish>,
+    mat: Option<bool>,
+    crop_zoom: Option<i64>,
+    pan_x: Option<i64>,
+    pan_y: Option<i64>,
+    image_data_url: Option<String>,
+) -> Result<ShelfObject, ApiError> {
+    let style = ShelfObjectStyle {
+        print_variant: ShelfPrintVariant::Current,
+        finish: finish.unwrap_or_default(),
+        mat: mat.unwrap_or(true),
+        crop_zoom: crop_zoom.unwrap_or(100),
+        pan_x: pan_x.unwrap_or(50),
+        pan_y: pan_y.unwrap_or(50),
+        image_data_url,
+    };
+    api.update_shelf_object_picture(object_id, style)
 }
 
 /// Move an object to another depth, or another book at the same depth.
@@ -2022,6 +2064,7 @@ pub fn run() {
             shelf_room,
             list_shelf_objects,
             place_shelf_object,
+            update_shelf_object_picture,
             move_shelf_object,
             remove_shelf_object,
             list_stacks,

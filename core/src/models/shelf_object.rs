@@ -1,6 +1,6 @@
 //! Shelf objects: the little things standing on a shelf board.
 //!
-//! An object has a kind (the five the wall draws) and a depth. `Behind` and
+//! An object has a kind (the eleven the wall draws) and a depth. `Behind` and
 //! `Front` overlap the one book they are anchored to and spend no row width;
 //! `Board` stands in the row and spends its own width, exactly like a spine;
 //! `Top` rests on a pile's painted top face (ticket 03).
@@ -24,6 +24,12 @@ pub enum ShelfObjectKind {
     Frame,
     Skull,
     Car,
+    Lantern,
+    Hourglass,
+    AlarmClock,
+    Globe,
+    Owl,
+    Photo,
 }
 
 impl ShelfObjectKind {
@@ -34,6 +40,12 @@ impl ShelfObjectKind {
             Self::Frame => "frame",
             Self::Skull => "skull",
             Self::Car => "car",
+            Self::Lantern => "lantern",
+            Self::Hourglass => "hourglass",
+            Self::AlarmClock => "alarmclock",
+            Self::Globe => "globe",
+            Self::Owl => "owl",
+            Self::Photo => "photo",
         }
     }
 
@@ -46,7 +58,136 @@ impl ShelfObjectKind {
             "frame" => Some(Self::Frame),
             "skull" => Some(Self::Skull),
             "car" => Some(Self::Car),
+            "lantern" => Some(Self::Lantern),
+            "hourglass" => Some(Self::Hourglass),
+            "alarmclock" => Some(Self::AlarmClock),
+            "globe" => Some(Self::Globe),
+            "owl" => Some(Self::Owl),
+            "photo" => Some(Self::Photo),
             _ => None,
+        }
+    }
+}
+
+/// Which picture a `frame` kind stands. The three prints share one kind and
+/// one box; the variant only changes the art inside the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShelfPrintVariant {
+    #[default]
+    Current,
+    Profile,
+    Sleep,
+}
+
+impl ShelfPrintVariant {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::Profile => "profile",
+            Self::Sleep => "sleep",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "current" => Some(Self::Current),
+            "profile" => Some(Self::Profile),
+            "sleep" => Some(Self::Sleep),
+            _ => None,
+        }
+    }
+}
+
+impl ToSql for ShelfPrintVariant {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(self.as_str()))
+    }
+}
+
+impl FromSql for ShelfPrintVariant {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = value.as_str()?;
+        Self::parse(text).ok_or_else(|| {
+            FromSqlError::Other(format!("unknown shelf print variant {text:?}").into())
+        })
+    }
+}
+
+/// The moulding a `photo` kind is framed in, chosen on the Edit picture page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShelfPhotoFinish {
+    #[default]
+    Black,
+    Gilt,
+    Walnut,
+    Silver,
+}
+
+impl ShelfPhotoFinish {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Black => "black",
+            Self::Gilt => "gilt",
+            Self::Walnut => "walnut",
+            Self::Silver => "silver",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "black" => Some(Self::Black),
+            "gilt" => Some(Self::Gilt),
+            "walnut" => Some(Self::Walnut),
+            "silver" => Some(Self::Silver),
+            _ => None,
+        }
+    }
+}
+
+impl ToSql for ShelfPhotoFinish {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(self.as_str()))
+    }
+}
+
+impl FromSql for ShelfPhotoFinish {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = value.as_str()?;
+        Self::parse(text).ok_or_else(|| {
+            FromSqlError::Other(format!("unknown shelf photo finish {text:?}").into())
+        })
+    }
+}
+
+/// How a styled kind (a cat `frame`, a `photo`) is dressed. One struct so a
+/// placement and an Edit-picture save carry exactly the same fields. Only the
+/// fields a kind uses are honoured: a frame reads `print_variant`, a photo
+/// reads the rest, and every other kind stores the defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfObjectStyle {
+    pub print_variant: ShelfPrintVariant,
+    pub finish: ShelfPhotoFinish,
+    pub mat: bool,
+    pub crop_zoom: i64,
+    pub pan_x: i64,
+    pub pan_y: i64,
+    /// A downscaled `data:image/...` URL for a `photo` object. The DB CHECK
+    /// bounds its length; the service refuses anything that is not one.
+    pub image_data_url: Option<String>,
+}
+
+impl Default for ShelfObjectStyle {
+    fn default() -> Self {
+        Self {
+            print_variant: ShelfPrintVariant::Current,
+            finish: ShelfPhotoFinish::Black,
+            mat: true,
+            crop_zoom: 100,
+            pan_x: 50,
+            pan_y: 50,
+            image_data_url: None,
         }
     }
 }
@@ -144,6 +285,20 @@ pub struct ShelfObject {
     pub after_book_id: Option<i64>,
     /// Left edge from the anchor's left edge, in CSS pixels; `0` on the board.
     pub x: i64,
+    /// Which cat print a `frame` stands (the default `current` for every
+    /// other kind).
+    pub print_variant: ShelfPrintVariant,
+    /// The `photo` kind's frame finish, mat and crop, from the Edit picture
+    /// page. Defaults everywhere else.
+    pub finish: ShelfPhotoFinish,
+    pub mat: bool,
+    /// Crop zoom percent, 100..=220.
+    pub crop_zoom: i64,
+    /// Picture pan, 0..=100 each way (background-position percent).
+    pub pan_x: i64,
+    pub pan_y: i64,
+    /// The `photo` kind's downscaled picture as a data URL; `None` otherwise.
+    pub image_data_url: Option<String>,
 }
 
 /// A shelf object's declared drawing box, in CSS pixels.
@@ -183,6 +338,32 @@ pub fn object_size_px(kind: ShelfObjectKind) -> ShelfObjectSize {
             width: 74,
             height: 36,
         },
+        ShelfObjectKind::Lantern => ShelfObjectSize {
+            width: 56,
+            height: 110,
+        },
+        ShelfObjectKind::Hourglass => ShelfObjectSize {
+            width: 54,
+            height: 96,
+        },
+        ShelfObjectKind::AlarmClock => ShelfObjectSize {
+            width: 84,
+            height: 92,
+        },
+        ShelfObjectKind::Globe => ShelfObjectSize {
+            width: 92,
+            height: 128,
+        },
+        ShelfObjectKind::Owl => ShelfObjectSize {
+            width: 64,
+            height: 96,
+        },
+        // A photo wears the cat frame's box: the picture changes, the room it
+        // spends does not. Mirrors `OBJECT_SIZES.photo`.
+        ShelfObjectKind::Photo => ShelfObjectSize {
+            width: 70,
+            height: 85,
+        },
     }
 }
 
@@ -198,6 +379,12 @@ mod tests {
             ShelfObjectKind::Frame,
             ShelfObjectKind::Skull,
             ShelfObjectKind::Car,
+            ShelfObjectKind::Lantern,
+            ShelfObjectKind::Hourglass,
+            ShelfObjectKind::AlarmClock,
+            ShelfObjectKind::Globe,
+            ShelfObjectKind::Owl,
+            ShelfObjectKind::Photo,
         ] {
             assert_eq!(ShelfObjectKind::parse(kind.as_str()), Some(kind));
             let size = object_size_px(kind);

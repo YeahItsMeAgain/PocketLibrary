@@ -74,13 +74,14 @@ pub use models::{
     NarrationCandidate, NarrationChapter, NarrationFile, NarrationIssue, NarrationIssueReason,
     NarrationShape, PairNarrationOutcome, Placement, ReadingState, ReadingStatus, Room, ScanIssue,
     ScanIssueReason, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
-    ShelfObjectSize, ShelfStack, SpineStyle, StackBand, TextCandidate, object_size_px,
+    ShelfObjectSize, ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant, ShelfStack, SpineStyle,
+    StackBand, TextCandidate, object_size_px,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 19;
+pub const SCHEMA_VERSION: i64 = 20;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";
