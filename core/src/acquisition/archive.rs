@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use url::Url;
-use wreq_util::Emulation;
 
 use crate::error::{Error, Result};
 
@@ -56,7 +55,7 @@ impl ArchiveProvider {
         })?;
         let host = parsed[url::Position::BeforeHost..url::Position::AfterPort].to_owned();
         let client = wreq::Client::builder()
-            .emulation(Emulation::Chrome136)
+            .emulation(super::browser_emulation())
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(15))
             .redirect(wreq::redirect::Policy::limited(5))

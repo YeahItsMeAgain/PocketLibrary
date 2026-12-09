@@ -28,7 +28,6 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use wreq::header::{ETAG, IF_NONE_MATCH};
-use wreq_util::Emulation;
 
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -48,6 +47,22 @@ pub use torrent::TorrentProvider;
 
 /// Libgen always serves 25 rows per page; `res` is ignored.
 pub const PAGE_SIZE: u32 = 25;
+
+/// The emulated browser every mirror client presents: Chrome 136 on
+/// Windows, via wreq-util's built-in profile/platform emulation.
+///
+/// The profile's default platform is macOS, and Libgen's front answers
+/// that exact User-Agent with nginx's default welcome page instead of the
+/// results table (verified live 2026-12-09: the Windows platform of the
+/// same profile returns the real page). Selecting the platform in the
+/// emulation keeps the UA, client hints, TLS and HTTP/2 fingerprints
+/// consistent with each other.
+pub(crate) fn browser_emulation() -> wreq_util::Emulation {
+    wreq_util::Emulation::builder()
+        .profile(wreq_util::Profile::Chrome136)
+        .platform(wreq_util::Platform::Windows)
+        .build()
+}
 
 /// One page of search results after client-side filtering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,7 +256,7 @@ impl LibgenProvider {
 
     fn build(mirrors: Vec<Mirror>, use_slum: bool) -> Result<Self> {
         let client = wreq::Client::builder()
-            .emulation(Emulation::Chrome136)
+            .emulation(browser_emulation())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
             .redirect(wreq::redirect::Policy::limited(5))
