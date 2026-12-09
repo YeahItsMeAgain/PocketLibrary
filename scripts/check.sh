@@ -7,9 +7,10 @@
 #   ./scripts/check.sh android    # build the arm64 APK via scripts/android-build.sh
 #
 # Build policy: artifacts are release-only (the Android build, the APK and the
-# web bundle), and host Rust builds share one target root outside the checkout
-# (POCKETLIBRARY_TARGET_DIR, default /mnt/ssd2/Projects/cargo-target) so worktrees stop
-# multiplying target/. Tests still run in the dev profile on purpose: release
+# web bundle), and host Rust builds use a per-checkout subdirectory of one
+# target root outside the checkout (POCKETLIBRARY_TARGET_DIR, default
+# /mnt/ssd2/Projects/cargo-target) so worktrees neither grow a private target/
+# nor share build artifacts with each other. Tests still run in the dev profile on purpose: release
 # tests disable debug_assert! and overflow checks, which would hide failures.
 # Set POCKETLIBRARY_TEST_RELEASE=1 to opt into `cargo test --release`.
 #
@@ -54,10 +55,14 @@ esac
 LOG_DIR="${CHECK_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/pocketlibrary-check.XXXXXX")}"
 mkdir -p "$LOG_DIR"
 
-# Host Rust builds (core, spine) share one target root outside the checkout, so
+# Host Rust builds (core, spine) use one target root outside the checkout, so
 # a worktree does not grow a private 7-8G target/. Each crate gets its own
-# subdirectory so the core and spine groups still compile in parallel. Falls
-# back to the per-checkout target/ when the shared root is not writable.
+# subdirectory so the core and spine groups still compile in parallel, and
+# each subdirectory is keyed by this checkout's path: two worktrees sharing a
+# plain <root>/core let one checkout's pocketlibrary_core artifacts pass
+# cargo's freshness check in the other, whose Api surface may differ (seen as
+# "no method named `shelf_room`" in tests/downloads.rs). Falls back to the
+# per-checkout target/ when the shared root is not writable.
 TARGET_ROOT="${POCKETLIBRARY_TARGET_DIR:-/mnt/ssd2/Projects/cargo-target}"
 if [[ -n "$TARGET_ROOT" ]] && mkdir -p "$TARGET_ROOT" 2>/dev/null; then
   :
@@ -71,11 +76,13 @@ fi
 # [profile.dev] so a bare `cargo test`/`cargo build` gets it too; set
 # CARGO_PROFILE_DEV_DEBUG to override for one run.
 
+CHECKOUT_KEY="$(basename "$ROOT")-$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
+
 host_cargo() {
   local crate="$1"
   shift
   if [[ -n "$TARGET_ROOT" ]]; then
-    CARGO_TARGET_DIR="$TARGET_ROOT/$crate" "$@"
+    CARGO_TARGET_DIR="$TARGET_ROOT/$crate-$CHECKOUT_KEY" "$@"
   else
     "$@"
   fi

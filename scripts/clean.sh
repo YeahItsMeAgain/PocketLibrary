@@ -233,7 +233,12 @@ if (( DO_SHARED )); then
   else
     printf '\n== shared host cargo target (%s)\n' "$SHARED_TARGET_ROOT"
     for crate in core spine; do
-      remove_shared_debug "$SHARED_TARGET_ROOT/$crate/debug" "shared/$crate/debug"
+      # check.sh keys each crate dir by checkout (<crate>-<name>-<hash>);
+      # also cover the legacy plain <crate> dir.
+      for dir in "$SHARED_TARGET_ROOT/$crate" "$SHARED_TARGET_ROOT/$crate"-*/; do
+        [[ -d "$dir" ]] || continue
+        remove_shared_debug "${dir%/}/debug" "shared/$(basename "$dir")/debug"
+      done
     done
   fi
 fi
