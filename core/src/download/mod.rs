@@ -19,7 +19,6 @@ use futures_util::StreamExt;
 use scraper::{Html, Selector};
 use url::Url;
 use wreq::header::{ACCEPT_ENCODING, CONTENT_RANGE, LOCATION, RANGE};
-use wreq_util::Emulation;
 
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -103,7 +102,7 @@ pub struct DownloadManager {
 impl DownloadManager {
     pub(crate) fn new(service: Arc<Service>, temp_dir: PathBuf) -> Result<Self> {
         let page_client = wreq::Client::builder()
-            .emulation(Emulation::Chrome136)
+            .emulation(crate::acquisition::browser_emulation())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(12))
             .redirect(wreq::redirect::Policy::none())

@@ -31,7 +31,6 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use url::Url;
 use wreq::header::{ACCEPT, RETRY_AFTER};
-use wreq_util::Emulation;
 
 use crate::error::{Error, Result};
 
@@ -160,7 +159,7 @@ impl AudiobookBayProvider {
             });
         }
         let client = wreq::Client::builder()
-            .emulation(Emulation::Chrome136)
+            .emulation(super::browser_emulation())
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(20))
             .redirect(wreq::redirect::Policy::limited(5))

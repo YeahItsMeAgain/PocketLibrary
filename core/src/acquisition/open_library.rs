@@ -14,8 +14,6 @@
 
 use std::time::Duration;
 
-use wreq_util::Emulation;
-
 use super::parse::normalize_isbn;
 use crate::error::{Error, Result};
 
@@ -48,7 +46,7 @@ impl OpenLibraryIndex {
     /// fake server.
     pub fn with_base(base: impl Into<String>) -> Result<Self> {
         let client = wreq::Client::builder()
-            .emulation(Emulation::Chrome136)
+            .emulation(super::browser_emulation())
             .connect_timeout(Duration::from_secs(3))
             // The index is optional. A slow answer is worse than a fallback to
             // the mirror's own text search, so this is shorter than the

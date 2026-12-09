@@ -14,6 +14,8 @@ const PAGE_TWO: &str = include_str!("fixtures/libgen-rock-paper-scissors-p2.html
 const PAGE_DUNE: &str = include_str!("fixtures/libgen-dune.html");
 const MIMIC_PIETA_ISBN: &str = include_str!("fixtures/libgen-mimic-pieta-isbn.html");
 const MIMIC_TEXT: &str = include_str!("fixtures/libgen-mimic-text.html");
+const MIMIC_LIVE_ISBN: &str = include_str!("fixtures/libgen-mimic-live-isbn.html");
+const MIMIC_LIVE_TEXT: &str = include_str!("fixtures/libgen-mimic-live-text.html");
 const SLUM_CHANGED: &str = include_str!("fixtures/slum-status-changed.json");
 
 /// A trimmed Open Library answer: the sequel outranks the novel in a naive
@@ -557,6 +559,13 @@ fn the_client_sends_browser_like_headers_for_cloudflare_mirrors() {
 
     let request = server.requests()[0].to_ascii_lowercase();
     assert!(request.contains("chrome/"), "browser UA: {request}");
+    // The Chrome136 preset's default macOS platform is answered with
+    // nginx's welcome page by Libgen's front, so the emulation must be
+    // selected with the Windows platform.
+    assert!(
+        request.contains("windows nt 10.0"),
+        "Windows-platform emulation UA, not the macOS default: {request}"
+    );
     assert!(
         request.contains("accept-language"),
         "browser headers: {request}"
@@ -667,6 +676,40 @@ fn live_search_returns_the_acceptance_epub() {
             .iter()
             .any(|result| result.md5 == "a1423442916f2f3def9517a3bf4dee48"),
         "expected the Flatiron EPUB in the first page"
+    );
+}
+
+/// Manual smoke test for the reported Mimic search: the indexed page is a
+/// French translation, so the English EPUB only arrives via the text-search
+/// fallback. Run with:
+/// `cargo test --test acquisition live_mimic -- --ignored --nocapture`
+#[test]
+#[ignore = "network: run manually before a release"]
+fn live_mimic_search_returns_the_english_epub() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let provider = LibgenProvider::new().expect("provider");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            title: "mimic".into(),
+            author: "Daniel cole".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("live search");
+    println!(
+        "{} results, total {}, from {}",
+        page.results.len(),
+        page.total,
+        page.source_mirror
+    );
+    assert!(
+        page.results.iter().any(|result| {
+            result.md5 == "45724eeb7bc540c4671dd07d140040a4" && result.title == "Mimic"
+        }),
+        "expected the English Mimic EPUB in the first page: {:?}",
+        page.results
+            .iter()
+            .map(|result| result.title.as_str())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -830,6 +873,45 @@ fn an_isbn_page_for_a_translation_does_not_hide_the_named_book() {
     assert!(second.contains("req=mimic+daniel+cole"), "{second}");
     assert!(second.contains("columns%5b%5d=t"), "{second}");
     assert!(second.contains("columns%5b%5d=a"), "{second}");
+}
+
+#[test]
+fn mimic_search_on_the_real_pages_finds_the_english_epub() {
+    // The untrimmed libgen.li pages for this query (captured 2026-12-09):
+    // the ISBN batch answers with French Pietà, the text search with the
+    // English and Dutch Mimic files. Casing is the reporter's own.
+    let libgen = FakeServer::start(vec![
+        Reply::Html(MIMIC_LIVE_ISBN.to_owned()),
+        Reply::Html(MIMIC_LIVE_TEXT.to_owned()),
+    ]);
+    let index = FakeServer::start(vec![Reply::Html(OPEN_LIBRARY_MIMIC.to_owned())]);
+    let provider = provider(vec![&libgen])
+        .with_open_library_base(index.base.clone())
+        .expect("index");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let page = runtime
+        .block_on(provider.search(&SearchQuery {
+            title: "mimic".into(),
+            author: "Daniel cole".into(),
+            ..SearchQuery::default()
+        }))
+        .expect("search");
+
+    assert_eq!(page.total, 7);
+    assert_eq!(page.rows_returned, 7);
+    assert_eq!(page.unsupported_rows, 1, "the English MOBI is dropped");
+    assert!(page.results.iter().all(|row| row.title == "Mimic"));
+    assert!(
+        page.results
+            .iter()
+            .any(|row| row.md5 == "45724eeb7bc540c4671dd07d140040a4"),
+        "the English EPUB: {:?}",
+        page.results
+            .iter()
+            .map(|row| row.md5.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(libgen.requests().len(), 2, "ISBN batch, then text search");
 }
 
 #[test]
