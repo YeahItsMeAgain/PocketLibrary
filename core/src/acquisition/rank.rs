@@ -50,6 +50,51 @@ pub(crate) fn rank_results(results: &mut [LibgenResult], query: &SearchQuery) {
     });
 }
 
+/// Whether any row on a page actually is the work the user named.
+///
+/// The Open Library bridge trusts a Libgen ISBN batch to speak for one work,
+/// but an edition's identifier list on Libgen can carry another edition's
+/// ISBNs: *Mimic*'s Orion ISBNs sit on the French *Pietà* edition, so the
+/// batch answers with French files whose title never mentions Mimic. A page
+/// like that (or one the client filters emptied) must not be accepted as the
+/// answer just because its badge reported rows; the caller falls back to the
+/// mirror's own text search instead.
+///
+/// Structured title/author words must land where they belong (title words in
+/// the title, author words in the authors). A free-text query mixes the two,
+/// so its words may be split across a row's title and authors.
+pub(crate) fn page_answers_query(results: &[LibgenResult], query: &SearchQuery) -> bool {
+    let structured_title = !query.title.trim().is_empty();
+    let title_text = if structured_title {
+        query.title.as_str()
+    } else if !query.query.trim().is_empty() {
+        query.query.as_str()
+    } else {
+        query.author.as_str()
+    };
+    let title_terms = words(title_text);
+    let author_terms = words(&query.author);
+    if title_terms.is_empty() && author_terms.is_empty() {
+        return !results.is_empty();
+    }
+    results.iter().any(|result| {
+        let title = words(&result.title).join(" ");
+        let authors = words(&result.authors.join(" ")).join(" ");
+        let author_ok = author_terms
+            .iter()
+            .all(|term| authors.contains(term.as_str()));
+        let title_ok = if structured_title {
+            title_terms.iter().all(|term| title.contains(term.as_str()))
+        } else {
+            let combined = format!("{title} {authors}");
+            title_terms
+                .iter()
+                .all(|term| combined.contains(term.as_str()))
+        };
+        author_ok && title_ok
+    })
+}
+
 /// Books are always verified. Audio rows the provider could not measure rank
 /// below measured ones, and a row known to be too short ranks last; none are
 /// hidden by the ranking itself.
@@ -233,6 +278,47 @@ mod tests {
             authors: vec![author.to_owned()],
             ..LibgenResult::default()
         }
+    }
+
+    #[test]
+    fn an_isbn_page_for_the_french_title_does_not_answer_the_english_one() {
+        // Live shape (2026-12-09): Mimic's Orion ISBNs are listed on Libgen's
+        // French Pietà edition, so the ISBN batch answers with Pietà files.
+        let pieta = row("Pietà", "Cole, Daniel");
+        let query = SearchQuery {
+            title: "Mimic".into(),
+            author: "Daniel Cole".into(),
+            ..SearchQuery::default()
+        };
+        assert!(
+            !page_answers_query(std::slice::from_ref(&pieta), &query),
+            "the author matches but no row is titled Mimic"
+        );
+        assert!(
+            !page_answers_query(&[], &query),
+            "an emptied page never answers"
+        );
+
+        let mimic = row("Mimic", "Cole, Daniel");
+        assert!(page_answers_query(&[pieta, mimic], &query));
+
+        // The free-text box mixes title and author words across the row.
+        let free_text = SearchQuery {
+            query: "Mimic Daniel Cole".into(),
+            ..SearchQuery::default()
+        };
+        assert!(page_answers_query(
+            &[row("Mimic", "Cole, Daniel")],
+            &free_text
+        ));
+        assert!(!page_answers_query(
+            &[row("Pietà", "Cole, Daniel")],
+            &free_text
+        ));
+
+        // A structured title must land in the title, not merely the author.
+        let swapped = row("Daniel Cole: A Life", "Mimic Press");
+        assert!(!page_answers_query(&[swapped], &query));
     }
 
     fn title_query(term: &str) -> SearchQuery {
