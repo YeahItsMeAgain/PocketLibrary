@@ -324,7 +324,10 @@ export function placeShelfObject(
     depth,
     bookId: anchor,
     afterBookId: after,
-    x: anchor === null ? 0 : Math.max(0, x),
+    // Anchored x is the offset from the anchor's left edge and may go
+    // negative (a wide object centred on a narrow book); the wall clamps
+    // the painted box into the case interior. Mirrors the core service.
+    x: anchor === null ? 0 : x,
     ...checkedStyle(kind, style),
   };
   context.setObjects([...context.objects(), object]);
@@ -374,7 +377,7 @@ export function moveShelfObject(
     depth,
     bookId: anchor,
     afterBookId: after,
-    x: anchor === null ? 0 : Math.max(0, x ?? current.x),
+    x: anchor === null ? 0 : (x ?? current.x),
   };
   context.setObjects(
     context.objects().map((object) => (object.id === objectId ? next : object)),

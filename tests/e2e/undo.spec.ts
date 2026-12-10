@@ -394,10 +394,11 @@ test("an object move and removal both undo", async ({ page }) => {
     await page.waitForTimeout(16);
   }
   await touch("touchEnd");
-  // The carry is free: the anchor stays the pickup book and only x moved
-  // (from 12 toward the fifth book), exactly as the preview showed.
-  await expect(candle).toHaveAttribute("data-anchor-book", "3");
-  expect(Number(await candle.getAttribute("data-object-x"))).toBeGreaterThan(12);
+  // The carry is free: the box followed the finger to the fifth book, and
+  // at commit the anchor is the book under its centre (the fifth), with
+  // the offset left free — exactly as the preview showed.
+  await expect(candle).toHaveAttribute("data-anchor-book", "5");
+  expect(Number(await candle.getAttribute("data-object-x"))).toBeLessThan(12);
   const moveToast = page.getByTestId("undo-toast");
   await expect(moveToast).toContainText("Moved a decoration");
   await moveToast.tap();

@@ -19,6 +19,7 @@ export interface PlacingSelection extends DecorateSelection {
   kind: ShelfObjectKind;
 }
 import type { PlaceShelfObjectInput } from "./DecoratePlacement";
+import { landedDriftPx } from "./objectPreview";
 
 interface UseDecorateArgs {
   /** Edit mode is on; Decorate has no reach outside it. */
@@ -124,9 +125,33 @@ export function useDecorate({
         // Placing onto an occupied anchor can bump that occupant onto the
         // board. The created row is not the whole answer then, so read the
         // list back rather than appending and leaving a stale depth behind.
-        const after = await platform.listShelfObjects();
+        let after = await platform.listShelfObjects();
         setShelfObjects(after);
         flashAdded(created.id);
+        // As with a drag, the row's lean re-settle can shift the anchor
+        // under the new piece; correct the offset once the paint is stable
+        // so the piece stands exactly where its preview stood.
+        if (
+          input.depth !== "board" &&
+          input.previewLeftStrip !== undefined
+        ) {
+          const drift = await landedDriftPx(
+            input.shelfId,
+            created.id,
+            input.previewLeftStrip,
+          );
+          if (drift !== 0) {
+            await platform.moveShelfObject(
+              created.id,
+              input.depth,
+              input.anchorBookId,
+              input.x + drift,
+              input.afterBookId,
+            );
+            after = await platform.listShelfObjects();
+            setShelfObjects(after);
+          }
+        }
         // The Undo toast ("Placed a decoration") is the placement's only
         // receipt; refusals below still speak through `sayObject`.
         onPlaced?.(before, after);

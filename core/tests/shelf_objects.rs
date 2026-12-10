@@ -395,6 +395,37 @@ fn an_object_moves_between_depths_without_counting_itself_against_the_board() {
 }
 
 #[test]
+fn a_front_object_may_start_left_of_its_anchor_book() {
+    // A free drag anchors at commit to the book under the object's centre.
+    // A clock wider than that book starts left of its left edge, so the
+    // stored offset is negative and must survive the round trip exactly:
+    // clamping it to 0 here made the object jump on release.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let beta = book_id(&api, "beta");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::AlarmClock,
+        ShelfObjectDepth::Board,
+        None,
+        0,
+    )
+    .expect("board clock");
+
+    let objects = api.list_shelf_objects().expect("objects");
+    let clock = objects[0].id;
+    let moved = api
+        .move_shelf_object(clock, ShelfObjectDepth::Front, Some(beta), Some(-27))
+        .expect("move in front, left of the book's edge");
+    assert_eq!(moved.book_id, Some(beta));
+    assert_eq!(moved.x, -27);
+
+    let reopened = api.list_shelf_objects().expect("objects");
+    assert_eq!(reopened[0].x, -27);
+}
+
+#[test]
 fn removing_an_object_that_is_gone_is_an_error() {
     let (_dir, api) = database();
     api.scan(&source(&["alpha"])).expect("scan");

@@ -29,16 +29,14 @@ import {
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
-  anchorAtX,
-  clampObjectX,
-  depthPlan,
-  objectXAtPoint,
+  clampObjectLeftPx,
 } from "./shelfObjectPlan";
-import { anchorElement } from "./shelfObjectAnchor";
 import {
-  anchorForPoint,
-  boardSeamFitsAt,
+  centreAnchorOf,
+  commitPlanFor,
+  landedDriftPx,
   previewFor,
+  rowItemsOf,
 } from "./objectPreview";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
@@ -47,22 +45,37 @@ export { anchorElement, useAnchorObjects } from "./shelfObjectAnchor";
 /** How far a finger may move before it counts as travel, not a still release. */
 const MOVE_SLOP_PX = 8;
 
+/** How far the followed box must travel vertically from its pickup seat
+ * to change the board/front lane: up into the books is front, down back
+ * to the board. */
+const FRONT_LIFT_PX = 24;
+
 interface ObjectGesture {
   object: ShelfObject;
   startX: number;
   startY: number;
   lifted: boolean;
   /**
-   * The book the object describes, fixed at pickup for an anchored depth:
-   * sideways travel then changes only `x`, clamped to the strip, even past
-   * the anchor's own width onto its neighbours (the free prototype's
-   * absolute-x carry). A `board` choice has no `x`, so its seam is the one
-   * anchor still re-decided under the finger; `top` never carries at all.
+   * The grab offset frozen at pickup: finger minus the object's painted
+   * top-left, so the preview follows the finger 1:1 with the offset
+   * preserved (the free prototype's carry) instead of leaping to centre
+   * on the finger or snapping seat to seat.
    */
+  grabOffsetX: number;
+  grabOffsetY: number;
+  /** The followed box's strip-relative top at pickup: the Y-rule's datum. */
+  pickupTop: number;
+  /** The finger-followed box's left edge, strip-relative, interior-clamped. */
+  left: number;
+  /** The finger's strip-relative x at the last report (the board seam's book). */
+  fingerX: number;
+  /** The book under the followed box's centre right now (the bar's readout). */
   anchorBookId: number | null;
-  /** The offset the drop will commit, from the same row point as the anchor. */
-  x: number;
-  /** The depth lane under the finger, latched like the prototype's bar. */
+  /**
+   * The depth lane under the finger, latched like the prototype's bar.
+   * Behind/on-top latch stickily; board/front follow the finger's height:
+   * lifted into the books area is front, back at the floor is board.
+   */
   depth: ShelfObjectDepth | null;
   /** A tap with no travel keeps the bar open as a selection: the reader can
    * then tap a lane or Take off instead of dragging to it. */
@@ -88,8 +101,6 @@ interface UseShelfObjectDragArgs {
   objects: ShelfObject[];
   /** Objects move only in Edit mode; leaving it dismisses any pinned bar. */
   editMode?: boolean;
-  /** The shelf's width budget, from the shelf row. */
-  roomPx: number;
   /**
    * The base book ids of this shelf's piles. `on-top` is offered only for a
    * pile's base: a lone book has no painted top face to rest on.
@@ -149,10 +160,11 @@ export interface ShelfObjectDrag {
  *
  * - the fan's boxes are 44×44 and are placed within reach of the grab point
  *   (`planDepthFan`), beside the anchor and never over it;
- * - `depthPlan` offers only the depths the shelf can honestly honour, so no
- *   dead option is drawn; a withheld option's reason is said once, inline;
- * - the anchor and the horizontal offset are frozen at pickup, so a trip to
- *   the control cannot re-decide where the object lands;
+ * - only depths the shelf can honestly honour are drawn, so no dead option
+ *   is shown; a withheld option's reason is said once, inline;
+ * - the preview follows the finger 1:1 with its grab offset preserved,
+ *   clamped only to the case interior; the anchor is decided at commit
+ *   from that box (the book under its centre), so preview and drop agree;
  * - the object lifts on the press itself, no hold: the fan is there before
  *   the finger settles, and a release with no travel puts the object back on
  *   its own depth without committing anything.
@@ -160,7 +172,6 @@ export interface ShelfObjectDrag {
 export function useShelfObjectDrag({
   objects,
   editMode = false,
-  roomPx,
   stackBases = [],
   stackTopFaces,
   onChanged,
@@ -189,6 +200,7 @@ export function useShelfObjectDrag({
       anchorBookId: number | null,
       x: number,
       afterBookId: number | null = null,
+      previewLeftStrip?: number,
     ) => {
       if (
         depth === object.depth &&
@@ -204,7 +216,7 @@ export function useShelfObjectDrag({
       }
       busyRef.current = true;
       try {
-        const moved = await platform.moveShelfObject(
+        let moved = await platform.moveShelfObject(
           object.id,
           depth,
           anchorBookId,
@@ -212,6 +224,28 @@ export function useShelfObjectDrag({
           afterBookId,
         );
         onChanged({ object: moved });
+        // The row re-settles its lean margins around the change, which can
+        // shift the anchor book under the freshly painted object. If the
+        // landed box drifted from the previewed one, re-issue the move
+        // with the offset corrected — still one Undo entry, from the
+        // object as picked up to the object as landed.
+        if (previewLeftStrip !== undefined && depth !== "board") {
+          const drift = await landedDriftPx(
+            moved.shelfId,
+            moved.id,
+            previewLeftStrip,
+          );
+          if (drift !== 0) {
+            moved = await platform.moveShelfObject(
+              object.id,
+              depth,
+              anchorBookId,
+              x + drift,
+              afterBookId,
+            );
+            onChanged({ object: moved });
+          }
+        }
         onCommitted?.(object, moved);
         say(null);
       } catch (error) {
@@ -266,90 +300,49 @@ export function useShelfObjectDrag({
         const strip = cavity?.querySelector<HTMLElement>(".v4-books");
         if (!cavity || !strip) return;
         const stripRect = strip.getBoundingClientRect();
+        const sourceRect = source.getBoundingClientRect();
 
-        // The anchor and the offset are decided here, once, at the grab
-        // point. The prototype re-decided the offset at the far end of the
-        // trip, which is why its preview and its drop disagreed.
-        let anchorBookId: number | null = null;
-        let x = object.x;
-        if (object.depth === "board" || object.bookId === null) {
-          // A pile is a candidate anchor too: it is addressed by its base book
-          // and is the only anchor an `on-top` object can have.
-          const rowItems = Array.from(
-            strip.querySelectorAll<HTMLElement>(
-              ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
-            ),
-          );
-          anchorBookId = anchorAtX(
-            rowItems.map((item) => ({
-              bookId: Number(item.dataset.bookId),
-              left: item.offsetLeft,
-              right: item.offsetLeft + item.offsetWidth,
-            })),
-            event.clientX - stripRect.left,
-          );
-        } else {
-          anchorBookId = object.bookId;
-        }
-        if (anchorBookId !== null) {
-          const spine = strip.querySelector<HTMLElement>(
-            `:scope > .spine[data-book-id="${anchorBookId}"]`,
-          );
-          if (spine) {
-            x = objectXAtPoint(
-              event.clientX - stripRect.left,
-              OBJECT_SIZES[object.kind].width,
-              spine.offsetLeft,
-              stripRect.width,
-            );
-          } else {
-            // A pile anchor has no spine to centre on: keep the stored x,
-            // clamped so its whole box stays inside the case interior.
-            const pileAnchor = anchorElement(strip, anchorBookId);
-            if (pileAnchor) {
-              x = clampObjectX(
-                x,
-                OBJECT_SIZES[object.kind].width,
-                pileAnchor.element.offsetLeft,
-                stripRect.width,
-              );
-            }
-          }
-        }
+        // The grab offset is decided here, once, at the grab point. The
+        // preview then follows the finger with that offset preserved, as
+        // in the free prototype: no centre-snap at pickup, no seam steps
+        // mid-drag. Anchors are decided at commit from the followed box.
+        const grabOffsetX = event.clientX - sourceRect.left;
+        const grabOffsetY = event.clientY - sourceRect.top;
+        const left = sourceRect.left - stripRect.left;
+        const items = rowItemsOf(strip);
+        const size = OBJECT_SIZES[object.kind];
 
-        const plan = depthPlan({
-          objects,
-          moving: object,
-          anchorBookId,
-          boardSeamFit: boardSeamFitsAt(
-            strip,
-            objects.filter((entry) => entry.id !== object.id),
-            object.kind,
-            anchorBookId,
-          ),
-          roomPx,
-          stackBases,
-          // The piles are row items too: a pile spends its footprint in the
-          // same budget, so the depth plan must count it or a `board` option
-          // is offered that the drop refuses.
-          bookWidths: Array.from(
-            strip.querySelectorAll<HTMLElement>(
-              ":scope > .spine, :scope > .v4-stack-item",
-            ),
-          ).map((item) => item.offsetWidth),
-        });
+        // The lanes this shelf can honestly honour. Behind/front need a book
+        // somewhere under the coming drop; the board is always offered and
+        // refuses at commit (with its numbers) only when the row truly has
+        // no room; on-top needs a pile on this shelf.
+        const options: ShelfObjectDepth[] = [];
+        let withheld: string | null = null;
+        if (items.length > 0) options.push("behind");
+        else withheld = "Behind and in front need a book to stand against.";
+        options.push("board");
+        if (items.length > 0) options.push("front");
+        if (stackBases.length > 0) options.push("top");
+        else if (!withheld) {
+          withheld = "On top needs a stack: lay two books flat first.";
+        }
 
         const next: ObjectGesture = {
           object,
           startX: event.clientX,
           startY: event.clientY,
           lifted: true,
-          anchorBookId,
-          x,
+          grabOffsetX,
+          grabOffsetY,
+          pickupTop: sourceRect.top - stripRect.top,
+          left,
+          fingerX: event.clientX - stripRect.left,
+          anchorBookId:
+            centreAnchorOf(items, left + size.width / 2)?.bookId ?? null,
           depth: object.depth,
           pinned: false,
-          options: plan.options,
-          withheld: plan.withheld,
+          options,
+          withheld,
           bar: null,
           origin: { left: 0, top: 0 },
           release: () => {},
@@ -378,12 +371,12 @@ export function useShelfObjectDrag({
         };
         next.release = releaseTouchMove;
 
-        if (plan.options.length === 0) {
+        if (options.length === 0) {
           releaseTouchMove();
           // Nothing can be honoured, so no control appears at all.
           gestureRef.current = null;
           setGesture(null);
-          say(plan.withheld ?? "There is nowhere to stand this object.");
+          say(withheld ?? "There is nowhere to stand this object.");
           return;
         }
 
@@ -404,7 +397,7 @@ export function useShelfObjectDrag({
         const caseElement = cavity.closest<HTMLElement>(".v4-case") ?? cavity;
         const caseRect = caseElement.getBoundingClientRect();
         const width = Math.min(360, window.innerWidth - 24);
-        const left = Math.max(8, (window.innerWidth - width) / 2);
+        const leftPos = Math.max(8, (window.innerWidth - width) / 2);
         const top = Math.max(
           8,
           Math.min(caseRect.bottom + 10, window.innerHeight - 132),
@@ -412,12 +405,12 @@ export function useShelfObjectDrag({
         const lifted: ObjectGesture = {
           ...next,
           origin,
-          bar: { left, top, width },
+          bar: { left: leftPos, top, width },
           preview: previewFor(next, object.depth, strip, origin),
         };
         gestureRef.current = lifted;
         setGesture(lifted);
-        say(plan.withheld);
+        say(withheld);
       },
       onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
@@ -427,72 +420,78 @@ export function useShelfObjectDrag({
         const strip = event.currentTarget
           .closest<HTMLElement>(".v4-cavity")
           ?.querySelector<HTMLElement>(".v4-books");
+        if (!strip) return;
+        const rect = strip.getBoundingClientRect();
+        const size = OBJECT_SIZES[current.object.kind];
 
-        // The prototype's bar latches: once the finger is over a lane that
-        // lane stays chosen while the finger returns to the shelf to fine-tune
-        // x. Only a lane under the finger changes it.
+        // The followed box: finger 1:1 with the grab offset preserved,
+        // clamped only to the drawn-case interior. Nothing quantizes it to
+        // a book, a seam or a lane mid-drag.
+        const left = clampObjectLeftPx(
+          event.clientX - rect.left - current.grabOffsetX,
+          size.width,
+          rect.width,
+        );
+        const fingerX = event.clientX - rect.left;
+
+        // Depth follows the finger. Over the bar, a lane latches the moment
+        // the finger is on it (as the prototype's guide does) — behind and
+        // on-top then stay latched while the reader fine-tunes x back on
+        // the shelf. Off the bar, board/front follow height: the followed
+        // box lifted into the books area stands in front of them (over any
+        // book, not just the pickup one); settled back at the floor it
+        // stands on the board.
         const lane = document
           .elementFromPoint(event.clientX, event.clientY)
           ?.closest<HTMLElement>(".object-depth-lane");
-        const depth = lane?.dataset.depth as ShelfObjectDepth | undefined;
-        let next = current;
-        if (depth && depth !== current.depth && current.options.includes(depth)) {
+        const laneDepth = lane?.dataset.depth as ShelfObjectDepth | undefined;
+        let depth = current.depth;
+        if (
+          laneDepth &&
+          laneDepth !== depth &&
+          current.options.includes(laneDepth)
+        ) {
+          depth = laneDepth;
+        } else if (!laneDepth && (depth === "board" || depth === "front")) {
+          // Height is judged against the pickup seat, not the floor: a
+          // front object carried sideways at its own height stays front,
+          // a board object dragged up into the books stands in front, and
+          // either dragged down past its seat stands on the board.
+          const followTop = event.clientY - rect.top - current.grabOffsetY;
+          const dy = followTop - current.pickupTop;
+          if (dy < -FRONT_LIFT_PX && current.options.includes("front")) {
+            depth = "front";
+          } else if (dy > FRONT_LIFT_PX) {
+            depth = "board";
+          }
+        }
+        if (depth !== current.depth) {
           // Choosing (or leaving) "Board" changes the row's lean budget; make
           // the row pay it before the preview is measured.
           onBoardReserve?.(reserveWidthFor(current.object, depth));
-          next = { ...next, depth };
         }
-
-        // Carry along the row on a sideways drag (a mostly downward trip
-        // is a reach for the bar and keeps the pickup seat). The carry is
-        // free, as in free.html: the anchor stays the pickup book and only
-        // `x` changes, clamped to the strip, so the preview glides across
-        // book boundaries instead of snapping to each book under the
-        // finger — preview and commit read the same anchor+x. A `board`
-        // object has no `x` (its position is its seam), so only the board
-        // choice re-decides its anchor; `top` never carries.
-        const sideways =
-          Math.abs(event.clientX - current.startX) >
-          Math.abs(event.clientY - current.startY);
-        if (strip && next.depth !== "top" && sideways) {
-          const rect = strip.getBoundingClientRect();
-          const overRow =
-            event.clientY <= rect.bottom + 12 &&
-            event.clientX >= rect.left - 8 &&
-            event.clientX <= rect.right + 8;
-          if (overRow && next.depth === "board") {
-            const spot = anchorForPoint(strip, event.clientX, next.object.kind);
-            if (spot.anchorBookId !== null) {
-              next = {
-                ...next,
-                anchorBookId: spot.anchorBookId,
-                x: spot.x,
-              };
-            }
-          } else if (overRow && next.anchorBookId !== null) {
-            const anchor = anchorElement(strip, next.anchorBookId);
-            if (anchor) {
-              next = {
-                ...next,
-                x: objectXAtPoint(
-                  event.clientX - rect.left,
-                  OBJECT_SIZES[next.object.kind].width,
-                  anchor.element.offsetLeft,
-                  rect.width,
-                ),
-              };
-            }
-          }
+        const anchorBookId =
+          centreAnchorOf(rowItemsOf(strip), left + size.width / 2)?.bookId ??
+          null;
+        if (
+          depth === current.depth &&
+          left === current.left &&
+          fingerX === current.fingerX &&
+          anchorBookId === current.anchorBookId
+        ) {
+          return;
         }
-
-        if (next === current) return;
+        const next: ObjectGesture = {
+          ...current,
+          depth,
+          left,
+          fingerX,
+          anchorBookId,
+        };
         gestureRef.current = next;
         setGesture({
           ...next,
-          preview:
-            strip && next.depth
-              ? previewFor(next, next.depth, strip, next.origin)
-              : next.preview,
+          preview: previewFor(next, depth ?? current.object.depth, strip, next.origin),
         });
       },
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
@@ -540,37 +539,55 @@ export function useShelfObjectDrag({
         }
         gestureRef.current = null;
         setGesture(null);
-        const depth = released ?? current.depth ?? current.object.depth;
-        if (depth === "board") {
-          // The seam may have carried to a place the box no longer fits the
-          // interior: refuse here, where the preview was clamped, rather
-          // than committing a box that paints over the frame.
-          const stripEl = event.currentTarget
-            .closest<HTMLElement>(".v4-cavity")
-            ?.querySelector<HTMLElement>(".v4-books");
-          if (
-            stripEl &&
-            !boardSeamFitsAt(
-              stripEl,
-              objects.filter((entry) => entry.id !== current.object.id),
-              current.object.kind,
-              current.anchorBookId,
-            )
-          ) {
-            onBoardReserve?.(0);
-            say("No room for it on the board here: its box would cross the case edge.");
-            return;
-          }
+        const stripEl = event.currentTarget
+          .closest<HTMLElement>(".v4-cavity")
+          ?.querySelector<HTMLElement>(".v4-books");
+        if (!stripEl) {
+          onBoardReserve?.(0);
+          return;
+        }
+        const depth =
+          released && current.options.includes(released)
+            ? released
+            : (current.depth ?? current.object.depth);
+        // The drop is decided from the followed box the preview showed —
+        // the anchor book under its centre, the seam under the finger —
+        // never from a seat frozen at pickup. A board seam whose seat
+        // would cross the case edge, or an on-top drop with no pile under
+        // it, refuses here with its reason instead of committing a box
+        // that paints over the frame.
+        const plan = commitPlanFor(
+          {
+            object: current.object,
+            left: current.left,
+            fingerX: current.fingerX,
+            stackTopFaces: current.stackTopFaces,
+          },
+          depth,
+          stripEl,
+          objects,
+        );
+        if (!plan.ok) {
+          onBoardReserve?.(0);
+          say(plan.message);
+          return;
         }
         // A drop that does not go to the board releases the reserve now; a
         // board drop keeps it until the object list re-settles the row.
-        if (depth !== "board") onBoardReserve?.(0);
+        if (plan.depth !== "board") onBoardReserve?.(0);
         void commit(
           current.object,
-          depth,
-          depth === "board" ? null : current.anchorBookId,
-          depth === "board" ? 0 : current.x,
-          depth === "board" ? current.anchorBookId : null,
+          plan.depth,
+          plan.anchorBookId,
+          plan.x,
+          plan.afterBookId,
+          plan.depth === "board"
+            ? undefined
+            : clampObjectLeftPx(
+                current.left,
+                OBJECT_SIZES[current.object.kind].width,
+                stripEl.getBoundingClientRect().width,
+              ),
         );
       },
       onPointerCancel: () => {
@@ -586,7 +603,6 @@ export function useShelfObjectDrag({
       commit,
       objects,
       onBoardReserve,
-      roomPx,
       say,
       stackBases,
       stackTopFaces,
@@ -646,31 +662,43 @@ export function useShelfObjectDrag({
       current.release();
       gestureRef.current = null;
       setGesture(null);
-      if (depth === "board") {
-        const stripEl = document.querySelector<HTMLElement>(
-          `section[data-shelf-id="${current.object.shelfId}"] .v4-books`,
-        );
-        if (
-          stripEl &&
-          !boardSeamFitsAt(
-            stripEl,
-            objects.filter((entry) => entry.id !== current.object.id),
-            current.object.kind,
-            current.anchorBookId,
-          )
-        ) {
-          onBoardReserve?.(0);
-          say("No room for it on the board here: its box would cross the case edge.");
-          return;
-        }
+      const stripEl = document.querySelector<HTMLElement>(
+        `section[data-shelf-id="${current.object.shelfId}"] .v4-books`,
+      );
+      if (!stripEl) {
+        onBoardReserve?.(0);
+        return;
       }
-      if (depth !== "board") onBoardReserve?.(0);
+      const plan = commitPlanFor(
+        {
+          object: current.object,
+          left: current.left,
+          fingerX: current.fingerX,
+          stackTopFaces: current.stackTopFaces,
+        },
+        depth,
+        stripEl,
+        objects,
+      );
+      if (!plan.ok) {
+        onBoardReserve?.(0);
+        say(plan.message);
+        return;
+      }
+      if (plan.depth !== "board") onBoardReserve?.(0);
       void commit(
         current.object,
-        depth,
-        depth === "board" ? null : current.anchorBookId,
-        depth === "board" ? 0 : current.x,
-        depth === "board" ? current.anchorBookId : null,
+        plan.depth,
+        plan.anchorBookId,
+        plan.x,
+        plan.afterBookId,
+        plan.depth === "board"
+          ? undefined
+          : clampObjectLeftPx(
+              current.left,
+              OBJECT_SIZES[current.object.kind].width,
+              stripEl.getBoundingClientRect().width,
+            ),
       );
     },
     [commit, objects, onBoardReserve, say],

@@ -24,9 +24,9 @@ import {
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
+  anchorAtX,
   clampObjectLeftPx,
   depthPlan,
-  objectXAtPoint,
   type DepthPlan,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
@@ -40,6 +40,8 @@ export interface PlaceShelfObjectInput {
   anchorBookId: number | null;
   x: number;
   afterBookId: number | null;
+  /** The previewed box's strip-relative left, for the landed-drift pass. */
+  previewLeftStrip?: number;
   /** The cat print a `frame` carries, chosen on its catalogue card. */
   printVariant?: ShelfPrintVariant;
   /** The dressing a `photo` carries, from its Edit picture page. */
@@ -71,10 +73,14 @@ interface RowItem {
 }
 
 interface Spot {
-  /** The book under the finger; null on an empty shelf. */
+  /** The book under the preview box's centre: an anchored lane's anchor. */
   anchorBookId: number | null;
   /** Centre-aligned offset for an anchored piece; 0 for a board piece. */
   x: number;
+  /** The preview box's left edge, strip-relative and interior-clamped. */
+  freeLeft: number;
+  /** The book the finger is over: the seam a board piece stands after. */
+  seamBookId: number | null;
   /** A tap inside a book reads front; a tap in a seam reads board. */
   preferred: "front" | "board";
   /** The tap is past the last book: the board object stands at the row's end. */
@@ -141,48 +147,45 @@ function spotAt(
     return {
       anchorBookId: null,
       x: 0,
+      freeLeft: 0,
+      seamBookId: null,
       preferred: "board",
       atEnd: true,
     };
   }
   const stripRect = strip.getBoundingClientRect();
-  const x = clientX - stripRect.left;
-  const inside = items.find((item) => x >= item.left && x <= item.right);
-  if (inside) {
-    return {
-      anchorBookId: inside.bookId,
-      x: objectXAtPoint(
-        x,
-        OBJECT_SIZES[kind].width,
-        inside.left,
-        stripRect.width,
-      ),
-      preferred: "front",
-      atEnd: false,
-    };
-  }
-  if (x < items[0].left) {
-    return {
-      anchorBookId: items[0].bookId,
-      x: objectXAtPoint(
-        x,
-        OBJECT_SIZES[kind].width,
-        items[0].left,
-        stripRect.width,
-      ),
-      preferred: "front",
-      atEnd: false,
-    };
-  }
+  const fingerX = clientX - stripRect.left;
+  const width = OBJECT_SIZES[kind].width;
+  // The piece follows the finger centred, clamped only to the drawn-case
+  // interior — never snapped to a book or a seam. Its anchor (for the
+  // front/behind lanes) is decided from that box: the book under its
+  // centre, with the offset left free (negative is honest when the piece
+  // is wider than that book). The board lane's seam is the book under
+  // the finger itself.
+  const freeLeft = clampObjectLeftPx(
+    fingerX - width / 2,
+    width,
+    stripRect.width,
+  );
+  const centre = freeLeft + width / 2;
+  const anchorBookId = anchorAtX(items, centre);
+  const anchorItem = items.find((item) => item.bookId === anchorBookId);
+  const inside = items.find(
+    (item) => fingerX >= item.left && fingerX <= item.right,
+  );
   let seam = items[0].bookId;
   for (const item of items) {
-    if (item.left <= x) seam = item.bookId;
+    if (item.left <= fingerX) seam = item.bookId;
   }
+  const atEnd = seam === items[items.length - 1].bookId;
   return {
-    anchorBookId: seam,
-    x: 0,
-    preferred: "board",
-    atEnd: seam === items[items.length - 1].bookId,
+    anchorBookId,
+    x: anchorItem ? Math.round(freeLeft - anchorItem.left) : 0,
+    freeLeft,
+    seamBookId: seam,
+    preferred:
+      inside || fingerX < items[0].left ? "front" : "board",
+    atEnd,
   };
 }
 
@@ -224,16 +227,20 @@ function previewBox(
     const items = rowItems(strip);
     const atEnd =
       items.length === 0 ||
-      items[items.length - 1].bookId === spot.anchorBookId;
-    let right = anchor
-      ? anchor.element.offsetLeft + anchor.element.offsetWidth
+      items[items.length - 1].bookId === spot.seamBookId;
+    const seamAnchor =
+      spot.seamBookId === null
+        ? null
+        : anchorElement(strip, spot.seamBookId);
+    let right = seamAnchor
+      ? seamAnchor.element.offsetLeft + seamAnchor.element.offsetWidth
       : 0;
     for (const object of objects) {
       if (object.depth !== "board") continue;
       const after = object.afterBookId ?? null;
       // `afterBookId: null` is the row's end, which is the same seam as the
       // last book's id; count either spelling so the preview cannot overlap.
-      if (after !== spot.anchorBookId && !(atEnd && after === null)) continue;
+      if (after !== spot.seamBookId && !(atEnd && after === null)) continue;
       right += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
     }
     return {
@@ -363,17 +370,17 @@ export function DecoratePlacement({
       // interior at this seam (existing board pieces at the seam paint
       // first), wherever the whole row stands.
       const anchorItem =
-        spot.anchorBookId === null
+        spot.seamBookId === null
           ? undefined
-          : items.find((item) => item.bookId === spot.anchorBookId);
+          : items.find((item) => item.bookId === spot.seamBookId);
       const atEnd =
         items.length === 0 ||
-        items[items.length - 1].bookId === spot.anchorBookId;
+        items[items.length - 1].bookId === spot.seamBookId;
       let seamRight = anchorItem ? anchorItem.right : 0;
       for (const object of objectsOnShelf) {
         if (object.depth !== "board") continue;
         const after = object.afterBookId ?? null;
-        if (after !== spot.anchorBookId && !(atEnd && after === null)) continue;
+        if (after !== spot.seamBookId && !(atEnd && after === null)) continue;
         seamRight += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
       }
       const seamLeft =
@@ -443,8 +450,9 @@ export function DecoratePlacement({
         afterBookId: board
           ? draft.spot.atEnd
             ? null
-            : draft.spot.anchorBookId
+            : draft.spot.seamBookId
           : null,
+        previewLeftStrip: board ? undefined : draft.spot.freeLeft,
         printVariant,
         picture,
       });

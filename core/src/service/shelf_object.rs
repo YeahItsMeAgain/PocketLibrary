@@ -42,7 +42,9 @@ impl Service {
     ///
     /// A `board` object spends its width from the shelf's budget. A `behind`
     /// or `front` object must name a book on that shelf and spends nothing;
-    /// `x` is its left edge from that book's left edge, never negative.
+    /// `x` is its left edge from that book's left edge. It may go negative:
+    /// a free drag anchors at commit to the book under the object's centre,
+    /// and an object wider than that book starts left of its edge.
     pub fn place_shelf_object(
         &self,
         shelf_id: i64,
@@ -106,7 +108,7 @@ impl Service {
         {
             bump_to_board(&tx, shelf_id, width_px, &occupant)?;
         }
-        let x = if anchor.is_some() { x.max(0) } else { 0 };
+        let x = if anchor.is_some() { x } else { 0 };
         tx.execute(
             "INSERT INTO shelf_object
                 (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
@@ -236,7 +238,7 @@ impl Service {
             bump_to_board(&tx, current.shelf_id, width_px, &occupant)?;
         }
         let x = if anchor.is_some() {
-            x.unwrap_or(current.x).max(0)
+            x.unwrap_or(current.x)
         } else {
             0
         };

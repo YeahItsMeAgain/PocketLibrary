@@ -204,14 +204,6 @@ for (const depth of ["behind", "board", "front"] as const) {
 
     const option = page.getByTestId(`object-depth-${depth}`);
     await expect(option).toBeVisible();
-    // The horizontal position shown at pickup is what the drop commits: the
-    // candle's box left edge equals its anchor's left edge plus its stored x.
-    const anchor = page.locator('.spine[data-book-id="3"]');
-    const anchorBox = await anchor.boundingBox();
-    expect(anchorBox).not.toBeNull();
-    if (!anchorBox) return;
-    const previewLeft = candleBox.x;
-
     const optionBox = await option.boundingBox();
     expect(optionBox).not.toBeNull();
     if (!optionBox) return;
@@ -227,8 +219,6 @@ for (const depth of ["behind", "board", "front"] as const) {
     await page.waitForTimeout(16);
     await touch("touchMove", target);
     await page.waitForTimeout(16);
-    // The control highlights the option under the finger, and the preview
-    // shows the same depth at the landing point.
     await expect(option).toHaveClass(/is-chosen/);
     await expect(page.getByTestId("object-preview")).toHaveAttribute(
       "data-depth",
@@ -236,36 +226,75 @@ for (const depth of ["behind", "board", "front"] as const) {
     );
     const previewBox = await page.getByTestId("object-preview").boundingBox();
     expect(previewBox).not.toBeNull();
+    if (!previewBox) return;
+    const stripBox = await page.locator(".v4-books").first().boundingBox();
+    expect(stripBox).not.toBeNull();
+    if (!stripBox) return;
+    // The commit rule, replicated from the live DOM: an anchored drop names
+    // the book under the preview box's centre; a board drop stands after
+    // the book under the finger.
+    const anchorAt = async (stripX: number) =>
+      page.evaluate((xToFind) => {
+        const strip = document.querySelector<HTMLElement>(".v4-books");
+        if (!strip) return null;
+        const items = Array.from(
+          strip.querySelectorAll<HTMLElement>(
+            ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+          ),
+        );
+        let best: number | null = null;
+        let bestDistance = Number.POSITIVE_INFINITY;
+        for (const el of items) {
+          const left = el.offsetLeft;
+          const right = left + el.offsetWidth;
+          const distance =
+            xToFind < left ? left - xToFind : xToFind > right ? xToFind - right : 0;
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = Number(el.dataset.bookId);
+          }
+        }
+        return best;
+      }, stripX);
+    const expectedAnchor = await anchorAt(
+      previewBox.x - stripBox.x + previewBox.width / 2,
+    );
+    const expectedSeam = await anchorAt(target.x - stripBox.x);
     await touch("touchEnd");
 
     const committed = page
       .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
       .first();
     await expect(committed).toHaveAttribute("data-depth", depth);
-    if (previewBox) {
+    if (depth === "board") {
+      // A board object is a row item at the seam after the finger's book,
+      // with no offset of its own.
+      await expect(committed).toHaveAttribute("data-object-x", "0");
+      const order = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>(".v4-books > *"),
+        ).map((item) =>
+          item.dataset.bookId
+            ? `book-${item.dataset.bookId}`
+            : (item.dataset.testid ?? item.className),
+        ),
+      );
+      const slotAt = order.indexOf("shelf-object-slot");
+      expect(slotAt).toBeGreaterThan(0);
+      expect(order[slotAt - 1]).toBe(`book-${expectedSeam}`);
+    } else {
+      // The preview is the drop: same box within a pixel, anchored to the
+      // book under its centre at release — never to a book frozen at
+      // pickup while the finger travelled to the bar.
+      await expect(committed).toHaveAttribute(
+        "data-anchor-book",
+        String(expectedAnchor),
+      );
       const landed = await committed.boundingBox();
       expect(landed).not.toBeNull();
       if (landed) {
-        // The preview is the drop: same box left and top, within a pixel.
         expect(Math.abs(landed.x - previewBox.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(landed.y - previewBox.y)).toBeLessThanOrEqual(1);
-      }
-    }
-    if (depth === "board") {
-      // A board object is a row item: it takes its own width and no offset.
-      await expect(committed).toHaveAttribute("data-object-x", "0");
-    } else {
-      // The horizontal position is the one shown at pickup, not one re-decided
-      // by the trip: the anchor is the third book and x is unchanged.
-      await expect(committed).toHaveAttribute("data-anchor-book", "3");
-      const after = await committed.boundingBox();
-      expect(after).not.toBeNull();
-      if (after) {
-        const drift = Math.abs(after.x - previewLeft);
-        expect(
-          drift,
-          "the object lands where the preview showed it, horizontally",
-        ).toBeLessThanOrEqual(1);
       }
     }
     // The refusal/notice line is silent on a legal drop.
@@ -360,27 +389,33 @@ for (const edge of [
       y: laneBox.y + laneBox.height / 2,
     });
     await page.waitForTimeout(20);
+    // The free follow has carried the box with the finger to the lane; the
+    // drop must land where this last preview stands.
+    const releasePreview = await page
+      .getByTestId("object-preview")
+      .boundingBox();
+    expect(releasePreview).not.toBeNull();
     await touch("touchEnd");
 
     await expect(object).toHaveAttribute("data-depth", "front");
     const landed = await object.boundingBox();
     expect(landed).not.toBeNull();
-    if (!landed) return;
+    if (!landed || !releasePreview) return;
     expectInsideInterior(landed, interior);
-    expect(Math.abs(landed.x - preview.x)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(landed.x - releasePreview.x)).toBeLessThanOrEqual(1.5);
   });
 }
 
-test("a front candle carried sideways keeps its pickup anchor and glides in free x", async ({
+test("a front candle carried sideways glides in free x and anchors at commit to the book under its centre", async ({
   page,
 }) => {
   // The reader's report: a candle put in front could not be moved again. The
   // anchor and x used to be frozen at pickup, so a sideways drag re-committed
-  // the seat it already had and the object looked stuck. The carry is now
-  // free (the free.html prototype): the anchor stays the pickup book and
-  // only x changes, clamped to the strip, so the object glides across book
-  // boundaries instead of snapping to the book under the finger — and
-  // preview and commit read the same anchor+x.
+  // the seat it already had and the object looked stuck — and its preview
+  // leapt seat to seat. The carry is now free (the free.html prototype): the
+  // box follows the finger 1:1 with the grab offset preserved, and at commit
+  // the anchor is the book under the box's centre, its offset left free.
+  // Preview and commit read the same followed box, so they agree exactly.
   await seed(page, sixBooksAndACandle());
   await enterEdit(page);
   const candle = page
@@ -410,30 +445,333 @@ test("a front candle carried sideways keeps its pickup anchor and glides in free
   // The carried preview has left the third book and stands over the fifth.
   const previewBox = await page.getByTestId("object-preview").boundingBox();
   expect(previewBox).not.toBeNull();
-  if (previewBox) {
-    expect(previewBox.x).toBeGreaterThan(candleBox.x + 30);
-  }
+  if (!previewBox) return;
+  expect(previewBox.x).toBeGreaterThan(candleBox.x + 30);
+  // A sideways carry at the pickup height never changes depth.
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "front",
+  );
+  const stripBox = await page.locator(".v4-books").first().boundingBox();
+  expect(stripBox).not.toBeNull();
+  if (!stripBox) return;
+  const expected = await page.evaluate((centreX) => {
+    const strip = document.querySelector<HTMLElement>(".v4-books");
+    if (!strip) return null;
+    const items = Array.from(
+      strip.querySelectorAll<HTMLElement>(
+        ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+      ),
+    );
+    let best: { bookId: number; left: number } | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const el of items) {
+      const left = el.offsetLeft;
+      const distance =
+        centreX < left
+          ? left - centreX
+          : centreX > left + el.offsetWidth
+            ? centreX - (left + el.offsetWidth)
+            : 0;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { bookId: Number(el.dataset.bookId), left };
+      }
+    }
+    return best;
+  }, previewBox.x - stripBox.x + previewBox.width / 2);
+  expect(expected).not.toBeNull();
+  if (!expected) return;
   await touch("touchEnd");
 
   await expect(candle).toHaveAttribute("data-depth", "front");
-  // No re-anchor to the book under the finger: the anchor is still the
-  // pickup book, and the free x carries the object across its neighbours.
-  await expect(candle).toHaveAttribute("data-anchor-book", "3");
-  expect(Number(await candle.getAttribute("data-object-x"))).toBeGreaterThan(12);
-  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  // Anchored at commit to the book under the centre, at the exact free x
+  // the preview showed (preview left minus that book's layout left).
+  await expect(candle).toHaveAttribute(
+    "data-anchor-book",
+    String(expected.bookId),
+  );
   const landed = await candle.boundingBox();
   expect(landed).not.toBeNull();
-  if (landed && previewBox) {
+  if (landed) {
     expect(Math.abs(landed.x - previewBox.x)).toBeLessThanOrEqual(1);
   }
-  // The persisted seat is the same anchor + free x the preview showed.
   const objects = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     return platform.listShelfObjects();
   });
   expect(objects).toHaveLength(1);
-  expect(objects[0].bookId).toBe(3);
-  expect(objects[0].x).toBeGreaterThan(12);
+  expect(objects[0].bookId).toBe(expected.bookId);
+  expect(objects[0].x).toBe(
+    Math.round(previewBox.x - stripBox.x) - expected.left,
+  );
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+});
+
+/** Six books and an alarm clock standing on the board at the row's end. */
+function boardClock(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  };
+}
+
+test("an alarm clock dragged up into the books stands in front of them, exactly where the preview stood", async ({
+  page,
+}) => {
+  await seed(page, boardClock());
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const book2 = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  expect(book2).not.toBeNull();
+  if (!book2) return;
+  const target = { x: book2.x + book2.width / 2, y: grab.y - 90 };
+
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  // Follow the finger in 4px steps: the preview makes no step of its own —
+  // every sample moves by at most the finger's step, seated on the floor.
+  let prev = await page.getByTestId("object-preview").boundingBox();
+  const steps = Math.ceil(
+    Math.hypot(target.x - grab.x, target.y - grab.y) / 4,
+  );
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(8);
+    const now = await page.getByTestId("object-preview").boundingBox();
+    expect(now).not.toBeNull();
+    if (prev && now) {
+      expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(5);
+      expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    }
+    if (now) prev = now;
+  }
+  // Lifted into the books area, the lane read front before the release.
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "front",
+  );
+  const previewBox = prev;
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  const stripBox = await page.locator(".v4-books").first().boundingBox();
+  expect(stripBox).not.toBeNull();
+  if (!stripBox) return;
+  await touch("touchEnd");
+
+  // Committed in front of the second book — over any book, not just the
+  // one it was picked up beside — at the previewed box, pixel for pixel.
+  await expect(clock).toHaveAttribute("data-depth", "front");
+  await expect(clock).toHaveAttribute("data-anchor-book", "2");
+  // The landed box settles where the preview stood (the row's lean
+  // re-settle and its drift correction take a few frames).
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.y - previewBox.y)).toBeLessThanOrEqual(1);
+  const book2After = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  expect(book2After).not.toBeNull();
+  if (book2After) {
+    expect(intersects(landed, book2After)).toBe(true);
+  }
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+
+  // The stored offset is the exact free x (the clock is wider than the
+  // book, so it stands left of the book's edge: a negative x).
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].depth).toBe("front");
+  expect(objects[0].bookId).toBe(2);
+  const anchorLeft = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(".v4-books");
+    const spine = strip?.querySelector<HTMLElement>(
+      ':scope > .spine[data-book-id="2"]',
+    );
+    return spine?.offsetLeft ?? null;
+  });
+  expect(objects[0].x).toBe(
+    Math.round(previewBox.x - stripBox.x) - (anchorLeft ?? 0),
+  );
+
+  // After a reload the clock stands at the same box, overlapping the book.
+  await page.reload();
+  await page.waitForTimeout(300);
+  const reloaded = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  await expect(reloaded).toHaveAttribute("data-depth", "front");
+  const again = await reloaded.boundingBox();
+  expect(again).not.toBeNull();
+  if (again) {
+    expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(again.y - landed.y)).toBeLessThanOrEqual(1.5);
+  }
+});
+
+test("an alarm clock in front dragged back down stands on the board", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "front",
+        bookId: 3,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  for (let step = 1; step <= 6; step += 1) {
+    await touch("touchMove", {
+      x: grab.x,
+      y: grab.y + (90 * step) / 6,
+    });
+    await page.waitForTimeout(16);
+  }
+  // Settled back down past its seat, the lane read board before release.
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  await touch("touchEnd");
+
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  await expect(clock).toHaveAttribute("data-object-x", "0");
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+});
+
+test("a piece placed in front of a book commits exactly the previewed pose", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    // Paused spine generation: art arriving mid-assertion would churn the
+    // row layout under the pixel comparison.
+    spine: { queueStartPaused: true },
+  });
+  await page.getByTestId("shelf-edit").tap();
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-alarmclock").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  const second = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  const third = await page.locator('.spine[data-book-id="3"]').boundingBox();
+  expect(second && third).not.toBeNull();
+  if (!second || !third) return;
+  const touch = await touchInput(page);
+  await touch("touchStart", {
+    x: second.x + second.width / 2,
+    y: second.y + second.height / 2,
+  });
+  await touch("touchMove", {
+    x: third.x + third.width / 2,
+    y: third.y + third.height / 2,
+  });
+  await page.waitForTimeout(120);
+  await touch("touchEnd");
+  const previewBox = await page.getByTestId("decorate-preview").boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  await expect(page.getByTestId("decorate-preview")).toHaveAttribute(
+    "data-depth",
+    "front",
+  );
+  await page.getByTestId("decorate-depth-front").tap();
+
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  await expect(clock).toHaveAttribute("data-depth", "front");
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  // No settle: once the row's re-settle and drift correction land (a few
+  // frames), the piece stands where the placement preview stood.
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  // y is polled too: the just-added settle animation moves it for a few
+  // frames after the drop, long after the x above has come to rest.
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.y - previewBox.y) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  await expect(page.getByTestId("undo-toast")).toBeVisible();
 });
 
 test("outside Edit mode an object is inert and the press reaches the book behind it", async ({
