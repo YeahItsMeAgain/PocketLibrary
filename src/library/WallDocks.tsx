@@ -20,20 +20,14 @@ export function WallDocks({
   pictureEditorOpen,
   lifting,
   addedCount,
-  busy,
   undoToast,
   undoing,
   overlayOpen,
   pinnedDepthBar,
-  removeArmed,
-  removeReason,
-  onAddShelf,
   onDecorate,
   onExit,
   onEdit,
   onUndo,
-  onRemoveToggle,
-  onRemoveCancel,
 }: {
   editMode: boolean;
   /** A higher owner (lift, placing, sheet, picture page) holds the dock. */
@@ -43,26 +37,16 @@ export function WallDocks({
   pictureEditorOpen: boolean;
   lifting: boolean;
   addedCount: number;
-  busy: boolean;
   undoToast: string | null;
   undoing: boolean;
   /** A book detail, reader or label manager is open over the wall. */
   overlayOpen: boolean;
   /** A tap pinned an object's depth bar; it outranks every dock below. */
   pinnedDepthBar: boolean;
-  /** Remove-shelf targeting is armed in the Edit dock. */
-  removeArmed: boolean;
-  /** The last muted plate's spoken reason, or null. */
-  removeReason: string | null;
-  onAddShelf: (widthPx: number) => Promise<string | null>;
   onDecorate: () => void;
   onExit: () => void;
   onEdit: () => void;
   onUndo: () => void;
-  /** Arm or disarm Remove shelf. */
-  onRemoveToggle: () => void;
-  /** Disarm targeting and put the prompt away. */
-  onRemoveCancel: () => void;
 }) {
   const modalOpen = decorateOpen || placing || pictureEditorOpen;
   return (
@@ -71,14 +55,8 @@ export function WallDocks({
         <EditShelfPanel
           suspended={suspended || overlayOpen}
           addedCount={addedCount}
-          busy={busy}
-          removeArmed={removeArmed}
-          removeReason={removeReason}
-          onAddShelf={onAddShelf}
           onDecorate={onDecorate}
           onExit={onExit}
-          onRemoveToggle={onRemoveToggle}
-          onRemoveCancel={onRemoveCancel}
         />
       ) : null}
       {!editMode && !modalOpen && !lifting && !overlayOpen ? (

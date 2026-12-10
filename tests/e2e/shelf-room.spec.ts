@@ -243,7 +243,22 @@ test("Edit adds a shelf at the measured board width at the end of the wall", asy
   await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   const addButton = page.getByTestId("add-shelf");
   await expect(addButton).toBeVisible();
-  await addButton.tap();
+  // The button stands below the last case, clear of the dock, never in it.
+  await expect(
+    page.getByTestId("edit-shelf-strip").getByTestId("add-shelf"),
+  ).toHaveCount(0);
+  await addButton.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const strip = document.querySelector('[data-testid="edit-shelf-strip"]');
+    const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
+    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
+    window.scrollTo({
+      top: window.scrollY + rect.top + rect.height / 2 - target,
+      behavior: "instant",
+    });
+  });
+  await page.waitForTimeout(150);
+  await addButton.tap({ force: true });
 
   // The count goes up and the wall says so, with the width the shelf got.
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(

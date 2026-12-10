@@ -57,7 +57,7 @@ import { useDecorate } from "./useDecorate";
 import { useEditMode } from "./useEditMode";
 import { useShelfNotices } from "./useShelfNotices";
 import { useShelfWallUndo } from "./useShelfWallUndo";
-import { useShelfRemoval } from "./useShelfRemoval";
+import { AddShelfButton } from "./AddShelfButton";
 import { usePictureEditor } from "./usePictureEditor";
 import { objectsUndo } from "./shelfUndo";
 import {
@@ -718,10 +718,6 @@ export function LibraryWall({
     return grouped;
   }, [stacks]);
 
-  const removal = useShelfRemoval({
-    editMode, shelves, booksByShelf, objectsByShelf, stacksByShelf, onRemoveShelf: handleDeleteShelf,
-  });
-
   const updateObject = useCallback(
     (change: { object: ShelfObject | null; removedId?: number }) => {
       setShelfObjects((current) => {
@@ -821,7 +817,7 @@ export function LibraryWall({
     <main
       ref={wallRef}
       id="library-main"
-      className={`library-wall${removal.armed ? " is-remove-armed" : ""}`}
+      className={`library-wall${editMode ? " is-edit-mode" : ""}`}
       data-testid="library-wall"
       data-rendered-shelves={slots.length}
       onContextMenu={(event) => {
@@ -881,7 +877,7 @@ export function LibraryWall({
                   bandPreview={
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf}
+                  isOnlyShelf={shelves.length === 1} onRemoveShelf={handleDeleteShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -902,6 +898,9 @@ export function LibraryWall({
             );
           })}
         </div>
+        {editMode ? (
+          <AddShelfButton busy={busy} onAddShelf={addShelf} />
+        ) : null}
       </div>
       {openBookId !== null ? (
         <Suspense fallback={null}>
@@ -1008,12 +1007,9 @@ export function LibraryWall({
         pictureEditorOpen={pictureEditor !== null}
         lifting={lift !== null}
         addedCount={addedCount}
-        busy={busy}
         undoToast={undoToast}
         undoing={undoing}
-        overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar} removeArmed={removal.armed}
-        removeReason={removal.reason}
-        onAddShelf={addShelf} onRemoveToggle={removal.toggleArmed} onRemoveCancel={removal.cancelArmed}
+        overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar}
         onDecorate={openDecorate}
         onExit={leaveEditMode}
         onEdit={toggleEditMode} onUndo={() => void undoLast()}

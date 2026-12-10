@@ -155,22 +155,53 @@ async function reorderSpine(page: Page, bookId: number, toX: number) {
 }
 
 /**
- * A real tap on a board's removal plate, with the case lifted clear of the
+ * A real tap on a board's removal trash, with the case lifted clear of the
  * fixed Edit dock and the viewport's edge zone at the bottom.
  */
-async function tapPlate(page: Page, shelfId: number) {
-  const plate = page.locator(
-    `[data-testid="shelf-remove-plate"][data-shelf-id="${shelfId}"]`,
+async function tapTrash(page: Page, shelfId: number) {
+  const trash = page.locator(
+    `[data-testid="shelf-remove-trash"][data-shelf-id="${shelfId}"]`,
   );
-  // Scroll the plate into the clear gap below the fixed Edit dock (the
-  // last case's plate sits under the dock at full scroll).
-  await plate.evaluate((element) => {
+  await scrollClearOfDock(page, trash);
+  await clickPoint(page, trash);
+}
+
+/**
+ * A real tap on the in-flow "+ Add shelf" button, lifted clear of the fixed
+ * Edit dock (it stands below the last case, under the dock at full scroll).
+ */
+async function tapAddShelf(page: Page) {
+  const plus = page.getByTestId("add-shelf");
+  await scrollClearOfDock(page, plus);
+  await clickPoint(page, plus);
+}
+
+/**
+ * Click an element's centre point as-is. A locator tap re-scrolls the
+ * element to the viewport's foot first, putting the point under the fixed
+ * dock / the drawer's bottom edge zone instead of on the control.
+ */
+async function clickPoint(
+  page: Page,
+  locator: ReturnType<Page["locator"]>,
+) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("no box to click");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Scroll an element's centre into the clear gap just below the Edit dock. */
+async function scrollClearOfDock(
+  page: Page,
+  locator: ReturnType<Page["locator"]>,
+) {
+  await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const strip = document.querySelector(
       '[data-testid="edit-shelf-strip"]',
     );
     const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
-    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
+    const target = Math.min(window.innerHeight - 40, stripBottom + 14);
     const delta = rect.top + rect.height / 2 - target;
     window.scrollTo({
       top: window.scrollY + delta,
@@ -178,15 +209,6 @@ async function tapPlate(page: Page, shelfId: number) {
     });
   });
   await page.waitForTimeout(150);
-  // Muted plates carry aria-disabled yet stay tappable; a plain tap would
-  // wait forever for "enabled", so force the real tap at the point.
-  await plate.locator(".v4-remove-plate-pill").tap({ force: true });
-}
-
-/** Arm Remove shelf from the dock: the boards wear their plates. */
-async function armRemoval(page: Page) {
-  await page.getByTestId("remove-shelf").tap();
-  await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
 }
 
 /** Poll the painted lean of one spine, so Undo's re-pose is not a race. */
@@ -531,7 +553,7 @@ test("an Added shelf's Undo removes it and leaves Edit open", async ({
   await seed(page, oneShelf(1));
   await enterEdit(page);
   await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
-  await page.getByTestId("add-shelf").tap();
+  await tapAddShelf(page);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
@@ -557,12 +579,12 @@ test("the toast undoes the newest of several wall actions once", async ({
 }) => {
   await seed(page, oneShelf(1));
   await enterEdit(page);
-  await page.getByTestId("add-shelf").tap();
+  await tapAddShelf(page);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
   );
-  await page.getByTestId("add-shelf").tap();
+  await tapAddShelf(page);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "3",
@@ -580,7 +602,7 @@ test("the toast undoes the newest of several wall actions once", async ({
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("Removal is armed from the dock; Undo restores the shelf at its old place and width", async ({
+test("Removing a shelf's trash deletes it at once; Undo restores its old place and width", async ({
   page,
 }) => {
   await seed(page, {
@@ -589,44 +611,42 @@ test("Removal is armed from the dock; Undo restores the shelf at its old place a
     shelves: [shelf(1, 0, 640), shelf(2, 1, 500), shelf(3, 2, 600)],
     books: [
       mockBook(1, "Volume 1", 1, 0),
-      mockBook(2, "Volume 2", 3, 0),
+      mockBook(2, "Volume 2", 1, 1),
     ],
     spine: { queueStartPaused: true },
   });
-  // No plate on the plain wall, and none in Edit until the dock arms it.
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
+  // No trash on the plain wall, and in Edit only the empty shelves wear one:
+  // shelf 1 holds the books, shelves 2 and 3 stand empty.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
   await enterEdit(page, 1);
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
-  await armRemoval(page);
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(3);
-  const plate = page.locator(
-    '[data-testid="shelf-remove-plate"][data-shelf-id="2"]',
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(2);
+  await expect(
+    page.locator('[data-testid="shelf-remove-trash"][data-shelf-id="1"]'),
+  ).toHaveCount(0);
+  const trash = page.locator(
+    '[data-testid="shelf-remove-trash"][data-shelf-id="2"]',
   );
-  await expect(plate).toBeVisible();
-  await expect(plate).toContainText("Remove");
-  await expect(plate).toHaveAttribute("data-removable", "true");
-  await plate.scrollIntoViewIfNeeded();
-  const buttonBox = await plate.boundingBox();
+  await expect(trash).toBeVisible();
+  await expect(trash.locator("svg")).toHaveCount(1);
+  await trash.scrollIntoViewIfNeeded();
+  const buttonBox = await trash.boundingBox();
   expect(buttonBox).not.toBeNull();
   if (buttonBox) {
     expect(buttonBox.width).toBeGreaterThanOrEqual(44);
     expect(buttonBox.height).toBeGreaterThanOrEqual(40);
   }
 
-  // One tap on the plate deletes at once — the dock arm was the only
-  // safeguard; there is no confirmation step to survive.
-  await tapPlate(page, 2);
+  // One tap on the trash deletes at once \u2014 no arming, no confirmation \u2014 and
+  // removing is not a mode tap: nothing opens, Edit stays open.
+  await tapTrash(page, 2);
   await page.waitForTimeout(200);
-  await expect(page.getByTestId("shelf-remove-plate-confirm")).toHaveCount(0);
-  await expect(page.getByTestId("shelf-remove-plate-keep")).toHaveCount(0);
-  // Removing is not a mode tap and opens nothing.
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(2);
   // One receipt only: the Undo toast below, no repeating notice.
   await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
-  // The dock stays armed: the remaining boards keep their plates.
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
+  // The other empty shelf keeps its trash.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(1);
   const undo = page.getByTestId("undo-toast");
   await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Removed a shelf");
@@ -643,7 +663,7 @@ test("Removal is armed from the dock; Undo restores the shelf at its old place a
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("a non-empty shelf's plate speaks its counts and removes nothing", async ({
+test("a non-empty shelf wears no trash and removes nothing", async ({
   page,
 }) => {
   await seed(page, {
@@ -658,46 +678,29 @@ test("a non-empty shelf's plate speaks its counts and removes nothing", async ({
     spine: { queueStartPaused: true },
   });
   await enterEdit(page, 1);
-  await armRemoval(page);
-  const plate = page.locator(
-    '[data-testid="shelf-remove-plate"][data-shelf-id="2"]',
-  );
-  await expect(plate).toContainText("Not empty");
-  await expect(plate).toHaveAttribute("aria-disabled", "true");
-  await tapPlate(page, 2);
+  // Shelf 2 holds a book: no trash on it. The two empty shelves wear one.
+  await expect(
+    page.locator('[data-testid="shelf-remove-trash"][data-shelf-id="2"]'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(2);
   await page.waitForTimeout(160);
 
-  // The refusal is spoken in the dock prompt with the real count.
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "This shelf still holds 1 book. Move it off first, then remove it.",
-  );
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(3);
   expect((await platformBooks(page)).map((book) => book.id)).toEqual([1]);
-  // A refusal is not a history entry.
+  // No removal happened: no history entry, no toast.
   await expect(page.getByTestId("edit-undo")).toHaveCount(0);
   await expect(page.getByTestId("undo-toast")).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("the last shelf's plate names it and removes nothing", async ({ page }) => {
+test("the only shelf wears no trash and removes nothing", async ({ page }) => {
   await seed(page, oneShelf(0));
   await enterEdit(page);
-  await armRemoval(page);
-  const plate = page.locator(
-    '[data-testid="shelf-remove-plate"][data-shelf-id="1"]',
-  );
-  await expect(plate).toContainText("Last shelf");
-  await expect(plate).toHaveAttribute("aria-disabled", "true");
-  await tapPlate(page, 1);
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
   await page.waitForTimeout(160);
 
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Every library needs at least one shelf.",
-  );
-  await expect(page.getByTestId("remove-shelf-confirm-prompt")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(1);
-  // A refusal is not a history entry: no bar Undo, and no toast either.
+  // No removal happened: no history entry, no toast either.
   await expect(page.getByTestId("edit-undo")).toHaveCount(0);
   await expect(page.getByTestId("undo-toast")).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();

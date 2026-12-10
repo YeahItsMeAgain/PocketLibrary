@@ -65,11 +65,13 @@ test("Add shelf lives in Edit mode, entered from the global pill", async ({
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   // The pill is the dock's idle state: the bar replaces it, never both.
   await expect(page.getByTestId("shelf-edit")).toHaveCount(0);
+  // The add control is the in-flow button below the last case, never a
+  // dock button: the strip holds only Decorate and Done.
   await expect(page.getByTestId("add-shelf")).toBeVisible();
   await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   await expect(
     page.getByTestId("edit-shelf-strip").getByTestId("add-shelf"),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   await page.getByTestId("edit-shelf-done").tap();
   await expect(page.getByTestId("shelf-edit")).toBeVisible();
@@ -100,7 +102,19 @@ test("Edit appends a shelf at the measured board width", async ({ page }) => {
   // right now, measured at tap time.
   await expect(page.getByTestId("new-shelf-width")).toHaveCount(0);
   await expect(page.getByTestId("add-shelf")).toBeEnabled();
-  await page.getByTestId("add-shelf").tap();
+  const plus = page.getByTestId("add-shelf");
+  await plus.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const strip = document.querySelector('[data-testid="edit-shelf-strip"]');
+    const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
+    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
+    window.scrollTo({
+      top: window.scrollY + rect.top + rect.height / 2 - target,
+      behavior: "instant",
+    });
+  });
+  await page.waitForTimeout(150);
+  await plus.tap({ force: true });
 
   // The wall reloads under the open bar: the new case is appended, empty, and
   // the button stays available for another add.

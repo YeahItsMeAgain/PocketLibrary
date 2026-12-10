@@ -45,7 +45,7 @@ import {
   useShelfObjectDrag,
   type ShelfObjectChange,
 } from "./ShelfObjects";
-import { ShelfRemovePlate } from "./ShelfRemovePlate";
+import { ShelfRemoveTrash } from "./ShelfRemoveTrash";
 import { applyFootOffsets } from "./spine/footPaint";
 import { poseShelfLeans, shelfBookPoses } from "./spine/shelfLeans";
 import { domTypeMeasure, fitSpineTitle } from "./spine/titleFit";
@@ -78,13 +78,11 @@ interface ShelfCaseProps {
   editMode?: boolean;
   /** A band's provisional turn/stagger, painted live while it is dragged. */
   bandPreview?: BandPreview | null;
-  /** Remove-shelf targeting is armed: the board wears its plate. */
-  removeArmed?: boolean;
   onObjectLifted?: (lifted: boolean) => void;
-  /** The wall has one shelf, so its plate names the last shelf. */
+  /** The wall has one shelf: it wears no trash, however empty it stands. */
   isOnlyShelf?: boolean;
-  /** A plate tap: an empty shelf goes at once, a muted one explains in the dock. */
-  onRemoveTarget?: (shelf: Shelf) => void;
+  /** A trash tap: this empty shelf goes at once, with its Undo toast. */
+  onRemoveShelf?: (shelf: Shelf) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
   /** The stacks lying on this shelf, bands bottom-first. */
@@ -526,7 +524,7 @@ export const ShelfCase = memo(function ShelfCase({
   onBandPress,
   editMode = false,
   bandPreview = null,
-  removeArmed = false, isOnlyShelf = false, onRemoveTarget, onObjectLifted,
+  isOnlyShelf = false, onRemoveShelf, onObjectLifted,
   objects,
   stacks = [],
   onObjectChanged,
@@ -886,10 +884,16 @@ export const ShelfCase = memo(function ShelfCase({
         <div className="v4-lip" aria-hidden="true" />
         <div className="v4-board">
           {/* Entering Edit is the wall's global pill (WallEditButton), never
-              a per-case plate. This board carries the removal plate only
-              while the dock is armed for Remove shelf. */}
-          {editMode && removeArmed && onRemoveTarget ? (
-            <ShelfRemovePlate shelf={shelf} books={books} objects={objects} stacks={stacks} isOnlyShelf={isOnlyShelf} onTarget={onRemoveTarget} />
+              a per-case control. This board carries the removal trash in
+              Edit only, and only on a shelf holding nothing at all — no
+              books, no objects, no stacks — that is not the only shelf. */}
+          {editMode &&
+          !isOnlyShelf &&
+          onRemoveShelf &&
+          books.length === 0 &&
+          objects.length === 0 &&
+          stacks.length === 0 ? (
+            <ShelfRemoveTrash shelf={shelf} onRemove={onRemoveShelf} />
           ) : null}
         </div>
         <div className="v4-plinth" aria-hidden="true" />
@@ -901,7 +905,7 @@ export const ShelfCase = memo(function ShelfCase({
 function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean {
   if (prev.shelf !== next.shelf) return false;
   if (prev.editMode !== next.editMode) return false;
-  if (prev.removeArmed !== next.removeArmed) return false;
+  if (prev.onRemoveShelf !== next.onRemoveShelf) return false;
   if (prev.isOnlyShelf !== next.isOnlyShelf) return false;
   if (prev.bandPreview !== next.bandPreview) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;

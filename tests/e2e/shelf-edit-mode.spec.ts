@@ -162,7 +162,8 @@ test("the global Edit pill enters the mode and Done leaves it", async ({
 
   await enterEdit(page);
   // No first-run help line and no section labels: the dock is one slim row
-  // of actions (Add shelf | Remove shelf | Decorate | Done), 60px tall.
+  // of actions (Decorate | Done), 60px tall — shelf structure lives on the
+  // cases themselves now (empty-shelf trash, "+ Add shelf" below the last).
   await expect(page.getByTestId("edit-shelf-prompt")).toHaveCount(0);
   await expect(page.getByTestId("edit-shelf-strip")).not.toContainText(
     "EDITING THE WALL",
@@ -809,24 +810,24 @@ test("an empty case is a way into Edit and can be decorated", async ({
   ).toHaveCount(0);
 });
 
-function removalPlate(page: Page, shelfId: number) {
+function removalTrash(page: Page, shelfId: number) {
   return page.locator(
-    `[data-testid="shelf-remove-plate"][data-shelf-id="${shelfId}"]`,
+    `[data-testid="shelf-remove-trash"][data-shelf-id="${shelfId}"]`,
   );
 }
 
-/** A real tap on a removal plate, lifted clear of the fixed Edit dock. */
-async function tapPlate(page: Page, shelfId: number) {
-  const plate = removalPlate(page, shelfId);
-  // Scroll the plate into the clear gap below the fixed Edit dock (the
-  // last case's plate sits under the dock at full scroll).
-  await plate.evaluate((element) => {
+/** A real tap on a shelf's trash, lifted clear of the fixed Edit dock. */
+async function tapTrash(page: Page, shelfId: number) {
+  const trash = removalTrash(page, shelfId);
+  // Scroll the trash into the clear gap below the fixed Edit dock (the
+  // last case's trash sits under the dock at full scroll).
+  await trash.evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const strip = document.querySelector(
       '[data-testid="edit-shelf-strip"]',
     );
     const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
-    const target = Math.min(window.innerHeight - 30, stripBottom + 30);
+    const target = Math.min(window.innerHeight - 40, stripBottom + 14);
     const delta = rect.top + rect.height / 2 - target;
     window.scrollTo({
       top: window.scrollY + delta,
@@ -834,12 +835,31 @@ async function tapPlate(page: Page, shelfId: number) {
     });
   });
   await page.waitForTimeout(150);
-  // Muted plates carry aria-disabled yet stay tappable; a plain tap would
-  // wait forever for "enabled", so force the real tap at the point.
-  await plate.locator(".v4-remove-plate-pill").tap({ force: true });
+  // Click the exact point (no re-scroll): a locator tap would scroll the
+  // trash to the viewport's foot, under the drawer's bottom edge zone.
+  const box = await trash.boundingBox();
+  if (!box) throw new Error("no trash box");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
-/** Books and a plant, a pile, then an empty case: every plate state at once. */
+/** A real tap on the in-flow "+ Add shelf" button, lifted clear of the dock. */
+async function tapPlus(page: Page) {
+  const plus = page.getByTestId("add-shelf");
+  await plus.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const strip = document.querySelector('[data-testid="edit-shelf-strip"]');
+    const stripBottom = strip?.getBoundingClientRect().bottom ?? 0;
+    const target = Math.min(window.innerHeight - 40, stripBottom + 14);
+    const delta = rect.top + rect.height / 2 - target;
+    window.scrollTo({ top: window.scrollY + delta, behavior: "instant" });
+  });
+  await page.waitForTimeout(150);
+  const box = await plus.boundingBox();
+  if (!box) throw new Error("no add-shelf box");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Books and a plant, a pile, then an empty case: every held state at once. */
 function removalWall(): MockConfig {
   return {
     state: "ready",
@@ -882,111 +902,88 @@ function removalWall(): MockConfig {
   };
 }
 
-test("Remove arms plates that name empty and held shelves; one tap removes", async ({
+test("Edit wears a trash only on empty shelves; one tap removes it", async ({
   page,
 }) => {
   await seed(page, removalWall());
+  // No trash on the plain wall.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
   await enterEdit(page);
 
-  // Edit alone wears no plate: arming lives in the dock's Remove button.
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
-  await expect(page.getByTestId("remove-shelf")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
-  await page.getByTestId("remove-shelf").tap();
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Tap an empty shelf to remove it.",
-  );
-  // Armed, the dock is only the prompt row: every idle action leaves the
-  // DOM, and the row stays slim (<=60px).
-  await expect(page.getByTestId("add-shelf")).toHaveCount(0);
-  await expect(page.getByTestId("edit-decorate")).toHaveCount(0);
-  await expect(page.getByTestId("edit-shelf-done")).toHaveCount(0);
-  const armedDock = await page.getByTestId("edit-shelf-strip").boundingBox();
-  expect(armedDock).not.toBeNull();
-  if (!armedDock) return;
-  expect(armedDock.height).toBeLessThanOrEqual(60);
+  // The dock carries no shelf structure any more: no add/remove controls,
+  // only Decorate (with its framed-picture icon) and Done.
+  const strip = page.getByTestId("edit-shelf-strip");
+  await expect(strip.getByTestId("add-shelf")).toHaveCount(0);
+  await expect(strip.getByTestId("remove-shelf")).toHaveCount(0);
+  await expect(page.getByTestId("remove-shelf")).toHaveCount(0);
+  const decorate = page.getByTestId("edit-decorate");
+  await expect(decorate.locator("svg")).toHaveCount(1);
+  await expect(decorate).not.toContainText("\u2726");
+  await expect(decorate).not.toContainText("\u25c6");
+  await expect(decorate).toContainText("Decorate");
 
-  await expect(removalPlate(page, 1)).toContainText("Not empty");
-  await expect(removalPlate(page, 1)).toHaveAttribute("aria-disabled", "true");
-  await expect(removalPlate(page, 2)).toContainText("Not empty");
-  await expect(removalPlate(page, 3)).toContainText("Remove");
-  await expect(removalPlate(page, 3)).toHaveAttribute("data-removable", "true");
+  // Shelf 1 holds books and a plant, shelf 2 a pile: neither wears a trash.
+  // Shelf 3 is empty \u2014 no books, no objects, no stacks \u2014 and wears the only one.
+  await expect(removalTrash(page, 1)).toHaveCount(0);
+  await expect(removalTrash(page, 2)).toHaveCount(0);
+  const trash = removalTrash(page, 3);
+  await expect(trash).toBeVisible();
+  await expect(trash.locator("svg")).toHaveCount(1);
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(1);
 
-  // A muted tap speaks the real counts in the dock prompt.
-  await tapPlate(page, 1);
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "This shelf still holds 4 books and a plant. Move them off first, then remove it.",
-  );
-  await tapPlate(page, 2);
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "This shelf still holds 3 books and a pile.",
-  );
-
-  // One tap on the empty shelf's plate deletes it at once: the arm tap in
-  // the dock was the only safeguard, there is no confirmation expansion,
-  // and targeting stays armed for the next empty shelf.
-  await tapPlate(page, 3);
-  await expect(page.getByTestId("shelf-remove-plate-confirm")).toHaveCount(0);
-  await expect(page.getByTestId("shelf-remove-plate-keep")).toHaveCount(0);
+  // One tap deletes at once \u2014 no arming, no confirmation \u2014 and stays in Edit.
+  await tapTrash(page, 3);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
   );
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Tap an empty shelf to remove it.",
-  );
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 
-  // The Undo toast is the removal's only receipt — no second notice repeats
-  // it — and it docks clear above the armed dock, never under it.
+  // The Undo toast is the removal's only receipt \u2014 no second notice repeats
+  // it \u2014 and it docks clear above the dock, never under it.
   const toast = page.getByTestId("undo-toast");
   await expect(toast).toBeVisible();
   await expect(toast).toHaveAttribute("aria-label", "Undo Removed a shelf");
   await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
+  const dockBox = await strip.boundingBox();
   const toastBox = await toast.boundingBox();
+  expect(dockBox).not.toBeNull();
   expect(toastBox).not.toBeNull();
-  if (!toastBox) return;
-  expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(
-    armedDock.y - 8,
-  );
+  if (!dockBox || !toastBox) return;
+  expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dockBox.y - 8);
 
-  // Cancel disarms.
-  await page.getByTestId("remove-shelf-cancel").tap();
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
-  await expect(page.getByTestId("remove-shelf-prompt")).toHaveCount(0);
+  // Undo brings the empty shelf (and its trash) back, still in Edit.
+  await toast.tap();
+  await page.waitForTimeout(220);
+  await expect(page.getByTestId("shelf-window")).toHaveAttribute(
+    "data-shelf-total",
+    "3",
+  );
+  // The restored case is a fresh row (new id) standing at the old place:
+  // it wears the trash again.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(1);
+  await expect(page.getByTestId("shelf-remove-trash")).toBeVisible();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
 });
 
-test("Cancel disarms targeting, and Done leaves it disarmed", async ({
+test("the trash follows Edit mode: Done hides it, re-entering brings it back", async ({
   page,
 }) => {
   await seed(page, twoShelves(true));
   await enterEdit(page);
+  // Shelf 2 is empty, shelf 1 holds books: exactly one trash.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(1);
+  await expect(removalTrash(page, 2)).toBeVisible();
 
-  await page.getByTestId("remove-shelf").tap();
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
-  await page.getByTestId("remove-shelf-cancel").tap();
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
-  await expect(page.getByTestId("remove-shelf-prompt")).toHaveCount(0);
-
-  await page.getByTestId("remove-shelf").tap();
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
-  // Done leaves the DOM while armed (the dock is prompt + Cancel only), so
-  // disarm first; leaving Edit then keeps it disarmed.
-  await expect(page.getByTestId("edit-shelf-done")).toHaveCount(0);
-  await page.getByTestId("remove-shelf-cancel").tap();
   await page.getByTestId("edit-shelf-done").tap();
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
 
-  // Re-entering Edit starts disarmed.
   await enterEdit(page);
-  await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(1);
 });
 
-test("the only shelf's plate names the last shelf and speaks why", async ({
-  page,
-}) => {
+test("the only shelf wears no trash even when empty", async ({ page }) => {
   await installLayoutHelpers(page);
   await page.addInitScript((nextConfig) => {
     (
@@ -1006,27 +1003,42 @@ test("the only shelf's plate names the last shelf and speaks why", async ({
 
   await page.getByTestId("shelf-edit").tap();
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
-  await page.getByTestId("remove-shelf").tap();
-
-  const plate = removalPlate(page, 1);
-  await expect(plate).toContainText("Last shelf");
-  await expect(plate).toHaveAttribute("aria-disabled", "true");
-  await tapPlate(page, 1);
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Every library needs at least one shelf.",
-  );
+  // The backend refuses the last shelf, so the wall never offers a dead
+  // trash for it \u2014 however empty it stands.
+  await expect(page.getByTestId("shelf-remove-trash")).toHaveCount(0);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "1",
   );
+  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
 });
 
-test("Add shelf scrolls the new case into view and stays in Edit", async ({
+test("'+ Add shelf' stands below the last case in Edit only and appends there", async ({
   page,
 }) => {
   await seed(page, row(SIX.slice(0, 1)));
+  // Absent outside Edit: the plain wall is just shelves.
+  await expect(page.getByTestId("add-shelf")).toHaveCount(0);
   await enterEdit(page);
-  await page.getByTestId("add-shelf").tap();
+  const plus = page.getByTestId("add-shelf");
+  await expect(plus).toHaveCount(1);
+  await expect(plus).toContainText("+ Add shelf");
+  // It lives in the wall scroll below the cases, not in the dock.
+  await expect(
+    page.getByTestId("edit-shelf-strip").getByTestId("add-shelf"),
+  ).toHaveCount(0);
+  await plus.scrollIntoViewIfNeeded();
+  const lastBox = await page
+    .locator("section[data-shelf-id]")
+    .last()
+    .boundingBox();
+  const plusBox = await plus.boundingBox();
+  expect(lastBox).not.toBeNull();
+  expect(plusBox).not.toBeNull();
+  if (!lastBox || !plusBox) return;
+  expect(plusBox.y).toBeGreaterThanOrEqual(lastBox.y + lastBox.height - 1);
+
+  await tapPlus(page);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
@@ -1039,6 +1051,22 @@ test("Add shelf scrolls the new case into view and stays in Edit", async ({
   await expect(toast).toHaveAttribute("aria-label", "Undo Added a shelf");
   await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
   await expect(page.getByTestId("library-notice")).toHaveCount(0);
+
+  // The new case was appended after the previous last, and the one button
+  // now stands below it \u2014 never one per shelf.
+  await expect(page.getByTestId("add-shelf")).toHaveCount(1);
+  await plus.scrollIntoViewIfNeeded();
+  const newLastBox = await page
+    .locator("section[data-shelf-id]")
+    .last()
+    .boundingBox();
+  const plusAfter = await plus.boundingBox();
+  expect(newLastBox).not.toBeNull();
+  expect(plusAfter).not.toBeNull();
+  if (!newLastBox || !plusAfter) return;
+  expect(plusAfter.y).toBeGreaterThanOrEqual(
+    newLastBox.y + newLastBox.height - 1,
+  );
 
   const newCase = page.locator("section[data-shelf-id]").last();
   await expect.poll(

@@ -2,7 +2,7 @@
 
 /* The Edit dock's geometry, from which every dock-adjacent offset derives:
    the dock sits above the safe area (and the player mini-bar when it is on),
-   one 60px row tall idle. Toasts, notices and the wall's remove-arm padding
+   one 60px row tall idle. Toasts, notices and the wall's Edit padding
    all hang off these two vars instead of hard-coded heights that drift. */
 :root {
   --edit-dock-bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 52px));
@@ -13,9 +13,10 @@ html[data-mini-bar="on"] {
   --edit-dock-bottom: max(108px, calc(env(safe-area-inset-bottom, 0px) + 104px));
 }
 
-/* While Remove shelf is armed, the wall pads its foot by the dock's height
-   plus clearance, so the last case's plate can scroll clear of the dock. */
-.library-wall.is-remove-armed {
+/* In Edit, the wall pads its foot by the dock's height plus clearance, so
+   the last case's trash and the "+ Add shelf" button below it can scroll
+   clear of the dock. */
+.library-wall.is-edit-mode {
   padding-bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 12px);
 }
 
@@ -23,8 +24,9 @@ html[data-mini-bar="on"] {
    stays put while the reader poses books, and every control is a 40px thumb
    target. */
 .edit-shelf-strip {
-  /* One slim row docked above the safe area / mini-bar: 8 + 44 + 8 = 60px
-     idle. Armed, it collapses to the prompt row alone (~52px). */
+  /* One slim row docked above the safe area / mini-bar: 8 + 44 + 8 = 60px.
+     It holds only Decorate and Done; adding and removing shelves live on
+     the cases themselves (the trash, the button below the last case). */
   bottom: var(--edit-dock-bottom);
   box-sizing: border-box;
   height: var(--edit-dock-h);
@@ -37,22 +39,9 @@ html[data-mini-bar="on"] {
   text-transform: none;
 }
 
-.edit-shelf-strip.is-armed {
-  height: auto;
-  min-height: 52px;
-}
-
 .edit-shelf-spacer {
   flex: 1 1 auto;
 }
-
-/* Short shelf labels at very narrow widths; the full names stay in the
-   buttons' aria-labels. */
-.edit-shelf-btn-label-short {
-  display: none;
-}
-
-
 
 
 .edit-shelf-strip .edit-shelf-decorate {
@@ -81,6 +70,10 @@ html[data-mini-bar="on"] {
   background: linear-gradient(180deg, #f7e9bf, #d8b979);
 }
 
+.edit-shelf-strip .edit-shelf-decorate svg {
+  flex: none;
+}
+
 
 .edit-shelf-strip .edit-shelf-done {
   display: inline-flex;
@@ -105,133 +98,13 @@ html[data-mini-bar="on"] {
   background: linear-gradient(180deg, #efdca9, #c9a86a);
 }
 
-/* The shelves pair, inside Edit: Add and Remove under one mono micro-label,
-   the wall's structure changed from the wall itself rather than Settings.
-   Add's width is the drawn board's measured width, never a number the
-   reader picks. Both are the same plum secondary pill, 44px tall. */
-
-
-
-.edit-shelf-shelf-button {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid rgba(201, 168, 106, 0.55);
-  border-radius: 999px;
-  background: linear-gradient(180deg, #24142d, #140b1b);
-  box-shadow:
-    inset 0 1px 0 rgba(236, 214, 166, 0.14),
-    0 2px 5px rgba(0, 0, 0, 0.45);
-  color: #e2caa0;
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.edit-shelf-shelf-button:active:not(:disabled) {
-  border-color: #ecd6a6;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-  color: #1c1220;
-}
-
-/* Armed Remove wears the brass fill, the way a chosen lane does. */
-.edit-shelf-shelf-button[aria-pressed="true"] {
-  border-color: #ecd6a6;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-  color: #1c1220;
-}
-
-.edit-shelf-shelf-button:disabled {
-  opacity: 0.45;
-}
-
-/* Removal targeting speaks in the dock: one compact row whose prompt swaps
-   to a muted plate's reason (with real counts) when tapped, Cancel beside
-   it. Compact matters: the armed dock must stay clear of the first case's
-   plate at the top of the wall. */
-.edit-shelf-remove-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.edit-shelf-remove-prompt {
-  flex: 1;
-  margin: 0;
-  color: #e2caa0;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  line-height: 1.4;
-}
-
-
-.edit-shelf-remove-cancel {
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(201, 168, 106, 0.55);
-  border-radius: 999px;
-  background: rgba(22, 13, 28, 0.9);
-  color: #e2caa0;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.edit-shelf-remove-cancel:active {
-  border-color: #ecd6a6;
-  background: linear-gradient(180deg, #efdca9, #c9a86a);
-  color: #1c1220;
-}
-
-
-
-
-/* Narrow phones: the dock tightens — Decorate goes icon-only at 44px square
-   (its name stays in aria-label) and the shelf buttons shed padding. The
-   breakpoint sits above the 390px phone because the full five-control row
-   measures wider than a 390px dock with every label spelled out. At
-   phone-mini widths the shelf labels shorten to + Add / − Remove. */
+/* Narrow phones: the dock draws in a touch closer to the screen edge. The
+   two-control row (Decorate with its word spelled out, Done) fits a 390px
+   phone with room to spare, so no label collapses. */
 @media (max-width: 410px) {
   .edit-shelf-strip {
     right: 12px;
     left: 12px;
-  }
-
-  .edit-shelf-strip .edit-shelf-decorate {
-    width: 44px;
-    min-width: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .edit-shelf-btn-label {
-    display: none;
-  }
-
-  .edit-shelf-shelf-button {
-    padding: 0 10px;
-    font-size: 9.5px;
-    letter-spacing: 0.05em;
-  }
-}
-
-@media (max-width: 339px) {
-  .edit-shelf-btn-label-full {
-    display: none;
-  }
-
-  .edit-shelf-btn-label-short {
-    display: inline;
   }
 }
 
