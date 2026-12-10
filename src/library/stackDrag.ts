@@ -55,6 +55,66 @@ export const STACK_TRAVEL_PX = 8;
  */
 export const STACK_DX_LIMIT_PX = 80;
 
+/**
+ * How far an Edit-mode band drag must travel before it commits to one axis.
+ * Below it the finger has not spoken yet; at it, the dominant axis owns the
+ * gesture for its whole life.
+ */
+export const BAND_AXIS_LOCK_PX = 18;
+
+/** The piled-book camera's turn rate: degrees of yaw per px of travel. */
+export const BAND_YAW_DEG_PER_PX = 0.3;
+
+/** The one degree of freedom an Edit band drag owns once its axis locks. */
+export type BandAxis = "turn" | "slide";
+
+/**
+ * Which axis a band drag in Edit owns, from its travel so far: sideways
+ * travel turns the band, vertical travel slides it. Until the travel is
+ * unmistakable the drag owns nothing and poses nothing.
+ *
+ * Locking to the dominant axis — instead of posing yaw from the horizontal
+ * travel and slide from the vertical travel at once — is what keeps a turn
+ * in place: a turning finger arcs, and its vertical arc used to be written
+ * into the band's `dxPx`, walking the band sideways out of pile alignment
+ * while it turned.
+ */
+export function bandAxisForTravel(dx: number, dy: number): BandAxis | null {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < BAND_AXIS_LOCK_PX) return null;
+  return Math.abs(dx) >= Math.abs(dy) ? "turn" : "slide";
+}
+
+/**
+ * The pose one locked band axis predicts: a turn changes only the yaw (the
+ * slide stays at its stored `dxPx`), a slide changes only the `dxPx` (the
+ * yaw stays at its stored turn). Both clamps are the stored pose's own
+ * limits, so the preview can never promise a pose the commit would refuse.
+ */
+export function bandPoseForAxis(
+  axis: BandAxis,
+  baseYawDeg: number,
+  baseDxPx: number,
+  dx: number,
+  dy: number,
+): { yawDeg: number; dxPx: number } {
+  if (axis === "turn") {
+    return {
+      yawDeg:
+        Math.round(
+          Math.max(
+            -45,
+            Math.min(45, baseYawDeg + dx * BAND_YAW_DEG_PER_PX),
+          ) * 10,
+        ) / 10,
+      dxPx: baseDxPx,
+    };
+  }
+  return {
+    yawDeg: baseYawDeg,
+    dxPx: Math.round(Math.max(-80, Math.min(80, baseDxPx + dy))),
+  };
+}
+
 /** The peak upward travel of a gesture: the highest point, not the last one. */
 export function peakLiftPx(startY: number, peakY: number): number {
   return Math.max(0, startY - peakY);

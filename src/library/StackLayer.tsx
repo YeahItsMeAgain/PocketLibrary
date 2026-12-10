@@ -7,6 +7,7 @@ import {
   STACK_PITCH_DEG,
   bandOf,
   layoutPile,
+  pileAnchorLeft,
   pileFootprint,
   pileHeight,
   pileTopFace,
@@ -251,16 +252,20 @@ export const StackItem = memo(function StackItem({
     // Mid-drag the pile's box is the committed box: a provisional turn may
     // widen the painted bands, but the row item must not resize and push its
     // neighbours before the release commits (the drag invariant). The posed
-    // bands paint centred in the committed box, bottom-aligned, and may
-    // overflow it; the committed footprint takes over at release.
-    const base =
-      posed === stack ? laid : layoutPile(stackBands(stack, byId));
+    // bands paint anchored at the committed layout origin, bottom-aligned,
+    // and may overflow the box; the committed footprint takes over at
+    // release. Anchoring — not centring the preview pile in the box — is
+    // what holds every unmoved band's centre still mid-drag: centring
+    // shifted the whole pile by half the preview's width change.
+    const committed =
+      posed === stack ? bands : stackBands(stack, byId);
+    const base = posed === stack ? laid : layoutPile(committed);
     const geometry = stackGeometry(stack, byId);
     return {
       width: base.width,
       height: base.height,
       topFace: base.topFace,
-      offsetX: (base.width - laid.width) / 2,
+      offsetX: pileAnchorLeft(bands) - pileAnchorLeft(committed),
       offsetY: base.height - laid.height,
       bands: laid.bands.map((band) => {
         const bookId = stack.bands[band.index].bookId;

@@ -20,6 +20,7 @@ import {
   paintOrder,
   pileFitsHeight,
   layoutPile,
+  pileAnchorLeft,
   pileExtents,
   pileFootprint,
   pileHeight,
@@ -154,8 +155,10 @@ test("the footprint is the union of the layers, never the first band", () => {
   ];
   const first = 2 * bandHalfExtent(bands[0]);
   assert.equal(first, 210);
-  // ±(75·cos40 + 52.5·sin40) + 60 → −31.2 … 151.2; union with ±105 is 257.
-  assert.equal(pileFootprint(bands), 257);
+  // ±(75·cos40 + 52.5·sin40) + 60 → −31.2 … 151.2; union with ±105 is 257 wide.
+  // The box also reaches from the reference anchor (−122.6, the 210 band at
+  // the 18° reference turn) to the right edge 151.2, so it charges 274.
+  assert.equal(pileFootprint(bands), 274);
   assert.ok(pileFootprint(bands) > first, "the shifted band widens the pile");
 });
 
@@ -187,7 +190,16 @@ test("layoutPile's shift agrees with the footprint's own extents", () => {
   // each band's own half-extent and dx — not read back from the function.
   assert.ok(Math.abs(extents.left - (0 - bandHalfExtent(bands[0]))) < 1e-9);
   assert.ok(Math.abs(extents.right - (60 + bandHalfExtent(bands[1]))) < 1e-9);
-  assert.equal(pileFootprint(bands), Math.ceil(extents.right - extents.left));
+  // The anchor is the leftmost band at the 18° reference turn, by hand:
+  // −(105·cos18 + 73.5·sin18) = −122.57… — no stored yaw feeds it.
+  const ref = (18 * Math.PI) / 180;
+  const anchor = -((210 / 2) * Math.cos(ref) + (147 / 2) * Math.sin(ref));
+  assert.ok(Math.abs(pileAnchorLeft(bands) - anchor) < 1e-9);
+  // The charged width reaches from that anchor to the paint's right edge.
+  assert.equal(
+    pileFootprint(bands),
+    Math.ceil(Math.max(extents.right - extents.left, extents.right - anchor)),
+  );
 });
 
 test("a pile is taller than its bands' flat sum by the top cover", () => {
@@ -312,6 +324,45 @@ test("a band's corners sit on its own box and turn with its yaw", () => {
   const turned = corners(band({ yaw: 45, dx: 20 }));
   const centreX = turned.reduce((sum, point) => sum + point.x, 0) / turned.length;
   assert.ok(Math.abs(centreX - 20) < 1e-9);
+});
+
+test("turning any band holds every centre in layout coordinates", () => {
+  // The turn-in-place invariant: yaw rotates a band about its own centre, so
+  // a pure turn must not move any band's painted centre — its own or its
+  // neighbours'. The layout origin is measured at the reference turn, never
+  // at a stored yaw, which is what makes this hold across the whole sweep.
+  const centreOf = (pile: ReturnType<typeof layoutPile>, index: number) => {
+    const laid = pile.bands.find((entry) => entry.index === index);
+    assert.ok(laid, `band ${index} laid out`);
+    const xs = laid.faces.flatMap((face) => face.points.map((point) => point.x));
+    return (Math.min(...xs) + Math.max(...xs)) / 2;
+  };
+  const bottom = band({ width: 190, depth: 133, yaw: 18, dx: -9 });
+  const topAt = (yaw: number) =>
+    band({ width: 210, depth: 147, yaw, dx: 1, thickness: 30 });
+  const baseTop = centreOf(layoutPile([bottom, topAt(-9)]), 1);
+  const baseBottom = centreOf(layoutPile([bottom, topAt(-9)]), 0);
+  for (const yaw of [-45, -18, 0, 18, 45]) {
+    const pile = layoutPile([bottom, topAt(yaw)]);
+    assert.ok(
+      Math.abs(centreOf(pile, 1) - baseTop) < 1e-9,
+      `top centre holds at yaw ${yaw}`,
+    );
+    assert.ok(
+      Math.abs(centreOf(pile, 0) - baseBottom) < 1e-9,
+      `bottom centre holds while the top turns to ${yaw}`,
+    );
+  }
+  // Turning the bottom band is equally inert: the pile does not walk.
+  const top = topAt(-9);
+  const stillTop = centreOf(layoutPile([bottom, top]), 1);
+  for (const yaw of [-45, 0, 45]) {
+    const pile = layoutPile([band({ ...bottom, yaw }), top]);
+    assert.ok(
+      Math.abs(centreOf(pile, 1) - stillTop) < 1e-9,
+      `top centre holds while the bottom turns to ${yaw}`,
+    );
+  }
 });
 
 test("every face name has four corners", () => {

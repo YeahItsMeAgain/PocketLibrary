@@ -37,6 +37,17 @@ export const STACK_MAX_HEIGHT_PX = 256;
 /** The turn a hand-placed pile uses, in the order the reader stacks it. */
 export const STACK_YAW_STEPS = [18, -9, 18] as const;
 
+/**
+ * The reference turn the pile layout anchors to: the widest default step.
+ * `pileAnchorLeft` measures every band at this yaw, never at its stored yaw,
+ * so turning a band — which widens its projected box about its own centre —
+ * cannot move the layout origin. A pure turn therefore holds every band's
+ * centre (and every neighbour's) exactly where drag start put it; only the
+ * box's rightward extent, charged to the row, follows the wider paint.
+ * Mirrors `PILE_REFERENCE_YAW_DEG` in `core/src/stack_pose.rs`.
+ */
+export const PILE_REFERENCE_YAW_DEG = 18;
+
 /** The furthest a band may be turned from the shelf's own axis. */
 export const MAX_BAND_YAW_DEG = 45;
 
@@ -284,12 +295,18 @@ export function layoutPile(bands: readonly Band[]): PileLayout {
   if (bands.length === 0) {
     return { width: 0, height: 0, topFace: 0, bands: [] };
   }
-  // The footprint's own left edge, which is where the box starts. A band's
-  // `dx` is already inside `corners()`, so the layout must shift by this and
-  // never add `dx` again: doing both painted a shifted band a full `2·dx`
-  // from its slot and out past the pile's footprint onto its neighbour.
-  const bounds = pileExtents(bands);
-  const width = Math.max(1, Math.ceil(bounds.right - bounds.left));
+  // The layout origin is the pile's reference left edge (see
+  // `pileAnchorLeft`), never the current bounds' left edge: a band's `dx` is
+  // already inside `corners()`, so the layout shifts by the anchor and never
+  // adds `dx` again (doing both painted a shifted band a full `2·dx` from its
+  // slot), and anchoring to the *current* bounds would let a turn drag every
+  // centre sideways as the turned band's half-extent grows. The box is wide
+  // enough for the paint on the right (`pileFootprint`); paint may pass the
+  // box's left edge only when a band is turned past the reference yaw, and
+  // then by at most that turn's excess half-extent (a few px, inside the
+  // row gap).
+  const anchor = pileAnchorLeft(bands);
+  const width = pileFootprint(bands);
   // Each band's own corners, lifted by the thickness below it.
   const lifted = bands.map((band, index) => {
     const base = bands
@@ -326,7 +343,7 @@ export function layoutPile(bands: readonly Band[]): PileLayout {
           const screen = entry.screen[
             FACES[face.name][at]
           ];
-          return { x: screen.x - bounds.left, y: screen.y - highest };
+          return { x: screen.x - anchor, y: screen.y - highest };
         }),
         depth: face.depth,
       })),
@@ -384,10 +401,37 @@ export function pileExtents(bands: readonly Band[]): { left: number; right: numb
   return { left, right };
 }
 
-/** The width a pile occupies on the board: the union of its bands' x-extents. */
+/**
+ * The layout origin: the pile's leftmost edge with every band measured at
+ * {@link PILE_REFERENCE_YAW_DEG} instead of its stored yaw. Because no stored
+ * yaw feeds it, turning any band leaves the origin — and therefore every
+ * band's centre in layout coordinates (`dx - anchor`) — exactly where it
+ * was. A slide still moves the slid band's centre by its `dx` change unless
+ * the slid band itself held the reference-leftmost edge, in which case the
+ * origin follows it and the *relative* alignment is what moves.
+ */
+export function pileAnchorLeft(bands: readonly Band[]): number {
+  if (bands.length === 0) return 0;
+  let anchor = Number.POSITIVE_INFINITY;
+  for (const band of bands) {
+    anchor = Math.min(
+      anchor,
+      band.dx - bandHalfExtent({ ...band, yaw: PILE_REFERENCE_YAW_DEG }),
+    );
+  }
+  return anchor;
+}
+
+/**
+ * The width a pile occupies on the board and paints inside its box: the union
+ * of its bands' current x-extents, widened when the reference anchor sits
+ * left of that union so the paint never spills past the box's right edge.
+ * Mirrors `pile_footprint_px` in `core/src/stack_pose.rs`.
+ */
 export function pileFootprint(bands: readonly Band[]): number {
+  if (bands.length === 0) return 0;
   const { left, right } = pileExtents(bands);
-  return bands.length === 0 ? 0 : Math.ceil(right - left);
+  return Math.ceil(Math.max(right - left, right - pileAnchorLeft(bands)));
 }
 
 /**

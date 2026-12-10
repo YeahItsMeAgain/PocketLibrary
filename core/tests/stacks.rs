@@ -424,7 +424,7 @@ fn a_lifted_band_can_be_laid_onto_an_existing_pile_at_a_position() {
 }
 
 #[test]
-fn a_pile_that_would_grow_past_the_row_refuses_the_new_band() {
+fn a_pile_that_would_grow_past_the_row_refuses_to_grow() {
     let (_dir, api) = database();
     // Enough bindings that one of them is long enough to *widen* a two-book
     // pile. `set_shelf_width` cannot shrink a board below what it already
@@ -485,13 +485,20 @@ fn a_pile_that_would_grow_past_the_row_refuses_the_new_band() {
         pile_footprint_px(&grown)
     );
     api.form_stack(&[alpha, beta]).expect("pile");
-    // Exactly full: the row as it stands spends its whole board, and the
-    // widened pile would not.
+    // Exactly full: the row as it stands spends its whole board. Adding the
+    // longest band still fits — for this fixture its footprint growth
+    // (~33 px) is smaller than the standing spine and gap it stops spending
+    // (27 + 11 px), so the add is honest. What must refuse is *growing* the
+    // pile past the board with no spine left to free: posing the new band
+    // wide and far right.
     let used = api.shelf_room(shelf).expect("room").used_px;
     api.set_shelf_width(shelf, used).expect("tighten");
+    api.add_to_stack(joining, alpha, 2).expect("the add fits");
+    let used = api.shelf_room(shelf).expect("room").used_px;
+    api.set_shelf_width(shelf, used).expect("tighten again");
 
     let refused = api
-        .add_to_stack(joining, alpha, 2)
+        .pose_stack_band(joining, 45.0, 80.0, 0.0)
         .expect_err("a wider pile no longer fits");
     assert_eq!(refused.code, "shelf_full", "{refused:?}");
     assert!(
@@ -506,7 +513,7 @@ fn a_pile_that_would_grow_past_the_row_refuses_the_new_band() {
             .iter()
             .map(|band| (band.book_id, band.position, band.yaw_deg))
             .collect::<Vec<_>>(),
-        vec![(alpha, 0, 18.0), (beta, 1, -9.0)],
-        "a refused band leaves the pile exactly as it was"
+        vec![(alpha, 0, 18.0), (beta, 1, -9.0), (joining, 2, 18.0)],
+        "a refused pose leaves the pile exactly as it was"
     );
 }

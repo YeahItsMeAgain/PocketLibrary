@@ -141,7 +141,7 @@ async function storedLeans(page: Page): Promise<Record<string, number>> {
 async function touchInput(page: Page) {
   const client = await page.context().newCDPSession(page);
   return (
-    type: "touchStart" | "touchMove" | "touchEnd",
+    type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
     point?: { x: number; y: number },
   ) =>
     client.send("Input.dispatchTouchEvent", {
@@ -304,7 +304,7 @@ test("a tap in Edit mode opens nothing and writes nothing", async ({ page }) => 
   await expect(shelfSection(page)).toHaveAttribute("data-edit-mode", "true");
 });
 
-test("a lying band turns with a horizontal drag and slides with a vertical one", async ({
+test("a lying band turns with a horizontal drag and holds its slide", async ({
   page,
 }) => {
   await seed(page, pile());
@@ -352,11 +352,6 @@ test("a lying band turns with a horizontal drag and slides with a vertical one",
 
   await touch("touchEnd");
   await page.waitForTimeout(250);
-  // After the commit the turned band's real footprint takes over.
-  const widthAfter = Number(
-    await page.getByTestId("stack").getAttribute("data-stack-width"),
-  );
-  expect(widthAfter).not.toBe(widthBefore);
   const stacks = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     return platform.listStacks();
@@ -369,7 +364,223 @@ test("a lying band turns with a horizontal drag and slides with a vertical one",
   ]);
   const moved = bands.find((band: { bookId: number }) => band.bookId === 2);
   expect(moved.yawDeg).not.toBe(-9);
-  expect(moved.dxPx).toBeGreaterThan(0);
+  // A diagonal finger path locks to the turn: the vertical arc of the drag
+  // must not be written into the slide, or the band walks out of alignment
+  // while it turns (the on-device DUNE report).
+  expect(moved.dxPx).toBe(0);
+  expect(moved.dzPx).toBe(0);
+});
+
+/** Two bands and one standing book; the bottom band holds the layout anchor. */
+function twoBandPile(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    spine: { queueStartPaused: true },
+    books: [
+      mockBook(1, "pile-a", 0, 1, "Alpha"),
+      mockBook(2, "pile-b", 1, 1, "Beta"),
+      mockBook(3, "pile-c", 2, 1, "Gamma"),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -40, dzPx: -6 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * A band's painted centre x, from its face polygons only: the label's clip
+ * polygon lives in defs and reads as a 0,0 rect, so it must not pollute the
+ * union.
+ */
+async function bandCentreX(page: Page, bookId: number): Promise<number> {
+  return page.evaluate((id) => {
+    const group = document.querySelector(
+      `[data-testid="stack-band"][data-book-id="${id}"]`,
+    );
+    if (!group) throw new Error(`no band ${id}`);
+    let left = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    group.querySelectorAll(":scope > polygon").forEach((polygon) => {
+      const rect = polygon.getBoundingClientRect();
+      left = Math.min(left, rect.left);
+      right = Math.max(right, rect.right);
+    });
+    return (left + right) / 2;
+  }, bookId);
+}
+
+async function storedBands(page: Page) {
+  const stacks = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listStacks();
+  });
+  return stacks[0].bands;
+}
+
+/** Press a band and step a touch drag to (dx, dy); the caller measures mid-drag, then ends the touch. */
+async function bandDrag(
+  page: Page,
+  bookId: number,
+  dx: number,
+  dy: number,
+) {
+  const band = page.locator(
+    `[data-testid="stack-band"][data-book-id="${bookId}"]`,
+  );
+  const box = await band.boundingBox();
+  if (!box) throw new Error(`no band box for ${bookId}`);
+  const touch = await touchInput(page);
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await touch("touchStart", start);
+  for (let step = 1; step <= 6; step += 1) {
+    await touch("touchMove", {
+      x: start.x + (dx * step) / 6,
+      y: start.y + (dy * step) / 6,
+    });
+    await page.waitForTimeout(25);
+  }
+  await page.waitForTimeout(100);
+  return touch;
+}
+
+function expectCentreHeld(before: number, moved: number, label: string) {
+  expect(Math.abs(moved - before), label).toBeLessThanOrEqual(2);
+}
+
+test("turning the top band right to the extreme holds every centre and the stored slide", async ({
+  page,
+}) => {
+  await seed(page, twoBandPile());
+  await enterEdit(page);
+  const beforeTop = await bandCentreX(page, 2);
+  const beforeBottom = await bandCentreX(page, 1);
+
+  // Right, to the +45° clamp — with a downward arc, as a real turning hand
+  // travels: the arc must not become a slide.
+  const touch = await bandDrag(page, 2, 200, 60);
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre mid-turn right");
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre mid-turn right");
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+
+  let bands = await storedBands(page);
+  const turned = bands.find((band: { bookId: number }) => band.bookId === 2);
+  expect(turned.yawDeg).toBe(45);
+  expect(turned.dxPx).toBe(1);
+  expect(turned.dzPx).toBe(4);
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre after turn right");
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre after turn right");
+
+  // Undo restores angle and position exactly.
+  const toast = page.getByTestId("undo-toast");
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute("aria-label", "Undo Turned a band");
+  await toast.tap();
+  await page.waitForTimeout(300);
+  bands = await storedBands(page);
+  expect(bands.find((band: { bookId: number }) => band.bookId === 2)).toMatchObject({
+    yawDeg: -9,
+    dxPx: 1,
+    dzPx: 4,
+  });
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre after undo");
+});
+
+test("turning the top band left to the extreme holds every centre and the stored slide", async ({
+  page,
+}) => {
+  await seed(page, twoBandPile());
+  await enterEdit(page);
+  const beforeTop = await bandCentreX(page, 2);
+  const beforeBottom = await bandCentreX(page, 1);
+  const touch = await bandDrag(page, 2, -200, 40);
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre mid-turn left");
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre mid-turn left");
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+  const bands = await storedBands(page);
+  expect(bands.find((band: { bookId: number }) => band.bookId === 2)).toMatchObject({
+    yawDeg: -45,
+    dxPx: 1,
+    dzPx: 4,
+  });
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre after turn left");
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre after turn left");
+});
+
+test("turning the bottom band does not walk the pile", async ({ page }) => {
+  await seed(page, twoBandPile());
+  await enterEdit(page);
+  const beforeBottom = await bandCentreX(page, 1);
+  const beforeTop = await bandCentreX(page, 2);
+  const touch = await bandDrag(page, 1, 200, 30);
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre mid-turn");
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre mid-turn");
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+  const bands = await storedBands(page);
+  expect(bands.find((band: { bookId: number }) => band.bookId === 1)).toMatchObject({
+    yawDeg: 45,
+    dxPx: -40,
+    dzPx: -6,
+  });
+  expect(bands.find((band: { bookId: number }) => band.bookId === 2)).toMatchObject({
+    yawDeg: -9,
+    dxPx: 1,
+    dzPx: 4,
+  });
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre after turn");
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre after turn");
+});
+
+test("a vertical drag slides the band by the dragged amount and keeps its turn", async ({
+  page,
+}) => {
+  await seed(page, twoBandPile());
+  await enterEdit(page);
+  const beforeTop = await bandCentreX(page, 2);
+  const beforeBottom = await bandCentreX(page, 1);
+  const touch = await bandDrag(page, 2, 10, 40);
+  // Mid-drag the slide is exact and the neighbour has not moved.
+  expect(Math.abs((await bandCentreX(page, 2)) - (beforeTop + 40))).toBeLessThanOrEqual(2);
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre mid-slide");
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+  const bands = await storedBands(page);
+  expect(bands.find((band: { bookId: number }) => band.bookId === 2)).toMatchObject({
+    yawDeg: -9,
+    dxPx: 41,
+    dzPx: 4,
+  });
+  expect(Math.abs((await bandCentreX(page, 2)) - (beforeTop + 40))).toBeLessThanOrEqual(2);
+  expectCentreHeld(beforeBottom, await bandCentreX(page, 1), "bottom centre after slide");
+});
+
+test("a taken-away band turn lands nothing", async ({ page }) => {
+  await seed(page, twoBandPile());
+  await enterEdit(page);
+  const beforeTop = await bandCentreX(page, 2);
+  const touch = await bandDrag(page, 2, 160, 0);
+  // Same CDP session as the drag (touchCancel carries no touch points).
+  await touch("touchCancel");
+  await page.waitForTimeout(300);
+  const bands = await storedBands(page);
+  expect(bands.find((band: { bookId: number }) => band.bookId === 2)).toMatchObject({
+    yawDeg: -9,
+    dxPx: 1,
+    dzPx: 4,
+  });
+  expectCentreHeld(beforeTop, await bandCentreX(page, 2), "top centre after cancel");
+  await expect(page.getByTestId("undo-toast")).toHaveCount(0);
 });
 
 test("a full row clamps the drag and names the numbers", async ({ page }) => {

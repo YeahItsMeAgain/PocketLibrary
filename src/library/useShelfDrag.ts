@@ -46,7 +46,7 @@ import {
   shelfBookPoses,
 } from "./spine/shelfLeans";
 import {
-  STACK_DWELL_MS, STACK_TRAVEL_PX,
+  STACK_DWELL_MS, STACK_TRAVEL_PX, bandAxisForTravel, bandPoseForAxis,
   bandPositionAt,
   peakLiftPx,
   planStackDrop,
@@ -54,7 +54,7 @@ import {
   dwellSatisfied,
   noteDwell,
   rowItemInZone,
-  wantsStack,
+  wantsStack, type BandAxis,
   type DragSource,
   type StackIntent,
 } from "./stackDrag";
@@ -1099,7 +1099,7 @@ export function useShelfDrag({
         // command's own limits (yaw ±45°, dx ±80 px, dz ±160 px) and the pile
         // room re-check refuse; a refusal re-reads the wall so the shelf tells
         // the truth, and the notice says what was refused.
-        void commitStack(gesture, () => platform.poseStackBand(plan.bookId, plan.yawDeg, plan.dxPx, 0), { bookIds: [plan.bookId], label: "Turned a band" });
+        void commitStack(gesture, () => platform.poseStackBand(plan.bookId, plan.yawDeg, plan.dxPx, stackBand(stacksRef.current, plan.stackId, plan.bookId)?.dzPx ?? 0), { bookIds: [plan.bookId], label: "Turned a band" });
         return true;
       }
       case "reorder":
@@ -1407,8 +1407,6 @@ export function useShelfDrag({
 
   /** 1° per 6 px: a ±10° lean is a ~60 px drag, inside a spine's width. */
   const LEAN_DEG_PER_PX = 1 / 6;
-  /** The piled-book camera's turn rate; the prototype's own feel. */
-  const BAND_YAW_DEG_PER_PX = 0.3;
 
   interface LeanGesture {
     book: Book;
@@ -1430,6 +1428,7 @@ export function useShelfDrag({
     baseLean: number;
     baseYaw: number;
     baseDx: number;
+    baseDz: number; bandAxis: BandAxis | null;
     applied: number;
     wanted: number;
     yaw: number;
@@ -1514,6 +1513,7 @@ export function useShelfDrag({
       baseLean: book.leanDeg ?? 0,
       baseYaw: band?.yawDeg ?? 0,
       baseDx: band?.dxPx ?? 0,
+      baseDz: band?.dzPx ?? 0, bandAxis: null,
       applied: book.leanDeg ?? 0,
       wanted: book.leanDeg ?? 0,
       yaw: band?.yawDeg ?? 0,
@@ -1581,24 +1581,21 @@ export function useShelfDrag({
           y: next.clientY - 18,
         });
       } else {
-        // A lying book turns the same way a standing one leans: left/right is
-        // the turn. Up/down slides the band along its pile (the overhang the
-        // prototype's `place` allows), rather than reordering it — lean mode
-        // never changes the pile's order.
-        gesture.yaw = Math.round(
-          Math.max(
-            -45,
-            Math.min(45, gesture.baseYaw + dx * BAND_YAW_DEG_PER_PX),
-          ) * 10,
-        ) / 10;
-        gesture.dx = Math.round(
-          Math.max(-80, Math.min(80, gesture.baseDx + dy)),
-        );
-        onBandPreview({
-          bookId: gesture.book.id,
-          yawDeg: gesture.yaw,
-          dxPx: gesture.dx,
-        });
+        // One locked axis per band drag (`bandAxisForTravel`): a turning
+        // hand's vertical arc never writes into the slide.
+        gesture.bandAxis ??= bandAxisForTravel(dx, dy);
+        if (gesture.bandAxis !== null) {
+          const pose = bandPoseForAxis(
+            gesture.bandAxis, gesture.baseYaw, gesture.baseDx, dx, dy,
+          );
+          gesture.yaw = pose.yawDeg;
+          gesture.dx = pose.dxPx;
+          onBandPreview({
+            bookId: gesture.book.id,
+            yawDeg: gesture.yaw,
+            dxPx: gesture.dx,
+          });
+        }
         setLeanHud({
           text: `${gesture.yaw > 0 ? "+" : ""}${gesture.yaw.toFixed(1)}° · slide ${gesture.dx}`,
           x: next.clientX,
@@ -1608,7 +1605,9 @@ export function useShelfDrag({
     };
     const onUp = (next: PointerEvent) => {
       if (next.pointerId !== gesture.pointerId) return;
-      finishLean(gesture, gesture.travelled);
+      // A taken-away band gesture lands nothing: preview clears, pose stands.
+      const cancelled = next.type === "pointercancel" && gesture.stackId !== null;
+      finishLean(gesture, gesture.travelled && !cancelled);
     };
     const onTouchMove = (next: TouchEvent) => {
       if (!gesture.travelled) return;
@@ -1679,7 +1678,7 @@ export function useShelfDrag({
     } else {
       const beforeStacks = stacksRef.current;
       void platform
-        .poseStackBand(gesture.book.id, gesture.yaw, gesture.dx, 0)
+        .poseStackBand(gesture.book.id, gesture.yaw, gesture.dx, gesture.baseDz)
         .then(() => {
           onUndo?.(
             stackUndo(

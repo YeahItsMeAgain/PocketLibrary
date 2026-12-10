@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  BAND_AXIS_LOCK_PX,
   STACK_DX_LIMIT_PX,
   STACK_INTENT,
   STACK_LIFT_PX,
   STACK_TRAVEL_PX,
+  bandAxisForTravel,
+  bandPoseForAxis,
   bandPositionAt,
   inStackZone,
   stackZoneTarget,
@@ -557,6 +560,45 @@ test("the seam under a finger counts the bands painted below it", () => {
   assert.equal(bandPositionAt(centres, 290), 1, "between the bottom two");
   assert.equal(bandPositionAt(centres, 260), 2, "between the top two");
   assert.equal(bandPositionAt(centres, 10), 3, "above the pile: on top");
+});
+
+test("an Edit band drag locks to its dominant axis and poses only that axis", () => {
+  // Below the lock travel the finger has not spoken: nothing poses.
+  assert.equal(bandAxisForTravel(BAND_AXIS_LOCK_PX - 1, 0), null);
+  assert.equal(bandAxisForTravel(0, BAND_AXIS_LOCK_PX - 1), null);
+  // Sideways-dominant travel turns, vertical-dominant slides — including a
+  // diagonal arc, whose minor axis must never leak into the other pose.
+  assert.equal(bandAxisForTravel(160, 60), "turn");
+  assert.equal(bandAxisForTravel(-160, -20), "turn");
+  assert.equal(bandAxisForTravel(30, 90), "slide");
+  assert.equal(bandAxisForTravel(-10, -50), "slide");
+  // A turn changes only the yaw: the stored slide is held to the digit, at
+  // either extreme, however far the finger also travelled vertically.
+  assert.deepEqual(bandPoseForAxis("turn", -9, 1, 160, 60), {
+    yawDeg: 39,
+    dxPx: 1,
+  });
+  assert.deepEqual(bandPoseForAxis("turn", -9, 1, -200, 80), {
+    yawDeg: -45,
+    dxPx: 1,
+  });
+  assert.deepEqual(bandPoseForAxis("turn", 18, -9, 200, 0), {
+    yawDeg: 45,
+    dxPx: -9,
+  });
+  // A slide changes only the slide, by the vertical travel, clamped.
+  assert.deepEqual(bandPoseForAxis("slide", -9, 1, 120, 40), {
+    yawDeg: -9,
+    dxPx: 41,
+  });
+  assert.deepEqual(bandPoseForAxis("slide", 12.5, 70, 0, 60), {
+    yawDeg: 12.5,
+    dxPx: 80,
+  });
+  assert.deepEqual(bandPoseForAxis("slide", 12.5, -70, 0, -60), {
+    yawDeg: 12.5,
+    dxPx: -80,
+  });
 });
 
 test("the item under a lifted finger is chosen by x alone", () => {

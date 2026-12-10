@@ -30,6 +30,12 @@ pub const STACK_MAX_HEIGHT_PX: f64 = 256.0;
 /// the same disagreement rather than reading as one slab that slid.
 pub const STACK_YAW_STEPS: [f64; 3] = [18.0, -9.0, 18.0];
 
+/// The reference turn the pile layout anchors to: the widest default step.
+/// The layout origin measures every band at this yaw, never at its stored
+/// yaw, so turning a band cannot move any band's centre in layout
+/// coordinates. Mirrors `PILE_REFERENCE_YAW_DEG` in `src/library/stackPose.ts`.
+pub const PILE_REFERENCE_YAW_DEG: f64 = 18.0;
+
 /// The furthest a band may be turned from the shelf's own axis.
 pub const MAX_BAND_YAW_DEG: f64 = 45.0;
 
@@ -112,8 +118,31 @@ pub struct BandShape {
     pub dz_px: f64,
 }
 
+/// The layout origin: the pile's leftmost edge with every band measured at
+/// [`PILE_REFERENCE_YAW_DEG`] instead of its stored yaw. No stored yaw feeds
+/// it, so turning any band leaves every band's centre (`dx - anchor`) where
+/// it was. Mirrors `pileAnchorLeft` in `src/library/stackPose.ts`.
+pub fn pile_anchor_left_px(bands: &[BandShape]) -> f64 {
+    let mut anchor = f64::INFINITY;
+    for band in bands {
+        let half = band_half_extent_px(
+            band.length_px,
+            band.depth_px,
+            PILE_REFERENCE_YAW_DEG,
+        );
+        anchor = anchor.min(band.dx_px - half);
+    }
+    if bands.is_empty() {
+        0.0
+    } else {
+        anchor
+    }
+}
+
 /// The width a pile occupies on the board: the union of its bands' x-extents,
-/// never the first band's own box. This is the bug the memory note records.
+/// never the first band's own box, widened when the reference anchor sits
+/// left of that union so the web layout's paint stays inside its box.
+/// Mirrors `pileFootprint` in `src/library/stackPose.ts`.
 pub fn pile_footprint_px(bands: &[BandShape]) -> f64 {
     let mut left = f64::INFINITY;
     let mut right = f64::NEG_INFINITY;
@@ -125,7 +154,7 @@ pub fn pile_footprint_px(bands: &[BandShape]) -> f64 {
     if bands.is_empty() {
         0.0
     } else {
-        (right - left).ceil()
+        (right - left).max(right - pile_anchor_left_px(bands)).ceil()
     }
 }
 
@@ -217,7 +246,28 @@ mod tests {
         // ±(75·cos40 + 52.5·sin40) + 60 = ±(57.45 + 33.75) + 60 → 151.2..60.
         let right = 60.0 + band_half_extent_px(150.0, 105.0, 40.0);
         let left = -band_half_extent_px(210.0, 147.0, 0.0);
-        assert_eq!(footprint, (right - left).ceil());
+        // The charged width also reaches from the reference anchor (the 210
+        // band at 18°: −122.57) to that right edge: ceil(151.2 + 122.57) = 274.
+        let anchor = -band_half_extent_px(210.0, 147.0, PILE_REFERENCE_YAW_DEG);
+        assert_eq!(footprint, (right - left).max(right - anchor).ceil());
+        assert_eq!(footprint, 274.0);
+    }
+
+    #[test]
+    fn turning_any_band_never_moves_the_anchor() {
+        // The turn-in-place invariant on the Rust side: the anchor reads no
+        // stored yaw, so sweeping any band's turn leaves every centre
+        // (`dx - anchor`) exactly where it was.
+        let bands = [band(190.0, 133.0, 18.0, -9.0), band(210.0, 147.0, -9.0, 1.0)];
+        let anchor = pile_anchor_left_px(&bands);
+        for yaw in [-45.0, 0.0, 45.0] {
+            let mut turned = bands;
+            turned[1].yaw_deg = yaw;
+            assert_eq!(pile_anchor_left_px(&turned), anchor, "top at {yaw}");
+            let mut turned = bands;
+            turned[0].yaw_deg = yaw;
+            assert_eq!(pile_anchor_left_px(&turned), anchor, "bottom at {yaw}");
+        }
     }
 
     #[test]
