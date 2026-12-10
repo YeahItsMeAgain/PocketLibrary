@@ -379,6 +379,30 @@ export function clampObjectLeftPx(
 }
 
 /**
+ * The drawn case interior in strip-relative px: the back panel's own edges
+ * (`minLeft` … `maxRight`), measured from the live case — never a constant.
+ * The stylesheet insets happen to make the margins 19 px at every width
+ * (26 px back-panel inset − 7 px strip inset), but the drag, the paint
+ * clamp and the placement all read the measured panel so a case restyle
+ * cannot silently strand a box short of the panel or over the frame.
+ */
+export interface InteriorBounds {
+  minLeft: number;
+  maxRight: number;
+}
+
+/** A strip-relative box left kept inside measured interior bounds. */
+export function clampToInteriorPx(
+  left: number,
+  width: number,
+  bounds: InteriorBounds,
+): number {
+  const max = bounds.maxRight - width;
+  if (max <= bounds.minLeft) return Math.round(bounds.minLeft);
+  return Math.round(Math.max(bounds.minLeft, Math.min(max, left)));
+}
+
+/**
  * The horizontal offset of an object from its anchor's left edge, kept so the
  * object's full box stays inside the drawn case interior (see
  * `CASE_INTERIOR_MARGIN_PX`), not merely inside the wider strip.

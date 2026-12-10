@@ -628,7 +628,6 @@ export const ShelfCase = memo(function ShelfCase({
     onBoardReserve: reserveBoardObject,
     onEditPicture,
   });
-  useAnchorObjects(objectLayerRef, objects, stackTopFaces);
   // A pinned depth bar outranks the Edit dock: tell the wall, which
   // suspends the dock (and the toast/hint beneath it) while it is open.
   useLayoutEffect(() => {
@@ -685,6 +684,12 @@ export const ShelfCase = memo(function ShelfCase({
     observer.observe(strip);
     return () => observer.disconnect();
   }, [empty, books, objects]);
+
+  // Anchored objects are placed AFTER the lean settle above, in the same
+  // commit: a board join/leave re-plans the margins, and placing against
+  // the pre-settle offsets painted the object a lean-shift away from its
+  // preview (the release-time jump the drift correction then chased).
+  useAnchorObjects(objectLayerRef, objects, stackTopFaces);
 
   // Edit mode's object hit layer. It is measured after the object layer has
   // placed the anchored objects, so a behind object's box is its painted box;

@@ -1,10 +1,8 @@
 import {
-  memo,
   useCallback,
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -29,18 +27,28 @@ import {
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
-  clampObjectLeftPx,
 } from "./shelfObjectPlan";
 import {
+  boardSeatForItems,
   centreAnchorOf,
   commitPlanFor,
+  followedLeftPx,
   landedDriftPx,
   previewFor,
+  reserveWidthFor,
   rowItemsOf,
+  snapshotOf,
+  topSeatForItems,
+  type DragSnapshot,
 } from "./objectPreview";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
 export { anchorElement, useAnchorObjects } from "./shelfObjectAnchor";
+export {
+  BoardObjectSlot,
+  ShelfObjectView,
+  objectBoxStyle,
+} from "./ShelfObjectView";
 
 /** How far a finger may move before it counts as travel, not a still release. */
 const MOVE_SLOP_PX = 8;
@@ -94,6 +102,17 @@ interface ObjectGesture {
   preview: { left: number; top: number; width: number; height: number } | null;
   /** Each pile's painted top face, for a `top` object's seat. */
   stackTopFaces?: ReadonlyMap<number, number>;
+  /**
+   * The pickup snapshot every pointermove reads instead of the DOM: the
+   * strip rect, the measured case interior and the row items in their
+   * post-commit layout. Re-measured only when the lane (and its lean
+   * reserve) changes.
+   */
+  snapshot: DragSnapshot;
+  /** The books strip, for the discrete re-snapshot and commit reads. */
+  stripEl: HTMLElement;
+  /** Every object on this shelf at pickup, for the board seat's neighbours. */
+  objects: ShelfObject[];
 }
 
 
@@ -118,9 +137,12 @@ interface UseShelfObjectDragArgs {
   /** Offer the committed move or removal to the wall's Undo ledger. */
   onCommitted?: (before: ShelfObject, after: ShelfObject | null) => void;
   /**
-   * Reserve (or release) the lean room a board object will spend, so the row
-   * makes room while the preview is shown. Called with the object's width when
-   * "Board" is chosen, and with 0 when the choice leaves the board or aborts.
+   * Simulate the lean room a lane change will spend or give back, so the row
+   * the preview measures is the row the drop paints into. Called with the
+   * object's width plus its seam when "Board" is chosen from an anchored
+   * depth, with the negative of that when a board piece leaves for an
+   * anchored depth, and with 0 when a gesture aborts. A successful commit
+   * needs no release call: the shelf's own settle re-plans from the DOM.
    */
   onBoardReserve?: (widthPx: number) => void;
   /**
@@ -163,8 +185,13 @@ export interface ShelfObjectDrag {
  * - only depths the shelf can honestly honour are drawn, so no dead option
  *   is shown; a withheld option's reason is said once, inline;
  * - the preview follows the finger 1:1 with its grab offset preserved,
- *   clamped only to the case interior; the anchor is decided at commit
- *   from that box (the book under its centre), so preview and drop agree;
+ *   clamped only to the measured case interior, painted by a direct
+ *   transform from a pickup snapshot (no per-move React render, no
+ *   per-move layout reads — the book ghost's motion model, and
+ *   free.html's ghost); the anchor is decided at commit from that box
+ *   (the book under its centre), so preview and drop agree. A board
+ *   preview shows its SEAM — the only pose the row model can store —
+ *   live under the finger, so the drop never jumps;
  * - the object lifts on the press itself, no hold: the fan is there before
  *   the finger settles, and a release with no travel puts the object back on
  *   its own depth without committing anything.
@@ -184,6 +211,12 @@ export function useShelfObjectDrag({
   const [gesture, setGesture] = useState<ObjectGesture | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const busyRef = useRef(false);
+  // The preview's DOM node and the box it was last rendered at: pointermove
+  // paints position by direct transform against this base, so a move costs
+  // one style write and no render. React state changes only when the lane
+  // or the anchor book changes (the bar's readouts), never for position.
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const previewBaseRef = useRef({ left: 0, top: 0 });
 
   const say = useCallback(
     (message: string | null) => {
@@ -311,6 +344,18 @@ export function useShelfObjectDrag({
         const left = sourceRect.left - stripRect.left;
         const items = rowItemsOf(strip);
         const size = OBJECT_SIZES[object.kind];
+        // The move snapshot: measured once here (strip rect, measured case
+        // interior, post-commit row items). Pointermove reads only this.
+        const layer = cavity.querySelector<HTMLElement>(".v4-objects");
+        const layerRect = layer?.getBoundingClientRect();
+        const origin = {
+          left: layerRect?.left ?? 0,
+          top: layerRect?.top ?? 0,
+        };
+        const snapshot = snapshotOf(strip, origin, object);
+        const shelfObjects = objects.filter(
+          (entry) => entry.shelfId === object.shelfId,
+        );
 
         // The lanes this shelf can honestly honour. Behind/front need a book
         // somewhere under the coming drop; the board is always offered and
@@ -338,16 +383,20 @@ export function useShelfObjectDrag({
           left,
           fingerX: event.clientX - stripRect.left,
           anchorBookId:
-            centreAnchorOf(items, left + size.width / 2)?.bookId ?? null,
+            centreAnchorOf(snapshot.items, left + size.width / 2)?.bookId ??
+            null,
           depth: object.depth,
           pinned: false,
           options,
           withheld,
           bar: null,
-          origin: { left: 0, top: 0 },
+          origin,
           release: () => {},
           preview: null,
           stackTopFaces,
+          snapshot,
+          stripEl: strip,
+          objects: shelfObjects,
         };
         gestureRef.current = next;
 
@@ -385,12 +434,6 @@ export function useShelfObjectDrag({
         // happened. The bar is outside the case, where the object can never
         // cover it; a release with no travel puts the object back on its own
         // depth.
-        const layer = cavity.querySelector<HTMLElement>(".v4-objects");
-        const layerRect = layer?.getBoundingClientRect();
-        const origin = {
-          left: layerRect?.left ?? 0,
-          top: layerRect?.top ?? 0,
-        };
         // free.html's "Send it…" bar sits under the case: fixed, centred, and
         // clamped into the viewport. ~132 px is enough for the head, one row
         // of lanes and a one-line note; the browser may push it up further.
@@ -402,11 +445,25 @@ export function useShelfObjectDrag({
           8,
           Math.min(caseRect.bottom + 10, window.innerHeight - 132),
         );
+        const liftedPreviewBase = previewFor(next, object.depth, strip, origin);
+        // The preview box is FROZEN at this base for the whole gesture:
+        // position between renders is the direct transform against it,
+        // so no concurrent render can re-base the box under a live
+        // transform and spike it. A board piece starts at its own box,
+        // not its seat — the seat takes over on the first move.
+        const liftedPreview =
+          object.depth === "board"
+            ? { ...liftedPreviewBase, left: next.left }
+            : liftedPreviewBase;
         const lifted: ObjectGesture = {
           ...next,
           origin,
           bar: { left: leftPos, top, width },
-          preview: previewFor(next, object.depth, strip, origin),
+          preview: liftedPreview,
+        };
+        previewBaseRef.current = {
+          left: liftedPreview.left,
+          top: liftedPreview.top,
         };
         gestureRef.current = lifted;
         setGesture(lifted);
@@ -414,25 +471,22 @@ export function useShelfObjectDrag({
       },
       onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
-        if (!current) return;
+        if (!current?.bar) return;
         event.preventDefault();
-        if (!current.bar) return;
-        const strip = event.currentTarget
-          .closest<HTMLElement>(".v4-cavity")
-          ?.querySelector<HTMLElement>(".v4-books");
-        if (!strip) return;
-        const rect = strip.getBoundingClientRect();
         const size = OBJECT_SIZES[current.object.kind];
-
-        // The followed box: finger 1:1 with the grab offset preserved,
-        // clamped only to the drawn-case interior. Nothing quantizes it to
-        // a book, a seam or a lane mid-drag.
-        const left = clampObjectLeftPx(
-          event.clientX - rect.left - current.grabOffsetX,
+        // Everything below reads the pickup snapshot, never the DOM: the
+        // strip rect, the measured interior and the row items were all
+        // measured at the grab. Position is painted by direct transform
+        // (the book ghost's and free.html's motion model) — one style
+        // write per move, no React render, no forced reflow.
+        const snap = current.snapshot;
+        const fingerX = event.clientX - snap.stripLeft;
+        const freeLeft = followedLeftPx(
+          snap,
+          event.clientX,
+          current.grabOffsetX,
           size.width,
-          rect.width,
         );
-        const fingerX = event.clientX - rect.left;
 
         // Depth follows the finger. Over the bar, a lane latches the moment
         // the finger is on it (as the prototype's guide does) — behind and
@@ -440,11 +494,20 @@ export function useShelfObjectDrag({
         // the shelf. Off the bar, board/front follow height: the followed
         // box lifted into the books area stands in front of them (over any
         // book, not just the pickup one); settled back at the floor it
-        // stands on the board.
-        const lane = document
-          .elementFromPoint(event.clientX, event.clientY)
-          ?.closest<HTMLElement>(".object-depth-lane");
-        const laneDepth = lane?.dataset.depth as ShelfObjectDepth | undefined;
+        // stands on the board. The lane hit-test runs only inside the
+        // bar's cached band, never on ordinary shelf moves.
+        let laneDepth: ShelfObjectDepth | undefined;
+        const bar = current.bar;
+        if (
+          event.clientY >= bar.top - 8 &&
+          event.clientX >= bar.left - 8 &&
+          event.clientX <= bar.left + bar.width + 8
+        ) {
+          const lane = document
+            .elementFromPoint(event.clientX, event.clientY)
+            ?.closest<HTMLElement>(".object-depth-lane");
+          laneDepth = lane?.dataset.depth as ShelfObjectDepth | undefined;
+        }
         let depth = current.depth;
         if (
           laneDepth &&
@@ -457,7 +520,8 @@ export function useShelfObjectDrag({
           // front object carried sideways at its own height stays front,
           // a board object dragged up into the books stands in front, and
           // either dragged down past its seat stands on the board.
-          const followTop = event.clientY - rect.top - current.grabOffsetY;
+          const followTop =
+            event.clientY - snap.stripTop - current.grabOffsetY;
           const dy = followTop - current.pickupTop;
           if (dy < -FRONT_LIFT_PX && current.options.includes("front")) {
             depth = "front";
@@ -465,34 +529,74 @@ export function useShelfObjectDrag({
             depth = "board";
           }
         }
+        // A lane change re-plans the leans (the signed reserve) and with
+        // them the snapshot; this discrete re-measure is the only layout
+        // read a drag ever makes after pickup.
+        let activeSnap = snap;
         if (depth !== current.depth) {
-          // Choosing (or leaving) "Board" changes the row's lean budget; make
-          // the row pay it before the preview is measured.
           onBoardReserve?.(reserveWidthFor(current.object, depth));
+          activeSnap = snapshotOf(
+            current.stripEl,
+            current.origin,
+            current.object,
+          );
         }
+        // The pose to paint: anchored depths follow the finger freely,
+        // clamped only to the measured interior; the board shows its live
+        // seat (the seam under the finger in the post-commit layout), so
+        // the release commits exactly what the drag showed.
+        let displayLeft = freeLeft;
+        if (depth === "board") {
+          // The seam book is the one under the finger on screen; the seat
+          // arithmetic runs in the post-commit layout.
+          const seamBookId =
+            centreAnchorOf(activeSnap.screenItems, fingerX)?.bookId ?? null;
+          displayLeft = boardSeatForItems(
+            activeSnap.items,
+            current.objects.filter(
+              (entry) => entry.id !== current.object.id,
+            ),
+            current.object.kind,
+            seamBookId,
+            activeSnap.bounds,
+          ).left;
+        }
+        const centre = displayLeft + size.width / 2;
         const anchorBookId =
-          centreAnchorOf(rowItemsOf(strip), left + size.width / 2)?.bookId ??
-          null;
-        if (
-          depth === current.depth &&
-          left === current.left &&
-          fingerX === current.fingerX &&
-          anchorBookId === current.anchorBookId
-        ) {
-          return;
+          centreAnchorOf(activeSnap.items, centre)?.bookId ?? null;
+        const floorTop =
+          activeSnap.stripBottom - activeSnap.origin.top - size.height;
+        let desiredTop = floorTop;
+        if (depth === "top") {
+          desiredTop -=
+            topSeatForItems(activeSnap.items, centre, current.stackTopFaces)
+              ?.seat ?? 0;
+        }
+        const previewEl = previewRef.current;
+        if (previewEl) {
+          previewEl.style.transform =
+            `translate3d(${displayLeft - previewBaseRef.current.left}px, ` +
+            `${desiredTop - previewBaseRef.current.top}px, 0)`;
         }
         const next: ObjectGesture = {
           ...current,
           depth,
-          left,
+          left: displayLeft,
           fingerX,
           anchorBookId,
+          snapshot: activeSnap,
         };
         gestureRef.current = next;
-        setGesture({
-          ...next,
-          preview: previewFor(next, depth ?? current.object.depth, strip, next.origin),
-        });
+        // React hears about a move only when a readout changes (the lane
+        // or the anchor book): the bar's label follows the finger, but
+        // position itself never re-renders — and the preview box it
+        // renders is the frozen lift base, untouched by the transform.
+        if (
+          depth !== current.depth ||
+          anchorBookId !== current.anchorBookId
+        ) {
+          setGesture(next);
+        }
       },
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
         const current = gestureRef.current;
@@ -521,16 +625,13 @@ export function useShelfObjectDrag({
           // A tap selects: keep the bar and the object's preview on screen so
           // the reader can tap a lane or Take off with the next finger. This
           // is what makes a behind object removable without a drag.
-          const strip = event.currentTarget
-            .closest<HTMLElement>(".v4-cavity")
-            ?.querySelector<HTMLElement>(".v4-books");
+          // A tap with no travel: the preview stays on the frozen base at
+          // the object's own box (its transform is already ~zero), and
+          // the lane choice is made by the next tap, not by a seat jump.
           const pinned: ObjectGesture = {
             ...current,
             pinned: true,
             depth: current.object.depth,
-            preview: strip
-              ? previewFor(current, current.object.depth, strip, current.origin)
-              : current.preview,
           };
           gestureRef.current = pinned;
           setGesture(pinned);
@@ -539,17 +640,18 @@ export function useShelfObjectDrag({
         }
         gestureRef.current = null;
         setGesture(null);
-        const stripEl = event.currentTarget
-          .closest<HTMLElement>(".v4-cavity")
-          ?.querySelector<HTMLElement>(".v4-books");
-        if (!stripEl) {
-          onBoardReserve?.(0);
-          return;
-        }
+        const stripEl = current.stripEl;
         const depth =
           released && current.options.includes(released)
             ? released
             : (current.depth ?? current.object.depth);
+        // Simulate the final lane's lean plan BEFORE measuring the drop
+        // (a flick straight onto a lane never latched it on a move). The
+        // plan then measures the layout the commit will paint into, so
+        // the landed box is the previewed box on the first paint.
+        if (depth !== current.depth) {
+          onBoardReserve?.(reserveWidthFor(current.object, depth));
+        }
         // The drop is decided from the followed box the preview showed —
         // the anchor book under its centre, the seam under the finger —
         // never from a seat frozen at pickup. A board seam whose seat
@@ -572,22 +674,16 @@ export function useShelfObjectDrag({
           say(plan.message);
           return;
         }
-        // A drop that does not go to the board releases the reserve now; a
-        // board drop keeps it until the object list re-settles the row.
-        if (plan.depth !== "board") onBoardReserve?.(0);
+        // No reserve release on success: the commit render's lean settle
+        // re-plans from the new DOM spend, which the simulation already
+        // matches — releasing here would jump the neighbours twice.
         void commit(
           current.object,
           plan.depth,
           plan.anchorBookId,
           plan.x,
           plan.afterBookId,
-          plan.depth === "board"
-            ? undefined
-            : clampObjectLeftPx(
-                current.left,
-                OBJECT_SIZES[current.object.kind].width,
-                stripEl.getBoundingClientRect().width,
-              ),
+          plan.depth === "board" ? undefined : current.left,
         );
       },
       onPointerCancel: () => {
@@ -669,6 +765,11 @@ export function useShelfObjectDrag({
         onBoardReserve?.(0);
         return;
       }
+      // Simulate the tapped lane's lean plan before measuring, exactly as
+      // the pointer-up drop does; a pinned tap never latched it on a move.
+      if (depth !== current.depth) {
+        onBoardReserve?.(reserveWidthFor(current.object, depth));
+      }
       const plan = commitPlanFor(
         {
           object: current.object,
@@ -685,20 +786,13 @@ export function useShelfObjectDrag({
         say(plan.message);
         return;
       }
-      if (plan.depth !== "board") onBoardReserve?.(0);
       void commit(
         current.object,
         plan.depth,
         plan.anchorBookId,
         plan.x,
         plan.afterBookId,
-        plan.depth === "board"
-          ? undefined
-          : clampObjectLeftPx(
-              current.left,
-              OBJECT_SIZES[current.object.kind].width,
-              stripEl.getBoundingClientRect().width,
-            ),
+        plan.depth === "board" ? undefined : current.left,
       );
     },
     [commit, objects, onBoardReserve, say],
@@ -706,10 +800,15 @@ export function useShelfObjectDrag({
 
   // The landing preview stays inside the case, in the anchored layer's
   // coordinates; the bar is a portal under the case, so the object can never
-  // sit on top of the control it is choosing from.
+  // sit on top of the control it is choosing from. Its box is the frozen
+  // lift base and its style carries NO transform: React renders during a
+  // drag (lane/anchor readouts, wall updates) therefore cannot move it —
+  // position is only ever the direct transform pointermove paints
+  // against that base.
   const preview =
     gesture?.lifted && gesture.preview ? (
       <div
+        ref={previewRef}
         className={`object-preview ${gesture.depth ?? ""}`}
         data-testid="object-preview"
         data-depth={gesture.depth ?? undefined}
@@ -839,127 +938,3 @@ export function useShelfObjectDrag({
     notice,
   };
 }
-
-/**
- * How much lean room a depth choice must reserve before the drop. Only a move
- * *to* the board adds an object to the row; an object already standing there
- * is counted by its own element.
- */
-function reserveWidthFor(
-  object: ShelfObject,
-  depth: ShelfObjectDepth | null,
-): number {
-  return depth === "board" && object.depth !== "board"
-    ? OBJECT_SIZES[object.kind].width
-    : 0;
-}
-
-/**
- * One board object as a row item, at the seam it follows. Kept here beside the
- * object view so the shelf's row renderer stays a composition, not a pile of
- * object markup.
- */
-export function BoardObjectSlot({
-  object,
-  bind,
-  interactive = true,
-  lifted,
-  justAdded,
-}: {
-  object: ShelfObject;
-  bind: ShelfObjectDrag["bind"];
-  /** False outside Edit mode: the object takes no press at all. */
-  interactive?: boolean;
-  lifted: boolean;
-  justAdded: boolean;
-}) {
-  return (
-    <li
-      className="v4-board-object"
-      data-testid="shelf-object-slot"
-      data-after-book={object.afterBookId ?? undefined}
-    >
-      <ShelfObjectView
-        object={object}
-        bind={bind}
-        interactive={interactive}
-        lifted={lifted}
-        justAdded={justAdded}
-      />
-    </li>
-  );
-}
-
-/**
- * The box style both the board and the anchored object share.
- */
-export function objectBoxStyle(kind: ShelfObject["kind"]): CSSProperties {
-  const size = OBJECT_SIZES[kind];
-  return { width: size.width, height: size.height };
-}
-
-/**
- * One object standing on a shelf.
- *
- * A `board` object is rendered as a row item inside the spines' list, so it
- * spends width the way a spine does. A `behind`/`front` object is placed in the
- * anchored layer from its book's laid-out left edge plus its own offset.
- */
-export const ShelfObjectView = memo(function ShelfObjectView({
-  object,
-  bind,
-  interactive = true,
-  lifted,
-  justAdded = false,
-}: {
-  object: ShelfObject;
-  bind: ShelfObjectDrag["bind"];
-  /** False outside Edit: no handlers/role/tab stop, and no pointer events. */
-  interactive?: boolean;
-  lifted: boolean;
-  justAdded?: boolean;
-}) {
-  const handlers = interactive ? bind(object) : null;
-  const size = OBJECT_SIZES[object.kind];
-  return (
-    <div
-      className={`shelf-object ${object.depth}${lifted ? " is-lifted" : ""}${
-        justAdded ? " is-just-added" : ""
-      }${interactive ? "" : " is-inert"}`}
-      data-testid="shelf-object"
-      data-object-id={object.id}
-      data-object-kind={object.kind}
-      data-depth={object.depth}
-      data-anchor-book={object.bookId ?? undefined}
-      data-object-x={object.x}
-      data-inert={interactive ? undefined : "true"}
-      title={`${object.kind} · ${DEPTH_LABELS[object.depth]}`}
-      aria-label={
-        interactive
-          ? `${object.kind}, ${DEPTH_LABELS[object.depth]}. Press to move it.`
-          : `${object.kind}, ${DEPTH_LABELS[object.depth]}`
-      }
-      role={interactive ? "button" : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      style={
-        {
-          ...objectBoxStyle(object.kind),
-          left: object.depth === "board" ? undefined : `${object.x}px`,
-          "--object-w": `${size.width}px`,
-        } as CSSProperties
-      }
-      {...(handlers ?? {})}
-    >
-      {object.kind === "candle" ? (
-        // The glow never takes pointer events: a wash that extends the hit
-        // target invisibly is the prototype's documented trap.
-        <span className="object-glow" aria-hidden="true" />
-      ) : null}
-      <ShelfObjectArt
-        kind={object.kind}
-        printVariant={object.printVariant}
-        picture={object}
-      />
-    </div>
-  );
-});

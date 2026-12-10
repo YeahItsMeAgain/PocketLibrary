@@ -111,10 +111,12 @@ export function poseShelfLeans(
   strip: HTMLElement,
   poses: BookPoses = new Map(),
   /**
-   * Room a row item about to join the row will spend, px. An object drag sets
-   * this when "Board" is chosen so the row makes room *before* the drop: the
-   * lean a board object costs is paid while the preview is shown, so the
-   * preview's position and the committed position are the same number.
+   * Room a row item about to join the row will spend, px (negative when an
+   * item already in the row is about to leave it, gap included). An object
+   * drag sets this when its lane changes so the row makes room — or gives
+   * room back — *before* the drop measures its anchor: the lean the board
+   * change costs is paid while the preview is shown, so the preview's
+   * position and the committed position are the same number.
    */
   reservePx = 0,
   /**
@@ -165,7 +167,11 @@ export function poseShelfLeans(
   const objectSpend =
     objectItems.reduce((sum, item) => sum + item.offsetWidth, 0) +
     objectItems.length * gap;
-  const reserve = reservePx > 0 ? reservePx + gap : 0;
+  // A positive reserve is a row item about to join (its width plus its seam
+  // gap). A NEGATIVE reserve is a row item about to leave: the caller has
+  // already included the gap, and subtracting it gives the spend back, so
+  // the plan matches the layout after the piece leaves the board row.
+  const reserve = reservePx > 0 ? reservePx + gap : reservePx;
   const availableWidth = strip.clientWidth - objectSpend - reserve;
   const effective = preview
     ? new Map(poses).set(preview.bookId, preview.deg)

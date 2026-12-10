@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, type RefObject } from "react";
 
 import type { ShelfObject } from "../platform";
-import { clampObjectLeftPx } from "./shelfObjectPlan";
+import { interiorBoundsOf } from "./objectPreview";
+import { clampToInteriorPx } from "./shelfObjectPlan";
 
 /**
  * Where an anchored object sits: the element it describes (a spine, or the
@@ -57,6 +58,10 @@ export function useAnchorObjects(
     const cavity = layer?.parentElement;
     const strip = cavity?.querySelector<HTMLElement>(".v4-books");
     if (!layer || !strip) return;
+    // The paint clamp reads the drawn back panel itself (measured once per
+    // placement pass, never per pointermove), so a stored x from any build
+    // paints against the panel the reader sees.
+    const bounds = interiorBoundsOf(strip);
     for (const element of Array.from(
       layer.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
     )) {
@@ -67,10 +72,10 @@ export function useAnchorObjects(
       // The full box stays inside the drawn case interior even for a stored
       // x written by an older build: paint is clamped, the stored value is
       // the reader's own and is left alone.
-      element.style.left = `${clampObjectLeftPx(
+      element.style.left = `${clampToInteriorPx(
         anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0),
         element.offsetWidth,
-        strip.clientWidth,
+        bounds,
       )}px`;
       if (element.dataset.depth === "top") {
         // The pile's own painted top face is the chair. The pure geometry has

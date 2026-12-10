@@ -303,17 +303,18 @@ for (const depth of ["behind", "board", "front"] as const) {
 }
 
 /**
- * The drawn case interior from the live DOM: the cavity rect inset by the
- * back panel's 26 px a side. A placed or dragged object's whole box must
- * stay inside it — the owl/clock screenshots showed boxes painting over
- * the pilasters and frame at either end.
+ * The drawn case interior from the live DOM: the back panel's own rect.
+ * A placed or dragged object's whole box must stay inside it — the
+ * owl/clock screenshots showed boxes painting over the pilasters and
+ * frame at either end. Measured from `.v4-back`, never the 26 px CSS
+ * inset arithmetic, so the assertion tracks the drawn panel itself.
  */
 async function caseInterior(page: Page) {
   return page.evaluate(() => {
-    const cavity = document.querySelector<HTMLElement>(".v4-cavity");
-    if (!cavity) throw new Error("no cavity");
-    const rect = cavity.getBoundingClientRect();
-    return { left: rect.left + 26, right: rect.right - 26 };
+    const back = document.querySelector<HTMLElement>(".v4-back");
+    if (!back) throw new Error("no back panel");
+    const rect = back.getBoundingClientRect();
+    return { left: rect.left, right: rect.right };
   });
 }
 
@@ -554,7 +555,16 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
   await liftObject(page, touch, grab);
   // Follow the finger in 4px steps: the preview makes no step of its own —
   // every sample moves by at most the finger's step, seated on the floor.
+  // The one honest exception is the lane change itself: while latched to
+  // the board the preview shows the board SEAT (the only pose the row
+  // model can store), and lifting into the books changes the pose to the
+  // finger-followed front box. That single seat→finger jump is the depth
+  // the finger asked for, not a snap; every other step tracks the finger.
   let prev = await page.getByTestId("object-preview").boundingBox();
+  let prevDepth = await page
+    .getByTestId("object-preview")
+    .getAttribute("data-depth");
+  let latchJumps = 0;
   const steps = Math.ceil(
     Math.hypot(target.x - grab.x, target.y - grab.y) / 4,
   );
@@ -566,12 +576,21 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
     await page.waitForTimeout(8);
     const now = await page.getByTestId("object-preview").boundingBox();
     expect(now).not.toBeNull();
+    const nowDepth = await page
+      .getByTestId("object-preview")
+      .getAttribute("data-depth");
     if (prev && now) {
-      expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(5);
       expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+      if (Math.abs(now.x - prev.x) > 5) {
+        // A jump is allowed only on the step where the lane flips.
+        expect(nowDepth).not.toBe(prevDepth);
+        latchJumps += 1;
+      }
     }
+    prevDepth = nowDepth;
     if (now) prev = now;
   }
+  expect(latchJumps).toBe(1);
   // Lifted into the books area, the lane read front before the release.
   await expect(page.getByTestId("object-preview")).toHaveAttribute(
     "data-depth",
@@ -1348,4 +1367,498 @@ test("reordering an anchored book on its own shelf still works", async ({
   // The candle still describes its book, now at its new slot on this shelf.
   const candle = page.locator('[data-testid="shelf-object"]').first();
   await expect(candle).toHaveAttribute("data-anchor-book", "2");
+});
+
+/** Leaning books, a front plant and a board clock: the owner's shelf. */
+function leaningPlantAndClock(): MockConfig {
+  const leans = [-8, -5, 6, 0, -7, 4];
+  const titles = [
+    "Killing Kate",
+    "Ready Player One",
+    "Volume 3",
+    "Volume 4",
+    "Volume 5",
+    "Volume 6",
+  ];
+  const books = titles.map((title, index) => ({
+    ...mockBook(index + 1, title, 1, index),
+    leanDeg: leans[index],
+  }));
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books,
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "plant", depth: "front", bookId: 4, x: 0 },
+      {
+        id: 2,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  };
+}
+
+test("a front plant dragged hard left reaches the drawn back-panel edge and stays there", async ({
+  page,
+}) => {
+  // The owner's report on build 19d8586: "I can't move the plant more
+  // left. It should be more free like the prototype." The only limit for
+  // a front object is the drawn case interior itself, measured from the
+  // back panel's own rect: box edge at the panel edge (±2 px) mid-drag,
+  // on release, and after a reload.
+  await seed(page, leaningPlantAndClock());
+  await enterEdit(page);
+  const interior = await caseInterior(page);
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const stripBox = await page.locator(".v4-books").first().boundingBox();
+  expect(stripBox).not.toBeNull();
+  if (!stripBox) return;
+
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  // Carry the plant hard left and slightly up (staying in front), past
+  // the strip's own left edge: the box must stop AT the panel edge.
+  for (let step = 1; step <= 8; step += 1) {
+    await touch("touchMove", {
+      x: grab.x - ((grab.x - (stripBox.x - 40)) * step) / 8,
+      y: grab.y - (40 * step) / 8,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "front",
+  );
+  const previewBox = await page.getByTestId("object-preview").boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(Math.abs(previewBox.x - interior.left)).toBeLessThanOrEqual(2);
+
+  // Screenshot evidence (kept uncommitted in .scratch): mid-drag at the
+  // hard-left limit, plant in front of the first books.
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(".scratch/shelf-scenes/stack-compare", { recursive: true });
+  const shelfBox = await page
+    .locator('section[data-shelf-id="1"]')
+    .boundingBox();
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/plant-left.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 390,
+        height: shelfBox.height + 16,
+      },
+    });
+  }
+
+  await touch("touchEnd");
+  await page.waitForTimeout(120);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  await expect(plant).toHaveAttribute("data-depth", "front");
+  // Release lands where the preview stood — no drift-correction jump.
+  expect(Math.abs(landed.x - previewBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(landed.x - interior.left)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  const reloaded = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  await expect(reloaded).toHaveAttribute("data-depth", "front");
+  const again = await reloaded.boundingBox();
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x - interior.left)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/plant-left-settled.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 390,
+        height: shelfBox.height + 16,
+      },
+    });
+  }
+});
+
+test("a front plant's painted steps track the finger at slow and fast speeds, with no release settle", async ({
+  page,
+}) => {
+  // Motion sampling: position is a direct transform off a pickup
+  // snapshot, so every painted step equals the finger's step (grab
+  // offset preserved) — no React-render plateau-then-jump, at either
+  // speed — and the release lands within 1 px of the last preview.
+  await seed(page, leaningPlantAndClock());
+  await enterEdit(page);
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+
+  // Slow: 5 px finger steps, sampled after each. The preview box must
+  // move by the finger's step (±2 px), never plateau then jump.
+  let prev = await page.getByTestId("object-preview").boundingBox();
+  expect(prev).not.toBeNull();
+  if (!prev) return;
+  const startX = prev.x;
+  for (let step = 1; step <= 10; step += 1) {
+    await touch("touchMove", { x: grab.x - step * 5, y: grab.y - 30 });
+    await page.waitForTimeout(16);
+    const now = await page.getByTestId("object-preview").boundingBox();
+    expect(now).not.toBeNull();
+    if (!now) return;
+    expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(7);
+    expect(Math.abs(now.x - (startX - step * 5))).toBeLessThanOrEqual(2);
+    expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    prev = now;
+  }
+
+  // Fast: a burst of 12 px moves with no waits between, sampled by a
+  // rAF recorder. Consecutive painted positions move monotonically with
+  // the finger — no unexplained jump over the finger's own step.
+  await page.evaluate(() => {
+    (window as unknown as { __plantSamples: number[] }).__plantSamples = [];
+    const tick = () => {
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="object-preview"]',
+      );
+      if (el) {
+        (window as unknown as { __plantSamples: number[] }).__plantSamples.push(
+          el.getBoundingClientRect().left,
+        );
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  for (let step = 1; step <= 12; step += 1) {
+    await touch("touchMove", {
+      x: grab.x - 50 - step * 12,
+      y: grab.y - 30,
+    });
+  }
+  await page.waitForTimeout(150);
+  const samples: number[] = await page.evaluate(
+    () =>
+      (
+        window as unknown as { __plantSamples: number[] }
+      ).__plantSamples,
+  );
+  expect(samples.length).toBeGreaterThan(3);
+  for (let index = 1; index < samples.length; index += 1) {
+    const delta = samples[index] - samples[index - 1];
+    // Monotonic leftward, and never more than the finger's 12 px step
+    // (+ slack) in one frame.
+    expect(delta).toBeLessThanOrEqual(2);
+    expect(delta).toBeGreaterThanOrEqual(-15);
+  }
+  const lastPreview = await page
+    .getByTestId("object-preview")
+    .boundingBox();
+  expect(lastPreview).not.toBeNull();
+  if (!lastPreview) return;
+  await touch("touchEnd");
+  await page.waitForTimeout(120);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - lastPreview.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(landed.y - lastPreview.y)).toBeLessThanOrEqual(1);
+});
+
+test("a board clock's live seat is the committed seat, with no release jump", async ({
+  page,
+}) => {
+  // Board semantics, plainly: a board piece is a row item, so its only
+  // storable pose is the seam seat after a book. The preview IS that
+  // seat, tracking the finger seam by seam, and the release commits it
+  // exactly — the old free-follow preview jumped 88 px to the seat on
+  // release. Free board x is not expressible in the row model.
+  const books = Array.from({ length: 4 }, (_, index) =>
+    mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+  );
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books,
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const book2 = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  expect(book2).not.toBeNull();
+  if (!book2) return;
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+
+  // Sideways at board height: the preview sits at the live seat. Over
+  // book 2 the seat is the seam after book 2, and it stays there while
+  // the finger moves inside the book — a plateau that IS the pose.
+  const overBook2 = { x: book2.x + book2.width / 2, y: grab.y };
+  await touch("touchMove", overBook2);
+  await page.waitForTimeout(30);
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  const seatPreview = await page
+    .getByTestId("object-preview")
+    .boundingBox();
+  expect(seatPreview).not.toBeNull();
+  if (!seatPreview) return;
+  await touch("touchMove", { x: overBook2.x + 6, y: grab.y });
+  await page.waitForTimeout(30);
+  const seatPreview2 = await page
+    .getByTestId("object-preview")
+    .boundingBox();
+  expect(seatPreview2).not.toBeNull();
+  if (!seatPreview2) return;
+  expect(Math.abs(seatPreview2.x - seatPreview.x)).toBeLessThanOrEqual(1);
+
+  await touch("touchEnd");
+  await page.waitForTimeout(120);
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  // No release jump: landed is the seat the drag showed.
+  expect(Math.abs(landed.x - seatPreview.x)).toBeLessThanOrEqual(1);
+  const order = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".v4-books > *")).map(
+      (item) =>
+        item.dataset.bookId
+          ? `book-${item.dataset.bookId}`
+          : (item.dataset.testid ?? item.className),
+    ),
+  );
+  const slotAt = order.indexOf("shelf-object-slot");
+  expect(slotAt).toBeGreaterThan(0);
+  expect(order[slotAt - 1]).toBe("book-2");
+});
+
+test("board to front to board at the seat point switches lanes with no position jump", async ({
+  page,
+}) => {
+  // At the finger position where the board seat and the finger-followed
+  // front box coincide, the lane latches (by finger height) must not
+  // move the box: the switch itself adds no jump in x or y. (Away from
+  // that point the board pose is its seat and the front pose is the
+  // finger box — different poses the finger chose between.)
+  const books = Array.from({ length: 4 }, (_, index) =>
+    mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+  );
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books,
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  // Grab near the clock's left edge; the finger's seat point is where
+  // the row-end seat's left edge sits under that same grab. The end is
+  // the one seam whose seat a finger can coincide with: past the last
+  // book the nearest book is still that book, so its seat (just right
+  // of it) and the finger-followed box (finger − grab offset) agree.
+  const grabOffset = 4;
+  const grab = { x: clockBox.x + grabOffset, y: clockBox.y + clockBox.height / 2 };
+  const seatLeft = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(".v4-books");
+    const last = strip?.querySelector<HTMLElement>(
+      '.spine[data-book-id="4"]',
+    );
+    if (!strip || !last) return null;
+    const marginRight =
+      Number.parseFloat(getComputedStyle(last).marginRight) || 0;
+    return (
+      strip.getBoundingClientRect().left +
+      last.offsetLeft +
+      last.offsetWidth +
+      marginRight +
+      11
+    );
+  });
+  expect(seatLeft).not.toBeNull();
+  if (seatLeft === null) return;
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+
+  // Sideways at board height to the seat point: preview == seat. (The
+  // clock already stands at the end seat; this move pins the finger
+  // exactly on the coincident point before the vertical switches.)
+  await touch("touchMove", { x: seatLeft + grabOffset, y: grab.y });
+  await page.waitForTimeout(30);
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  let prev = await page.getByTestId("object-preview").boundingBox();
+  expect(prev).not.toBeNull();
+  if (!prev) return;
+  expect(Math.abs(prev.x - seatLeft)).toBeLessThanOrEqual(2);
+
+  // Lift straight up in 5 px steps past the front latch: x never jumps.
+  for (let step = 1; step <= 10; step += 1) {
+    await touch("touchMove", {
+      x: seatLeft + grabOffset,
+      y: grab.y - step * 5,
+    });
+    await page.waitForTimeout(12);
+    const now = await page.getByTestId("object-preview").boundingBox();
+    expect(now).not.toBeNull();
+    if (!now) return;
+    expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    prev = now;
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "front",
+  );
+
+  // Settle back down past the pickup seat to the board latch: still no
+  // x jump at the switch.
+  for (let step = 1; step <= 16; step += 1) {
+    await touch("touchMove", {
+      x: seatLeft + grabOffset,
+      y: grab.y - 50 + step * 5,
+    });
+    await page.waitForTimeout(12);
+    const now = await page.getByTestId("object-preview").boundingBox();
+    expect(now).not.toBeNull();
+    if (!now) return;
+    expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    prev = now;
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  const lastPreview = prev;
+  await touch("touchEnd");
+  await page.waitForTimeout(120);
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - lastPreview.x)).toBeLessThanOrEqual(1);
+});
+
+test("a piece in hand dragged to the hard left reaches the panel edge and lands there", async ({
+  page,
+}) => {
+  // Placement-in-hand gets the same direct finger-follow and the same
+  // measured-interior-only limit as an object drag.
+  await seed(page, leaningPlantAndClock());
+  await page.getByTestId("shelf-edit").tap();
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  const interior = await caseInterior(page);
+  const first = await page.locator('.spine[data-book-id="1"]').boundingBox();
+  expect(first).not.toBeNull();
+  if (!first) return;
+  const touch = await touchInput(page);
+  await touch("touchStart", {
+    x: first.x + first.width / 2,
+    y: first.y + first.height / 2,
+  });
+  await page.waitForTimeout(30);
+  // Finger to the panel's own edge: the centred preview clamps AT it.
+  await touch("touchMove", {
+    x: interior.left,
+    y: first.y + first.height / 2,
+  });
+  await page.waitForTimeout(40);
+  const previewBox = await page
+    .getByTestId("decorate-preview")
+    .boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(Math.abs(previewBox.x - interior.left)).toBeLessThanOrEqual(2);
+  await touch("touchEnd");
+  await page.getByTestId("decorate-depth-front").tap();
+
+  const plants = page.locator(
+    '[data-testid="shelf-object"][data-object-kind="plant"]',
+  );
+  await expect(plants).toHaveCount(2);
+  // The newly placed plant (the second in creation order) stands at the
+  // previewed edge box.
+  const landed = await plants.nth(1).boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  await expect
+    .poll(
+      async () => {
+        const box = await plants.nth(1).boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  expect(Math.abs(landed.x - interior.left)).toBeLessThanOrEqual(2);
 });

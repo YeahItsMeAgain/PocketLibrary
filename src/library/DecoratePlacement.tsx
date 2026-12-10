@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -17,19 +19,21 @@ import type {
   ShelfStack,
 } from "../platform";
 import { KIND_LABELS } from "./DecorateSheet";
-import { anchorElement } from "./ShelfObjects";
 import {
-  CASE_INTERIOR_MARGIN_PX,
+  boardSeatForItems,
+  interiorBoundsOf,
+} from "./objectPreview";
+import {
   DEPTH_LABELS,
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
   OBJECT_SIZES,
   anchorAtX,
-  clampObjectLeftPx,
+  clampToInteriorPx,
   depthPlan,
   type DepthPlan,
+  type InteriorBounds,
 } from "./shelfObjectPlan";
-import { SPINE_GAP_PX } from "./shelfRoom";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
 /** One object placement, in the platform's own vocabulary. */
@@ -70,6 +74,9 @@ interface RowItem {
   left: number;
   right: number;
   width: number;
+  isPile: boolean;
+  topFace: number;
+  marginRight: number;
 }
 
 interface Spot {
@@ -79,6 +86,8 @@ interface Spot {
   x: number;
   /** The preview box's left edge, strip-relative and interior-clamped. */
   freeLeft: number;
+  /** The finger's strip-relative x (the board seam's book). */
+  fingerX: number;
   /** The book the finger is over: the seam a board piece stands after. */
   seamBookId: number | null;
   /** A tap inside a book reads front; a tap in a seam reads board. */
@@ -109,6 +118,21 @@ interface PlacementTarget {
   shelf: Shelf;
   strip: HTMLElement;
   caseRect: DOMRect;
+  cavityRect: DOMRect;
+}
+
+/**
+ * One measured case, cached at the press: every pointermove inside it is
+ * pure arithmetic over this snapshot (no DOM reads, no re-render for
+ * position — the same direct-follow motion as an object drag). A move
+ * that leaves the cavity re-measures through `targetAt` instead.
+ */
+interface PlacementCache extends PlacementTarget {
+  stripLeft: number;
+  stripWidth: number;
+  stripBottom: number;
+  items: RowItem[];
+  bounds: InteriorBounds;
 }
 
 /** The addressable row items, in layout order, from a case's books row. */
@@ -123,6 +147,9 @@ function rowItems(strip: HTMLElement): RowItem[] {
       left: element.offsetLeft,
       right: element.offsetLeft + element.offsetWidth,
       width: element.offsetWidth,
+      isPile: element.classList.contains("v4-stack-item"),
+      topFace: Number(element.dataset.stackTopFace ?? 0),
+      marginRight: Number.parseFloat(getComputedStyle(element).marginRight) || 0,
     }))
     .sort((left, right) => left.left - right.left);
 }
@@ -137,36 +164,33 @@ function rowItems(strip: HTMLElement): RowItem[] {
  * the front/behind lanes remain available. An empty shelf has no anchor at all:
  * its only honest lane is the board, at the row's end.
  */
-function spotAt(
-  strip: HTMLElement,
+function spotFromItems(
+  items: readonly RowItem[],
+  stripLeft: number,
+  bounds: InteriorBounds,
   clientX: number,
   kind: ShelfObjectKind,
-): Spot | null {
-  const items = rowItems(strip);
+): Spot {
+  const fingerX = clientX - stripLeft;
+  const width = OBJECT_SIZES[kind].width;
   if (items.length === 0) {
     return {
       anchorBookId: null,
       x: 0,
-      freeLeft: 0,
+      freeLeft: clampToInteriorPx(fingerX - width / 2, width, bounds),
+      fingerX,
       seamBookId: null,
       preferred: "board",
       atEnd: true,
     };
   }
-  const stripRect = strip.getBoundingClientRect();
-  const fingerX = clientX - stripRect.left;
-  const width = OBJECT_SIZES[kind].width;
-  // The piece follows the finger centred, clamped only to the drawn-case
-  // interior — never snapped to a book or a seam. Its anchor (for the
-  // front/behind lanes) is decided from that box: the book under its
-  // centre, with the offset left free (negative is honest when the piece
-  // is wider than that book). The board lane's seam is the book under
-  // the finger itself.
-  const freeLeft = clampObjectLeftPx(
-    fingerX - width / 2,
-    width,
-    stripRect.width,
-  );
+  // The piece follows the finger centred, clamped only to the measured
+  // drawn-case interior — never snapped to a book or a seam. Its anchor
+  // (for the front/behind lanes) is decided from that box: the book under
+  // its centre, with the offset left free (negative is honest when the
+  // piece is wider than that book). The board lane's seam is the book
+  // under the finger itself.
+  const freeLeft = clampToInteriorPx(fingerX - width / 2, width, bounds);
   const centre = freeLeft + width / 2;
   const anchorBookId = anchorAtX(items, centre);
   const anchorItem = items.find((item) => item.bookId === anchorBookId);
@@ -182,9 +206,9 @@ function spotAt(
     anchorBookId,
     x: anchorItem ? Math.round(freeLeft - anchorItem.left) : 0,
     freeLeft,
+    fingerX,
     seamBookId: seam,
-    preferred:
-      inside || fingerX < items[0].left ? "front" : "board",
+    preferred: inside || fingerX < items[0].left ? "front" : "board",
     atEnd,
   };
 }
@@ -210,67 +234,50 @@ function defaultDepth(
  * left edge. A `top` piece seats its chin on the pile's painted top face,
  * exactly as `useAnchorObjects` does.
  */
-function previewBox(
+function previewBoxFromCache(
+  cache: PlacementCache,
   kind: ShelfObjectKind,
   depth: ShelfObjectDepth,
   spot: Spot,
-  strip: HTMLElement,
   objects: readonly ShelfObject[],
 ): Box {
   const size = OBJECT_SIZES[kind];
-  const stripRect = strip.getBoundingClientRect();
-  const anchor =
-    spot.anchorBookId === null
-      ? null
-      : anchorElement(strip, spot.anchorBookId);
   if (depth === "board") {
-    const items = rowItems(strip);
-    const atEnd =
-      items.length === 0 ||
-      items[items.length - 1].bookId === spot.seamBookId;
-    const seamAnchor =
-      spot.seamBookId === null
-        ? null
-        : anchorElement(strip, spot.seamBookId);
-    let right = seamAnchor
-      ? seamAnchor.element.offsetLeft + seamAnchor.element.offsetWidth
-      : 0;
-    for (const object of objects) {
-      if (object.depth !== "board") continue;
-      const after = object.afterBookId ?? null;
-      // `afterBookId: null` is the row's end, which is the same seam as the
-      // last book's id; count either spelling so the preview cannot overlap.
-      if (after !== spot.seamBookId && !(atEnd && after === null)) continue;
-      right += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
-    }
+    // The board preview is the live SEAT (the same helper the object
+    // drag's board preview and commit use), clamped to the measured
+    // interior — the pose the lane tap will commit.
+    const seat = boardSeatForItems(
+      cache.items,
+      objects,
+      kind,
+      spot.seamBookId,
+      cache.bounds,
+    );
     return {
-      // The whole box stays inside the drawn case interior, even at the
-      // row's end on a nearly full shelf.
-      left:
-        stripRect.left +
-        clampObjectLeftPx(
-          right + (items.length > 0 ? SPINE_GAP_PX : 0),
-          size.width,
-          stripRect.width,
-        ),
-      top: stripRect.bottom - size.height,
+      left: cache.stripLeft + seat.left,
+      top: cache.stripBottom - size.height,
       width: size.width,
       height: size.height,
     };
   }
+  const anchorItem =
+    spot.anchorBookId === null
+      ? null
+      : (cache.items.find((item) => item.bookId === spot.anchorBookId) ??
+        null);
   let seat = 0;
   if (depth === "top") {
-    seat = Number(anchor?.pile?.dataset.stackTopFace ?? 0);
+    seat = anchorItem?.isPile ? anchorItem.topFace : 0;
   }
   return {
     left:
-      stripRect.left +
-      clampObjectLeftPx(
-        (anchor ? anchor.element.offsetLeft : 0) + spot.x,
+      cache.stripLeft +
+      clampToInteriorPx(
+        (anchorItem ? anchorItem.left : 0) + spot.x,
         size.width,
-        stripRect.width,
+        cache.bounds,
       ),
-    top: stripRect.bottom - size.height - seat,
+    top: cache.stripBottom - size.height - seat,
     width: size.width,
     height: size.height,
   };
@@ -300,6 +307,16 @@ export function DecoratePlacement({
   const [draft, setDraft] = useState<PlacementDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const dragRef = useRef<number | null>(null);
+  // The measured case cache, the latest spot/box (position paints from
+  // these by direct transform between discrete draft updates), and the
+  // draft key (shelf + anchor + seam + preferred lane) that decides
+  // whether a move needs React at all.
+  const cacheRef = useRef<PlacementCache | null>(null);
+  const spotRef = useRef<{ shelfId: number; spot: Spot } | null>(null);
+  const draftKeyRef = useRef<string | null>(null);
+  const liveBoxRef = useRef<Box | null>(null);
+  const previewBaseRef = useRef({ left: 0, top: 0 });
+  const previewRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -340,6 +357,7 @@ export function DecoratePlacement({
         return {
           shelf,
           strip,
+          cavityRect: rect,
           caseRect:
             section
               .querySelector<HTMLElement>(".v4-case")
@@ -351,44 +369,41 @@ export function DecoratePlacement({
     [shelves],
   );
 
-  const measure = useCallback(
-    (clientX: number, clientY: number) => {
-      const target = targetAt(clientX, clientY);
-      if (!target) return;
-      const { shelf, strip, caseRect } = target;
-      const spot = spotAt(strip, clientX, kind);
-      if (!spot) return;
+  /**
+   * The pure draft computation over a cached case: spot, honest depth
+   * plan and preview box, with no DOM reads. `measure` fills the cache
+   * from the DOM once per press (and per case change); moves inside the
+   * cached cavity run only this.
+   */
+  const computeDraft = useCallback(
+    (cache: PlacementCache, clientX: number, clientY: number) => {
+      const { shelf, items } = cache;
+      void clientY;
+      const spot = spotFromItems(
+        items,
+        cache.stripLeft,
+        cache.bounds,
+        clientX,
+        kind,
+      );
       const objectsOnShelf = objects.filter(
         (object) => object.shelfId === shelf.id,
       );
-      const items = rowItems(strip);
       const roomPx = Math.min(
         shelf.widthPx,
-        strip.clientWidth > 0 ? strip.clientWidth : shelf.widthPx,
+        cache.stripWidth > 0 ? cache.stripWidth : shelf.widthPx,
       );
-      // The board lane is seam-aware: the piece's whole box must fit the
-      // interior at this seam (existing board pieces at the seam paint
-      // first), wherever the whole row stands.
-      const anchorItem =
-        spot.seamBookId === null
-          ? undefined
-          : items.find((item) => item.bookId === spot.seamBookId);
-      const atEnd =
-        items.length === 0 ||
-        items[items.length - 1].bookId === spot.seamBookId;
-      let seamRight = anchorItem ? anchorItem.right : 0;
-      for (const object of objectsOnShelf) {
-        if (object.depth !== "board") continue;
-        const after = object.afterBookId ?? null;
-        if (after !== spot.seamBookId && !(atEnd && after === null)) continue;
-        seamRight += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
-      }
-      const seamLeft =
-        seamRight + (items.length > 0 ? SPINE_GAP_PX : 0);
-      const boardSeamFit =
-        strip.clientWidth > 0 &&
-        seamLeft + OBJECT_SIZES[kind].width <=
-          strip.clientWidth - CASE_INTERIOR_MARGIN_PX;
+      // The board lane is seam-aware through the same seat helper the
+      // preview paints: the piece's whole box must fit the measured
+      // interior at this seam, wherever the whole row stands.
+      const seat = boardSeatForItems(
+        items,
+        objectsOnShelf,
+        kind,
+        spot.seamBookId,
+        cache.bounds,
+      );
+      const boardSeamFit = seat.rawLeft + OBJECT_SIZES[kind].width <= cache.bounds.maxRight;
       const plan = depthPlan({
         objects: objectsOnShelf,
         boardSeamFit,
@@ -418,46 +433,134 @@ export function DecoratePlacement({
         // object bar does.
         top: Math.max(
           8,
-          Math.min(caseRect.bottom + 10, window.innerHeight - 156),
+          Math.min(cache.caseRect.bottom + 10, window.innerHeight - 156),
         ),
         width,
       };
-      setDraft({
+      return {
         shelfId: shelf.id,
         spot,
         plan,
         depth,
         preview: depth
-          ? previewBox(kind, depth, spot, strip, objectsOnShelf)
+          ? previewBoxFromCache(cache, kind, depth, spot, objectsOnShelf)
           : null,
         bar,
-      });
+      } satisfies PlacementDraft;
     },
-    [kind, objects, stacks, targetAt],
+    [kind, objects, stacks],
+  );
+
+  const applyDraft = useCallback((next: PlacementDraft) => {
+    spotRef.current = { shelfId: next.shelfId, spot: next.spot };
+    liveBoxRef.current = next.preview;
+    draftKeyRef.current = [
+      next.shelfId,
+      next.spot.anchorBookId,
+      next.spot.seamBookId,
+      next.spot.preferred,
+      next.spot.atEnd,
+      next.depth,
+      next.plan.options.join(","),
+    ].join("|");
+    setDraft(next);
+  }, []);
+
+  /** Full measure: resolve the case under the point and cache it. */
+  const measure = useCallback(
+    (clientX: number, clientY: number) => {
+      const target = targetAt(clientX, clientY);
+      if (!target) return;
+      const stripRect = target.strip.getBoundingClientRect();
+      const cache: PlacementCache = {
+        ...target,
+        stripLeft: stripRect.left,
+        stripWidth: stripRect.width,
+        stripBottom: stripRect.bottom,
+        items: rowItems(target.strip),
+        bounds: interiorBoundsOf(target.strip),
+      };
+      cacheRef.current = cache;
+      applyDraft(computeDraft(cache, clientX, clientY));
+    },
+    [applyDraft, computeDraft, targetAt],
+  );
+
+  /**
+   * A move: inside the cached cavity it is pure arithmetic plus one
+   * direct-transform write — React hears about it only when the anchor,
+   * seam or preferred lane changes (the bar's readouts). Leaving the
+   * cavity re-measures, so the piece can cross to another case.
+   */
+  const moveWithin = useCallback(
+    (clientX: number, clientY: number) => {
+      const cache = cacheRef.current;
+      if (
+        !cache ||
+        clientX < cache.cavityRect.left ||
+        clientX > cache.cavityRect.right ||
+        clientY < cache.cavityRect.top ||
+        clientY > cache.cavityRect.bottom
+      ) {
+        measure(clientX, clientY);
+        return;
+      }
+      const next = computeDraft(cache, clientX, clientY);
+      spotRef.current = { shelfId: next.shelfId, spot: next.spot };
+      liveBoxRef.current = next.preview;
+      const key = [
+        next.shelfId,
+        next.spot.anchorBookId,
+        next.spot.seamBookId,
+        next.spot.preferred,
+        next.spot.atEnd,
+        next.depth,
+        next.plan.options.join(","),
+      ].join("|");
+      if (key !== draftKeyRef.current) {
+        applyDraft(next);
+        return;
+      }
+      const el = previewRef.current;
+      if (el && next.preview) {
+        el.style.transform =
+          `translate3d(${next.preview.left - previewBaseRef.current.left}px, ` +
+          `${next.preview.top - previewBaseRef.current.top}px, 0)`;
+      }
+    },
+    [applyDraft, computeDraft, measure],
   );
 
   const commit = useCallback(
     async (depth: ShelfObjectDepth) => {
-      if (!draft || busy) return;
+      // The spot ref is the latest finger position even when the last
+      // moves painted by transform alone and never re-rendered the draft.
+      const latest = spotRef.current;
+      if (!draft || !latest || busy) return;
       setBusy(true);
       const board = depth === "board";
       const written = await onPlace({
-        shelfId: draft.shelfId,
+        shelfId: latest.shelfId,
         kind,
         depth,
-        anchorBookId: board ? null : draft.spot.anchorBookId,
-        x: board ? 0 : draft.spot.x,
+        anchorBookId: board ? null : latest.spot.anchorBookId,
+        x: board ? 0 : latest.spot.x,
         afterBookId: board
-          ? draft.spot.atEnd
+          ? latest.spot.atEnd
             ? null
-            : draft.spot.seamBookId
+            : latest.spot.seamBookId
           : null,
-        previewLeftStrip: board ? undefined : draft.spot.freeLeft,
+        previewLeftStrip: board ? undefined : latest.spot.freeLeft,
         printVariant,
         picture,
       });
       setBusy(false);
-      if (written) setDraft(null);
+      if (written) {
+        setDraft(null);
+        spotRef.current = null;
+        liveBoxRef.current = null;
+        draftKeyRef.current = null;
+      }
     },
     [busy, draft, kind, onPlace, picture, printVariant],
   );
@@ -487,7 +590,7 @@ export function DecoratePlacement({
         onPointerMove={(event) => {
           if (dragRef.current !== event.pointerId) return;
           event.preventDefault();
-          measure(event.clientX, event.clientY);
+          moveWithin(event.clientX, event.clientY);
         }}
         onPointerUp={() => {
           dragRef.current = null;
@@ -497,20 +600,16 @@ export function DecoratePlacement({
         }}
       >
         {draft?.preview && chosen ? (
-          <div
-            className={`object-preview decorate-preview ${chosen}`}
-            data-testid="decorate-preview"
-            data-depth={chosen}
-            aria-hidden="true"
-            style={{
-              left: draft.preview.left,
-              top: draft.preview.top,
-              width: draft.preview.width,
-              height: draft.preview.height,
-            }}
-          >
-            <ShelfObjectArt kind={kind} printVariant={printVariant} picture={picture} />
-          </div>
+          <PreviewBox
+            chosen={chosen}
+            preview={draft.preview}
+            liveBox={liveBoxRef.current ?? draft.preview}
+            previewRef={previewRef}
+            baseRef={previewBaseRef}
+            kind={kind}
+            printVariant={printVariant}
+            picture={picture}
+          />
         ) : null}
         <button
           type="button"
@@ -603,5 +702,61 @@ export function DecoratePlacement({
           )
         : null}
     </>
+  );
+}
+
+/**
+ * The in-hand preview: its box is the last discrete draft's, and position
+ * is only ever the direct transform `moveWithin` writes against that
+ * base. The base is published in a layout effect AFTER the commit that
+ * paints it, so a move can never race a half-rendered base (the spike a
+ * render-phase assignment caused in the object drag's first cut).
+ */
+function PreviewBox({
+  chosen,
+  preview,
+  liveBox,
+  previewRef,
+  baseRef,
+  kind,
+  printVariant,
+  picture,
+}: {
+  chosen: ShelfObjectDepth;
+  preview: Box;
+  liveBox: Box;
+  previewRef: RefObject<HTMLDivElement | null>;
+  baseRef: { current: { left: number; top: number } };
+  kind: ShelfObjectKind;
+  printVariant?: ShelfPrintVariant;
+  picture?: ShelfPictureStyle;
+}) {
+  useLayoutEffect(() => {
+    baseRef.current = { left: preview.left, top: preview.top };
+    const el = previewRef.current;
+    if (el) {
+      el.style.transform =
+        `translate3d(${liveBox.left - preview.left}px, ${liveBox.top - preview.top}px, 0)`;
+    }
+    // Only a new discrete draft re-bases; liveBox moves between drafts
+    // are painted imperatively by the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
+  return (
+    <div
+      ref={previewRef}
+      className={`object-preview decorate-preview ${chosen}`}
+      data-testid="decorate-preview"
+      data-depth={chosen}
+      aria-hidden="true"
+      style={{
+        left: preview.left,
+        top: preview.top,
+        width: preview.width,
+        height: preview.height,
+      }}
+    >
+      <ShelfObjectArt kind={kind} printVariant={printVariant} picture={picture} />
+    </div>
   );
 }
