@@ -146,6 +146,62 @@ async function liftSpine(page: Page, id: number) {
   return box;
 }
 
+/**
+ * What a lifted band's lettering looks like right now: the ghost's texts,
+ * rules and art, the source band's texts, a doc-wide count of the title, and
+ * the ghost title's painted box against its front face's painted box.
+ */
+async function bandLabelSnapshot(page: Page, bookId: number, title: string) {
+  return page.evaluate(
+    ({ id, text }) => {
+      const ghostWrap = document.querySelector(
+        '[data-testid="stack-band-drag-ghost"]',
+      );
+      const ghostSvg = document.querySelector(
+        '[data-testid="stack-band-ghost"]',
+      );
+      const texts = Array.from(ghostSvg?.querySelectorAll("text") ?? []);
+      const titleText = texts.find((node) => node.textContent === text);
+      const front = Array.from(
+        ghostSvg?.querySelectorAll("polygon") ?? [],
+      ).find((node) =>
+        (node.getAttribute("fill") ?? "").includes("stack-front-ghost"),
+      );
+      const rect = (node: Element | undefined) => {
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      };
+      const band = document.querySelector(
+        `[data-testid="stack-band"][data-book-id="${id}"]`,
+      );
+      return {
+        ghostTexts: texts.map((node) => node.textContent),
+        ghostLines: ghostSvg?.querySelectorAll("line").length ?? 0,
+        ghostImages: ghostSvg?.querySelectorAll("image").length ?? 0,
+        ghostPointerEvents: texts.map(
+          (node) => getComputedStyle(node).pointerEvents,
+        ),
+        ghostUserSelect: texts.map(
+          (node) => getComputedStyle(node).userSelect,
+        ),
+        ghostSvgUserSelect: ghostSvg ? getComputedStyle(ghostSvg).userSelect : null,
+        titleRect: rect(titleText),
+        frontRect: rect(front),
+        sourceBandTexts: Array.from(band?.querySelectorAll("text") ?? []).map(
+          (node) => node.textContent,
+        ),
+        sourceBandOpacity: band ? getComputedStyle(band).opacity : null,
+        docTitleCount: Array.from(document.querySelectorAll("text")).filter(
+          (node) => node.textContent === text,
+        ).length,
+        ghostPresent: !!ghostWrap,
+      };
+    },
+    { id: bookId, text: title },
+  );
+}
+
 /** Touch input through CDP, so pointer events carry pointerType "touch". */
 async function touchInput(page: Page) {
   const client = await page.context().newCDPSession(page);
@@ -1727,6 +1783,233 @@ test("hold-then-drag a top band onto another pile restacks, with no selection", 
     return { text: sel?.toString() ?? null, rangeCount: sel?.rangeCount ?? null };
   });
   expect(selection).toEqual({ text: "", rangeCount: 0 });
+});
+
+test("a dragged band carries its spine lettering on the ghost, exactly once", async ({
+  page,
+}) => {
+  // The reported bug: lifting a stacked book stripped its title/author from
+  // the ghost for the whole drag. The ghost must wear the settled band's own
+  // label — art, gold rules, title, author — inside its front face, while
+  // the source slot fades blank so no second copy ever shows.
+  const strip =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='440'%3E%3Crect width='60' height='440' fill='%237a2a3a'/%3E%3C/svg%3E";
+  await page.setViewportSize({ width: 900, height: 800 });
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 900)],
+    books: [
+      { ...mockBook(1, "Volume 1", 1, 0), authors: ["Alice One"] },
+      {
+        ...mockBook(2, "Volume 2", 1, 1),
+        authors: ["Bob Two"],
+        spineDataUrl: strip,
+      },
+      { ...mockBook(3, "Volume 3", 1, 2), authors: ["Cara Three"] },
+      { ...mockBook(4, "Volume 4", 1, 3), authors: ["Dan Four"] },
+      mockBook(5, "Volume 5", 1, 4),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+      {
+        stackId: 3,
+        shelfId: 1,
+        bands: [
+          { bookId: 3, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 4, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toHaveCount(2);
+  const settled = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(settled.docTitleCount).toBe(1);
+  expect(settled.sourceBandTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  const targetPile = page.locator('[data-testid="stack"][data-stack-id="3"]');
+  const pileBox = await targetPile.boundingBox();
+  expect(bandBox && pileBox).not.toBeNull();
+  if (!bandBox || !pileBox) return;
+  const centre = {
+    x: bandBox.x + bandBox.width / 2,
+    y: bandBox.y + bandBox.height / 2,
+  };
+
+  const touch = await touchInput(page);
+  await touch("touchStart", centre);
+  await page.waitForTimeout(650);
+  await expect(band).toHaveClass(/is-pressing/);
+  await touch("touchMove", { x: centre.x + 24, y: centre.y });
+  await page.waitForTimeout(60);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"]'),
+  ).toBeVisible();
+
+  // Mid-drag: the ghost wears the whole label, inside its front face, and it
+  // is the only copy on the page — the source slot faded blank (opacity
+  // kept, lettering gone), and the lettering still takes no press.
+  const mid = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(mid.ghostTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+  expect(mid.ghostLines).toBe(2);
+  expect(mid.ghostImages).toBeGreaterThan(0);
+  expect(mid.docTitleCount).toBe(1);
+  expect(mid.sourceBandTexts).toEqual([]);
+  expect(mid.sourceBandOpacity).toBe("0.2");
+  expect(mid.ghostPointerEvents.every((value) => value === "none")).toBe(true);
+  expect(mid.ghostUserSelect.every((value) => value === "none")).toBe(true);
+  expect(mid.ghostSvgUserSelect).toBe("none");
+  expect(mid.titleRect && mid.frontRect).not.toBeNull();
+  if (!mid.titleRect || !mid.frontRect) return;
+  expect(mid.titleRect.width).toBeGreaterThan(10);
+  expect(mid.titleRect.height).toBeGreaterThan(2);
+  const eps = 2;
+  expect(mid.titleRect.x).toBeGreaterThanOrEqual(mid.frontRect.x - eps);
+  expect(mid.titleRect.y).toBeGreaterThanOrEqual(mid.frontRect.y - eps);
+  expect(mid.titleRect.x + mid.titleRect.width).toBeLessThanOrEqual(
+    mid.frontRect.x + mid.frontRect.width + eps,
+  );
+  expect(mid.titleRect.y + mid.titleRect.height).toBeLessThanOrEqual(
+    mid.frontRect.y + mid.frontRect.height + eps,
+  );
+
+  // Carry it over the other pile: still exactly one copy, on the ghost.
+  await touch("touchMove", {
+    x: pileBox.x + pileBox.width / 2,
+    y: pileBox.y + pileBox.height * 0.5,
+  });
+  await page.waitForTimeout(40);
+  await expect(targetPile).toHaveClass(/is-stack-target/);
+  const over = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(over.ghostTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+  expect(over.docTitleCount).toBe(1);
+
+  await touch("touchEnd");
+  await page.waitForTimeout(250);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"]'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+  const stacks = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listStacks();
+  });
+  expect(stacks).toHaveLength(1);
+  expect(stacks[0].stackId).toBe(3);
+  expect(stacks[0].bands.map((entry) => entry.bookId)).toContain(2);
+  // After the restack the settled band shows its lettering exactly once.
+  const after = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(after.docTitleCount).toBe(1);
+  expect(after.sourceBandOpacity).toBe("1");
+  expect(after.sourceBandTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+  await expect(spine(page, 1)).toBeVisible();
+});
+
+test("a cancelled band drag settles back with its lettering exactly once", async ({
+  page,
+}) => {
+  // A non-art band (gradient front, no spine strip): the ghost still carries
+  // title + author + gold rules, and a release that lands nowhere puts the
+  // book home with its lettering intact, once.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      { ...mockBook(1, "Volume 1", 1, 0), authors: ["Alice One"] },
+      {
+        ...mockBook(2, "Volume 2", 1, 1),
+        authors: ["Bob Two"],
+        spineStyle: "cloth",
+      },
+      { ...mockBook(3, "Volume 3", 1, 2), authors: ["Cara Three"] },
+      { ...mockBook(4, "Volume 4", 1, 3), authors: ["Dan Four"] },
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+  });
+  await expect(page.getByTestId("stack")).toBeVisible();
+  const settled = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(settled.docTitleCount).toBe(1);
+
+  const band = page.locator('[data-testid="stack-band"][data-book-id="2"]');
+  const bandBox = await band.boundingBox();
+  expect(bandBox).not.toBeNull();
+  if (!bandBox) return;
+  const centre = {
+    x: bandBox.x + bandBox.width / 2,
+    y: bandBox.y + bandBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await touch("touchStart", centre);
+  await page.waitForTimeout(650);
+  await touch("touchMove", { x: centre.x + 50, y: centre.y - 90 });
+  await page.waitForTimeout(80);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"]'),
+  ).toBeVisible();
+
+  const mid = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(mid.ghostTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+  expect(mid.ghostLines).toBe(2);
+  expect(mid.ghostImages).toBe(0);
+  expect(mid.docTitleCount).toBe(1);
+  expect(mid.sourceBandTexts).toEqual([]);
+  expect(mid.ghostPointerEvents.every((value) => value === "none")).toBe(true);
+  expect(mid.titleRect && mid.frontRect).not.toBeNull();
+  if (mid.titleRect && mid.frontRect) {
+    const eps = 2;
+    expect(mid.titleRect.x).toBeGreaterThanOrEqual(mid.frontRect.x - eps);
+    expect(mid.titleRect.y).toBeGreaterThanOrEqual(mid.frontRect.y - eps);
+    expect(mid.titleRect.x + mid.titleRect.width).toBeLessThanOrEqual(
+      mid.frontRect.x + mid.frontRect.width + eps,
+    );
+    expect(mid.titleRect.y + mid.titleRect.height).toBeLessThanOrEqual(
+      mid.frontRect.y + mid.frontRect.height + eps,
+    );
+  }
+  // Phone-size evidence of the lifted band wearing its lettering.
+  await page.screenshot({
+    path: ".scratch/shelf-scenes/stack-compare/drag-ghost-after.png",
+  });
+
+  // Release away from any target: the band settles back where it was.
+  await touch("touchMove", { x: centre.x + 40, y: centre.y - 120 });
+  await page.waitForTimeout(80);
+  await touch("touchEnd");
+  await page.waitForTimeout(500);
+  await expect(
+    page.locator('[data-testid="stack-band-drag-ghost"]'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("move-notice")).toHaveCount(0);
+  const after = await bandLabelSnapshot(page, 2, "VOLUME 2");
+  expect(after.docTitleCount).toBe(1);
+  expect(after.sourceBandOpacity).toBe("1");
+  expect(after.sourceBandTexts).toEqual(["VOLUME 2", "BOB TWO"]);
+  const stacks = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listStacks();
+  });
+  expect(stacks).toHaveLength(1);
+  expect(stacks[0].stackId).toBe(1);
+  expect(stacks[0].bands.map((entry) => entry.bookId)).toEqual([1, 2]);
 });
 
 test("a quick tap on a band still opens its book", async ({ page }) => {

@@ -409,16 +409,20 @@ export const StackItem = memo(function StackItem({
                   pointerEvents="none"
                 />
               ))}
-            {renderBandLabel(
-              stack,
-              band.index,
-              band.faces,
-              byId,
-              band.metrics,
-              spineStrips?.[band.bookId] ||
-                byId.get(band.bookId)?.spineDataUrl ||
-                undefined,
-            )}
+            {/* While lifted, the ghost carries this band's lettering (below),
+                so the faded source slot paints no second copy of it. */}
+            {liftedBookId === band.bookId
+              ? null
+              : renderBandLabel(
+                  stack,
+                  band.index,
+                  band.faces,
+                  byId,
+                  band.metrics,
+                  spineStrips?.[band.bookId] ||
+                    byId.get(band.bookId)?.spineDataUrl ||
+                    undefined,
+                )}
           </g>
         ))}
         </g>
@@ -444,9 +448,31 @@ function renderBandLabel(
   metrics: FrontMetrics | null,
   strip?: string,
 ) {
-  const band = stack.bands[index];
-  const book = byId.get(band.bookId);
+  const book = byId.get(stack.bands[index].bookId);
   if (!book) return null;
+  return renderBandLabelContent(
+    book,
+    faces,
+    metrics,
+    `stack-clip-${stack.stackId}-${index}`,
+    strip,
+  );
+}
+
+/**
+ * One band's whole front-face dressing — spine art (when the book paints it),
+ * the gold end rules and the title/author lettering — clipped to the front
+ * parallelogram and rotated onto its long axis. Shared verbatim by the settled
+ * pile band and the drag ghost, so the book in the reader's hand wears exactly
+ * the lettering it wore in the pile, at the same metrics.
+ */
+function renderBandLabelContent(
+  book: Book,
+  faces: Array<{ name: FaceName; points: Array<{ x: number; y: number }> }>,
+  metrics: FrontMetrics | null,
+  clipId: string,
+  strip?: string,
+) {
   const face = faces.find((candidate) => candidate.name === "front");
   if (!face || !metrics) return null;
   const { longEdge, faceHeight, angle, centreX, centreY } = metrics;
@@ -472,7 +498,6 @@ function renderBandLabel(
   // hairlines framing the lettering (free.html `.band::after`).
   const ruleInset = longEdge / 2 - 6;
   const ruleHalf = faceHeight / 2;
-  const clipId = `stack-clip-${stack.stackId}-${index}`;
   return (
     <>
       <defs>
@@ -557,7 +582,8 @@ export const STACK_LAYER_PITCH_DEG = STACK_PITCH_DEG;
  * A band is not a spine: lifting one must not paint a standing book, or the
  * gesture reads as a reorder. The ghost is the same pitched projection the pile
  * uses, so the book the reader is holding looks exactly like the one they took
- * out of the pile.
+ * out of the pile — lettering included: it carries the settled band's own label
+ * (art, gold rules, title, author) while the source slot fades blank.
  */
 export const BandGhost = memo(function BandGhost({
   book,
@@ -581,9 +607,6 @@ export const BandGhost = memo(function BandGhost({
   const weaveId = `stack-weave-ghost-${book.id}`;
   const laid0 = layout.bands[0];
   const metrics = laid0 ? frontMetrics(laid0.faces) : null;
-  const frontFace = laid0?.faces.find((face) => face.name === "front");
-  const artStrip =
-    strip && paintsArt(spineStyleName(book)) ? strip : undefined;
   const width = Math.max(1, Math.ceil(layout.width) + 1);
   const height = Math.max(1, Math.ceil(layout.height) + 1);
   return (
@@ -599,15 +622,6 @@ export const BandGhost = memo(function BandGhost({
       <defs>
         <BandDefs palette={palette} />
         <WeavePattern id={weaveId} angle={metrics?.angle ?? 0} />
-        {frontFace ? (
-          <clipPath id={`stack-clip-ghost-${book.id}`}>
-            <polygon
-              points={frontFace.points
-                .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-                .join(" ")}
-            />
-          </clipPath>
-        ) : null}
       </defs>
       {layout.bands.map((laid) => (
         <g key={laid.index}>
@@ -635,23 +649,17 @@ export const BandGhost = memo(function BandGhost({
                 pointerEvents="none"
               />
             ))}
-          {artStrip && metrics ? (
-            <g clipPath={`url(#stack-clip-ghost-${book.id})`}>
-              <g
-                transform={`translate(${metrics.centreX.toFixed(2)} ${metrics.centreY.toFixed(2)}) rotate(${metrics.angle.toFixed(2)})`}
-              >
-                <image
-                  href={artStrip}
-                  x={-metrics.faceHeight / 2}
-                  y={-metrics.longEdge / 2}
-                  width={metrics.faceHeight}
-                  height={metrics.longEdge}
-                  preserveAspectRatio="none"
-                  transform="rotate(90)"
-                />
-              </g>
-            </g>
-          ) : null}
+          {/* The settled band's own label, at this ghost's metrics: spine art
+              over the gradient front (when the book paints art), gold end
+              rules, title and author — clipped and rotated onto the front
+              face exactly as the pile paints them. */}
+          {renderBandLabelContent(
+            book,
+            laid.faces,
+            metrics,
+            `stack-clip-ghost-${book.id}`,
+            strip || undefined,
+          )}
         </g>
       ))}
     </svg>

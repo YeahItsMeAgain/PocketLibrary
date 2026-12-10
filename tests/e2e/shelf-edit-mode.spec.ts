@@ -331,6 +331,24 @@ test("a lying band turns with a horizontal drag and slides with a vertical one",
     await page.getByTestId("stack").getAttribute("data-stack-width"),
   );
   expect(widthLive).toBe(widthBefore);
+  // Mid-turn there is no ghost in Edit: the band poses in its pile and its
+  // lettering rides the posed band, exactly once.
+  const live = await page.evaluate(() => ({
+    ghosts: document.querySelectorAll(
+      '[data-testid="stack-band-drag-ghost"]',
+    ).length,
+    beta: Array.from(document.querySelectorAll("text")).filter(
+      (node) => node.textContent === "BETA",
+    ).length,
+    bandTexts: Array.from(
+      document.querySelector(
+        '[data-testid="stack-band"][data-book-id="2"]',
+      )?.querySelectorAll("text") ?? [],
+    ).map((node) => node.textContent),
+  }));
+  expect(live.ghosts).toBe(0);
+  expect(live.beta).toBe(1);
+  expect(live.bandTexts).toContain("BETA");
 
   await touch("touchEnd");
   await page.waitForTimeout(250);
