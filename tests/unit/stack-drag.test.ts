@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   BAND_AXIS_LOCK_PX,
+  STACK_DWELL_MS,
   STACK_DX_LIMIT_PX,
   STACK_INTENT,
   STACK_LIFT_PX,
@@ -14,6 +15,8 @@ import {
   stackZoneTarget,
   targetAcceptsRelease,
   itemAtX,
+  noteDwell,
+  dwellSatisfied,
   peakLiftPx,
   planStackDrop,
   stackIntentFor,
@@ -199,6 +202,24 @@ test("a dwelled-over target is lift intent even with no rise", () => {
     }),
     STACK_INTENT.lift,
   );
+});
+
+test("dwell matures only after STACK_DWELL_MS over one target", () => {
+  const target = { ...item("spine", 2, 100, 30), top: 300, height: 210 };
+  const state = { dwellKey: null, dwellSince: 0 };
+  // First sighting starts the clock; one ms short is still short, the
+  // dwell itself matures.
+  assert.equal(noteDwell(state, target, 1_000), false);
+  assert.equal(noteDwell(state, target, 1_000 + STACK_DWELL_MS - 1), false);
+  assert.equal(dwellSatisfied(state, target, 1_000 + STACK_DWELL_MS - 1), false);
+  assert.equal(noteDwell(state, target, 1_000 + STACK_DWELL_MS), true);
+  assert.equal(dwellSatisfied(state, target, 1_000 + STACK_DWELL_MS), true);
+  // Moving to another target (or off the row) restarts the clock.
+  const other = { ...item("spine", 3, 140, 30), top: 300, height: 210 };
+  assert.equal(noteDwell(state, other, 1_160), false);
+  assert.equal(dwellSatisfied(state, target, 1_400), false);
+  assert.equal(noteDwell(state, null, 1_410), false);
+  assert.equal(dwellSatisfied(state, other, 1_600), false);
 });
 
 test("a sideways drag is no stack intent even over a target's upper half", () => {

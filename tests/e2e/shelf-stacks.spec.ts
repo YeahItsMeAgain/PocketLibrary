@@ -1353,10 +1353,12 @@ test("a sideways carry that dwells over a neighbour stacks without a rise", asyn
   await page.waitForTimeout(20);
   await expect(page.locator('[data-testid="spine-drag-ghost"]')).toBeVisible();
   // Sideways only, at the source's own height (inside the zone), then dwell.
+  // No intermediate "not outlined yet" assertion: the dwell matures on a
+  // 150 ms wall clock, so any negative check races its own poll under load
+  // (the timing rule itself is pinned deterministically in
+  // tests/unit/stack-drag.test.ts). The outline appearing at all, with the
+  // row unreordered, is the dwell's observable outcome.
   await touch("touchMove", { x: target.x, y: source.y });
-  await page.waitForTimeout(60);
-  await expect(spine(page, 2)).not.toHaveClass(/is-stack-target/);
-  await page.waitForTimeout(220);
   await expect(spine(page, 2)).toHaveClass(/is-stack-target/);
   expect(await rowSnapshot(page)).toEqual(before);
   await touch("touchEnd");
