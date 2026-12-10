@@ -96,7 +96,10 @@ const ALLOWLIST = [
     // lift: the lean press now tracks a stack candidate (outline, pill and
     // mid-drag room refusal), a lean release commits through the ordinary
     // stack planner, and a cross-shelf move of an anchored book refuses.
-    baseline: 1789,
+    // 2026-12-10: the press-hold timer lifts a held touch/pen press on a
+    // standing book (scroll lock before travel) so vertical cross-shelf
+    // drags survive pan-y; mouse presses and bands keep travel-lift.
+    baseline: 1828,
     reason: "Every spine gesture shares one pointer lifecycle; splitting mid-gesture would fork the cleanup rules.",
     followUp: "Move the stack drop planner's UI calls into a thin adapter the hook consumes.",
   },
