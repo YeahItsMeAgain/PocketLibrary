@@ -143,6 +143,49 @@ fn a_board_object_can_stand_after_a_named_book() {
 }
 
 #[test]
+fn a_board_object_stores_its_free_offset_from_the_seam_seat() {
+    // A board object's `x` is its free offset from its seam seat: the wall
+    // paints seat + x, so a board drag follows the finger exactly and the
+    // drop lands where the preview stood. The offset may go negative (the
+    // box carried left of its slot, over the seam book) and must survive
+    // the round trip — forcing it to 0 made board drops teleport to the
+    // seat. Rows written before free board motion store 0, the seat.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    api.set_shelf_width(shelf, 500).expect("widen");
+    let beta = book_id(&api, "beta");
+
+    let clock = api
+        .place_shelf_object_after(
+            shelf,
+            ShelfObjectKind::AlarmClock,
+            ShelfObjectDepth::Board,
+            None,
+            -13,
+            Some(beta),
+        )
+        .expect("board clock left of its seat");
+    assert_eq!(clock.x, -13);
+    assert_eq!(clock.after_book_id, Some(beta));
+
+    let moved = api
+        .move_shelf_object_after(
+            clock.id,
+            ShelfObjectDepth::Board,
+            None,
+            Some(25),
+            Some(beta),
+        )
+        .expect("board clock right of its seat");
+    assert_eq!(moved.x, 25);
+
+    // Reopening keeps the offset exactly.
+    let reopened = api.list_shelf_objects().expect("objects");
+    assert_eq!(reopened[0].x, 25);
+}
+
+#[test]
 fn a_board_object_on_a_full_shelf_refuses_with_numbers_and_never_becomes_front() {
     let (_dir, api) = database();
     api.scan(&source(&["alpha"])).expect("scan");

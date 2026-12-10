@@ -101,7 +101,12 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       style={
         {
           ...objectBoxStyle(object.kind),
-          left: object.depth === "board" ? undefined : `${object.x}px`,
+          // Anchored depths: absolute left in the anchored layer (the
+          // anchor placement pass then clamps it into the interior).
+          // Board: a relative offset from the flex slot the object spends
+          // width at, so the painted box is seat + x while the following
+          // row items stay exactly where the slot puts them.
+          left: `${object.x}px`,
           "--object-w": `${size.width}px`,
         } as CSSProperties
       }

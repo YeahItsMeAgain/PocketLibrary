@@ -108,7 +108,11 @@ impl Service {
         {
             bump_to_board(&tx, shelf_id, width_px, &occupant)?;
         }
-        let x = if anchor.is_some() { x } else { 0 };
+        // A board object's `x` is its free offset from its seam seat (the
+        // flex slot it spends width at): the wall paints seat + x, clamped
+        // to the drawn interior, so a board drag follows the finger exactly
+        // like a front one and lands where it was previewed. `0` is the
+        // seat itself, which is what every older row stores.
         tx.execute(
             "INSERT INTO shelf_object
                 (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
@@ -237,11 +241,12 @@ impl Service {
         {
             bump_to_board(&tx, current.shelf_id, width_px, &occupant)?;
         }
-        let x = if anchor.is_some() {
-            x.unwrap_or(current.x)
-        } else {
-            0
-        };
+        // Anchored: the offset from the anchor book. Board: the free offset
+        // from the seam seat; a caller that names no offset keeps the one it
+        // stands at (or the seat itself when joining the board), so older
+        // callers that pass `None` still land exactly on the seat.
+        let keep_current = anchor.is_some() || current.depth == ShelfObjectDepth::Board;
+        let x = x.unwrap_or(if keep_current { current.x } else { 0 });
         tx.execute(
             "UPDATE shelf_object
              SET depth = ?1, book_id = ?2, x = ?3, after_book_id = ?4

@@ -29,7 +29,6 @@ import {
   OBJECT_SIZES,
 } from "./shelfObjectPlan";
 import {
-  boardSeatForItems,
   centreAnchorOf,
   commitPlanFor,
   followedLeftPx,
@@ -189,9 +188,9 @@ export interface ShelfObjectDrag {
  *   transform from a pickup snapshot (no per-move React render, no
  *   per-move layout reads — the book ghost's motion model, and
  *   free.html's ghost); the anchor is decided at commit from that box
- *   (the book under its centre), so preview and drop agree. A board
- *   preview shows its SEAM — the only pose the row model can store —
- *   live under the finger, so the drop never jumps;
+ *   (the book under its centre), so preview and drop agree at every
+ *   depth — a board drop stores that seam plus the free offset from its
+ *   seat to the previewed box, so flipping lanes never moves the box;
  * - the object lifts on the press itself, no hold: the fan is there before
  *   the finger settles, and a release with no travel puts the object back on
  *   its own depth without committing anything.
@@ -262,7 +261,7 @@ export function useShelfObjectDrag({
         // landed box drifted from the previewed one, re-issue the move
         // with the offset corrected — still one Undo entry, from the
         // object as picked up to the object as landed.
-        if (previewLeftStrip !== undefined && depth !== "board") {
+        if (previewLeftStrip !== undefined) {
           const drift = await landedDriftPx(
             moved.shelfId,
             moved.id,
@@ -445,16 +444,13 @@ export function useShelfObjectDrag({
           8,
           Math.min(caseRect.bottom + 10, window.innerHeight - 132),
         );
-        const liftedPreviewBase = previewFor(next, object.depth, strip, origin);
+        const liftedPreview = previewFor(next, object.depth, strip, origin);
         // The preview box is FROZEN at this base for the whole gesture:
         // position between renders is the direct transform against it,
         // so no concurrent render can re-base the box under a live
-        // transform and spike it. A board piece starts at its own box,
-        // not its seat — the seat takes over on the first move.
-        const liftedPreview =
-          object.depth === "board"
-            ? { ...liftedPreviewBase, left: next.left }
-            : liftedPreviewBase;
+        // transform and spike it. The base is the object's own painted
+        // box at pickup (its stored pose as painted, legacy poses
+        // included), so the lift itself never re-seats it.
         const lifted: ObjectGesture = {
           ...next,
           origin,
@@ -541,26 +537,13 @@ export function useShelfObjectDrag({
             current.object,
           );
         }
-        // The pose to paint: anchored depths follow the finger freely,
-        // clamped only to the measured interior; the board shows its live
-        // seat (the seam under the finger in the post-commit layout), so
-        // the release commits exactly what the drag showed.
-        let displayLeft = freeLeft;
-        if (depth === "board") {
-          // The seam book is the one under the finger on screen; the seat
-          // arithmetic runs in the post-commit layout.
-          const seamBookId =
-            centreAnchorOf(activeSnap.screenItems, fingerX)?.bookId ?? null;
-          displayLeft = boardSeatForItems(
-            activeSnap.items,
-            current.objects.filter(
-              (entry) => entry.id !== current.object.id,
-            ),
-            current.object.kind,
-            seamBookId,
-            activeSnap.bounds,
-          ).left;
-        }
+        // The pose to paint: every depth follows the finger freely,
+        // clamped only to the measured interior — the board included. Its
+        // seam seat is only the datum the stored free `x` offsets from at
+        // commit, so a lane flip changes the depth the drop will commit,
+        // never the painted box: no plateau at a seat, no teleport to the
+        // finger box, no jump at the release.
+        const displayLeft = freeLeft;
         const centre = displayLeft + size.width / 2;
         const anchorBookId =
           centreAnchorOf(activeSnap.items, centre)?.bookId ?? null;
@@ -653,11 +636,11 @@ export function useShelfObjectDrag({
           onBoardReserve?.(reserveWidthFor(current.object, depth));
         }
         // The drop is decided from the followed box the preview showed —
-        // the anchor book under its centre, the seam under the finger —
-        // never from a seat frozen at pickup. A board seam whose seat
-        // would cross the case edge, or an on-top drop with no pile under
-        // it, refuses here with its reason instead of committing a box
-        // that paints over the frame.
+        // the anchor book (or board seam) under its centre — never from a
+        // seat frozen at pickup. An on-top drop with no pile under it
+        // refuses here with its reason instead of committing a box that
+        // paints over the frame; the board's room refusal is the core's,
+        // with its numbers.
         const plan = commitPlanFor(
           {
             object: current.object,
@@ -683,7 +666,7 @@ export function useShelfObjectDrag({
           plan.anchorBookId,
           plan.x,
           plan.afterBookId,
-          plan.depth === "board" ? undefined : current.left,
+          current.left,
         );
       },
       onPointerCancel: () => {
@@ -792,7 +775,7 @@ export function useShelfObjectDrag({
         plan.anchorBookId,
         plan.x,
         plan.afterBookId,
-        plan.depth === "board" ? undefined : current.left,
+        current.left,
       );
     },
     [commit, objects, onBoardReserve, say],

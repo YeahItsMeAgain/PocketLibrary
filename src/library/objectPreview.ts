@@ -21,10 +21,11 @@ import type { ShelfSlotBox } from "./shelfObjectPlan";
  *
  * The drag is free, as in the prototype: the preview follows the finger with
  * its grab offset preserved (the gesture carries `left`, the strip-relative
- * box edge under the finger), clamped only to the case interior. Anchors are
- * decided at commit from that box — the book under its centre for an
- * anchored depth, the seam under the finger for the board — so the preview
- * a reader watches is the pose the drop commits, pixel for pixel.
+ * box edge under the finger), clamped only to the case interior, at every
+ * depth. Anchors are decided at commit from that box — the book under its
+ * centre for an anchored depth, that book's seam plus the free offset from
+ * its seat for the board — so the preview a reader watches is the pose the
+ * drop commits, pixel for pixel, and a depth flip never moves the box.
  */
 
 /**
@@ -170,18 +171,21 @@ export function topSeatAt(
 }
 
 /**
- * Where a board piece lands at `seamBookId`'s seam, in the layout whose
- * items are `items` (already without the moving piece's own slot):
- * existing board pieces at that seam paint first, then the seam gap, then
- * this box. The seam BOOK is always decided by the caller against the
- * screen layout the finger actually points at (`null` = the row's end);
- * the seat arithmetic then runs in the post-commit layout — mixing the
- * two put a mid-row board piece's seam a slot-width out. `rawLeft` is
- * the unclamped seat (for the interior fit check); `left` is the same
- * seat clamped into the measured interior, which is what the live board
- * preview paints. The commit uses `afterBookId` and refuses when
- * `rawLeft` crosses the interior — preview and drop are the same seat,
- * so there is no release jump.
+ * Where a board piece's SEAT sits at `seamBookId`'s seam, in the layout whose
+ * items are `items` (already without the moving piece's own slot): the seam
+ * book's right edge (plus its lean margin), then the board pieces that
+ * render before this one at the same seam, then the seam gap. The seat is
+ * the flex slot the piece spends width at; its painted box is seat + the
+ * stored free `x`, so the seat is a datum, not the pose — a board drag
+ * follows the finger exactly like a front one and commits
+ * `x = paintedLeft - rawLeft`. `left` is the same seat clamped into the
+ * measured interior (the pose a stored `x` of 0 paints at).
+ *
+ * Peer order is the row's render order (the stored list's order): pass
+ * `movingId` with the unfiltered list and only peers *before* the moving
+ * piece count toward its seat — the flex row puts its slot there, whatever
+ * peers follow it. A piece not in the list yet (a placement) renders after
+ * every peer at the seam, so all of them count.
  */
 export function boardSeatForItems(
   items: readonly RowItemBox[],
@@ -189,6 +193,7 @@ export function boardSeatForItems(
   kind: ShelfObjectKind,
   seamBookId: number | null,
   bounds: InteriorBounds,
+  movingId?: number,
 ): { left: number; rawLeft: number; afterBookId: number | null } {
   const last = items[items.length - 1] ?? null;
   const seam =
@@ -202,8 +207,14 @@ export function boardSeatForItems(
   // will put the slot.
   const base = seam && !atEnd ? seam : last;
   let seamRight = base ? base.right + base.marginRight : 0;
-  for (const object of objects) {
+  const movingIndex =
+    movingId === undefined
+      ? -1
+      : objects.findIndex((object) => object.id === movingId);
+  for (const [index, object] of objects.entries()) {
     if (object.depth !== "board") continue;
+    if (object.id === movingId) continue;
+    if (movingIndex >= 0 && index > movingIndex) continue;
     const after = object.afterBookId ?? null;
     if (after !== afterBookId && !(atEnd && after === null)) continue;
     seamRight += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
@@ -303,9 +314,14 @@ export type CommitPlan =
  * The commit a free drag makes for `depth`, from the followed box: the book
  * under the box's centre anchors a front/behind drop (its stored `x` may go
  * negative when the object is wider than that book — the paint clamp and
- * this box agree, so the drop lands where the preview stood); the board
- * stands after the book under the finger, refused only when that seam's
- * seat would cross the case interior; `on-top` needs the centre over a pile.
+ * this box agree, so the drop lands where the preview stood); a board drop
+ * stands after that same centre book, its stored `x` the free offset from
+ * that seam's seat to the previewed box — the painted box is seat + `x`,
+ * so the drop lands where the preview stood at every depth, with no seat
+ * teleport at the flip or the release. The board's room refusal is the
+ * row budget's (the core's `shelf_full`), never the interior's: the
+ * previewed box is already clamped inside it. `on-top` needs the centre
+ * over a pile.
  */
 export function commitPlanFor(
   gesture: {
@@ -325,27 +341,30 @@ export function commitPlanFor(
   // Post-commit layout: without the moving piece's own board slot, under
   // the lean plan the signed reserve already simulated. Measuring here is
   // what makes the drop land on the previewed box with no settle jump.
-  // The board seam book, though, is the book under the finger on SCREEN.
   const screenItems = rowItemsOf(strip);
   const items = withoutBoardSlot(screenItems, gesture.object);
   if (depth === "board") {
-    const seamBookId =
-      centreAnchorOf(screenItems, gesture.fingerX)?.bookId ?? null;
+    // The seam is the book under the previewed box's centre — the same
+    // datum the finger-followed box itself reports, never the raw finger
+    // (whose grab offset would seat a wide piece a book away from where
+    // it was carried). The stored offset carries the box from that seam's
+    // seat to exactly the previewed left.
+    const seamBookId = centreAnchorOf(items, centre)?.bookId ?? null;
     const seat = boardSeatForItems(
       items,
-      objects.filter((entry) => entry.id !== gesture.object.id),
+      objects,
       gesture.object.kind,
       seamBookId,
       bounds,
+      gesture.object.id,
     );
-    if (seat.rawLeft + size.width > bounds.maxRight) {
-      return {
-        ok: false,
-        message:
-          "No room for it on the board here: its box would cross the case edge.",
-      };
-    }
-    return { ok: true, depth, anchorBookId: null, x: 0, afterBookId: seat.afterBookId };
+    return {
+      ok: true,
+      depth,
+      anchorBookId: null,
+      x: Math.round(left - seat.rawLeft),
+      afterBookId: seat.afterBookId,
+    };
   }
   if (depth === "top") {
     const seat = topSeatForItems(items, centre, gesture.stackTopFaces);
@@ -434,23 +453,22 @@ export interface ObjectPreviewGesture {
   object: ShelfObject;
   /** The finger-followed box's left edge, strip-relative (layer-relative). */
   left: number;
-  /** The finger's strip-relative x (the board seam's book). */
+  /** The finger's strip-relative x (kept for callers that track it). */
   fingerX?: number;
-  /** Every object on the shelf, for the board seat's seam neighbours. */
+  /** Every object on the shelf (kept for callers that track peers). */
   objects?: readonly ShelfObject[];
   stackTopFaces?: ReadonlyMap<number, number>;
 }
 
 /**
- * Where the object will land, in the layer's own coordinates. Anchored
- * depths show the finger-followed box itself; the board shows its SEAT —
- * the seam the finger is over, in the post-commit layout — because a
- * board piece is a row item and its seam is the only pose the model can
- * store. The seat steps only when the finger crosses a book, and it is
- * the pose the release commits, so there is no release jump. Seated on
- * the strip floor (or on the pile's painted top face for `on-top`).
- * Discrete form (lift, lane change, pin): the per-move form paints the
- * same numbers imperatively from the pickup snapshot.
+ * Where the object will land, in the layer's own coordinates. Every depth
+ * shows the finger-followed box itself, clamped only to the measured
+ * interior — the board included: its seam seat is a datum the stored
+ * free `x` offsets from, never a snap the preview jumps to, so a depth
+ * flip changes the z-order and the stored seam, never the painted x.
+ * Seated on the strip floor (or on the pile's painted top face for
+ * `on-top`). Discrete form (lift, lane change, pin): the per-move form
+ * paints the same numbers imperatively from the pickup snapshot.
  */
 export function previewFor(
   gesture: ObjectPreviewGesture,
@@ -463,21 +481,7 @@ export function previewFor(
   const bounds = interiorBoundsOf(strip);
   const screenItems = rowItemsOf(strip);
   const items = withoutBoardSlot(screenItems, gesture.object);
-  let left = clampToInteriorPx(gesture.left, size.width, bounds);
-  if (depth === "board") {
-    const seamBookId =
-      centreAnchorOf(screenItems, gesture.fingerX ?? gesture.left)?.bookId ??
-      null;
-    left = boardSeatForItems(
-      items,
-      (gesture.objects ?? []).filter(
-        (entry) => entry.id !== gesture.object.id,
-      ),
-      gesture.object.kind,
-      seamBookId,
-      bounds,
-    ).left;
-  }
+  const left = clampToInteriorPx(gesture.left, size.width, bounds);
   let seat = 0;
   if (depth === "top") {
     seat =

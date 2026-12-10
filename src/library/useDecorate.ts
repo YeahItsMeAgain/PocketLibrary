@@ -131,10 +131,7 @@ export function useDecorate({
         // As with a drag, the row's lean re-settle can shift the anchor
         // under the new piece; correct the offset once the paint is stable
         // so the piece stands exactly where its preview stood.
-        if (
-          input.depth !== "board" &&
-          input.previewLeftStrip !== undefined
-        ) {
+        if (input.previewLeftStrip !== undefined) {
           const drift = await landedDriftPx(
             input.shelfId,
             created.id,

@@ -319,6 +319,11 @@ test("a Board piece placed over Volume 2 lands after it and shifts the row", asy
   await page.getByTestId("decorate-card-skull").tap();
   await tapBook(page, 2);
   await expect(page.getByTestId("decorate-depth-control")).toBeVisible();
+  const previewBox = await page
+    .getByTestId("decorate-preview")
+    .boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
   await page.getByTestId("decorate-depth-board").tap();
 
   const slot = page.locator(
@@ -347,15 +352,26 @@ test("a Board piece placed over Volume 2 lands after it and shifts the row", asy
     "book-4",
   ]);
 
-  const two = await page.locator('.spine[data-book-id="2"]').boundingBox();
   const skull = await slot
     .locator('[data-testid="shelf-object"]')
     .boundingBox();
   const threeAfter = await page.locator('.spine[data-book-id="3"]').boundingBox();
-  expect(two && skull && threeAfter && threeBefore).not.toBeNull();
-  if (!two || !skull || !threeAfter || !threeBefore) return;
-  expect(skull.x).toBeGreaterThan(two.x + two.width);
-  expect(skull.x + skull.width).toBeLessThanOrEqual(threeAfter.x + 0.5);
+  expect(skull && threeAfter && threeBefore).not.toBeNull();
+  if (!skull || !threeAfter || !threeBefore) return;
+  // The painted box is the previewed box: the piece stands at its seam
+  // seat plus the stored free offset, exactly where the in-hand preview
+  // stood — it is not teleported onto the seat after Volume 2.
+  await expect
+    .poll(
+      async () => {
+        const box = await slot
+          .locator('[data-testid="shelf-object"]')
+          .boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
   // The following books make room by the piece's width plus its seam.
   expect(threeAfter.x).toBeGreaterThan(
     threeBefore.x + OBJECT_SIZES.skull.width + SPINE_GAP_PX - 1,

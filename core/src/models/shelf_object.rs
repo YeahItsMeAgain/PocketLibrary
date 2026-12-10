@@ -283,7 +283,11 @@ pub struct ShelfObject {
     /// book. `None` means after the whole row. Always `None` for an anchored
     /// depth (`behind`/`front`/`top`), whose `book_id` is the anchor.
     pub after_book_id: Option<i64>,
-    /// Left edge from the anchor's left edge, in CSS pixels; `0` on the board.
+    /// Left edge from the anchor's left edge, in CSS pixels. On the board it
+    /// is the free offset from the object's seam seat (its flex slot): the
+    /// painted box is seat + `x`, so a board object can stand anywhere the
+    /// drawn interior allows while still spending its slot's width. Rows
+    /// written before free board motion store `0` — the seat itself.
     pub x: i64,
     /// Which cat print a `frame` stands (the default `current` for every
     /// other kind).

@@ -325,9 +325,10 @@ export function placeShelfObject(
     bookId: anchor,
     afterBookId: after,
     // Anchored x is the offset from the anchor's left edge and may go
-    // negative (a wide object centred on a narrow book); the wall clamps
-    // the painted box into the case interior. Mirrors the core service.
-    x: anchor === null ? 0 : x,
+    // negative (a wide object centred on a narrow book); a board x is the
+    // free offset from its seam seat. The wall clamps the painted box into
+    // the case interior either way. Mirrors the core service.
+    x,
     ...checkedStyle(kind, style),
   };
   context.setObjects([...context.objects(), object]);
@@ -377,7 +378,12 @@ export function moveShelfObject(
     depth,
     bookId: anchor,
     afterBookId: after,
-    x: anchor === null ? 0 : (x ?? current.x),
+    // Board: the free offset from the seam seat; no offset named keeps the
+    // seat (or the offset it already stands at when staying on the board).
+    x:
+      anchor !== null
+        ? (x ?? current.x)
+        : (x ?? (current.depth === "board" ? current.x : 0)),
   };
   context.setObjects(
     context.objects().map((object) => (object.id === objectId ? next : object)),

@@ -227,34 +227,26 @@ function defaultDepth(
  * Where the piece will land, in viewport coordinates.
  *
  * An anchored box is its anchor's laid-out left edge plus the offset the tap
- * decided; a board box is the seam's right edge plus one hand-placed gap. Board
- * objects already at the same seam are counted first, because they are earlier
- * row items and the new one lands after them. On an empty shelf there is no
- * anchor and no seam before the first item, so the piece starts at the row's
- * left edge. A `top` piece seats its chin on the pile's painted top face,
- * exactly as `useAnchorObjects` does.
+ * decided; a board box is the finger-followed box itself (its seam and free
+ * seat offset are decided at the lane tap). On an empty shelf there is no
+ * anchor, so the piece starts at the row's left edge. A `top` piece seats
+ * its chin on the pile's painted top face, exactly as `useAnchorObjects`
+ * does.
  */
 function previewBoxFromCache(
   cache: PlacementCache,
   kind: ShelfObjectKind,
   depth: ShelfObjectDepth,
   spot: Spot,
-  objects: readonly ShelfObject[],
 ): Box {
   const size = OBJECT_SIZES[kind];
   if (depth === "board") {
-    // The board preview is the live SEAT (the same helper the object
-    // drag's board preview and commit use), clamped to the measured
-    // interior — the pose the lane tap will commit.
-    const seat = boardSeatForItems(
-      cache.items,
-      objects,
-      kind,
-      spot.seamBookId,
-      cache.bounds,
-    );
+    // The board preview is the finger-followed box itself, clamped to the
+    // measured interior — the same free pose every depth shows. The lane
+    // tap commits that seam plus the free offset from its seat to this
+    // box, so the piece lands where the preview stood.
     return {
-      left: cache.stripLeft + seat.left,
+      left: cache.stripLeft + spot.freeLeft,
       top: cache.stripBottom - size.height,
       width: size.width,
       height: size.height,
@@ -393,17 +385,12 @@ export function DecoratePlacement({
         shelf.widthPx,
         cache.stripWidth > 0 ? cache.stripWidth : shelf.widthPx,
       );
-      // The board lane is seam-aware through the same seat helper the
-      // preview paints: the piece's whole box must fit the measured
-      // interior at this seam, wherever the whole row stands.
-      const seat = boardSeatForItems(
-        items,
-        objectsOnShelf,
-        kind,
-        spot.seamBookId,
-        cache.bounds,
-      );
-      const boardSeamFit = seat.rawLeft + OBJECT_SIZES[kind].width <= cache.bounds.maxRight;
+      // The board lane fits when the previewed box itself fits the
+      // measured interior (it is clamped there, so only a piece wider
+      // than the interior can fail) and the row budget fits — the budget
+      // is `depthPlan`'s own check below.
+      const boardSeamFit =
+        spot.freeLeft + OBJECT_SIZES[kind].width <= cache.bounds.maxRight;
       const plan = depthPlan({
         objects: objectsOnShelf,
         boardSeamFit,
@@ -443,7 +430,7 @@ export function DecoratePlacement({
         plan,
         depth,
         preview: depth
-          ? previewBoxFromCache(cache, kind, depth, spot, objectsOnShelf)
+          ? previewBoxFromCache(cache, kind, depth, spot)
           : null,
         bar,
       } satisfies PlacementDraft;
@@ -539,18 +526,38 @@ export function DecoratePlacement({
       if (!draft || !latest || busy) return;
       setBusy(true);
       const board = depth === "board";
+      // A board piece stores its seam (the book the tap stands over —
+      // the placement datum the spot already carries) plus the free
+      // offset from that seam's seat to the previewed box, so it lands
+      // exactly where the preview stood. The cached case is the one the
+      // draft was measured on; without it the seat offset is 0 and the
+      // landed-drift pass still corrects the paint.
+      let boardX = 0;
+      let boardAfter: number | null = latest.spot.atEnd
+        ? null
+        : latest.spot.seamBookId;
+      if (board) {
+        const cache = cacheRef.current;
+        if (cache && cache.shelf.id === latest.shelfId) {
+          const seat = boardSeatForItems(
+            cache.items,
+            objects.filter((object) => object.shelfId === latest.shelfId),
+            kind,
+            latest.spot.seamBookId,
+            cache.bounds,
+          );
+          boardX = Math.round(latest.spot.freeLeft - seat.rawLeft);
+          boardAfter = seat.afterBookId;
+        }
+      }
       const written = await onPlace({
         shelfId: latest.shelfId,
         kind,
         depth,
         anchorBookId: board ? null : latest.spot.anchorBookId,
-        x: board ? 0 : latest.spot.x,
-        afterBookId: board
-          ? latest.spot.atEnd
-            ? null
-            : latest.spot.seamBookId
-          : null,
-        previewLeftStrip: board ? undefined : latest.spot.freeLeft,
+        x: board ? boardX : latest.spot.x,
+        afterBookId: board ? boardAfter : null,
+        previewLeftStrip: latest.spot.freeLeft,
         printVariant,
         picture,
       });
@@ -562,7 +569,7 @@ export function DecoratePlacement({
         draftKeyRef.current = null;
       }
     },
-    [busy, draft, kind, onPlace, picture, printVariant],
+    [busy, draft, kind, objects, onPlace, picture, printVariant],
   );
 
   const label = KIND_LABELS[kind].toLowerCase();
