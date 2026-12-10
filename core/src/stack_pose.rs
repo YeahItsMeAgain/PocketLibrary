@@ -125,18 +125,10 @@ pub struct BandShape {
 pub fn pile_anchor_left_px(bands: &[BandShape]) -> f64 {
     let mut anchor = f64::INFINITY;
     for band in bands {
-        let half = band_half_extent_px(
-            band.length_px,
-            band.depth_px,
-            PILE_REFERENCE_YAW_DEG,
-        );
+        let half = band_half_extent_px(band.length_px, band.depth_px, PILE_REFERENCE_YAW_DEG);
         anchor = anchor.min(band.dx_px - half);
     }
-    if bands.is_empty() {
-        0.0
-    } else {
-        anchor
-    }
+    if bands.is_empty() { 0.0 } else { anchor }
 }
 
 /// The width a pile occupies on the board: the union of its bands' x-extents,
@@ -154,7 +146,9 @@ pub fn pile_footprint_px(bands: &[BandShape]) -> f64 {
     if bands.is_empty() {
         0.0
     } else {
-        (right - left).max(right - pile_anchor_left_px(bands)).ceil()
+        (right - left)
+            .max(right - pile_anchor_left_px(bands))
+            .ceil()
     }
 }
 
@@ -258,7 +252,10 @@ mod tests {
         // The turn-in-place invariant on the Rust side: the anchor reads no
         // stored yaw, so sweeping any band's turn leaves every centre
         // (`dx - anchor`) exactly where it was.
-        let bands = [band(190.0, 133.0, 18.0, -9.0), band(210.0, 147.0, -9.0, 1.0)];
+        let bands = [
+            band(190.0, 133.0, 18.0, -9.0),
+            band(210.0, 147.0, -9.0, 1.0),
+        ];
         let anchor = pile_anchor_left_px(&bands);
         for yaw in [-45.0, 0.0, 45.0] {
             let mut turned = bands;
