@@ -351,14 +351,17 @@ export function anchorAtX(
 }
 
 /**
- * The drawn case interior's margin inside the books strip, in css px.
+ * Last-resort interior margin inside the books strip, in css px, used only
+ * when a case has neither pilasters nor a back panel to measure (the live
+ * measured bounds in `interiorBoundsOf` supersede it everywhere else).
  *
  * The strip (`.v4-books`, and the anchored-object layer with the same box)
  * is inset 7 px inside the cavity, while the case's drawn back panel
  * (`.v4-back`) is inset 26 px a side — the pilasters and frame live in
- * between. An object's full box must stay inside that back panel, so inside
- * the strip it keeps 26 − 7 = 19 px clear on each side. Clamping to the
- * strip alone let an owl or clock at either end paint over the frame.
+ * between. As a fallback this keeps a box inside that back panel, so
+ * inside the strip it keeps 26 − 7 = 19 px clear on each side. Clamping
+ * to the strip alone let an owl or clock at either end paint over the
+ * frame.
  */
 export const CASE_INTERIOR_MARGIN_PX = 19;
 
@@ -379,12 +382,14 @@ export function clampObjectLeftPx(
 }
 
 /**
- * The drawn case interior in strip-relative px: the back panel's own edges
- * (`minLeft` … `maxRight`), measured from the live case — never a constant.
- * The stylesheet insets happen to make the margins 19 px at every width
- * (26 px back-panel inset − 7 px strip inset), but the drag, the paint
- * clamp and the placement all read the measured panel so a case restyle
- * cannot silently strand a box short of the panel or over the frame.
+ * The drawn case interior in strip-relative px: the pilasters' inner
+ * edges (`minLeft` … `maxRight` — `.v4-pil-l`'s right edge to
+ * `.v4-pil-r`'s left edge), measured from the live case — never a
+ * constant. The stylesheet insets happen to make the frame margins 6 px
+ * at every width (13 px pilaster − 7 px strip inset), 13 px outside the
+ * back panel's 19 px, but the drag, the paint clamp and the placement
+ * all read the measured frame so a case restyle cannot silently strand
+ * a box short of the frame or over a pilaster.
  */
 export interface InteriorBounds {
   minLeft: number;

@@ -706,11 +706,19 @@ for (const edge of [
     await page.getByTestId(`decorate-card-${edge.kind}`).tap();
     await expect(page.getByTestId("decorate-placement")).toBeVisible();
 
+    // The drawn interior the clamp targets: the pilasters' inner edges
+    // (`.v4-pil-l` right / `.v4-pil-r` left), measured live — the frame
+    // a reader judges "inside the shelf" by, 13 px outside the faint
+    // `.v4-back` gold border on each side.
     const interior = await page.evaluate(() => {
       const cavity = document.querySelector<HTMLElement>(".v4-cavity");
-      if (!cavity) throw new Error("no cavity");
-      const rect = cavity.getBoundingClientRect();
-      return { left: rect.left + 26, right: rect.right - 26 };
+      const pilL = cavity?.querySelector<HTMLElement>(".v4-pil-l");
+      const pilR = cavity?.querySelector<HTMLElement>(".v4-pil-r");
+      if (!pilL || !pilR) throw new Error("no pilasters");
+      return {
+        left: pilL.getBoundingClientRect().right,
+        right: pilR.getBoundingClientRect().left,
+      };
     });
     // Tap just inside the end book's own layout edge (a leaned spine's
     // painted box can overhang the cavity and miss the tap entirely).

@@ -339,18 +339,26 @@ for (const depth of ["behind", "board", "front"] as const) {
 }
 
 /**
- * The drawn case interior from the live DOM: the back panel's own rect.
- * A placed or dragged object's whole box must stay inside it — the
- * owl/clock screenshots showed boxes painting over the pilasters and
- * frame at either end. Measured from `.v4-back`, never the 26 px CSS
- * inset arithmetic, so the assertion tracks the drawn panel itself.
+ * The drawn case interior from the live DOM: the pilasters' inner edges
+ * (`.v4-pil-l`'s right edge to `.v4-pil-r`'s left edge) — the frame the
+ * reader judges "inside the shelf" by. A placed or dragged object's
+ * whole box must stay inside it and may touch it; the owl/clock
+ * screenshots showed boxes painting over the pilasters past it.
+ * Measured from the pilaster elements themselves, never CSS inset
+ * arithmetic, so the assertion tracks the drawn frame. (The faint gold
+ * `.v4-back` border sits 13 px inside this frame on each side at 393 px
+ * — pinned by the rect-regression test below.)
  */
 async function caseInterior(page: Page) {
   return page.evaluate(() => {
-    const back = document.querySelector<HTMLElement>(".v4-back");
-    if (!back) throw new Error("no back panel");
-    const rect = back.getBoundingClientRect();
-    return { left: rect.left, right: rect.right };
+    const cavity = document.querySelector<HTMLElement>(".v4-cavity");
+    const pilL = cavity?.querySelector<HTMLElement>(".v4-pil-l");
+    const pilR = cavity?.querySelector<HTMLElement>(".v4-pil-r");
+    if (!pilL || !pilR) throw new Error("no pilasters");
+    return {
+      left: pilL.getBoundingClientRect().right,
+      right: pilR.getBoundingClientRect().left,
+    };
   });
 }
 
@@ -1942,16 +1950,21 @@ async function panelRect(page: Page, shelfId = 1) {
     const strip = document.querySelector<HTMLElement>(
       `section[data-shelf-id="${id}"] .v4-books`,
     );
-    const back = strip
-      ?.closest<HTMLElement>(".v4-cavity")
-      ?.querySelector<HTMLElement>(".v4-back");
-    if (!strip || !back) throw new Error("no strip/back");
+    const cavity = strip?.closest<HTMLElement>(".v4-cavity");
+    const back = cavity?.querySelector<HTMLElement>(".v4-back");
+    const pilL = cavity?.querySelector<HTMLElement>(".v4-pil-l");
+    const pilR = cavity?.querySelector<HTMLElement>(".v4-pil-r");
+    if (!strip || !back || !pilL || !pilR) throw new Error("no strip/back/pilasters");
     const stripRect = strip.getBoundingClientRect();
     const backRect = back.getBoundingClientRect();
     return {
-      // The rects the clamp reads, and the panel's own rect beside them.
+      // The rects the clamp reads: the frame (pilaster inner edges) the
+      // assertions now target, and the back panel's own rect beside them
+      // for the rect-regression pin (frame inset vs panel inset).
       stripLeft: stripRect.left,
       stripWidth: stripRect.width,
+      frameLeft: pilL.getBoundingClientRect().right,
+      frameRight: pilR.getBoundingClientRect().left,
       backLeft: backRect.left,
       backRight: backRect.right,
       backMinusStrip: backRect.left - stripRect.left,
@@ -2036,13 +2049,13 @@ test("owner's plant dragged hard left in front reaches the panel edge mid-drag, 
     grab,
     liftPreview.x,
     path,
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect([...depths]).toEqual(["front"]);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   // Screenshot evidence (kept uncommitted in .scratch): mid-drag at the
   // hard-left limit on the owner's shelf, then the settled landing.
@@ -2078,11 +2091,11 @@ test("owner's plant dragged hard left in front reaches the panel edge mid-drag, 
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
   const hit = await page.locator('[data-testid="object-hit-1"]').boundingBox();
   expect(hit).not.toBeNull();
   if (hit) {
-    expect(Math.abs(hit.x - panel.backLeft)).toBeLessThanOrEqual(2);
+    expect(Math.abs(hit.x - panel.frameLeft)).toBeLessThanOrEqual(2);
   }
   if (shelfBox) {
     await page.screenshot({
@@ -2105,7 +2118,7 @@ test("owner's plant dragged hard left in front reaches the panel edge mid-drag, 
   const panelAfter = await panelRect(page);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2157,14 +2170,14 @@ test("owner's plant carried down to the board and back up stays continuous and e
     grab,
     liftPreview.x,
     path,
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "front");
@@ -2180,7 +2193,7 @@ test("owner's plant carried down to the board and back up stays continuous and e
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -2191,7 +2204,7 @@ test("owner's plant carried down to the board and back up stays continuous and e
   const panelAfter = await panelRect(page);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
 });
 
 test("owner's plant dragged hard left in board depth reaches the panel edge and lands there", async ({
@@ -2234,13 +2247,13 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
     grab,
     liftPreview.x,
     path,
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "board");
@@ -2256,7 +2269,7 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   // The stored pose is the seam plus the free offset from its seat:
   // seat (the flex slot's own left) + x reproduces the landed box,
@@ -2292,7 +2305,7 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
   const panelAfter = await panelRect(page);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2341,7 +2354,7 @@ test("owner's board clock flips to front and back with no step beyond the finger
     grab,
     liftPreview.x,
     upPath,
-    { left: panel.backLeft, right: panel.backRight, width: clockBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
     10,
   );
   expect(upDepths.has("front")).toBe(true);
@@ -2359,7 +2372,7 @@ test("owner's board clock flips to front and back with no step beyond the finger
     grab,
     liftPreview.x,
     downPath,
-    { left: panel.backLeft, right: panel.backRight, width: clockBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
     10,
   );
   expect(downDepths.has("board")).toBe(true);
@@ -2519,7 +2532,7 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
     grab,
     liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y - 48),
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
@@ -2528,7 +2541,7 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   const { mkdirSync } = await import("node:fs");
   mkdirSync(".scratch/shelf-scenes/stack-compare", { recursive: true });
@@ -2566,7 +2579,7 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
   expect(await scrollYOf(page)).toBe(beforeY);
   if (shelfBox) {
     await page.screenshot({
@@ -2587,7 +2600,7 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
   const panelAfter = await panelRect(page, 2);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2650,14 +2663,14 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
     grab,
     liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y + 60),
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(await scrollYOf(page)).toBe(beforeY);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await page.waitForTimeout(30);
@@ -2668,7 +2681,7 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
   expect(landed).not.toBeNull();
   if (!landed) return;
   expect(Math.abs(landed.x - midPreview.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -2677,7 +2690,7 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
   const panelAfter = await panelRect(page, 2);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2724,7 +2737,7 @@ test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays 
     grab,
     liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y - 48),
-    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
@@ -2732,7 +2745,7 @@ test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays 
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "front");
@@ -2748,7 +2761,7 @@ test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays 
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -2757,7 +2770,7 @@ test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays 
   const panelAfter = await panelRect(page, 2);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2796,7 +2809,7 @@ test("a board plant stored outside the panel paints clamped at settle and lifts 
   if (!plantBox) return;
   // Settled paint is interior-clamped like every other depth (the stored
   // x is left alone; the seat datum does not confound the paint).
-  expect(Math.abs(plantBox.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(plantBox.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   const grab = {
     x: plantBox.x + plantBox.width / 2,
@@ -2817,8 +2830,8 @@ test("a board plant stored outside the panel paints clamped at settle and lifts 
     });
   }
   await carrySampling(page, touch, grab, liftPreview.x, path, {
-    left: panel.backLeft,
-    right: panel.backRight,
+    left: panel.frameLeft,
+    right: panel.frameRight,
     width: plantBox.width,
   });
   await touch("touchEnd");
@@ -2826,7 +2839,7 @@ test("a board plant stored outside the panel paints clamped at settle and lifts 
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 });
 
 test("a piece in hand dragged hard left on a scrolled shelf reaches the panel edge and the wall stays put (393px)", async ({
@@ -2872,7 +2885,7 @@ test("a piece in hand dragged hard left on a scrolled shelf reaches the panel ed
     .boundingBox();
   expect(previewBox).not.toBeNull();
   if (!previewBox) return;
-  expect(Math.abs(previewBox.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(previewBox.x - panel.frameLeft)).toBeLessThanOrEqual(2);
   expect(await scrollYOf(page)).toBe(beforeY);
   await touch("touchEnd");
   await expect(await scrollYOf(page)).toBe(beforeY);
@@ -2894,5 +2907,366 @@ test("a piece in hand dragged hard left on a scrolled shelf reaches the panel ed
   const landed = await plants.nth(1).boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
+});
+
+/**
+ * Rect regression pin (393 px, strip-relative): the clamp border is the
+ * pilasters' inner edges (`.v4-pil-l` right / `.v4-pil-r` left), inset
+ * 13 − 7 = 6 px inside the strip on each side, while `.v4-back`'s own
+ * 1 px gold border sits 13 px further in (19 px strip inset). If a CSS
+ * change moves either line, this fails loudly instead of silently
+ * stranding boxes short of the frame again.
+ */
+test("case rects: pilaster frame sits 13px outside the back-panel line (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(page, ownersShelf());
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const stripRight = panel.stripLeft + panel.stripWidth;
+  const frameInsetL = panel.frameLeft - panel.stripLeft;
+  const backInsetL = panel.backLeft - panel.stripLeft;
+  const frameInsetR = stripRight - panel.frameRight;
+  const backInsetR = stripRight - panel.backRight;
+  expect(Math.abs(frameInsetL - 6)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(backInsetL - 19)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(frameInsetR - 6)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(backInsetR - 19)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(backInsetL - frameInsetL - 13)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(backInsetR - frameInsetR - 13)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's plant dragged hard right in front reaches the frame edge mid-drag, landed and reloaded (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(page, ownersShelf());
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+  expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
+
+  // Hard right at the pickup height (in front throughout), finger well
+  // past the frame edge, sampled every 5 px against the frame rect
+  // (.v4-pil-r's own left edge, measured in-test by panelRect).
+  const path: { x: number; y: number }[] = [];
+  const targetX = panel.stripLeft + panel.stripWidth + 60;
+  const steps = Math.ceil((targetX - grab.x) / 5);
+  for (let step = 1; step <= steps; step += 1) {
+    path.push({ x: grab.x + ((targetX - grab.x) * step) / steps, y: grab.y });
+  }
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    path,
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
+  );
+  expect([...depths]).toEqual(["front"]);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(
+    Math.abs(midPreview.x + midPreview.width - panel.frameRight),
+  ).toBeLessThanOrEqual(2);
+
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(".scratch/shelf-scenes/stack-compare", { recursive: true });
+  const shelfBox = await page
+    .locator('section[data-shelf-id="1"]')
+    .boundingBox();
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/plant-right.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 393,
+        height: shelfBox.height + 16,
+      },
+    });
+  }
+
+  await touch("touchEnd");
+  await expect(plant).toHaveAttribute("data-depth", "front");
+  await expect
+    .poll(
+      async () => {
+        const box = await plant.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x + landed.width - panel.frameRight)).toBeLessThanOrEqual(2);
+  const hit = await page.locator('[data-testid="object-hit-1"]').boundingBox();
+  expect(hit).not.toBeNull();
+  if (hit) {
+    expect(Math.abs(hit.x + hit.width - panel.frameRight)).toBeLessThanOrEqual(2);
+  }
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  const fresh = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const again = await fresh.boundingBox();
+  const panelAfter = await panelRect(page);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's plant dragged hard right in board depth reaches the frame edge and lands there (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(page, ownersShelf());
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+
+  // Down-right into the board lane, then hard right along the board.
+  const path: { x: number; y: number }[] = [];
+  const targetX = panel.stripLeft + panel.stripWidth + 50;
+  const steps = 28;
+  for (let step = 1; step <= steps; step += 1) {
+    path.push({
+      x: grab.x + ((targetX - grab.x) * step) / steps,
+      y: grab.y + 64 * (step / steps),
+    });
+  }
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    path,
+    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
+  );
+  expect(depths.has("board")).toBe(true);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(
+    Math.abs(midPreview.x + midPreview.width - panel.frameRight),
+  ).toBeLessThanOrEqual(2);
+
+  await touch("touchEnd");
+  await expect(plant).toHaveAttribute("data-depth", "board");
+  await expect
+    .poll(
+      async () => {
+        const box = await plant.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x + landed.width - panel.frameRight)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  const again = await page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first()
+    .boundingBox();
+  const panelAfter = await panelRect(page);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's board clock dragged hard right reaches the frame edge (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(page, ownersShelf());
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+
+  const path: { x: number; y: number }[] = [];
+  const targetX = panel.stripLeft + panel.stripWidth + 60;
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    path.push({
+      x: grab.x + ((targetX - grab.x) * step) / steps,
+      y: grab.y + 6 * (step / steps),
+    });
+  }
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    path,
+    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
+  );
+  expect(depths.has("board")).toBe(true);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(
+    Math.abs(midPreview.x + midPreview.width - panel.frameRight),
+  ).toBeLessThanOrEqual(2);
+
+  await touch("touchEnd");
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x + landed.width - panel.frameRight)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  const again = await page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first()
+    .boundingBox();
+  const panelAfter = await panelRect(page);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's clock carried up to front and hard right reaches the frame edge (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(page, ownersShelf());
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+
+  // Diagonal up-right into front, finger well past the frame edge.
+  const path: { x: number; y: number }[] = [];
+  const targetX = panel.stripLeft + panel.stripWidth + 60;
+  const steps = 28;
+  for (let step = 1; step <= steps; step += 1) {
+    path.push({
+      x: grab.x + ((targetX - grab.x) * step) / steps,
+      y: grab.y - 90 * (step / steps),
+    });
+  }
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    path,
+    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
+  );
+  expect(depths.has("front")).toBe(true);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(
+    Math.abs(midPreview.x + midPreview.width - panel.frameRight),
+  ).toBeLessThanOrEqual(2);
+
+  await touch("touchEnd");
+  await expect(clock).toHaveAttribute("data-depth", "front");
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await clock.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x + landed.width - panel.frameRight)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  const again = await page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first()
+    .boundingBox();
+  const panelAfter = await panelRect(page);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });

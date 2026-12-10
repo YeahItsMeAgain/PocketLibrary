@@ -29,17 +29,35 @@ import type { ShelfSlotBox } from "./shelfObjectPlan";
  */
 
 /**
- * The drawn case interior, measured from the live back panel in
- * strip-relative px. This is the ONLY limit a free object drag or
- * placement knows: at the measured panel edges (±0 px), never the
- * stylesheet's arithmetic. Falls back to the 19 px stylesheet margin only
- * when a case has no back panel to measure.
+ * The drawn case interior, measured from the live case frame in
+ * strip-relative px: the inner edges of the pilasters (`.v4-pil-l`'s right
+ * edge, `.v4-pil-r`'s left edge). This is the ONLY limit a free object drag
+ * or placement knows: at the measured frame edges (±0 px), never the
+ * stylesheet's arithmetic. Falls back to the back panel (`.v4-back`) only
+ * when a case has no pilasters to measure, then to the stylesheet margin.
+ *
+ * Why the frame, not the back panel: the thin gold line in the pixels IS
+ * `.v4-back`'s own 1 px border (overlay + pixel peaks at both border
+ * columns), and every depth already touched it — yet the owner still
+ * judged objects stopped short, by the 13 px between that line and the
+ * pilaster inner edge he reads as "inside the shelf" (the frame the
+ * pilasters, crown and lip draw). Clamping to the panel alone stranded
+ * every hard-left/right box 13 px inside the frame he sees. The pilaster
+ * inner edges are that frame's own measured rects, so a box edge may
+ * touch the frame without ever painting over a pilaster.
  */
 export function interiorBoundsOf(strip: HTMLElement): InteriorBounds {
   const stripRect = strip.getBoundingClientRect();
-  const back = strip
-    .closest<HTMLElement>(".v4-cavity")
-    ?.querySelector<HTMLElement>(".v4-back");
+  const cavity = strip.closest<HTMLElement>(".v4-cavity");
+  const pilL = cavity?.querySelector<HTMLElement>(".v4-pil-l");
+  const pilR = cavity?.querySelector<HTMLElement>(".v4-pil-r");
+  if (pilL && pilR) {
+    return {
+      minLeft: pilL.getBoundingClientRect().right - stripRect.left,
+      maxRight: pilR.getBoundingClientRect().left - stripRect.left,
+    };
+  }
+  const back = cavity?.querySelector<HTMLElement>(".v4-back");
   if (!back) {
     return {
       minLeft: CASE_INTERIOR_MARGIN_PX,
