@@ -296,19 +296,31 @@ function expectPosedRow(row: RowMeasurement) {
       `book ${spine.id} rests on a neighbour at least 8px taller`,
     ).toBeGreaterThanOrEqual(spine.height + 8);
 
-    // Foot-out is ceil(height * sin(angle)), reserved on the lean side.
+    // Foot-out is ceil(height * sin(angle)). The reserve margin is
+    // written only at a row end, where the lean runs into the frame and
+    // nothing exists for the head to rest on; mid-row the head rests
+    // toward its neighbour with bottoms at the plain column gap
+    // (lean rest), so no margin separates the feet.
     const footOut = Math.ceil(
       Math.sin((degrees * Math.PI) / 180) * spine.height,
     );
-    footOutTotal += footOut;
     if (direction > 0) {
-      expect(spine.marginRight, `book ${spine.id} right reserve`).toBe(footOut);
+      const expectedReserve =
+        index === row.spines.length - 1 ? footOut : 0;
+      expect(spine.marginRight, `book ${spine.id} right reserve`).toBe(
+        expectedReserve,
+      );
       expect(spine.marginLeft, `book ${spine.id} left margin`).toBe(0);
+      footOutTotal += expectedReserve;
       // A right lean pivots on the bottom-right corner.
       expect(spine.originX).toBeCloseTo(spine.width, 0);
     } else {
-      expect(spine.marginLeft, `book ${spine.id} left reserve`).toBe(footOut);
+      const expectedReserve = index === 0 ? footOut : 0;
+      expect(spine.marginLeft, `book ${spine.id} left reserve`).toBe(
+        expectedReserve,
+      );
       expect(spine.marginRight, `book ${spine.id} right margin`).toBe(0);
+      footOutTotal += expectedReserve;
       // A left lean pivots on the bottom-left corner.
       expect(spine.originX).toBeCloseTo(0, 0);
     }
@@ -334,9 +346,16 @@ function expectPosedRow(row: RowMeasurement) {
     widths + (row.spines.length - 1) * SPINE_GAP_PX + footOutTotal,
   ).toBeLessThanOrEqual(row.stripWidth);
 
-  // No spine paints across its neighbour.
+  // No spine paints across its neighbour — except a lean-rest pair: a
+  // book leaning toward its neighbour rests its head over the seam, so
+  // the painted quads may meet there. Pairs with no lean into the seam
+  // keep a clear gap.
   for (let index = 1; index < row.spines.length; index += 1) {
-    const gap = minGap(row.spines[index - 1].quad, row.spines[index].quad);
+    const leftBook = row.spines[index - 1];
+    const rightBook = row.spines[index];
+    const resting = leftBook.lean > 0.01 || rightBook.lean < -0.01;
+    if (resting) continue;
+    const gap = minGap(leftBook.quad, rightBook.quad);
     expect(gap, `gap between ${index - 1} and ${index}`).toBeGreaterThanOrEqual(
       0.9,
     );
@@ -524,9 +543,11 @@ test("a second preview position keeps neighbours still until the drop", async ({
   const source = await layoutBox(page, 1);
   await liftAt(page, { x: source.x, y: source.y });
 
-  // First preview: across several slots. Nothing moves.
+  // First preview: across several slots. Nothing moves. The pointer
+  // stays at the source's own height: following each target centre would
+  // rise to a taller book's centre and read as a stack lift.
   const fourth = await layoutBox(page, 4);
-  await page.mouse.move(fourth.x + 10, fourth.y);
+  await page.mouse.move(fourth.x + 10, source.y);
   await page.waitForTimeout(80);
   expect((await measureRow(page)).spines.map((s) => s.id)).toEqual(
     before.spines.map((s) => s.id),
@@ -538,7 +559,7 @@ test("a second preview position keeps neighbours still until the drop", async ({
   // A second, clearly different insertion: the end of the row. The strip
   // carries only the insertion marker (index 6); the row is still unmoved.
   const last = await layoutBox(page, 7);
-  await page.mouse.move(last.x + last.width / 2, last.y);
+  await page.mouse.move(last.x + last.width / 2, source.y);
   await page.waitForTimeout(30);
   await expect(
     page.locator('section[data-shelf-id="1"] .spines'),
