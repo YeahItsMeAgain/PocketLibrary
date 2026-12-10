@@ -257,6 +257,10 @@ export function reserveWidthFor(
 export interface DragSnapshot {
   stripLeft: number;
   stripTop: number;
+  /** The wall's scroll position when measured: a carrying finger must
+   * never be judged (depth-by-Y, floor) against another scroll position's
+   * client rects, so a changed scrollY forces a re-snapshot. */
+  scrollY: number;
   stripWidth: number;
   stripBottom: number;
   bounds: InteriorBounds;
@@ -277,6 +281,7 @@ export function snapshotOf(
   return {
     stripLeft: rect.left,
     stripTop: rect.top,
+    scrollY: window.scrollY,
     stripWidth: rect.width,
     stripBottom: rect.bottom,
     bounds: interiorBoundsOf(strip),

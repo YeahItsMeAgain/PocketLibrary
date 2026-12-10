@@ -42,7 +42,7 @@ import {
 } from "./objectPreview";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
-export { anchorElement, useAnchorObjects } from "./shelfObjectAnchor";
+export { anchorElement, clampBoardObjectPaint, useAnchorObjects } from "./shelfObjectAnchor";
 export {
   BoardObjectSlot,
   ShelfObjectView,
@@ -262,17 +262,20 @@ export function useShelfObjectDrag({
         // with the offset corrected — still one Undo entry, from the
         // object as picked up to the object as landed.
         if (previewLeftStrip !== undefined) {
-          const drift = await landedDriftPx(
-            moved.shelfId,
-            moved.id,
-            previewLeftStrip,
-          );
-          if (drift !== 0) {
+          // Two passes: a correction's re-settle can shift the anchor again.
+          for (let pass = 0; pass < 2; pass += 1) {
+            const drift = await landedDriftPx(
+              moved.shelfId,
+              moved.id,
+              previewLeftStrip,
+            );
+            if (drift === 0) break;
+            x += drift;
             moved = await platform.moveShelfObject(
               object.id,
               depth,
               anchorBookId,
-              x + drift,
+              x,
               afterBookId,
             );
             onChanged({ object: moved });
@@ -414,8 +417,10 @@ export function useShelfObjectDrag({
           }
         };
         window.addEventListener("touchmove", onTouchMove, { passive: false });
+        document.documentElement.classList.add("is-object-dragging");
         const releaseTouchMove = () => {
           window.removeEventListener("touchmove", onTouchMove);
+          document.documentElement.classList.remove("is-object-dragging");
         };
         next.release = releaseTouchMove;
 
@@ -475,7 +480,10 @@ export function useShelfObjectDrag({
         // measured at the grab. Position is painted by direct transform
         // (the book ghost's and free.html's motion model) — one style
         // write per move, no React render, no forced reflow.
-        const snap = current.snapshot;
+        const snap =
+          current.snapshot.scrollY === window.scrollY
+            ? current.snapshot
+            : snapshotOf(current.stripEl, current.origin, current.object);
         const fingerX = event.clientX - snap.stripLeft;
         const freeLeft = followedLeftPx(
           snap,
@@ -709,6 +717,7 @@ export function useShelfObjectDrag({
       if ((event.target as Element | null)?.closest(".object-depth-bar")) {
         return;
       }
+      gestureRef.current?.release();
       gestureRef.current = null;
       setGesture(null);
       onBoardReserve?.(0);
@@ -838,6 +847,7 @@ export function useShelfObjectDrag({
                 data-testid="object-depth-close"
                 aria-label="Stop editing this object"
                 onClick={() => {
+                  gestureRef.current?.release();
                   gestureRef.current = null;
                   setGesture(null);
                   onBoardReserve?.(0);

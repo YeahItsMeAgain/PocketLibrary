@@ -8,6 +8,17 @@ html.is-book-dragging body {
   -webkit-user-select: none;
 }
 
+/* An object drag owns the gesture the same way: the wall must not scroll
+   under the finger while a piece is carried, or the pickup snapshot the
+   drag paints from goes stale. Added at pickup, removed on release. */
+html.is-object-dragging,
+html.is-object-dragging body {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .book-drag-layer {
   position: fixed;
   inset: 0;

@@ -41,6 +41,7 @@ import {
 import {
   BoardObjectSlot,
   ShelfObjectView,
+  clampBoardObjectPaint,
   useAnchorObjects,
   useShelfObjectDrag,
   type ShelfObjectChange,
@@ -659,6 +660,7 @@ export const ShelfCase = memo(function ShelfCase({
       if (book.footOffset) requested.set(book.id, book.footOffset);
     }
     applyFootOffsets(strip, requested);
+    clampBoardObjectPaint(strip);
   }, []);
 
   // Lean is planned from the laid-out row, never from a book's identity. The

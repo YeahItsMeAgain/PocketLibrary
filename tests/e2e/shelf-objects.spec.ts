@@ -1937,10 +1937,10 @@ function ownersShelf(): MockConfig {
   };
 }
 
-async function panelRect(page: Page) {
-  return page.evaluate(() => {
+async function panelRect(page: Page, shelfId = 1) {
+  return page.evaluate((id) => {
     const strip = document.querySelector<HTMLElement>(
-      'section[data-shelf-id="1"] .v4-books',
+      `section[data-shelf-id="${id}"] .v4-books`,
     );
     const back = strip
       ?.closest<HTMLElement>(".v4-cavity")
@@ -1956,7 +1956,7 @@ async function panelRect(page: Page) {
       backRight: backRect.right,
       backMinusStrip: backRect.left - stripRect.left,
     };
-  });
+  }, shelfId);
 }
 
 /**
@@ -2387,4 +2387,512 @@ test("owner's board clock flips to front and back with no step beyond the finger
   expect(again).not.toBeNull();
   if (!again) return;
   expect(Math.abs(again.x - lastPreview.x)).toBeLessThanOrEqual(2);
+});
+
+/**
+ * The owner's shelf scrolled: their shelf is shelf 2 of four, brought to
+ * mid-viewport with the wall scrolled so its case top sits well below the
+ * fold's start. Everything above measured shelf 1 at the viewport top —
+ * where snapshot rects cannot go stale from a scroll that has nowhere to
+ * go. These variants scroll first, then drag with vertical travel.
+ */
+function ownersShelfScrolled(plant: ShelfObject): MockConfig {
+  const filler = (shelfId: number) =>
+    Array.from({ length: 4 }, (_, index) =>
+      mockBook(shelfId * 100 + index, `Filler ${shelfId}-${index}`, shelfId, index),
+    );
+  const clock: ShelfObject = {
+    id: 12,
+    shelfId: 2,
+    kind: "alarmclock",
+    depth: "board",
+    bookId: null,
+    x: 0,
+    afterBookId: null,
+  } as ShelfObject;
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [1, 2, 3, 4].map((id) => ({ id, ordinal: id - 1, widthPx: 352 })),
+    books: [
+      ...filler(1),
+      { ...mockBook(201, "Killing Kate", 2, 0), leanDeg: 0 },
+      { ...mockBook(202, "Ready Player One", 2, 1), leanDeg: 8 },
+      { ...mockBook(203, "The Collector", 2, 2), leanDeg: 0 },
+      { ...mockBook(204, "Rock Paper Scissors", 2, 3), leanDeg: -8 },
+      ...filler(3),
+      ...filler(4),
+    ],
+    shelfObjects: [plant, clock],
+  };
+}
+
+async function scrollOwnerShelfMid(page: Page) {
+  await page.evaluate(() => {
+    document
+      .querySelector('section[data-shelf-id="2"]')
+      ?.scrollIntoView({ block: "start" });
+  });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const section = document.querySelector('section[data-shelf-id="2"]')!;
+    window.scrollBy(0, section.getBoundingClientRect().top - 260);
+  });
+  await page.waitForTimeout(500);
+}
+
+const scrolledPlant = (page: Page) =>
+  page
+    .locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="plant"]',
+    )
+    .first();
+
+async function scrollYOf(page: Page) {
+  return page.evaluate(() => window.scrollY);
+}
+
+/** Down-right into the board latch, hard left past the panel, then vertical to `endY`. */
+function scrolledCarryPath(
+  grab: { x: number; y: number },
+  targetX: number,
+  endY: number,
+) {
+  const path: { x: number; y: number }[] = [];
+  for (let step = 1; step <= 6; step += 1) {
+    path.push({ x: grab.x + 4 * step, y: grab.y + 8 * step });
+  }
+  const x1 = grab.x + 24;
+  for (let step = 1; step <= 16; step += 1) {
+    path.push({ x: x1 + ((targetX - x1) * step) / 16, y: grab.y + 48 });
+  }
+  for (let step = 1; step <= 10; step += 1) {
+    path.push({ x: targetX, y: grab.y + 48 + ((endY - (grab.y + 48)) * step) / 10 });
+  }
+  return path;
+}
+
+test("owner's plant dragged hard left scrolled in front reaches the panel edge and the wall never scrolls (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(
+    page,
+    ownersShelfScrolled({
+      id: 11,
+      shelfId: 2,
+      kind: "plant",
+      depth: "front",
+      bookId: 202,
+      x: 0,
+    }),
+  );
+  await enterEdit(page);
+  await scrollOwnerShelfMid(page);
+  const panel = await panelRect(page, 2);
+  const beforeY = await scrollYOf(page);
+  expect(beforeY).toBeGreaterThan(0);
+  const plant = scrolledPlant(page);
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.classList.contains("is-object-dragging"),
+    ),
+  ).toBe(true);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+  expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
+
+  const targetX = panel.stripLeft - 60;
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    scrolledCarryPath(grab, targetX, grab.y - 48),
+    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+  );
+  expect(depths.has("board")).toBe(true);
+  expect(depths.has("front")).toBe(true);
+  // No wall scroll during the object drag, vertical travel included.
+  expect(await scrollYOf(page)).toBe(beforeY);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(".scratch/shelf-scenes/stack-compare", { recursive: true });
+  const shelfBox = await page
+    .locator('section[data-shelf-id="2"]')
+    .boundingBox();
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/plant-left-scrolled.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 393,
+        height: Math.min(shelfBox.height + 16, 873 - Math.max(0, shelfBox.y - 8)),
+      },
+    });
+  }
+
+  await touch("touchEnd");
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.classList.contains("is-object-dragging"),
+    ),
+  ).toBe(false);
+  await expect(plant).toHaveAttribute("data-depth", "front");
+  await expect
+    .poll(
+      async () => {
+        const box = await plant.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(await scrollYOf(page)).toBe(beforeY);
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/plant-left-scrolled-settled.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 393,
+        height: Math.min(shelfBox.height + 16, 873 - Math.max(0, shelfBox.y - 8)),
+      },
+    });
+  }
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  await scrollOwnerShelfMid(page);
+  const again = await scrolledPlant(page).boundingBox();
+  const panelAfter = await panelRect(page, 2);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's board plant (seat after book 1, free x) dragged hard left scrolled by a leaf grab lands at the panel (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(
+    page,
+    ownersShelfScrolled({
+      id: 11,
+      shelfId: 2,
+      kind: "plant",
+      depth: "board",
+      bookId: null,
+      x: -19,
+      afterBookId: 201,
+    } as ShelfObject),
+  );
+  await enterEdit(page);
+  await scrollOwnerShelfMid(page);
+  // The lean plan must not depend on where the board slot stands: with the
+  // slot after book 1 the row still leans (Ready Player One's margin is
+  // real row spend, not a 94px "gap" through the slot).
+  const lean = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(
+      '.spine[data-book-id="202"]',
+    )!;
+    return {
+      marginRight: Number.parseFloat(getComputedStyle(el).marginRight) || 0,
+      leanVar: el.style.getPropertyValue("--lean"),
+    };
+  });
+  expect(lean.marginRight).toBeGreaterThan(0);
+  expect(lean.leanVar).not.toBe("0deg");
+
+  const panel = await panelRect(page, 2);
+  const beforeY = await scrollYOf(page);
+  const plant = scrolledPlant(page);
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  // Leaf-tip grab: the leftmost leaf reaches nearly to the box edge.
+  const grab = { x: plantBox.x + 4, y: plantBox.y + 8 };
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("object-depth-control")).toBeVisible();
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+  // Pickup from the stored free-x form: no re-seat, no jump.
+  expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(liftPreview.y - plantBox.y)).toBeLessThanOrEqual(2);
+
+  const targetX = panel.stripLeft - 60;
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    scrolledCarryPath(grab, targetX, grab.y + 60),
+    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+  );
+  expect(depths.has("board")).toBe(true);
+  expect(await scrollYOf(page)).toBe(beforeY);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  await touch("touchEnd");
+  await page.waitForTimeout(30);
+  await expect(plant).toHaveAttribute("data-depth", "board");
+  // The first landed paint is already the previewed box: no seat/margin
+  // shift for a drift pass to chase afterwards.
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - midPreview.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  await scrollOwnerShelfMid(page);
+  const again = await scrolledPlant(page).boundingBox();
+  const panelAfter = await panelRect(page, 2);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays continuous to the panel (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  // The form a board->front hard-left drag leaves behind: anchored to the
+  // leaning book with the large negative x that paints at the panel.
+  await seed(
+    page,
+    ownersShelfScrolled({
+      id: 11,
+      shelfId: 2,
+      kind: "plant",
+      depth: "front",
+      bookId: 202,
+      x: -43,
+    }),
+  );
+  await enterEdit(page);
+  await scrollOwnerShelfMid(page);
+  const panel = await panelRect(page, 2);
+  const beforeY = await scrollYOf(page);
+  const plant = scrolledPlant(page);
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  const grab = { x: plantBox.x + 4, y: plantBox.y + 8 };
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await page.waitForTimeout(460);
+  await expect(page.getByTestId("object-depth-control")).toBeVisible();
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+  expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(liftPreview.y - plantBox.y)).toBeLessThanOrEqual(2);
+
+  const targetX = panel.stripLeft - 60;
+  const depths = await carrySampling(
+    page,
+    touch,
+    grab,
+    liftPreview.x,
+    scrolledCarryPath(grab, targetX, grab.y - 48),
+    { left: panel.backLeft, right: panel.backRight, width: plantBox.width },
+  );
+  expect(depths.has("board")).toBe(true);
+  expect(depths.has("front")).toBe(true);
+  expect(await scrollYOf(page)).toBe(beforeY);
+  const midPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(midPreview).not.toBeNull();
+  if (!midPreview) return;
+  expect(Math.abs(midPreview.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  await touch("touchEnd");
+  await expect(plant).toHaveAttribute("data-depth", "front");
+  await expect
+    .poll(
+      async () => {
+        const box = await plant.boundingBox();
+        return box ? Math.abs(box.x - midPreview.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1);
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  await scrollOwnerShelfMid(page);
+  const again = await scrolledPlant(page).boundingBox();
+  const panelAfter = await panelRect(page, 2);
+  expect(again).not.toBeNull();
+  if (!again) return;
+  expect(Math.abs(again.x - panelAfter.backLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+test("a board plant stored outside the panel paints clamped at settle and lifts with no jump", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  const config = ownersShelf();
+  config.shelfObjects = [
+    {
+      id: 1,
+      shelfId: 1,
+      kind: "plant",
+      depth: "board",
+      bookId: null,
+      x: -40,
+      afterBookId: 1,
+    } as ShelfObject,
+    {
+      id: 2,
+      shelfId: 1,
+      kind: "alarmclock",
+      depth: "board",
+      bookId: null,
+      x: 0,
+    } as ShelfObject,
+  ];
+  await seed(page, config);
+  await enterEdit(page);
+  const panel = await panelRect(page);
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const plantBox = await plant.boundingBox();
+  expect(plantBox).not.toBeNull();
+  if (!plantBox) return;
+  // Settled paint is interior-clamped like every other depth (the stored
+  // x is left alone; the seat datum does not confound the paint).
+  expect(Math.abs(plantBox.x - panel.backLeft)).toBeLessThanOrEqual(2);
+
+  const grab = {
+    x: plantBox.x + plantBox.width / 2,
+    y: plantBox.y + plantBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const liftPreview = await page.getByTestId("object-preview").boundingBox();
+  expect(liftPreview).not.toBeNull();
+  if (!liftPreview) return;
+  expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
+
+  const path: { x: number; y: number }[] = [];
+  for (let step = 1; step <= 10; step += 1) {
+    path.push({
+      x: grab.x + ((panel.stripLeft - 50 - grab.x) * step) / 10,
+      y: grab.y + 5 * step,
+    });
+  }
+  await carrySampling(page, touch, grab, liftPreview.x, path, {
+    left: panel.backLeft,
+    right: panel.backRight,
+    width: plantBox.width,
+  });
+  await touch("touchEnd");
+  await expect(plant).toHaveAttribute("data-depth", "board");
+  const landed = await plant.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
+});
+
+test("a piece in hand dragged hard left on a scrolled shelf reaches the panel edge and the wall stays put (393px)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 873 });
+  await seed(
+    page,
+    ownersShelfScrolled({
+      id: 11,
+      shelfId: 2,
+      kind: "plant",
+      depth: "front",
+      bookId: 202,
+      x: 0,
+    }),
+  );
+  await enterEdit(page);
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-plant").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  await scrollOwnerShelfMid(page);
+  const beforeY = await scrollYOf(page);
+  const panel = await panelRect(page, 2);
+  const first = await page
+    .locator('section[data-shelf-id="2"] .spine[data-book-id="201"]')
+    .boundingBox();
+  expect(first).not.toBeNull();
+  if (!first) return;
+  const touch = await touchInput(page);
+  await touch("touchStart", {
+    x: first.x + first.width / 2,
+    y: first.y + first.height / 2,
+  });
+  await page.waitForTimeout(30);
+  await touch("touchMove", {
+    x: panel.stripLeft - 40,
+    y: first.y + first.height / 2 + 30,
+  });
+  await page.waitForTimeout(60);
+  const previewBox = await page
+    .getByTestId("decorate-preview")
+    .boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(Math.abs(previewBox.x - panel.backLeft)).toBeLessThanOrEqual(2);
+  expect(await scrollYOf(page)).toBe(beforeY);
+  await touch("touchEnd");
+  await expect(await scrollYOf(page)).toBe(beforeY);
+  await page.getByTestId("decorate-depth-front").tap();
+
+  const plants = page.locator(
+    'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="plant"]',
+  );
+  await expect(plants).toHaveCount(2);
+  await expect
+    .poll(
+      async () => {
+        const box = await plants.nth(1).boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  const landed = await plants.nth(1).boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(Math.abs(landed.x - panel.backLeft)).toBeLessThanOrEqual(2);
 });

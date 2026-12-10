@@ -70,11 +70,23 @@ function measuredGap(spines: readonly HTMLElement[]): number {
   for (let index = 1; index < spines.length; index += 1) {
     const previous = spines[index - 1];
     const current = spines[index];
+    // Only a pair standing directly beside each other measures the flex
+    // seam: a board object's slot between two spines is row spend the
+    // caller already subtracts (`objectSpend`), never seam gap. Counting
+    // it as gap made the whole lean plan depend on where a board piece
+    // happened to stand, so margins (and every seat measured from them)
+    // shifted when the piece moved to another seam.
+    if (previous.nextElementSibling !== current) continue;
     const gap =
       current.offsetLeft - (previous.offsetLeft + previous.offsetWidth);
     if (gap >= 0) return gap;
   }
-  return 0;
+  // No two spines stand beside each other (a slot between every pair):
+  // the stylesheet's own column gap is the seam the planner assumes.
+  const strip = spines[0]?.parentElement;
+  return strip
+    ? Number.parseFloat(getComputedStyle(strip).columnGap) || 0
+    : 0;
 }
 
 /**

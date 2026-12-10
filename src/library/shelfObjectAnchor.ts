@@ -48,6 +48,35 @@ export function anchorElement(
  * declared box — the prototype's skull floated until its sprite's viewBox
  * matched its ink bbox, and the same mistake here would float it again.
  */
+/**
+ * Clamps board objects' painted boxes into the measured interior, exactly
+ * as the anchored paint clamp does. A board box paints at its flex slot
+ * plus its stored free `x` (a relative offset), with no clamp of its own:
+ * a stored form written outside the panel (an older build, a seat that
+ * moved) painted over the frame settled, then jumped to the panel edge
+ * at the next pickup, whose preview is interior-clamped. Paint is
+ * clamped here, at settle; the stored value is left alone.
+ */
+export function clampBoardObjectPaint(strip: HTMLElement) {
+  const bounds = interiorBoundsOf(strip);
+  for (const element of Array.from(
+    strip.querySelectorAll<HTMLElement>(
+      ":scope > .v4-board-object > [data-testid='shelf-object']",
+    ),
+  )) {
+    const slot = element.parentElement;
+    if (!slot) continue;
+    const x = Number(element.dataset.objectX ?? 0);
+    const clamped = clampToInteriorPx(
+      slot.offsetLeft + x,
+      element.offsetWidth,
+      bounds,
+    );
+    const relative = Math.round(clamped - slot.offsetLeft);
+    if (relative !== x) element.style.left = `${relative}px`;
+  }
+}
+
 export function useAnchorObjects(
   layerRef: RefObject<HTMLDivElement | null>,
   objects: ShelfObject[],

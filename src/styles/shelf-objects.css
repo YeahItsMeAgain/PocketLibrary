@@ -56,8 +56,13 @@
   border: 0;
   background: none;
   cursor: grab;
-  /* A vertical swipe on an object scrolls the wall, as it does on a spine. */
-  touch-action: pan-y;
+  /* In Edit a press on the piece is a drag, never a wall scroll: the hit
+     layer above covers the box, and the piece itself must agree, so a
+     grab that lands on the art just outside a stale hit box still cannot
+     be claimed by the wall (which would strand the pickup snapshot).
+     Outside Edit the piece is inert (`pointer-events: none`), so a touch
+     here passes to the spine behind it, pan-y and all. */
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   /* The lift is a drop-shadow, never an outline: an outline is a rectangle and

@@ -131,6 +131,7 @@ interface PlacementCache extends PlacementTarget {
   stripLeft: number;
   stripWidth: number;
   stripBottom: number;
+  scrollY: number;
   items: RowItem[];
   bounds: InteriorBounds;
 }
@@ -464,6 +465,7 @@ export function DecoratePlacement({
         stripLeft: stripRect.left,
         stripWidth: stripRect.width,
         stripBottom: stripRect.bottom,
+        scrollY: window.scrollY,
         items: rowItems(target.strip),
         bounds: interiorBoundsOf(target.strip),
       };
@@ -482,6 +484,12 @@ export function DecoratePlacement({
   const moveWithin = useCallback(
     (clientX: number, clientY: number) => {
       const cache = cacheRef.current;
+      // A wall scroll under the carrying finger stale-dates the cached
+      // case rects: re-measure, exactly as leaving the cavity does.
+      if (cache && window.scrollY !== cache.scrollY) {
+        measure(clientX, clientY);
+        return;
+      }
       if (
         !cache ||
         clientX < cache.cavityRect.left ||
