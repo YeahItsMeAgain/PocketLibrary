@@ -26,7 +26,6 @@ export function WallDocks({
   overlayOpen,
   pinnedDepthBar,
   removeArmed,
-  removeConfirming,
   removeReason,
   onAddShelf,
   onDecorate,
@@ -53,8 +52,6 @@ export function WallDocks({
   pinnedDepthBar: boolean;
   /** Remove-shelf targeting is armed in the Edit dock. */
   removeArmed: boolean;
-  /** A tapped empty shelf awaits its confirmation in the dock. */
-  removeConfirming: boolean;
   /** The last muted plate's spoken reason, or null. */
   removeReason: string | null;
   onAddShelf: (widthPx: number) => Promise<string | null>;
@@ -76,7 +73,6 @@ export function WallDocks({
           addedCount={addedCount}
           busy={busy}
           removeArmed={removeArmed}
-          removeConfirming={removeConfirming}
           removeReason={removeReason}
           onAddShelf={onAddShelf}
           onDecorate={onDecorate}

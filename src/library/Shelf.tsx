@@ -80,13 +80,10 @@ interface ShelfCaseProps {
   bandPreview?: BandPreview | null;
   /** Remove-shelf targeting is armed: the board wears its plate. */
   removeArmed?: boolean;
-  removeConfirmShelfId?: number | null;
-  onRemoveConfirm?: () => void;
-  onRemoveKeep?: () => void;
   onObjectLifted?: (lifted: boolean) => void;
   /** The wall has one shelf, so its plate names the last shelf. */
   isOnlyShelf?: boolean;
-  /** A plate tap, for the dock to confirm or explain. */
+  /** A plate tap: an empty shelf goes at once, a muted one explains in the dock. */
   onRemoveTarget?: (shelf: Shelf) => void;
   /** The objects standing on this shelf, in creation order. */
   objects: ShelfObject[];
@@ -529,7 +526,7 @@ export const ShelfCase = memo(function ShelfCase({
   onBandPress,
   editMode = false,
   bandPreview = null,
-  removeArmed = false, isOnlyShelf = false, onRemoveTarget, removeConfirmShelfId = null, onRemoveConfirm, onRemoveKeep, onObjectLifted,
+  removeArmed = false, isOnlyShelf = false, onRemoveTarget, onObjectLifted,
   objects,
   stacks = [],
   onObjectChanged,
@@ -892,7 +889,7 @@ export const ShelfCase = memo(function ShelfCase({
               a per-case plate. This board carries the removal plate only
               while the dock is armed for Remove shelf. */}
           {editMode && removeArmed && onRemoveTarget ? (
-            <ShelfRemovePlate shelf={shelf} books={books} objects={objects} stacks={stacks} isOnlyShelf={isOnlyShelf} onTarget={onRemoveTarget} confirming={removeConfirmShelfId === shelf.id} onConfirm={onRemoveConfirm} onKeep={onRemoveKeep} />
+            <ShelfRemovePlate shelf={shelf} books={books} objects={objects} stacks={stacks} isOnlyShelf={isOnlyShelf} onTarget={onRemoveTarget} />
           ) : null}
         </div>
         <div className="v4-plinth" aria-hidden="true" />
@@ -905,7 +902,6 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
   if (prev.shelf !== next.shelf) return false;
   if (prev.editMode !== next.editMode) return false;
   if (prev.removeArmed !== next.removeArmed) return false;
-  if (prev.removeConfirmShelfId !== next.removeConfirmShelfId) return false;
   if (prev.isOnlyShelf !== next.isOnlyShelf) return false;
   if (prev.bandPreview !== next.bandPreview) return false;
   if (prev.justAddedObjectId !== next.justAddedObjectId) return false;

@@ -54,6 +54,8 @@ export function useShelfWallUndo({
       try {
         await platform.deleteShelf(shelf.id);
         await refreshShelves();
+        // The Undo toast is this action's only receipt: no second notice
+        // repeats it (errors below still speak through `say`).
         recordUndo({
           kind: "shelf-delete",
           label: "Removed a shelf",
@@ -61,7 +63,6 @@ export function useShelfWallUndo({
           ordinal: shelf.ordinal,
           widthPx: shelf.widthPx,
         });
-        say("Shelf removed.", 3600);
       } catch (error) {
         say(
           isApiError(error)
@@ -98,13 +99,13 @@ export function useShelfWallUndo({
         const next = await refreshShelves();
         const created = next[next.length - 1];
         if (created) {
+          // The Undo toast is the only receipt here too (see deleteShelf).
           recordUndo({
             kind: "shelf-add",
             label: "Added a shelf",
             shelfId: created.id,
           });
         }
-        say("New shelf added at the end of the wall.", 3600);
       } catch {
         // The wall's own reload still retries the list.
       }

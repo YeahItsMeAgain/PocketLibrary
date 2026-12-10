@@ -627,7 +627,8 @@ function AppShell() {
       try {
         await platform.createShelf(widthPx);
         setReloadKey((key) => key + 1);
-        setNotice("Added a shelf at the end of the wall.");
+        // No success notice: the wall's Undo toast is the add's one receipt.
+        // Errors below still surface here, as the wall's library notice.
         return null;
       } catch (error) {
         noteFailure();

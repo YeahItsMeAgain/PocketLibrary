@@ -882,7 +882,7 @@ function removalWall(): MockConfig {
   };
 }
 
-test("Remove arms plates that name empty and held shelves; the plate confirms", async ({
+test("Remove arms plates that name empty and held shelves; one tap removes", async ({
   page,
 }) => {
   await seed(page, removalWall());
@@ -924,43 +924,27 @@ test("Remove arms plates that name empty and held shelves; the plate confirms", 
     "This shelf still holds 3 books and a pile.",
   );
 
-  // Tapping the empty shelf's plate expands its own confirmation in place:
-  // the pill turns "Tap again to remove" beside Remove | Keep, and the dock
-  // prompt swaps to the question. Nothing is gone yet.
+  // One tap on the empty shelf's plate deletes it at once: the arm tap in
+  // the dock was the only safeguard, there is no confirmation expansion,
+  // and targeting stays armed for the next empty shelf.
   await tapPlate(page, 3);
-  await expect(removalPlate(page, 3)).toContainText("Tap again to remove");
-  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
-  await expect(page.getByTestId("shelf-remove-plate-keep")).toBeVisible();
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Remove this shelf?",
-  );
-  await expect(page.getByTestId("shelf-window")).toHaveAttribute(
-    "data-shelf-total",
-    "3",
-  );
-
-  // Keep returns to targeting, plates still showing.
-  await page.getByTestId("shelf-remove-plate-keep").tap();
   await expect(page.getByTestId("shelf-remove-plate-confirm")).toHaveCount(0);
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Tap an empty shelf to remove it.",
-  );
-  await expect(removalPlate(page, 3)).toBeVisible();
-
-  // Two taps on the shelf itself — arm, plate, then the plate's Remove —
-  // and the case is gone, still armed for the next one.
-  await tapPlate(page, 3);
-  await page.getByTestId("shelf-remove-plate-confirm").tap();
+  await expect(page.getByTestId("shelf-remove-plate-keep")).toHaveCount(0);
   await expect(page.getByTestId("shelf-window")).toHaveAttribute(
     "data-shelf-total",
     "2",
   );
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
-  await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
+  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
+    "Tap an empty shelf to remove it.",
+  );
 
-  // The Undo toast docks clear above the armed dock, never under it.
+  // The Undo toast is the removal's only receipt — no second notice repeats
+  // it — and it docks clear above the armed dock, never under it.
   const toast = page.getByTestId("undo-toast");
   await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute("aria-label", "Undo Removed a shelf");
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
   const toastBox = await toast.boundingBox();
   expect(toastBox).not.toBeNull();
   if (!toastBox) return;
@@ -1048,9 +1032,13 @@ test("Add shelf scrolls the new case into view and stays in Edit", async ({
     "2",
   );
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
-  await expect(page.getByTestId("decorate-notice")).toContainText(
-    "New shelf added at the end of the wall.",
-  );
+  // The Undo toast is the add's only receipt: neither the decorate notice
+  // nor the App library notice repeats it.
+  const toast = page.getByTestId("undo-toast");
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute("aria-label", "Undo Added a shelf");
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
+  await expect(page.getByTestId("library-notice")).toHaveCount(0);
 
   const newCase = page.locator("section[data-shelf-id]").last();
   await expect.poll(

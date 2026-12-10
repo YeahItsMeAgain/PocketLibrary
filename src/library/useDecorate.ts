@@ -12,7 +12,7 @@ import {
   type ShelfObject,
   type ShelfObjectKind,
 } from "../platform";
-import { KIND_LABELS, type DecorateSelection } from "./DecorateSheet";
+import type { DecorateSelection } from "./DecorateSheet";
 
 /** One piece in hand: its kind and any dressing its card carried. */
 export interface PlacingSelection extends DecorateSelection {
@@ -127,8 +127,9 @@ export function useDecorate({
         const after = await platform.listShelfObjects();
         setShelfObjects(after);
         flashAdded(created.id);
+        // The Undo toast ("Placed a decoration") is the placement's only
+        // receipt; refusals below still speak through `sayObject`.
         onPlaced?.(before, after);
-        sayObject(`${KIND_LABELS[input.kind]} placed.`, 2600);
         setAddedCount((count) => count + 1);
         // The next queued piece, if any, goes straight into hand.
         setPlacingQueue((queue) => queue.slice(1));

@@ -189,12 +189,6 @@ async function armRemoval(page: Page) {
   await expect(page.getByTestId("remove-shelf-prompt")).toBeVisible();
 }
 
-/** Confirm the removal on the tapped plate itself: its Remove action. */
-async function confirmRemoval(page: Page) {
-  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
-  await page.getByTestId("shelf-remove-plate-confirm").tap();
-}
-
 /** Poll the painted lean of one spine, so Undo's re-pose is not a race. */
 async function paintedLean(page: Page, bookId: number) {
   return page.evaluate((id) => {
@@ -542,9 +536,10 @@ test("an Added shelf's Undo removes it and leaves Edit open", async ({
     "data-shelf-total",
     "2",
   );
-  await expect(page.getByTestId("decorate-notice")).toContainText(
-    "New shelf added at the end of the wall.",
-  );
+  // One receipt only: the Undo toast. No decorate notice and no App library
+  // notice repeat the add.
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
+  await expect(page.getByTestId("library-notice")).toHaveCount(0);
   const undo = page.getByTestId("undo-toast");
   await expect(undo).toBeVisible();
   await expect(undo).toHaveAttribute("aria-label", "Undo Added a shelf");
@@ -618,23 +613,18 @@ test("Removal is armed from the dock; Undo restores the shelf at its old place a
     expect(buttonBox.height).toBeGreaterThanOrEqual(40);
   }
 
+  // One tap on the plate deletes at once — the dock arm was the only
+  // safeguard; there is no confirmation step to survive.
   await tapPlate(page, 2);
-  await page.waitForTimeout(150);
-  // The confirmation lives on the plate; nothing is gone yet.
-  await expect(page.getByTestId("remove-shelf-prompt")).toContainText(
-    "Remove this shelf?",
-  );
-  await expect(page.getByTestId("shelf-remove-plate-confirm")).toBeVisible();
-  expect(await shelfTotal(page)).toBe(3);
-  await confirmRemoval(page);
   await page.waitForTimeout(200);
+  await expect(page.getByTestId("shelf-remove-plate-confirm")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-remove-plate-keep")).toHaveCount(0);
   // Removing is not a mode tap and opens nothing.
   await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
   expect(await shelfTotal(page)).toBe(2);
-  await expect(page.getByTestId("decorate-notice")).toContainText(
-    "Shelf removed.",
-  );
+  // One receipt only: the Undo toast below, no repeating notice.
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
   // The dock stays armed: the remaining boards keep their plates.
   await expect(page.getByTestId("shelf-remove-plate")).toHaveCount(2);
   const undo = page.getByTestId("undo-toast");

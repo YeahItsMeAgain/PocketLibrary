@@ -659,10 +659,14 @@ test("the Decorate catalogue stands an object on the board and counts its room",
     "data-depth",
     "board",
   );
-  // The add is acknowledged, not silent; the note times out on its own.
-  await expect(page.getByTestId("decorate-notice")).toContainText(
-    "Skull placed.",
+  // The add is acknowledged by the Undo toast alone — no second notice
+  // repeats the placement.
+  await expect(page.getByTestId("undo-toast")).toBeVisible();
+  await expect(page.getByTestId("undo-toast")).toHaveAttribute(
+    "aria-label",
+    "Undo Placed a decoration",
   );
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
   // The skull spends room; the platform's own room arithmetic is the proof.
   const before = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
@@ -738,9 +742,13 @@ test("a shelf wider than the case withholds the board and places in front, never
   const added = page.getByTestId("shelf-object");
   await expect(added).toHaveCount(1);
   await expect(added).toHaveAttribute("data-depth", "front");
-  await expect(page.getByTestId("decorate-notice")).toContainText(
-    "Skull placed.",
+  // One receipt: the Undo toast, and no repeating decorate notice.
+  await expect(page.getByTestId("undo-toast")).toBeVisible();
+  await expect(page.getByTestId("undo-toast")).toHaveAttribute(
+    "aria-label",
+    "Undo Placed a decoration",
   );
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
 
   // Nothing painted (spine or object) runs past the board's right edge.
   const overflow = await page.evaluate(() => {

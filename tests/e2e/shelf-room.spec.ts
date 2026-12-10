@@ -250,10 +250,15 @@ test("Edit adds a shelf at the measured board width at the end of the wall", asy
     "data-shelf-total",
     "2",
   );
-  const notice = page.getByTestId("library-notice");
-  await expect(notice).toBeVisible();
-  // The notice names the shelf, never its px width.
-  await expect(notice).toContainText("Added a shelf at the end of the wall.");
+  // The add's one receipt is the Undo toast naming it (never its px width);
+  // no notice surface repeats it.
+  await expect(page.getByTestId("undo-toast")).toBeVisible();
+  await expect(page.getByTestId("undo-toast")).toHaveAttribute(
+    "aria-label",
+    "Undo Added a shelf",
+  );
+  await expect(page.getByTestId("library-notice")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
 
   // The new case is mounted at the end of the wall, not a placeholder.
   await expect(

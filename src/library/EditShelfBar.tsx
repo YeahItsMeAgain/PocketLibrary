@@ -10,10 +10,10 @@ import { measuredBoardWidthPx, revealLastShelf } from "./window";
  * Idle it is a single 60px row (see `--edit-dock-h` in misc.css): Add shelf,
  * Remove shelf, a spacer, Decorate and Done. Arming Remove shelf collapses
  * it to the prompt row alone — the spoken reason for a shelf that may not
- * go, or the confirmation prompt — beside Cancel, so the plates it needs
- * tapped stay clear. Confirming a removal happens on the shelf's own plate
- * (see ShelfRemovePlate), never back here. Add-shelf errors surface as the
- * wall's library notice (App), not as a second line in the dock.
+ * go — beside Cancel, so the plates it needs tapped stay clear. That arm
+ * tap is the only safeguard: one tap on an empty shelf's own plate deletes
+ * it (see ShelfRemovePlate), never back here. Add-shelf errors surface as
+ * the wall's library notice (App), not as a second line in the dock.
  *
  * The dock unmounts while a higher owner holds the bottom of the screen
  * (WallDocks): a lift, a foot drag, an object drag, a lean in flight, a
@@ -24,7 +24,6 @@ export function EditShelfBar({
   addedCount,
   busy,
   removeArmed,
-  removeConfirming,
   removeReason,
   onAddShelf,
   onDecorate,
@@ -38,8 +37,6 @@ export function EditShelfBar({
   busy: boolean;
   /** Remove shelf is armed: the dock shows only the prompt row. */
   removeArmed: boolean;
-  /** A tapped empty shelf awaits its confirmation on its own plate. */
-  removeConfirming: boolean;
   /** The last muted plate's spoken reason, or null. */
   removeReason: string | null;
   /** Append a shelf of this stored width; resolves to an error or null. */
@@ -79,9 +76,7 @@ export function EditShelfBar({
             data-testid="remove-shelf-prompt"
             role="status"
           >
-            {removeConfirming
-              ? "Remove this shelf?"
-              : (removeReason ?? "Tap an empty shelf to remove it.")}
+            {removeReason ?? "Tap an empty shelf to remove it."}
           </p>
           <button
             type="button"
@@ -164,7 +159,6 @@ export function EditShelfPanel({
   addedCount,
   busy,
   removeArmed,
-  removeConfirming,
   removeReason,
   onAddShelf,
   onDecorate,
@@ -177,7 +171,6 @@ export function EditShelfPanel({
   addedCount: number;
   busy: boolean;
   removeArmed: boolean;
-  removeConfirming: boolean;
   removeReason: string | null;
   onAddShelf: (widthPx: number) => Promise<string | null>;
   onDecorate: () => void;
@@ -191,7 +184,6 @@ export function EditShelfPanel({
       addedCount={addedCount}
       busy={busy}
       removeArmed={removeArmed}
-      removeConfirming={removeConfirming}
       removeReason={removeReason}
       onAddShelf={onAddShelf}
       onDecorate={onDecorate}

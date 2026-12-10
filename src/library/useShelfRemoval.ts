@@ -113,10 +113,11 @@ interface UseShelfRemovalArgs {
 
 /**
  * The dock's Remove-shelf targeting state, kept out of the wall component:
- * armed or not, which empty shelf awaits confirmation, and the last refusal
- * a muted plate spoke. Leaving Edit disarms everything; confirming a
- * removal returns to targeting, so a second empty shelf can go without
- * re-arming from the dock.
+ * armed or not, and the last refusal a muted plate spoke. Leaving Edit
+ * disarms everything. There is no second confirmation step: the arm tap in
+ * the dock is the only safeguard, one tap on an empty shelf's plate deletes
+ * it (its Undo toast is the recovery path), and targeting stays armed so a
+ * second empty shelf can go without re-arming from the dock.
  */
 export function useShelfRemoval({
   editMode,
@@ -127,30 +128,29 @@ export function useShelfRemoval({
   onRemoveShelf,
 }: UseShelfRemovalArgs) {
   const [armed, setArmed] = useState(false);
-  const [confirmShelfId, setConfirmShelfId] = useState<number | null>(null);
   const [reason, setReason] = useState<string | null>(null);
 
   useEffect(() => {
     if (!editMode) {
       setArmed(false);
-      setConfirmShelfId(null);
       setReason(null);
     }
   }, [editMode]);
 
   const toggleArmed = useCallback(() => {
     setArmed((current) => !current);
-    setConfirmShelfId(null);
     setReason(null);
   }, []);
 
   const cancelArmed = useCallback(() => {
     setArmed(false);
-    setConfirmShelfId(null);
     setReason(null);
   }, []);
 
-  /** A plate tap: an empty shelf asks in the dock, a muted one explains. */
+  /**
+   * A plate tap: an empty shelf is deleted at once (targeting stays armed,
+   * so the next empty shelf needs no re-arming); a muted one explains.
+   */
   const targetShelf = useCallback(
     (shelf: Shelf) => {
       if (!shelves) return;
@@ -161,43 +161,20 @@ export function useShelfRemoval({
         shelves.length === 1,
       );
       if (plate.removable) {
-        setConfirmShelfId(shelf.id);
         setReason(null);
+        void onRemoveShelf(shelf);
       } else {
-        setConfirmShelfId(null);
         setReason(plate.reason);
       }
     },
-    [booksByShelf, objectsByShelf, shelves, stacksByShelf],
+    [booksByShelf, objectsByShelf, onRemoveShelf, shelves, stacksByShelf],
   );
-
-  const confirmShelf =
-    confirmShelfId === null
-      ? null
-      : (shelves?.find((shelf) => shelf.id === confirmShelfId) ?? null);
-
-  /** Commit, then stay armed: the next empty shelf needs no re-arming. */
-  const confirmRemove = useCallback(async () => {
-    if (!confirmShelf) return;
-    setConfirmShelfId(null);
-    setReason(null);
-    await onRemoveShelf(confirmShelf);
-  }, [confirmShelf, onRemoveShelf]);
-
-  /** Keep it: back to targeting, plates still showing. */
-  const keepShelf = useCallback(() => {
-    setConfirmShelfId(null);
-    setReason(null);
-  }, []);
 
   return {
     armed,
-    confirmShelf,
     reason,
     toggleArmed,
     cancelArmed,
     targetShelf,
-    confirmRemove,
-    keepShelf,
   };
 }

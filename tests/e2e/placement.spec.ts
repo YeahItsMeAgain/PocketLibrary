@@ -108,9 +108,14 @@ test("Edit appends a shelf at the measured board width", async ({ page }) => {
     "data-shelf-total",
     "2",
   );
-  await expect(page.getByTestId("library-notice")).toContainText(
-    /Added a shelf at the end of the wall./
+  // One receipt for the add: the Undo toast, never a repeating notice.
+  await expect(page.getByTestId("undo-toast")).toBeVisible();
+  await expect(page.getByTestId("undo-toast")).toHaveAttribute(
+    "aria-label",
+    "Undo Added a shelf",
   );
+  await expect(page.getByTestId("library-notice")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-notice")).toHaveCount(0);
   await expect(
     page.locator('section[data-shelf-id="2"]').getByTestId("spine"),
   ).toHaveCount(0);

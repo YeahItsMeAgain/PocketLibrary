@@ -50,8 +50,8 @@ export function usePictureEditor({
         await platform.updateShelfObjectPicture(object.id, style);
         const after = await platform.listShelfObjects();
         setShelfObjects(after);
+        // The Undo toast is the save's only receipt; errors still speak.
         recordUndo(objectsUndo(before, after, "Edited a framed picture"));
-        sayObject("Picture updated.", 2600);
       } catch (error) {
         sayObject(
           isApiError(error) ? error.message : "That picture could not be saved.",

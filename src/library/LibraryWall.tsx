@@ -881,7 +881,7 @@ export function LibraryWall({
                   bandPreview={
                     bandPreviewShelfId === shelf.id ? bandPreview : null
                   }
-                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf} removeConfirmShelfId={removal.confirmShelf?.id ?? null} onRemoveConfirm={() => void removal.confirmRemove()} onRemoveKeep={removal.keepShelf}
+                  removeArmed={removal.armed} isOnlyShelf={shelves.length === 1} onRemoveTarget={removal.targetShelf}
                   onOpen={openOrChooseBook}
                   onPress={startPress}
                   onBandPress={(bookId, _stackId, event) => {
@@ -1012,7 +1012,7 @@ export function LibraryWall({
         undoToast={undoToast}
         undoing={undoing}
         overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar} removeArmed={removal.armed}
-        removeConfirming={removal.confirmShelf !== null} removeReason={removal.reason}
+        removeReason={removal.reason}
         onAddShelf={addShelf} onRemoveToggle={removal.toggleArmed} onRemoveCancel={removal.cancelArmed}
         onDecorate={openDecorate}
         onExit={leaveEditMode}
