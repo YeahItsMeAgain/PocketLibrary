@@ -72,8 +72,8 @@ const HOLD_MS = 380;
  */
 export const PRESS_HOLD_MS = 200;
 const DRAG_THRESHOLD = 8;
-const EDGE_ZONE = 88;
-const EDGE_MAX_SPEED = 14;
+const EDGE_ZONE = 64;
+const EDGE_MAX_SPEED = 9;
 // The wall mounts a scroll window and reuses slot nodes. Geometry is measured
 // only for the few mounted cases, so a lift never forces layout across the
 // whole library.
@@ -123,9 +123,12 @@ interface FootGesture {
  *   this gesture calls the stack command instead of `moveBook`.
  *
  * A drag is direct, like the prototype: the first real horizontal movement
- * lifts the book at once, with no hold. A long press no longer lifts a still
- * finger or opens a lean control; a vertical swipe before any lift belongs to
- * the wall's scroll. Leaning lives in Edit mode.
+ * lifts the book at once, with no hold. A still finger held past
+ * PRESS_HOLD_MS lifts too (see the press timer in startPress), which locks
+ * the wall's scroll before any travel — the hold-then-drag split that makes
+ * vertical cross-shelf drags reachable, while an immediate vertical swipe
+ * before any lift still belongs to the wall's scroll and a quick tap still
+ * opens the book. Leaning lives in Edit mode.
  *
  * The reorder/stack distinction is checked on **release** from the gesture's
  * peak lift and the target's midline, never on a single frame, so a hand that
@@ -1754,8 +1757,15 @@ export function useShelfDrag({
       dwellKey: null, dwellSince: 0, dwellTimer: 0,
       cleanup: () => {},
     };
-    // A still finger lifts the book visually before any travel (item 7);
-    // travel past the slop or a release clears it again.
+    // A still finger held past the press hold LIFTS for real, before any
+    // travel: beginLift adds `is-book-dragging` (touch-action: none on the
+    // wall) while the browser cannot yet have claimed a scroll, so the
+    // drag that follows — vertical included, across shelf boundaries —
+    // owns the gesture. An immediate swipe never reaches this timer and
+    // still scrolls the wall; a quick tap still opens the book. (The
+    // visual press lift this replaced only painted `is-pressing`, which
+    // left a downward cross-shelf drag to lose to pan-y scroll every time:
+    // downward-dominant travel never lifts in handlePointerMove.)
     gesture.pressTimer = window.setTimeout(() => {
       gesture.pressTimer = 0;
       const travel = Math.hypot(
@@ -1765,6 +1775,12 @@ export function useShelfDrag({
       if (!gesture.lifted && travel <= DRAG_THRESHOLD) {
         gesture.pressing = true;
         element.classList.add("is-pressing");
+        // Standing books only, and never for a mouse (which cannot lose
+        // the gesture to scroll): bands keep their travel-based lift, so
+        // a long-press on a band still only paints the press.
+        if (event.pointerType !== "mouse" && gesture.source.kind === "book") {
+          beginLift(gesture);
+        }
       }
     }, PRESS_HOLD_MS);
     const onMove = (next: PointerEvent) => handlePointerMove(next);

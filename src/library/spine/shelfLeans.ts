@@ -196,7 +196,7 @@ export function poseShelfLeans(
   );
   // `lastRows` is the clamp a later pose request replays: store the numbers
   // the plan actually ran on, so its answer agrees with the shelf's.
-  for (const spine of spines) {
+  for (const [index, spine] of spines.entries()) {
     if (record) {
       lastRows.set(Number(spine.dataset.bookId), {
         boxes,
@@ -216,8 +216,21 @@ export function poseShelfLeans(
     // lifts, so the lowest corner stays on the board.
     spine.style.transformOrigin =
       lean.direction > 0 ? "100% 100%" : "0% 100%";
-    if (lean.direction > 0) spine.style.marginRight = `${lean.footOut}px`;
-    else spine.style.marginLeft = `${lean.footOut}px`;
+    // A lean-side margin reserves the wedge at the FOOT, separating the
+    // bottoms by footOut. That is only right when the lean runs into the
+    // frame at a row end, where nothing exists for the head to rest on.
+    // Mid-row, the head rests toward its neighbour instead: bottoms stay
+    // at the plain column gap and the tops meet. (Reserving mid-row left
+    // a book-width empty slot wherever a leaning book's neighbour changed
+    // — e.g. Killing Kate and a leaning Rock Paper Scissors left 40 px
+    // apart after the books between them moved shelves.)
+    if (lean.direction > 0) {
+      if (index === spines.length - 1) {
+        spine.style.marginRight = `${lean.footOut}px`;
+      }
+    } else if (index === 0) {
+      spine.style.marginLeft = `${lean.footOut}px`;
+    }
   }
 
   // Establish the posed row while transitions are off, then restore them.

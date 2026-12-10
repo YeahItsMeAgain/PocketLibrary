@@ -669,7 +669,11 @@ export const ShelfCase = memo(function ShelfCase({
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (strip) settle(strip, books);
-  }, [books, objects, settle]);
+    // `stacks` too: forming or breaking a pile changes the row's items
+    // (spines become/leave a stack item) without the book list changing,
+    // and the remaining neighbours must repack in the same commit, not
+    // keep the previous row's margins until a reload.
+  }, [books, objects, stacks, settle]);
 
   // A shelf case can be recycled at a new width (rotation, a window resize);
   // the row re-settles then, but never on scroll. The foot seam changes with

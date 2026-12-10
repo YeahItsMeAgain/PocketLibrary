@@ -387,9 +387,11 @@ test("an active filter dims books but never blocks or moves a drag", async ({
   const betaBox = await spine(page, "Beta").boundingBox();
   expect(betaBox).not.toBeNull();
   if (!betaBox) return;
+  // Drop low (below the stack zone's upper two-thirds): this is a
+  // reorder past Beta, never a lay-on-top stack.
   await page.mouse.move(
     betaBox.x + betaBox.width + 4,
-    betaBox.y + betaBox.height / 2,
+    betaBox.y + betaBox.height * 0.8,
     { steps: 6 },
   );
   await page.mouse.up();

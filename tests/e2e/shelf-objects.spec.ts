@@ -1255,15 +1255,30 @@ test("a board object stands between the book it names and the next one", async (
     "book-3",
     "book-4",
   ]);
-  const car = await page
-    .locator('[data-testid="shelf-object"][data-object-kind="car"]')
-    .boundingBox();
-  const two = await page.locator('.spine[data-book-id="2"]').boundingBox();
-  const three = await page.locator('.spine[data-book-id="3"]').boundingBox();
-  expect(car && two && three).not.toBeNull();
-  if (!car || !two || !three) return;
-  expect(car.x).toBeGreaterThan(two.x + two.width);
-  expect(car.x + car.width).toBeLessThanOrEqual(three.x + 0.5);
+  // Layout boxes, not painted (lean-transformed) boxes: a leaning
+  // neighbour's head may rest over the slot above the seat, but the
+  // seat itself stands between the named book's layout right edge and
+  // the next book's layout left edge.
+  const layout = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .v4-books',
+    )!;
+    const box = (el: HTMLElement) => ({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+    });
+    return {
+      two: box(strip.querySelector<HTMLElement>('.spine[data-book-id="2"]')!),
+      slot: box(
+        strip.querySelector<HTMLElement>(".v4-board-object")!,
+      ),
+      three: box(strip.querySelector<HTMLElement>('.spine[data-book-id="3"]')!),
+    };
+  });
+  expect(layout.slot.left).toBeGreaterThan(layout.two.left + layout.two.width);
+  expect(layout.slot.left + layout.slot.width).toBeLessThanOrEqual(
+    layout.three.left + 0.5,
+  );
 });
 
 test("a board object moves to the seam under the finger", async ({ page }) => {
@@ -2623,8 +2638,10 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
   await enterEdit(page);
   await scrollOwnerShelfMid(page);
   // The lean plan must not depend on where the board slot stands: with the
-  // slot after book 1 the row still leans (Ready Player One's margin is
-  // real row spend, not a 94px "gap" through the slot).
+  // slot after book 1 the row still leans (Ready Player One's angle is
+  // applied either way). Mid-row the lean rest writes no foot margin —
+  // bottoms stay at the column gap and the head rests toward its
+  // neighbour — so no phantom gap opens through the slot either.
   const lean = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>(
       '.spine[data-book-id="202"]',
@@ -2634,7 +2651,7 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
       leanVar: el.style.getPropertyValue("--lean"),
     };
   });
-  expect(lean.marginRight).toBeGreaterThan(0);
+  expect(lean.marginRight).toBe(0);
   expect(lean.leanVar).not.toBe("0deg");
 
   const panel = await panelRect(page, 2);
