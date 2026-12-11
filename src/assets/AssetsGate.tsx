@@ -24,10 +24,19 @@ interface AssetsGateProps {
    * spine status (queued spines must generate without a relaunch).
    */
   onAllReady?: () => void;
+  /**
+   * Fired when the gate starts/stops covering the library, so the shell
+   * can stand its global activity chips down behind the mandatory page.
+   */
+  onGateActiveChange?: (active: boolean) => void;
   children: ReactNode;
 }
 
-export function AssetsGate({ onAllReady, children }: AssetsGateProps) {
+export function AssetsGate({
+  onAllReady,
+  onGateActiveChange,
+  children,
+}: AssetsGateProps) {
   const [settled, setSettled] = useState(false);
   const { packs, busyId, onDownload, onPause, onCancel } =
     usePackStatuses(!settled);
@@ -51,19 +60,21 @@ export function AssetsGate({ onAllReady, children }: AssetsGateProps) {
     wasNotReady.current = true;
   }, [packs, allReady, onAllReady]);
 
-  // Game-style first launch: start every missing pack without a tap, but
-  // only on a connection known to be online and unmetered. The shell's
-  // supervisor runs one transfer at a time and queues the rest; a pack
-  // that later becomes missing again is not re-started (autoStarted), and
-  // paused/failed packs wait for their explicit controls rather than
+  // Game-style first launch: start every missing pack without a tap. The
+  // call itself is the safe move on any connection: the shell supervisor
+  // spends no bytes on a metered or lost connection (the pack parks in
+  // Waiting-for-Wi-Fi/Network for its sized override) and runs one
+  // transfer at a time on an unmetered one, queuing the rest. Gating this
+  // on the reported online/metered flags deadlocked on device, where both
+  // read as boot-time Unknown until a download starts the service. A pack
+  // that becomes missing again is not re-started (autoStarted), and
+  // paused/failed packs wait for the page's single action rather than
   // looping retries.
   useEffect(() => {
     if (!packs || allReady) return;
     for (const pack of packs) {
       if (
         pack.state === "missing" &&
-        pack.online &&
-        !pack.metered &&
         !autoStarted.current.has(pack.bundleId)
       ) {
         autoStarted.current.add(pack.bundleId);
@@ -71,6 +82,11 @@ export function AssetsGate({ onAllReady, children }: AssetsGateProps) {
       }
     }
   }, [packs, allReady, onDownload]);
+
+  useEffect(() => {
+    onGateActiveChange?.(!allReady);
+    return () => onGateActiveChange?.(false);
+  }, [allReady, onGateActiveChange]);
 
   if (allReady) return <>{children}</>;
 

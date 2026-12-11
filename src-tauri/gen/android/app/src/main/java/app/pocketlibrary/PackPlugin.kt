@@ -128,6 +128,15 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
     }
   }
 
+  // Register at construction, not only on resume/first start: the
+  // mandatory first-launch Assets gate auto-starts downloads based on the
+  // supervisor's connectivity classification, so the callback must be live
+  // before any pack command is sent. Registration fires immediately with
+  // the current network, resolving the supervisor's boot-time Unknown.
+  init {
+    ensureConnectivityCallback()
+  }
+
   override fun onResume(activity: AppCompatActivity) {
     host = activity
     ensureConnectivityCallback()

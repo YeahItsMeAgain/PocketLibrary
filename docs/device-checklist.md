@@ -110,12 +110,14 @@ storage, sharing and reader gestures are only covered here.
       button); read the exact total megabytes, background the app, and
       confirm the notification progress continues. On metered data nothing
       auto-starts — confirm the sized tap is required instead.
-- [ ] No spine generation until every download finishes: pause the align
-      pack on the Assets page while the spine pack downloads and completes,
-      and confirm *no* spines start generating yet (the queue waits behind
-      the gate). Resume align; when it lands, the gate opens and the queued
-      spines generate *without relaunching the app* — this is the check
-      that must not need a restart trick.
+- [ ] No spine generation until every download finishes: let the spine
+      pack land (align starts next), press **Pause** on the Assets page
+      during align's download, and confirm *no* spines start generating
+      while align is paused or still downloading (the queue waits behind
+      the gate, and no "preparing spines" chip shows over the page).
+      Resume; when align lands, the gate opens and the queued spines
+      generate *without relaunching the app* — this is the check that
+      must not need a restart trick.
 - [ ] Align independent of spine status: with the align pack downloaded
       (spine paused or still queued), pair a narration after the gate opens
       and confirm alignment runs and Follow works; alignment must not

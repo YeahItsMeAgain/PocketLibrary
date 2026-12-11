@@ -35,7 +35,16 @@ function packCalls(page: Page): Promise<PackCall[]> {
   });
 }
 
-test("missing packs gate the ready library game-style: exact sizes, overall loading bar, auto-start, no skip", async ({
+async function openSettings(page: Page) {
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page
+    .getByRole("dialog", { name: "Navigation" })
+    .getByRole("button", { name: "Settings" })
+    .click();
+  await expect(page.getByTestId("settings-view")).toBeVisible();
+}
+
+test("missing packs show only the game-style loading bar and auto-start, with no per-pack options or skip", async ({
   page,
 }) => {
   await boot(page, {
@@ -47,27 +56,19 @@ test("missing packs gate the ready library game-style: exact sizes, overall load
   await expect(page.getByTestId("assets-page")).toBeVisible();
   await expect(page.getByTestId("library-wall")).toHaveCount(0);
 
-  // Plain-language names and the exact wire sizes (decimal MB), never the
-  // installed-basis totals.
-  await expect(page.getByTestId("pack-spine")).toContainText("Spine art models");
-  await expect(page.getByTestId("pack-size-spine")).toContainText("36.2 MB");
-  await expect(page.getByTestId("pack-align")).toContainText(
-    "Narration alignment model",
-  );
-  await expect(page.getByTestId("pack-size-align")).toContainText("61 MB");
-
-  // Mandatory: there is no continue/skip affordance at all.
+  // One overall bar and the exact total wire size — never per-pack rows
+  // with their own download buttons on the gate page.
+  await expect(page.getByTestId("assets-page")).toContainText("97.1 MB");
+  await expect(page.getByTestId("pack-spine")).toHaveCount(0);
+  await expect(page.getByTestId("pack-align")).toHaveCount(0);
   await expect(page.getByTestId("assets-continue")).toHaveCount(0);
-
-  // The overall game-style loading bar is up from the start.
   const bar = page.getByTestId("assets-progress");
   await expect(bar).toBeVisible();
   await expect
     .poll(async () => Number(await bar.getAttribute("aria-valuemax")))
     .toBeGreaterThan(0);
 
-  // Unmetered first launch auto-starts both packs without any tap (the
-  // shell queues them one at a time).
+  // Both packs auto-start without any tap (the shell queues them).
   await expect
     .poll(async () =>
       (await packCalls(page)).filter(
@@ -77,15 +78,6 @@ test("missing packs gate the ready library game-style: exact sizes, overall load
     .toEqual(expect.arrayContaining([SPINE_ID, ALIGN_ID]));
   await expect(page.getByTestId("library-wall")).toHaveCount(0);
 });
-
-async function openSettings(page: Page) {
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await page
-    .getByRole("dialog", { name: "Navigation" })
-    .getByRole("button", { name: "Settings" })
-    .click();
-  await expect(page.getByTestId("settings-view")).toBeVisible();
-}
 
 test("an upgrade over installed packs shows no page and starts no download", async ({
   page,
@@ -123,7 +115,7 @@ test("the gate never shows before the library is ready", async ({ page }) => {
   await expect(page.getByTestId("assets-page")).toHaveCount(0);
 });
 
-test("on a metered connection a plain tap moves no bytes and the override is sized", async ({
+test("on a metered connection the auto-start spends no bytes and the sized single button overrides", async ({
   page,
 }) => {
   await boot(page, {
@@ -133,32 +125,28 @@ test("on a metered connection a plain tap moves no bytes and the override is siz
     align: { state: "missing" },
   });
   await expect(page.getByTestId("assets-page")).toBeVisible();
-  await expect(page.getByTestId("pack-metered-spine")).toContainText("metered");
 
-  // Metered suppresses the first-launch auto-start: nothing has been
-  // requested until the reader taps.
-  expect(await packCalls(page)).toEqual([]);
-
-  await page.getByTestId("pack-download-spine").click();
-  await expect(page.getByTestId("pack-state-spine")).toContainText(
+  // The gate attempts the start, but the supervisor parks both packs:
+  // no override call has been made, so no mobile data has been spent.
+  await expect(page.getByTestId("assets-status")).toContainText(
     "Waiting for Wi-Fi",
   );
-  expect(await packCalls(page)).toEqual([
-    { method: "packDownload", bundleId: SPINE_ID, allowMetered: false },
-  ]);
+  expect(
+    (await packCalls(page)).filter((call) => call.allowMetered),
+  ).toEqual([]);
 
-  await page.getByTestId("pack-download-anyway-spine").click();
+  const primary = page.getByTestId("assets-primary-action");
+  await expect(primary).toContainText("Download anyway · 97.1 MB");
+  await primary.click();
   expect(await packCalls(page)).toContainEqual({
     method: "packDownload",
     bundleId: SPINE_ID,
     allowMetered: true,
   });
-  await expect(page.getByTestId("pack-state-spine")).toContainText("Ready");
-  // The align pack is still missing, so the page stays up.
-  await expect(page.getByTestId("assets-page")).toBeVisible();
+  await expect(page.getByTestId("library-wall")).toBeVisible();
 });
 
-test("a seeded waiting pack shows its state and the sized override", async ({
+test("a seeded waiting pack shows the sized single override", async ({
   page,
 }) => {
   await boot(page, {
@@ -167,15 +155,15 @@ test("a seeded waiting pack shows its state and the sized override", async ({
     align: { state: "waitingForWifi" },
   });
   await expect(page.getByTestId("assets-page")).toBeVisible();
-  await expect(page.getByTestId("pack-state-align")).toContainText(
+  await expect(page.getByTestId("assets-status")).toContainText(
     "Waiting for Wi-Fi",
   );
-  await expect(page.getByTestId("pack-download-anyway-align")).toContainText(
+  await expect(page.getByTestId("assets-primary-action")).toContainText(
     "Download anyway · 61 MB",
   );
 });
 
-test("auto-started downloads progress and pause/resume on the page, then completion opens the shelf", async ({
+test("auto-started downloads progress under the overall bar, pause and resume, then completion opens the shelf", async ({
   page,
 }) => {
   await boot(page, {
@@ -184,32 +172,23 @@ test("auto-started downloads progress and pause/resume on the page, then complet
     align: { state: "missing" },
   });
   await expect(page.getByTestId("assets-page")).toBeVisible();
-
-  // Both packs auto-started; the shell runs the first and queues the rest.
-  await expect(page.getByTestId("pack-state-spine")).toContainText(
+  await expect(page.getByTestId("assets-status")).toContainText(
     "Downloading",
   );
-  const progress = page.getByTestId("pack-progress-spine");
-  await expect
-    .poll(async () => Number(await progress.getAttribute("aria-valuenow")))
-    .toBeGreaterThan(0);
+
   const overall = page.getByTestId("assets-progress");
   await expect
     .poll(async () => Number(await overall.getAttribute("aria-valuenow")))
     .toBeGreaterThan(0);
 
-  await page.getByTestId("pack-pause-spine").click();
-  await expect(page.getByTestId("pack-state-spine")).toContainText("Paused");
-  await expect(page.getByTestId("pack-resume-spine")).toBeVisible();
+  await page.getByTestId("assets-pause").click();
+  await expect(page.getByTestId("assets-status")).toContainText("Paused");
   expect(await packCalls(page)).toContainEqual({
     method: "packPause",
     bundleId: SPINE_ID,
   });
 
-  await page.getByTestId("pack-resume-spine").click();
-
-  // Both packs run to completion (the queued one follows the resumed one)
-  // and the gate opens on its own, unmounting the rows.
+  await page.getByTestId("assets-primary-action").click();
   await expect(page.getByTestId("library-wall")).toBeVisible();
   await expect(page.getByTestId("assets-page")).toHaveCount(0);
 });
@@ -249,10 +228,10 @@ test("a failed pack shows its error and retries from the page", async ({
     align: { state: "ready" },
   });
   await expect(page.getByTestId("assets-page")).toBeVisible();
-  await expect(page.getByTestId("pack-error-spine")).toContainText(
+  await expect(page.getByTestId("assets-status")).toContainText(
     "download stopped",
   );
-  await page.getByTestId("pack-download-spine").click();
+  await page.getByTestId("assets-primary-action").click();
   await expect(page.getByTestId("library-wall")).toBeVisible();
 });
 
@@ -269,13 +248,10 @@ test("an auto-started download that fails stays on the page and succeeds on retr
 
   // The auto-start fails once; the mandatory page stays up with the error
   // and a retry — there is still no way past it.
-  await expect(page.getByTestId("pack-state-spine")).toContainText(
-    "Download failed",
-  );
-  await expect(page.getByTestId("pack-error-spine")).toContainText("stopped");
+  await expect(page.getByTestId("assets-status")).toContainText("stopped");
   await expect(page.getByTestId("assets-continue")).toHaveCount(0);
   await expect(page.getByTestId("library-wall")).toHaveCount(0);
 
-  await page.getByTestId("pack-download-spine").click();
+  await page.getByTestId("assets-primary-action").click();
   await expect(page.getByTestId("library-wall")).toBeVisible();
 });

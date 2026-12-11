@@ -103,10 +103,12 @@ and only opens the library once every pack is ready.
   pinned pack is missing, and it stays until every pack is ready — there
   is no skip/continue. Missing-ness is re-derived from a status command,
   not persisted flags. On an unmetered connection the downloads auto-start
-  (queued one at a time by the supervisor) under an overall loading bar;
-  on a metered connection the sized tap starts them. Per-pack
-  plain-language name + exact size and per-pack controls remain. Settings
-  and the pairing-time alignment status drive the same pack commands.
+  (queued one at a time by the supervisor) under one overall loading bar;
+  on a metered connection the sized tap starts them. The page itself is
+  bar + status + at most one action — no per-pack rows or download options
+  (owner, ticket 10 follow-up); per-pack detail and controls live in
+  Settings and the pairing-time alignment status, which drive the same
+  pack commands.
   Strings disclose exact MB, especially on metered override.
 - **Before packs land the app is gated; after they land everything
   works.** The spine queue still waits (persisted across relaunch) and

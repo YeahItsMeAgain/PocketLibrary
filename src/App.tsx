@@ -142,6 +142,9 @@ function AppShell() {
     }
   });
   const [updateFocusRequest, setUpdateFocusRequest] = useState(0);
+  // While the Assets gate covers the library, the global activity chips
+  // stand down (no "preparing spines" over the loading page).
+  const [assetsGateActive, setAssetsGateActive] = useState(false);
   // Ticket 06: when every pack lands, re-query spine status (the shell
   // kicks the spine queue from that command), so queued spines generate
   // without a relaunch.
@@ -753,7 +756,10 @@ function AppShell() {
     // mandatory until every pack is ready. Ticket 06: the spine
     // completion re-query passes in as `onAllReady`.
     return (
-      <AssetsGate onAllReady={onAssetsAllReady}>
+      <AssetsGate
+        onAllReady={onAssetsAllReady}
+        onGateActiveChange={setAssetsGateActive}
+      >
         <LibraryWall
           reloadKey={reloadKey}
           focusBookId={focusBookId}
@@ -834,7 +840,7 @@ function AppShell() {
           onOpen={() => setView("downloads")}
         />
       ) : null}
-      {!drawerOpen ? (
+      {!drawerOpen && !assetsGateActive ? (
         <>
           <SpineActivityChip />
           <AlignActivityChip />

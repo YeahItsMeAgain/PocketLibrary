@@ -11,6 +11,7 @@
 - [x] Overall loading bar (received/total across packs) visible from first paint; per-pack rows, Pause/Cancel, Settings and pairing surfaces unchanged
 - [x] E2E reworked: mandatory gate/no-skip, auto-start calls, metered suppression, failure-stays-on-page; spec/ADR/checklist/ticket 09 updated
 - [x] No spine generation until every pack download has finished: the spine worker waits for the align pack too, and the queue is kicked only when both packs are in (owner clarification, ticket 10)
+- [ ] Bar-only gate page (owner follow-up after device screenshot): no per-pack rows or download options on the Assets page — overall bar, one status line, at most one action; connectivity classification is live from plugin creation so auto-start cannot deadlock on boot-time Unknown; the spine activity chip stands down while the gate covers the library
 - [x] `./scripts/check.sh` no new failures vs recorded baselines; rebuilt test APK re-hosted for the device pass
 
 ## Comments
