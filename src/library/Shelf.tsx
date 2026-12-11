@@ -36,6 +36,7 @@ import { boardObjectsByAnchor } from "./shelfObjectPlan";
 import {
   StackItem,
   pileTopFaceOf,
+  stackTopBandsOf,
   stackedBookIds,
 } from "./StackLayer";
 import {
@@ -600,6 +601,14 @@ export const ShelfCase = memo(function ShelfCase({
     }
     return faces;
   }, [stacks, booksById]);
+  // Each pile's host band for its on-top objects' lateral seat, from the
+  // same pure geometry. A live band preview (a turn drag) feeds
+  // through, so an object on top rides the drag as it happens and the
+  // committed pose paints the same seat at release.
+  const stackTopBands = useMemo(
+    () => stackTopBandsOf(stacks, booksById, bandPreview),
+    [stacks, booksById, bandPreview],
+  );
   // The resize observer outlives any one render, so it reads the newest row.
   const booksRef = useRef(books);
   booksRef.current = books;
@@ -623,6 +632,7 @@ export const ShelfCase = memo(function ShelfCase({
     editMode,
     stackBases,
     stackTopFaces,
+    stackTopBands,
     onChanged: onObjectChanged,
     onNotice: onObjectNotice,
     onCommitted: onObjectCommitted,
@@ -695,7 +705,7 @@ export const ShelfCase = memo(function ShelfCase({
   // commit: a board join/leave re-plans the margins, and placing against
   // the pre-settle offsets painted the object a lean-shift away from its
   // preview (the release-time jump the drift correction then chased).
-  useAnchorObjects(objectLayerRef, objects, stackTopFaces);
+  useAnchorObjects(objectLayerRef, objects, stackTopFaces, stackTopBands);
 
   // Edit mode's object hit layer. It is measured after the object layer has
   // placed the anchored objects, so a behind object's box is its painted box;

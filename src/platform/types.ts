@@ -621,7 +621,7 @@ export interface ShelfPictureStyle {
  * A `board` object spends row width; a `behind` or `front` one spends none and
  * overlaps `anchorBookId`. `x` is the horizontal offset of the object's left
  * edge from that book's left edge, in CSS pixels; on the board it is the free
- * offset from its seam seat (its flex slot), so the painted box is seat + `x`.
+ * offset from its seam seat (its flex slot), so the painted box is seat + `x`; on top it is measured at the pile's reference yaw so the object rides its host band's turn (see `topObjectLeftPx`).
  */
 export interface ShelfObject {
   id: number;

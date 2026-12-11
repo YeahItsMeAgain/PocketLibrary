@@ -10,10 +10,14 @@ import {
   pileAnchorLeft,
   pileFootprint,
   pileHeight,
+  pileTopBand,
   pileTopFace,
   type Band,
   type FaceName,
+  type PileTopBand,
 } from "./stackPose";
+
+export type { PileTopBand } from "./stackPose";
 
 /**
  * A stack of books lying flat, drawn as its own projection.
@@ -156,6 +160,38 @@ export function pileTopFaceOf(
   const stack = stacks.find((candidate) => candidate.stackId === stackId);
   if (!stack) return null;
   return stackGeometry(stack, byId).topFace;
+}
+
+/**
+ * Every pile's host band for its on-top objects, keyed by base book id:
+ * the top band's centre, turn and half-depth in pile coordinates (see
+ * `pileTopBand`). A provisional band pose (a live turn drag)
+ * substitutes its band before the geometry runs, so an object on top
+ * rides the drag as it happens and the committed pose paints the same
+ * seat at release — one seat, no jump.
+ */
+export function stackTopBandsOf(
+  stacks: readonly ShelfStack[],
+  byId: ReadonlyMap<number, Book>,
+  preview?: { bookId: number; yawDeg: number; dxPx: number } | null,
+): ReadonlyMap<number, PileTopBand> {
+  const map = new Map<number, PileTopBand>();
+  for (const stack of stacks) {
+    const posed =
+      preview && stack.bands.some((band) => band.bookId === preview.bookId)
+        ? {
+            ...stack,
+            bands: stack.bands.map((band) =>
+              band.bookId === preview.bookId
+                ? { ...band, yawDeg: preview.yawDeg, dxPx: preview.dxPx }
+                : band,
+            ),
+          }
+        : stack;
+    const top = pileTopBand(stackBands(posed, byId));
+    if (top) map.set(stack.stackId, top);
+  }
+  return map;
 }
 
 /** Every book lying flat in a pile, so the row does not draw it as a spine. */

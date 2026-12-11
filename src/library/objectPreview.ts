@@ -13,6 +13,10 @@ import {
   type ObstacleInterval,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
+import {
+  topObjectStoredXPx,
+  type PileTopBand,
+} from "./stackPose";
 import type { ShelfSlotBox } from "./shelfObjectPlan";
 
 /**
@@ -533,6 +537,8 @@ export function commitPlanFor(
      */
     boardSeamAfterBookId?: number | null;
     stackTopFaces?: ReadonlyMap<number, number>;
+    /** Each pile's host band, for an on-top drop's stored offset. */
+    stackTopBands?: ReadonlyMap<number, PileTopBand>;
   },
   depth: ShelfObjectDepth,
   strip: HTMLElement,
@@ -602,11 +608,20 @@ export function commitPlanFor(
         message: "On top needs a stack: lay two books flat first.",
       };
     }
+    // The stored offset is measured at the pile's reference yaw (see
+    // `topObjectLeftPx`): convert the previewed centre — in pile
+    // coordinates, the pile item's left edge being the pile-coord
+    // origin — through the host band's current turn, so the settled
+    // paint lands exactly on the previewed box and then rides the band.
+    const host = gesture.stackTopBands?.get(seat.baseBookId);
+    const x = host
+      ? topObjectStoredXPx(left - pile.left + size.width / 2, size.width, host)
+      : left - pile.left;
     return {
       ok: true,
       depth,
       anchorBookId: seat.baseBookId,
-      x: Math.round(left - pile.left),
+      x: Math.round(x),
       afterBookId: null,
       left,
     };

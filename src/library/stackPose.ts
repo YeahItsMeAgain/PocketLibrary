@@ -491,6 +491,87 @@ export function pileTopFace(bands: readonly Band[]): number {
   return lowest - nearEdge;
 }
 
+/**
+ * Where an on-top object's host sits inside its pile, in pile coordinates
+ * (origin at `pileAnchorLeft`): the top band's centre x, its current turn,
+ * and half its depth. `centreX` is turn-independent by construction (the
+ * anchor measures every band at the reference yaw), so a pure turn leaves
+ * it where it was and only the surface point's rotation moves the object.
+ */
+export interface PileTopBand {
+  centreX: number;
+  yawDeg: number;
+  halfDepth: number;
+}
+
+/** The top band of a pile in pile coordinates, or null for an empty pile. */
+export function pileTopBand(bands: readonly Band[]): PileTopBand | null {
+  const top = bands[bands.length - 1];
+  if (!top) return null;
+  return {
+    centreX: top.dx - pileAnchorLeft(bands),
+    yawDeg: top.yaw,
+    halfDepth: top.depth / 2,
+  };
+}
+
+/**
+ * The pile-coordinate left edge an on-top object paints at, from its stored
+ * `x`. The stored offset is measured at the reference yaw, exactly like
+ * the layout origin in {@link pileAnchorLeft}: the object's contact point
+ * is a fixed point of the top band's cover — `u` along its length from
+ * its centre, on the near edge, where the chin rests — so turning the
+ * band about its centre carries the object with the
+ * surface (`u·cosθ + (depth/2)·sinθ` from the centre) instead of leaving
+ * it glued to the pile's left edge while the book moves beneath it. An
+ * object stored by an older build (its `x` the pile-left offset at
+ * whatever yaw it was placed) keeps that seat at the reference yaw and
+ * settles onto the surface point from there on. Sliding the band
+ * sideways (`dx`) is deliberately not tracked: the stored offset stays
+ * pile-relative, so a slide moves the book under the object as it
+ * always has — only the turn, which rotates the surface under a static
+ * object, is glued.
+ */
+export function topObjectLeftPx(
+  storedX: number,
+  objectWidth: number,
+  top: PileTopBand,
+): number {
+  const ref = PILE_REFERENCE_YAW_DEG * D2R;
+  const u =
+    (storedX +
+      objectWidth / 2 -
+      top.centreX -
+      top.halfDepth * Math.sin(ref)) /
+    Math.cos(ref);
+  const yaw = top.yawDeg * D2R;
+  return (
+    top.centreX +
+    u * Math.cos(yaw) +
+    top.halfDepth * Math.sin(yaw) -
+    objectWidth / 2
+  );
+}
+
+/** The stored `x` a previewed on-top centre (pile coordinates) commits. */
+export function topObjectStoredXPx(
+  centrePx: number,
+  objectWidth: number,
+  top: PileTopBand,
+): number {
+  const yaw = top.yawDeg * D2R;
+  const u =
+    (centrePx - top.centreX - top.halfDepth * Math.sin(yaw)) /
+    Math.cos(yaw);
+  const ref = PILE_REFERENCE_YAW_DEG * D2R;
+  return (
+    top.centreX +
+    u * Math.cos(ref) +
+    top.halfDepth * Math.sin(ref) -
+    objectWidth / 2
+  );
+}
+
 /** Whether a pile fits under the case's head. */
 export function pileFitsHeight(heightPx: number): boolean {
   return heightPx <= STACK_MAX_HEIGHT_PX;
