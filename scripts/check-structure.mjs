@@ -125,7 +125,9 @@ const ALLOWLIST = [
     // ShelfStack and StackBand plus the eight commands that carry them.
     // 2026-12-09: six marketplace kinds, the cat-print variants and the
     // framed-photo dressing (schema 20) joined the same seam.
-    baseline: 1198,
+    // 2026-12-11: word lookup added DefineOutcome/DefineSense and the
+    // defineWord command to the same seam.
+    baseline: 1231,
     reason:
       "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
     followUp:
@@ -149,7 +151,8 @@ const ALLOWLIST = [
     // src/platform/mock/stacks.ts; the closure still seeds and persists the
     // pile list, drops piles with a deleted base and offers `on-top`.
     // 2026-12-09: moveBook's anchored-object refusal joined the closure.
-    baseline: 2386,
+    // 2026-12-11: the word-lookup mock fixtures joined the closure.
+    baseline: 2494,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:
@@ -173,7 +176,8 @@ const ALLOWLIST = [
     // list. Each is a one-line call into `Api`.
     // 2026-12-09: the styled-placement and picture-update commands joined
     // them, still one-line calls into `Api`.
-    baseline: 2166,
+    // 2026-12-11: the define_word command joined the handler list.
+    baseline: 2198,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
@@ -191,7 +195,9 @@ const ALLOWLIST = [
     path: "src/reader/EpubReader.tsx",
     // 2026-11-29: ticket 10 added Follow's per-Book state, sentence tapping and
     // the lit-sentence chase alongside the existing reader lifecycle.
-    baseline: 1624,
+    // 2026-12-11: word lookup joined with the sentence snapshot, pause-on-open
+    // and the Define sheet wiring.
+    baseline: 1720,
     reason:
       "Single reader surface: epub.js lifecycle, navigation, selection and chrome in one view.",
     followUp:

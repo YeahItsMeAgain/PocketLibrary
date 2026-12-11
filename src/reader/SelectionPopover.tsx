@@ -1,6 +1,6 @@
 /**
- * The app's own popover for a text selection: copy, pick a highlight colour, or
- * start a note.
+ * The app's own popover for a text selection: copy, pick a highlight colour,
+ * start a note, or look one word up (Define, enabled for single words).
  *
  * Android's own Copy / Select all / Share menu is suppressed for the reader:
  * `NoSelectionToolbar` on the Kotlin side swaps WebView's floating action mode
@@ -20,9 +20,12 @@ export interface SelectionPopoverProps {
   left: number;
   top: number;
   colours: readonly HighlightColour[];
+  /** The single word this selection can be looked up as, or null for a phrase. */
+  defineWord: string | null;
   onHighlight: (colour: string) => void;
   onCopy: () => void;
   onNote: () => void;
+  onDefine: () => void;
 }
 
 /** The highlight/note popover for the current selection. */
@@ -31,9 +34,11 @@ export function SelectionPopover({
   left,
   top,
   colours,
+  defineWord,
   onHighlight,
   onCopy,
   onNote,
+  onDefine,
 }: SelectionPopoverProps) {
   return (
     <div
@@ -60,6 +65,22 @@ export function SelectionPopover({
             onClick={() => onHighlight(entry.colour)}
           />
         ))}
+      </div>
+      <div className="reader-selection-actions">
+        <button
+          type="button"
+          className="reader-note-action"
+          data-testid="reader-define-selection"
+          disabled={defineWord === null}
+          title={
+            defineWord === null
+              ? "Select one word to look it up"
+              : `Look up “${defineWord}”`
+          }
+          onClick={onDefine}
+        >
+          Define
+        </button>
         <button
           type="button"
           className="reader-note-action"

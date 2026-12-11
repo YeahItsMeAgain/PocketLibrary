@@ -14,6 +14,7 @@ import {
   type Annotation,
   type Book,
   type Bookmark,
+  type DefineOutcome,
   type Narration,
 } from "../platform";
 import { useLayerExit } from "../navigation";
@@ -54,6 +55,8 @@ import { usePageOwnership } from "./pageOwnership";
 import { SearchPanel } from "./SearchPanel";
 import { SearchStepper } from "./SearchStepper";
 import { AnnotationPopover, SelectionPopover } from "./SelectionPopover";
+import { DefinePanel } from "./DefinePanel";
+import { normaliseSelectionWord, sentenceContaining } from "./define";
 import { useBookSearch } from "./useBookSearch";
 import { useKeepScreenOn } from "./screenOn";
 import {
@@ -102,6 +105,8 @@ interface SelectionDraft {
   range: Range;
   index: number;
   quote: string;
+  /** The sentence the quote sits in, captured for a word lookup. */
+  sentence: string;
   title?: string;
   progress: number;
   left: number;
@@ -313,6 +318,12 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(
     null,
   );
+  const [defineSheet, setDefineSheet] = useState<{
+    word: string;
+    sentence: string;
+    loading: boolean;
+    outcome: DefineOutcome | null;
+  } | null>(null);
   const [activeAnnotation, setActiveAnnotation] = useState<Annotation | null>(
     null,
   );
@@ -338,6 +349,9 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
   const bookSearch = useBookSearch(() => viewRef.current);
   const closeNoteEditor = useLayerExit(noteEditor !== null, () =>
     setNoteEditor(null),
+  );
+  const closeDefine = useLayerExit(defineSheet !== null, () =>
+    setDefineSheet(null),
   );
 
   const openExternally = useCallback(async () => {
@@ -736,13 +750,28 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
             ? frame.getBoundingClientRect()
             : { left: 0, top: 0 };
         const width = window.innerWidth || 390;
+        // Half the selection popover's rendered width (300px, capped by
+        // the viewport in CSS), so its centre clamp keeps it on screen.
+        const popoverHalf = Math.min(154, width / 2);
+        const container = range.commonAncestorContainer;
+        const ancestor =
+          container.nodeType === 1
+            ? (container as Element)
+            : container.parentElement;
+        const block =
+          ancestor?.closest?.("p, blockquote, li, h1, h2, h3, h4, div, section") ??
+          ancestor;
         setSelectionDraft({
           range,
           index,
           quote,
+          sentence: sentenceContaining(block?.textContent ?? quote, quote),
           title: currentChapterRef.current,
           progress: session.current()?.progress ?? 0,
-          left: Math.min(width - 126, Math.max(126, frameRect.left + rect.left + rect.width / 2)),
+          left: Math.min(
+            width - popoverHalf,
+            Math.max(popoverHalf, frameRect.left + rect.left + rect.width / 2),
+          ),
           top: Math.max(142, frameRect.top + rect.top - 8),
         });
       }, 30);
@@ -1073,6 +1102,52 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
     }
   }, [book.id, drawAnnotation, selectionDraft]);
 
+  /**
+   * Open the word-lookup sheet for the current selection. Opening pauses
+   * this Book's narration when it is playing and closing never resumes it
+   * (Q9): the voice stays where the reader left it, and the lookup runs on
+   * the word + sentence snapshot taken here.
+   */
+  const startDefine = useCallback(async () => {
+    const draft = selectionDraft;
+    if (!draft) return;
+    const word = normaliseSelectionWord(draft.quote);
+    if (!word) return;
+    const { sentence } = draft;
+    setSelectionDraft(null);
+    viewRef.current?.deselect();
+    setDefineSheet({ word, sentence, loading: true, outcome: null });
+    const player = playbackRef.current;
+    if (player.state?.bookId === book.id && player.state.status === "playing") {
+      void player.pause().catch(() => {});
+    }
+    const unavailable: DefineOutcome = {
+      word,
+      found: false,
+      headword: null,
+      simple: null,
+      ipa: null,
+      senses: [],
+      source: "none",
+      cached: false,
+      reason: "unavailable",
+    };
+    try {
+      const outcome = await platform.defineWord(word);
+      setDefineSheet((current) =>
+        current && current.word === word
+          ? { ...current, loading: false, outcome }
+          : current,
+      );
+    } catch {
+      setDefineSheet((current) =>
+        current && current.word === word
+          ? { ...current, loading: false, outcome: unavailable }
+          : current,
+      );
+    }
+  }, [book.id, selectionDraft]);
+
   const saveNote = useCallback(async () => {
     if (!noteEditor) return;
     setAnnotationNotice(null);
@@ -1315,9 +1390,11 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
           left={selectionDraft.left}
           top={selectionDraft.top}
           colours={ANNOTATION_COLOURS}
+          defineWord={normaliseSelectionWord(selectionDraft.quote)}
           onHighlight={(colour) => void createHighlight(colour)}
           onCopy={() => void copySelection()}
           onNote={() => void startNote()}
+          onDefine={() => void startDefine()}
         />
       ) : null}
 
@@ -1402,6 +1479,16 @@ export default function EpubReader({ book, onClose }: EpubReaderProps) {
             </div>
           </section>
         </>
+      ) : null}
+
+      {defineSheet ? (
+        <DefinePanel
+          word={defineSheet.word}
+          sentence={defineSheet.sentence}
+          loading={defineSheet.loading}
+          outcome={defineSheet.outcome}
+          onClose={closeDefine}
+        />
       ) : null}
 
       {annotationNotice ? (

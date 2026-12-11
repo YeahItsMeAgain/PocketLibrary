@@ -1288,9 +1288,22 @@ html[data-reader-desk="open"] .reader {
 }
 
 .reader-selection-pop {
-  width: 244px;
+  /* Wide enough for the swatches at full size plus the action row below
+     them; the reader clamps the centre so this never leaves the screen. */
+  width: min(300px, calc(100vw - 24px));
   transform: translate(-50%, -100%);
   animation: reader-pop-in 0.16s var(--ease-out);
+}
+
+.reader-selection-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.reader-selection-actions .reader-note-action {
+  flex: 1 1 0;
+  margin-left: 0;
+  text-align: center;
 }
 
 .reader-annotation-pop {
@@ -1319,6 +1332,7 @@ html[data-reader-desk="open"] .reader {
 }
 
 .reader-swatch {
+  flex: 0 0 36px;
   width: 36px;
   height: 36px;
   min-height: 36px;
@@ -1343,6 +1357,11 @@ html[data-reader-desk="open"] .reader {
   font-size: 9px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+.reader-note-action:disabled {
+  opacity: 0.42;
+  cursor: default;
 }
 
 .reader-delete-action {
@@ -1437,6 +1456,124 @@ html[data-reader-desk="open"] .reader {
   font-family: var(--display);
   font-size: 12px;
   line-height: 1.4;
+}
+
+/* --------------------------------------------------------- define sheet */
+
+.reader-define-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 60dvh;
+}
+
+.reader-define-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.reader-define-word {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.reader-define-ipa {
+  color: color-mix(in srgb, var(--reader-ink) 62%, transparent);
+  font-family: var(--display);
+  font-size: 13px;
+}
+
+.reader-define-source {
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--reader-rule);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--reader-ink) 68%, transparent);
+  font-family: var(--display);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.reader-define-close {
+  flex: 0 0 auto;
+}
+
+.reader-define-sentence {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 2px solid var(--reader-accent);
+  color: color-mix(in srgb, var(--reader-ink) 72%, transparent);
+  font-family: var(--display);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.reader-define-simple {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.reader-define-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reader-define-pos {
+  margin: 0;
+  color: var(--reader-accent);
+  font-family: var(--display);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.reader-define-sense {
+  padding-left: 10px;
+  border-left: 1px solid var(--reader-rule);
+}
+
+.reader-define-gloss {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.reader-define-example {
+  margin: 3px 0 0;
+  color: color-mix(in srgb, var(--reader-ink) 66%, transparent);
+  font-family: var(--display);
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.reader-define-status {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.reader-define-footer {
+  margin: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--reader-rule);
+  color: color-mix(in srgb, var(--reader-ink) 58%, transparent);
+  font-family: var(--display);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .reader-note-input {

@@ -81,9 +81,10 @@ run \`npm run tauri android init -- --ci\` once, then re-run ./scripts/android-b
 info "Re-applying Android patches (idempotent)"
 "$HERE/android-patch.sh" apply
 
-info "Staging spine models, ONNX Runtime and the alignment bundle"
+info "Staging spine models, ONNX Runtime, the alignment bundle and the dictionary"
 "$HERE/stage-spine-android-assets.sh"
 "$HERE/stage-align-android-assets.sh"
+"$HERE/stage-dictionary-android-assets.sh"
 
 info "Building the $BUILD_VARIANT APK (arm64)"
 cd "$REPO_ROOT"
@@ -134,6 +135,17 @@ ALIGN_METHOD="$(
 [ "$ALIGN_METHOD" = "Stored" ] \
   || die "assets/align/model.onnx.zst is $ALIGN_METHOD; it must be Stored (noCompress zst)"
 
+# The dictionary bundle is vendored the same way: the APK must carry the
+# exact staged bytes.
+DICTIONARY_STAGED="$ANDROID_PROJECT/app/src/main/assets/dictionary/dictionary.sqlite"
+grep -q "assets/dictionary/dictionary.sqlite" <<<"$CONTENTS" \
+  || die "APK is missing assets/dictionary/dictionary.sqlite"
+[ -f "$DICTIONARY_STAGED" ] || die "staged assets/dictionary/dictionary.sqlite is missing"
+staged_sha="$(sha256_of "$DICTIONARY_STAGED")"
+apk_sha="$(unzip -p "$APK" "assets/dictionary/dictionary.sqlite" | sha256_stdin)"
+[ "$staged_sha" = "$apk_sha" ] \
+  || die "assets/dictionary/dictionary.sqlite in the APK does not match the verified staged file"
+
 [ -f "$ANDROID_PROJECT/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so" ] \
   || die "staged jniLibs/libonnxruntime.so is missing"
 
@@ -142,4 +154,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/*, assets/align/*, lib/arm64-v8a/libonnxruntime.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/*, assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, extractNativeLibs=true OK"

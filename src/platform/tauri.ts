@@ -35,6 +35,7 @@ import type {
   Bookmark,
   CoverChoices,
   CoverLookupOutcome,
+  DefineOutcome,
   DeviceCoverPreview,
   DiagnosticsSummary,
   Download,
@@ -161,6 +162,7 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<EnrichmentSettings>("set_enrichment_mode", { mode }),
     lookupEnrichment: (bookId, force = false) =>
       call<EnrichmentOutcome>("lookup_enrichment", { bookId, force }),
+    defineWord: (word) => call<DefineOutcome>("define_word", { word }),
     acceptEnrichmentCandidate: (bookId, key) =>
       call<EnrichmentOutcome>("accept_enrichment_candidate", { bookId, key }),
     cancelEnrichment: (bookId) =>

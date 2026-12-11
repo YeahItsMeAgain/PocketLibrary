@@ -48,6 +48,7 @@ import type {
   BookEnrichmentState,
   Bookmark,
   CoverSource,
+  DefineOutcome,
   DiagnosticLevel,
   Download,
   EnrichmentAttribution,
@@ -1346,6 +1347,113 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         sourceUrl: enrichmentSourceUrl,
         batchLimit: enrichmentConfig.batchLimit ?? 20,
       };
+    },
+    defineWord: async (rawWord) => {
+      const word = rawWord
+        .trim()
+        .toLowerCase()
+        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+      const base = {
+        word,
+        found: false,
+        headword: null,
+        simple: null,
+        ipa: null,
+        senses: [],
+        source: "none" as const,
+        cached: false,
+        reason: "not_found" as const,
+      };
+      const fixtures: Record<string, DefineOutcome> = {
+        lamp: {
+          ...base,
+          found: true,
+          headword: "lamp",
+          simple: "A device that produces light.",
+          senses: [
+            {
+              partOfSpeech: "noun",
+              gloss: "a device for giving light, or one that holds a lamp bulb",
+              example: "the lamp on the desk",
+            },
+            {
+              partOfSpeech: "noun",
+              gloss: "the light itself as produced by such a device",
+              example: null,
+            },
+          ],
+          source: "offline",
+          reason: null,
+        },
+        draught: {
+          ...base,
+          found: true,
+          headword: "draught",
+          ipa: "/drɑːft/",
+          senses: [
+            {
+              partOfSpeech: "noun",
+              gloss: "a current of air moving in a room or other enclosed space",
+              example: "a cold draught from under the door",
+            },
+          ],
+          source: "online",
+          reason: null,
+        },
+        serendipity: {
+          ...base,
+          found: true,
+          headword: "serendipity",
+          simple:
+            "It means finding valuable, pleasant things by chance, luck, or unexpected good fortune.",
+          senses: [
+            {
+              partOfSpeech: "noun",
+              gloss: "good luck in making unexpected and fortunate discoveries",
+              example: null,
+            },
+          ],
+          source: "offline",
+          reason: null,
+        },
+        petrichor: {
+          ...base,
+          found: true,
+          headword: "petrichor",
+          ipa: "/ˈpɛtɹɪkɚ/",
+          senses: [
+            {
+              partOfSpeech: "noun",
+              gloss:
+                "The distinctive scent, caused by geosmin, which accompanies the first rain after a long, warm, dry spell.",
+              example: null,
+            },
+          ],
+          source: "online",
+          reason: null,
+        },
+        ran: {
+          ...base,
+          found: true,
+          headword: "run",
+          simple: "The simple past of run.",
+          senses: [
+            {
+              partOfSpeech: "verb",
+              gloss: "move at a speed faster than a walk",
+              example: "she ran to the station",
+            },
+            {
+              partOfSpeech: "noun",
+              gloss: "a race run on foot",
+              example: null,
+            },
+          ],
+          source: "offline",
+          reason: null,
+        },
+      };
+      return fixtures[word] ?? { ...base, word };
     },
     lookupEnrichment: async (bookId, force = false) => {
       const book = books.find((candidate) => candidate.id === bookId);

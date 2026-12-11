@@ -384,6 +384,35 @@ export type EnrichmentOutcome =
     }
   | { state: "cancelled" };
 
+/** Mirrors `pocketlibrary_core::DefineSource`. */
+export type DefineSource = "offline" | "online" | "none";
+/** Mirrors `pocketlibrary_core::DefineMissReason`. */
+export type DefineMissReason = "not_found" | "offline" | "unavailable";
+
+/** Mirrors `pocketlibrary_core::DefineSense`. */
+export interface DefineSense {
+  partOfSpeech: string;
+  gloss: string;
+  example: string | null;
+}
+
+/** Mirrors `pocketlibrary_core::DefineOutcome`. */
+export interface DefineOutcome {
+  /** The normalised word that was asked for. */
+  word: string;
+  found: boolean;
+  /** The lemma the senses belong to (`ran` → `run`). */
+  headword: string | null;
+  /** The plain-language description, when a bundled source has one. */
+  simple: string | null;
+  ipa: string | null;
+  senses: DefineSense[];
+  source: DefineSource;
+  /** True for an answer served from the local online-hit cache. */
+  cached: boolean;
+  reason: DefineMissReason | null;
+}
+
 export interface BookEnrichmentState {
   hasFileCover: boolean;
   fileCoverSource: CoverSource | null;
@@ -984,6 +1013,13 @@ export interface Platform {
   enrichmentSettings(): Promise<EnrichmentSettings>;
   setEnrichmentMode(mode: EnrichmentMode): Promise<EnrichmentSettings>;
   lookupEnrichment(bookId: number, force?: boolean): Promise<EnrichmentOutcome>;
+  /**
+   * Look one word up in the bundled offline dictionary, falling back to an
+   * online dictionary on a miss (the hit is cached locally). Only the word
+   * leaves the device. A miss is an outcome, not a rejection: `reason`
+   * says whether it was absent everywhere, unreachable, or unavailable.
+   */
+  defineWord(word: string): Promise<DefineOutcome>;
   acceptEnrichmentCandidate(
     bookId: number,
     key: string,

@@ -21,11 +21,11 @@ use pocketlibrary_core::diagnostics::{
 use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
-    DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
-    EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
-    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
-    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, ShelfPhotoFinish,
-    ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
+    DefineMissReason, DefineOutcome, DefineSource, DeviceCoverPreview, Download, DownloadRequest,
+    EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, ImportMode, Label,
+    LabelUsage, LibraryStatus, Narration, NarrationCandidate, PairNarrationOutcome, ReadingState,
+    ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
+    ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
 };
 
 mod align_assets;
@@ -36,6 +36,7 @@ mod align_queue;
 mod align_service;
 mod asset_copy;
 mod audio;
+mod dictionary_assets;
 mod download_service;
 mod download_sink;
 #[cfg(target_os = "android")]
@@ -1348,6 +1349,35 @@ async fn lookup_enrichment(
     api.lookup_enrichment(book_id, force).await
 }
 
+/// Look one word up in the bundled dictionary (installing it on first
+/// use), with the core module's online fallback on a miss. Every failure
+/// to reach the dictionary is an `unavailable` outcome, not a command
+/// error: the Reader sheet renders that state and stays usable.
+#[tauri::command]
+async fn define_word(app: AppHandle, word: String) -> Result<DefineOutcome, ApiError> {
+    let unavailable = || DefineOutcome {
+        word: pocketlibrary_core::normalise_word(&word),
+        found: false,
+        headword: None,
+        simple: None,
+        ipa: None,
+        senses: Vec::new(),
+        source: DefineSource::None,
+        cached: false,
+        reason: Some(DefineMissReason::Unavailable),
+    };
+    let Ok(data_dir) = app.path().app_data_dir() else {
+        return Ok(unavailable());
+    };
+    let db_path = match dictionary_assets::ensure_dictionary_db(&data_dir) {
+        Ok(path) => path,
+        Err(_) => return Ok(unavailable()),
+    };
+    Ok(pocketlibrary_core::define_word(&db_path, &word)
+        .await
+        .unwrap_or_else(|_| unavailable()))
+}
+
 #[tauri::command]
 async fn accept_enrichment_candidate(
     api: tauri::State<'_, Api>,
@@ -1997,6 +2027,7 @@ pub fn run() {
             enrichment_settings,
             set_enrichment_mode,
             lookup_enrichment,
+            define_word,
             accept_enrichment_candidate,
             cancel_enrichment,
             edit_blurb,

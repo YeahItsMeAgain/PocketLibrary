@@ -17,6 +17,21 @@ The files under `.agents/skills/` are copied from
   dependency; `LICENSE`, `LICENSE_FOXIT` and `LICENSE_LIBERATION` are retained
   alongside the distributed assets.
 
+## Dictionary data (word lookup)
+
+The Reader's offline dictionary is a generated SQLite bundle built by
+`scripts/build-dictionary-db.py`; provenance and pins are in
+`.scratch/word-lookup/bundle/README.md`. It contains:
+
+- **Open English WordNet 2025** (en-word.net), trimmed to headword, part of
+  speech, gloss and example — CC BY 4.0.
+- **Simple English Wiktionary**, via Kaikki's machine-readable extract
+  (kaikki.org), trimmed the same way — CC BY-SA 4.0 (Wikimedia).
+
+When a word is in neither, the app asks a keyless online dictionary API
+serving Wiktionary-derived entries (CC BY-SA) and caches the answer locally.
+The definition sheet shows the applicable source line for each answer.
+
 ## Fonts
 
 The bundled reader fonts — EB Garamond, Literata and Source Serif — are

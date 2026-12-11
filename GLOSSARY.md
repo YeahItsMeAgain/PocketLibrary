@@ -100,6 +100,14 @@ _Avoid_: autoscroll, sync mode, karaoke
 The map from a narration's timings to the places in its Book's text, produced on the device from the audio and the text themselves. It is what makes Follow possible; a narration without one still plays, it just cannot pull the text along.
 _Avoid_: sync, timing file, transcript
 
+**Word lookup**:
+Checking the meaning of one unfamiliar word selected in the Reader. It gives a description of the word in English — never a translation — with the sentence the word was found in kept in view so the fitting sense can be chosen. A lookup is one-off: it does not mark the word in the Book and does not build a vocabulary list.
+_Avoid_: translate, search, vocabulary
+
+**Dictionary**:
+The English dictionary bundled with the app, so a word lookup works with no connection. A word the bundled dictionary does not contain is looked up online and remembered, so the next lookup of it is offline again. Proper nouns and very new words are the usual misses.
+_Avoid_: thesaurus, translator, online dictionary
+
 **Spine**:
 The narrow strip a book shows when it sits on a shelf: either the generated spine or the typographic fallback.
 _Avoid_: side, edge

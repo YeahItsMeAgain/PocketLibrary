@@ -17,6 +17,7 @@ mod backup_shelves;
 mod backup_stacks;
 mod cover;
 pub mod diagnostics;
+pub mod dictionary;
 mod download;
 mod enrichment;
 mod error;
@@ -46,6 +47,10 @@ pub use api::Api;
 pub use audio_chapters::Timeline;
 pub use backup::{
     BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BackupPreview, BackupReport, ImportMode,
+};
+pub use dictionary::{
+    DefineMissReason, DefineOutcome, DefineSense, DefineSource, Dictionary, DictionaryError,
+    DictionaryResult, define_word, normalise_word,
 };
 pub use download::{
     COPY_CHUNK, DownloadManager, DownloadSink, TorrentEngine, TorrentFailure, TorrentPhase,

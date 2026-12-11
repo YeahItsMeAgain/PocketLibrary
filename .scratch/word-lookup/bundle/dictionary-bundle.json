@@ -1,0 +1,30 @@
+{
+  "bundle_id": "dictionary-en-wordnet2025-simple-v1",
+  "counts": {
+    "simple_senses": 73204,
+    "simple_words": 53892,
+    "wordnet_lemmas": 127311,
+    "wordnet_links": 185129,
+    "wordnet_synsets": 107519
+  },
+  "dictionary_sqlite": {
+    "bytes": 26046464,
+    "file": "dictionary.sqlite",
+    "sha256": "7c1a2c7549cde61b88d6e599fbd795f033685c965ca7d47f893f0aaf94da3700"
+  },
+  "schema_version": 1,
+  "sources": {
+    "simple": {
+      "bytes": 4726754,
+      "license": "CC BY-SA 4.0",
+      "sha256": "79afd871e342db3b87c3f2044ed21efa312e4c4ee006814b57c4cf4536ef70a1",
+      "url": "https://kaikki.org/dictionary/downloads/simple/simple-extract.jsonl.gz"
+    },
+    "wordnet": {
+      "bytes": 9616299,
+      "license": "CC BY 4.0",
+      "sha256": "38b16326159f51853626b7d24a44c453fa88ab33f06fce5ec8fc5996d1c2be93",
+      "url": "https://en-word.net/downloads/english-wordnet-2025.zip"
+    }
+  }
+}
