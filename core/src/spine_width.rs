@@ -95,8 +95,8 @@ mod tests {
             // here silently changes a pile's footprint and whether it fits.
             assert_eq!(
                 crate::stack_pose::band_length_px(seed),
-                height as f64,
-                "height (band length) for {content_hash:?} / {title:?}"
+                height as f64 * crate::stack_pose::STACK_LENGTH_SCALE,
+                "height at the lying scale (band length) for {content_hash:?} / {title:?}"
             );
         }
     }
