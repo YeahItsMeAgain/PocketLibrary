@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -22,12 +21,17 @@ export interface ShelfObjectChange {
 
 import { createPortal } from "react-dom";
 
+import { OBJECT_SIZES } from "./shelfObjectPlan";
 import {
-  DEPTH_LABELS,
-  DEPTH_LANE_LABELS,
-  DEPTH_SUBTITLES,
-  OBJECT_SIZES,
-} from "./shelfObjectPlan";
+  crossHonours,
+  crossShelfAt,
+  type CrossShelfTarget,
+} from "./objectCrossShelf";
+import {
+  ObjectDepthBar,
+  ObjectPreviewBox,
+  useObjectGestureDismissal,
+} from "./ObjectDepthBar";
 import {
   boardSeatForItems,
   centreAnchorOf,
@@ -42,7 +46,6 @@ import {
   topSeatForItems,
   type DragSnapshot,
 } from "./objectPreview";
-import { ShelfObjectArt } from "./shelfObjectArt";
 import type { PileTopBand } from "./stackPose";
 
 export { anchorElement, clampBoardObjectPaint, useAnchorObjects } from "./shelfObjectAnchor";
@@ -123,6 +126,14 @@ interface ObjectGesture {
   stripEl: HTMLElement;
   /** Every object on this shelf at pickup, for the board seat's neighbours. */
   objects: ShelfObject[];
+  /**
+   * Cross-shelf targeting: the shelf the finger is over right now (`null`
+   * is the object's own shelf) and its measured cache. The preview portals
+   * into that case's layer while targeted, and a drop there commits the
+   * shelf change with the new seat; returning over the origin clears it.
+   */
+  targetShelfId: number | null;
+  target: CrossShelfTarget | null;
 }
 
 
@@ -230,6 +241,8 @@ export function useShelfObjectDrag({
   // or the anchor book changes (the bar's readouts), never for position.
   const previewRef = useRef<HTMLDivElement | null>(null);
   const previewBaseRef = useRef({ left: 0, top: 0 });
+  /** The case section wearing the cross-shelf drop glow, cleared on release. */
+  const crossHighlightRef = useRef<HTMLElement | null>(null);
 
   const say = useCallback(
     (message: string | null) => {
@@ -239,6 +252,16 @@ export function useShelfObjectDrag({
     [onNotice],
   );
 
+  /** Dismiss the lifted gesture untouched: release, clear, give the reserve back. */
+  const dismissGesture = useCallback(() => {
+    const current = gestureRef.current;
+    if (!current) return;
+    current.release();
+    gestureRef.current = null;
+    setGesture(null);
+    onBoardReserve?.(0);
+  }, [onBoardReserve]);
+
   const commit = useCallback(
     async (
       object: ShelfObject,
@@ -247,8 +270,10 @@ export function useShelfObjectDrag({
       x: number,
       afterBookId: number | null = null,
       previewLeftStrip?: number,
+      targetShelfId: number | null = null,
     ) => {
       if (
+        (targetShelfId ?? object.shelfId) === object.shelfId &&
         depth === object.depth &&
         anchorBookId === object.bookId &&
         x === object.x &&
@@ -268,6 +293,7 @@ export function useShelfObjectDrag({
           anchorBookId,
           x,
           afterBookId,
+          targetShelfId,
         );
         onChanged({ object: moved });
         // The row re-settles its lean margins around the change, which can
@@ -291,6 +317,7 @@ export function useShelfObjectDrag({
               anchorBookId,
               x,
               afterBookId,
+              targetShelfId,
             );
             onChanged({ object: moved });
           }
@@ -419,6 +446,8 @@ export function useShelfObjectDrag({
           snapshot,
           stripEl: strip,
           objects: shelfObjects,
+          targetShelfId: null,
+          target: null,
         };
         gestureRef.current = next;
 
@@ -438,9 +467,20 @@ export function useShelfObjectDrag({
         };
         window.addEventListener("touchmove", onTouchMove, { passive: false });
         document.documentElement.classList.add("is-object-dragging");
+        // Escape cancels a lifted drag exactly like losing the pointer:
+        // nothing was written, so the object simply stays where it stood.
+        const onEscape = (escapeEvent: KeyboardEvent) => {
+          if (escapeEvent.key !== "Escape") return;
+          if (gestureRef.current?.object.id !== object.id) return;
+          dismissGesture();
+        };
+        window.addEventListener("keydown", onEscape);
         const releaseTouchMove = () => {
           window.removeEventListener("touchmove", onTouchMove);
+          window.removeEventListener("keydown", onEscape);
           document.documentElement.classList.remove("is-object-dragging");
+          crossHighlightRef.current?.classList.remove("is-object-drop-target");
+          crossHighlightRef.current = null;
         };
         next.release = releaseTouchMove;
 
@@ -504,9 +544,32 @@ export function useShelfObjectDrag({
           current.snapshot.scrollY === window.scrollY
             ? current.snapshot
             : snapshotOf(current.stripEl, current.origin, current.object);
-        const fingerX = event.clientX - snap.stripLeft;
+        // Cross-shelf: another case under the finger becomes the active
+        // shelf and its snapshot serves every read below, exactly as the
+        // origin snapshot does at home. In no cavity the last active shelf
+        // stands, so the lip between cases never flickers the preview home.
+        const hit = crossShelfAt(
+          event.clientX,
+          event.clientY,
+          current.object.shelfId,
+          current.object,
+          current.target,
+        );
+        const activeTarget =
+          hit.shelfId !== null && hit.shelfId !== current.object.shelfId
+            ? hit.target
+            : hit.shelfId === null && current.targetShelfId
+              ? current.target
+              : null;
+        const activeShelfId = activeTarget?.shelfId ?? null;
+        const shelfChanged = activeShelfId !== current.targetShelfId;
+        const moveSnap = activeTarget?.snapshot ?? snap;
+        const activeObjects = activeTarget?.objects ?? current.objects;
+        const activeStackTopFaces =
+          activeTarget?.stackTopFaces ?? current.stackTopFaces;
+        const fingerX = event.clientX - moveSnap.stripLeft;
         const freeLeft = followedLeftPx(
-          snap,
+          moveSnap,
           event.clientX,
           current.grabOffsetX,
           size.width,
@@ -533,12 +596,40 @@ export function useShelfObjectDrag({
           laneDepth = lane?.dataset.depth as ShelfObjectDepth | undefined;
         }
         let depth = current.depth;
+        // Entering a shelf clears a latched behind/on-top (chosen for the
+        // shelf left behind, crossing its bar); height here decides.
+        if (shelfChanged && (depth === "behind" || depth === "top")) {
+          depth = "front";
+        }
         if (
           laneDepth &&
+          !shelfChanged &&
+          !activeTarget &&
           laneDepth !== depth &&
           current.options.includes(laneDepth)
         ) {
           depth = laneDepth;
+        } else if (!laneDepth && activeTarget) {
+          // Over another shelf, height is judged against THAT floor:
+          // lifted into its books is front, settled at its floor is board;
+          // latched behind/top stay only while it can honour them.
+          const followTop =
+            event.clientY - moveSnap.stripTop - current.grabOffsetY;
+          const floorTopT =
+            moveSnap.stripBottom - moveSnap.stripTop - size.height;
+          const dy = followTop - floorTopT;
+          if (
+            (depth === "behind" && crossHonours(activeTarget, "behind")) ||
+            (depth === "top" && crossHonours(activeTarget, "top"))
+          ) {
+            // Keep the latched lane.
+          } else if (dy < -FRONT_LIFT_PX && crossHonours(activeTarget, "front")) {
+            depth = "front";
+          } else if (dy > FRONT_LIFT_PX) {
+            depth = "board";
+          } else if (depth === null || !crossHonours(activeTarget, depth)) {
+            depth = crossHonours(activeTarget, "front") ? "front" : "board";
+          }
         } else if (!laneDepth && (depth === "board" || depth === "front")) {
           // Height is judged against the pickup seat, not the floor: a
           // front object carried sideways at its own height stays front,
@@ -556,8 +647,8 @@ export function useShelfObjectDrag({
         // A lane change re-plans the leans (the signed reserve) and with
         // them the snapshot; this discrete re-measure is the only layout
         // read a drag ever makes after pickup.
-        let activeSnap = snap;
-        if (depth !== current.depth) {
+        let activeSnap = moveSnap;
+        if (depth !== current.depth && !activeTarget) {
           onBoardReserve?.(reserveWidthFor(current.object, depth));
           activeSnap = snapshotOf(
             current.stripEl,
@@ -565,6 +656,9 @@ export function useShelfObjectDrag({
             current.object,
           );
         }
+        // A cross-shelf lane change spends no origin reserve: the origin
+        // row re-settles from the commit itself, and the target snapshot
+        // was measured as painted (the landed-drift pass owns lean shifts).
         // Pose to paint: front/behind/top follow the finger freely
         // (interior-clamped). On the board the box also pins beside its
         // neighbours (post-commit layout) and reversing brings it
@@ -575,7 +669,7 @@ export function useShelfObjectDrag({
         const seamAfterForLeft = (candidateLeft: number) =>
           boardSeatForItems(
             activeSnap.items,
-            current.objects,
+            activeObjects,
             current.object.kind,
             centreAnchorOf(activeSnap.items, candidateLeft + size.width / 2)
               ?.bookId ?? null,
@@ -590,11 +684,15 @@ export function useShelfObjectDrag({
             prev: current.left,
             kind: current.object.kind,
             items: activeSnap.items,
-            objects: current.objects,
+            objects: activeObjects,
             moving: current.object,
             bounds: activeSnap.bounds,
             seamForLeft: seamAfterForLeft,
-            retainedSeamAfterBookId: current.boardSeamAfterBookId,
+            // A seam retained on another shelf names a book that is not in
+            // this row: crossing shelves starts the pin fresh.
+            retainedSeamAfterBookId: shelfChanged
+              ? undefined
+              : current.boardSeamAfterBookId,
           });
           displayLeft = clamped.left;
           boardSeamAfterBookId = clamped.seamAfterBookId;
@@ -608,14 +706,25 @@ export function useShelfObjectDrag({
         let desiredTop = floorTop;
         if (depth === "top") {
           desiredTop -=
-            topSeatForItems(activeSnap.items, centre, current.stackTopFaces)
+            topSeatForItems(activeSnap.items, centre, activeStackTopFaces)
               ?.seat ?? 0;
         }
-        const previewEl = previewRef.current;
-        if (previewEl) {
-          previewEl.style.transform =
-            `translate3d(${displayLeft - previewBaseRef.current.left}px, ` +
-            `${desiredTop - previewBaseRef.current.top}px, 0)`;
+        if (shelfChanged) {
+          // The preview portals into the newly targeted case (or home):
+          // re-base it at this move's box so the portal render stands
+          // exactly where the finger now is, and later moves transform
+          // against the new base as always. The case wears the drop glow.
+          previewBaseRef.current = { left: displayLeft, top: desiredTop };
+          crossHighlightRef.current?.classList.remove("is-object-drop-target");
+          crossHighlightRef.current = activeTarget?.sectionEl ?? null;
+          crossHighlightRef.current?.classList.add("is-object-drop-target");
+        } else {
+          const previewEl = previewRef.current;
+          if (previewEl) {
+            previewEl.style.transform =
+              `translate3d(${displayLeft - previewBaseRef.current.left}px, ` +
+              `${desiredTop - previewBaseRef.current.top}px, 0)`;
+          }
         }
         const next: ObjectGesture = {
           ...current,
@@ -626,7 +735,14 @@ export function useShelfObjectDrag({
           boardSeamAfterBookId,
           fingerX,
           anchorBookId,
-          snapshot: activeSnap,
+          // The origin snapshot stays home in `snapshot`; the target's
+          // rides in `target`, so returning home needs no re-measure.
+          snapshot: activeTarget ? snap : activeSnap,
+          targetShelfId: activeShelfId,
+          target: activeTarget ?? current.target,
+          preview: shelfChanged
+            ? { left: displayLeft, top: desiredTop, width: size.width, height: size.height }
+            : current.preview,
         };
         gestureRef.current = next;
         // React hears about a move only when a readout changes (the lane
@@ -635,7 +751,8 @@ export function useShelfObjectDrag({
         // renders is the frozen lift base, untouched by the transform.
         if (
           depth !== current.depth ||
-          anchorBookId !== current.anchorBookId
+          anchorBookId !== current.anchorBookId ||
+          shelfChanged
         ) {
           setGesture(next);
         }
@@ -682,7 +799,12 @@ export function useShelfObjectDrag({
         }
         gestureRef.current = null;
         setGesture(null);
-        const stripEl = current.stripEl;
+        // A drop while another shelf is targeted plans against THAT shelf
+        // (its strip, its peers, its piles) and commits the shelf change
+        // with the new seat; a refusal writes nothing, so the object
+        // simply stays on the origin shelf it never left on disk.
+        const crossTarget = current.targetShelfId ? current.target : null;
+        const stripEl = crossTarget?.stripEl ?? current.stripEl;
         const depth =
           released && current.options.includes(released)
             ? released
@@ -690,8 +812,9 @@ export function useShelfObjectDrag({
         // Simulate the final lane's lean plan BEFORE measuring the drop
         // (a flick straight onto a lane never latched it on a move). The
         // plan then measures the layout the commit will paint into, so
-        // the landed box is the previewed box on the first paint.
-        if (depth !== current.depth) {
+        // the landed box is the previewed box on the first paint. A
+        // cross-shelf drop spends no origin reserve (see the move handler).
+        if (depth !== current.depth && !crossTarget) {
           onBoardReserve?.(reserveWidthFor(current.object, depth));
         }
         // The drop is decided from the followed box the preview showed —
@@ -702,17 +825,30 @@ export function useShelfObjectDrag({
         // with its numbers.
         const plan = commitPlanFor(
           {
-            object: current.object,
+            // Cross-shelf the moving copy is not a board slot in the target
+            // row, so the plan must not remove one there: it rides as a
+            // non-board piece and joins the target's seat maths by id.
+            object: crossTarget
+              ? { ...current.object, shelfId: crossTarget.shelfId, depth: "front" }
+              : current.object,
             left: current.left,
             fingerX: current.fingerX,
             freeLeft: current.seamLeft,
-            boardSeamAfterBookId: current.boardSeamAfterBookId,
-            stackTopFaces: current.stackTopFaces,
-            stackTopBands: current.stackTopBands,
+            boardSeamAfterBookId: crossTarget
+              ? depth === "board"
+                ? current.boardSeamAfterBookId
+                : undefined
+              : current.boardSeamAfterBookId,
+            stackTopFaces: crossTarget?.stackTopFaces ?? current.stackTopFaces,
+            // Slide fix: same-shelf commits ride the host band's live
+            // turn. Cross-shelf targets have no band map in the snapshot
+            // yet, so the commit preview falls back to faces only; the
+            // settled paint still rides via the anchor band map.
+            stackTopBands: crossTarget ? undefined : current.stackTopBands,
           },
           depth,
           stripEl,
-          objects,
+          crossTarget?.objects ?? objects,
         );
         if (!plan.ok) {
           onBoardReserve?.(0);
@@ -729,6 +865,7 @@ export function useShelfObjectDrag({
           plan.x,
           plan.afterBookId,
           plan.left,
+          crossTarget?.shelfId ?? null,
         );
       },
       onPointerCancel: () => {
@@ -742,6 +879,7 @@ export function useShelfObjectDrag({
     }),
     [
       commit,
+      dismissGesture,
       objects,
       onBoardReserve,
       say,
@@ -752,51 +890,7 @@ export function useShelfObjectDrag({
     ],
   );
 
-  // Leaving Edit mode dismisses any object gesture: outside Edit, objects
-  // are inert scenery and no depth bar may outlive the mode that opened it.
-  useEffect(() => {
-    if (editMode) return;
-    const current = gestureRef.current;
-    if (!current) return;
-    current.release();
-    gestureRef.current = null;
-    setGesture(null);
-    onBoardReserve?.(0);
-  }, [editMode, onBoardReserve]);
-
-  // A pinned selection is dismissed by a press anywhere outside its bar.
-  // Pressing another object or a book is outside, and starts its own gesture.
-  useEffect(() => {
-    if (!gesture?.pinned) return;
-    const outside = (event: PointerEvent) => {
-      if ((event.target as Element | null)?.closest(".object-depth-bar")) {
-        return;
-      }
-      gestureRef.current?.release();
-      gestureRef.current = null;
-      setGesture(null);
-      onBoardReserve?.(0);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [gesture, onBoardReserve]);
-
-  // A gesture must not outlive a lost pointer.
-  useEffect(() => {
-    const cancel = () => {
-      const current = gestureRef.current;
-      if (!current) return;
-      current.release();
-      gestureRef.current = null;
-      setGesture(null);
-      onBoardReserve?.(0);
-    };
-    window.addEventListener("pointercancel", cancel);
-    return () => {
-      window.removeEventListener("pointercancel", cancel);
-      cancel();
-    };
-  }, [onBoardReserve]);
+  useObjectGestureDismissal(gesture, dismissGesture, editMode);
 
   const pick = useCallback(
     (depth: ShelfObjectDepth) => {
@@ -862,130 +956,47 @@ export function useShelfObjectDrag({
   // drag (lane/anchor readouts, wall updates) therefore cannot move it —
   // position is only ever the direct transform pointermove paints
   // against that base.
-  const preview =
+  const previewNode =
     gesture?.lifted && gesture.preview ? (
-      <div
-        ref={previewRef}
-        className={`object-preview ${gesture.depth ?? ""}`}
-        data-testid="object-preview"
-        data-depth={gesture.depth ?? undefined}
-        aria-hidden="true"
-        style={{
-          left: gesture.preview.left,
-          top: gesture.preview.top,
-          width: gesture.preview.width,
-          height: gesture.preview.height,
-        }}
-      >
-        <ShelfObjectArt
-          kind={gesture.object.kind}
-          printVariant={gesture.object.printVariant}
-          picture={gesture.object}
-        />
-      </div>
+      <ObjectPreviewBox
+        preview={gesture.preview}
+        depth={gesture.depth}
+        targetShelfId={gesture.targetShelfId}
+        object={gesture.object}
+        previewRef={previewRef}
+      />
     ) : null;
+  // While another shelf is targeted the preview stands in THAT case's
+  // anchored layer (the origin layer would clip it at the case edge);
+  // the re-base on the targeting move makes the portal render exact.
+  const preview =
+    previewNode && gesture?.targetShelfId && gesture.target?.layerEl
+      ? createPortal(previewNode, gesture.target.layerEl)
+      : previewNode;
 
   const control =
-    gesture?.lifted && gesture.bar
-      ? createPortal(
-          <div
-            className="object-depth-bar"
-            data-testid="object-depth-control"
-            data-anchor-book={gesture.anchorBookId ?? undefined}
-            role="group"
-            aria-label="Where does it go?"
-            style={{
-              left: gesture.bar.left,
-              top: gesture.bar.top,
-              width: gesture.bar.width,
-            }}
-          >
-            <div className="object-depth-head">
-              <span className="object-depth-label">Send it…</span>
-              <span className="object-depth-selected">
-                {gesture.object.kind} ·{" "}
-                {DEPTH_LABELS[gesture.depth ?? gesture.object.depth].toLowerCase()}
-              </span>
-              <button
-                type="button"
-                className="object-depth-close"
-                data-testid="object-depth-close"
-                aria-label="Stop editing this object"
-                onClick={() => {
-                  gestureRef.current?.release();
-                  gestureRef.current = null;
-                  setGesture(null);
-                  onBoardReserve?.(0);
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <div className="object-depth-lanes">
-              {gesture.options.map((depth) => (
-                <button
-                  key={depth}
-                  type="button"
-                  className={`object-depth-lane${
-                    gesture.depth === depth ? " is-chosen" : ""
-                  }`}
-                  data-testid={`object-depth-${depth}`}
-                  data-depth={depth}
-                  aria-label={DEPTH_LABELS[depth]}
-                  aria-pressed={gesture.depth === depth}
-                  // The bar is hit-tested from the finger during a drag; a tap
-                  // or a key press commits the lane. Preventing the pointerdown
-                  // keeps the lane from becoming a second gesture.
-                  onPointerDown={(event) => event.preventDefault()}
-                  onClick={() => pick(depth)}
-                >
-                  <span className="object-depth-name">
-                    {DEPTH_LANE_LABELS[depth]}
-                  </span>
-                  <span className="object-depth-sub">
-                    {DEPTH_SUBTITLES[depth]}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className="object-depth-lane is-takeoff"
-                data-testid="object-depth-remove"
-                data-takeoff
-                aria-label="Take it off the shelf"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => void takeOff(gesture.object)}
-              >
-                <span className="object-depth-name">Take off</span>
-                <span className="object-depth-sub">remove from shelf</span>
-              </button>
-            </div>
-            {gesture.object.kind === "photo" && onEditPicture ? (
-              <button
-                type="button"
-                className="object-edit-picture-btn"
-                data-testid="object-edit-picture"
-                aria-label="Edit this picture"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  const object = gesture.object;
-                  gestureRef.current?.release();
-                  gestureRef.current = null;
-                  setGesture(null);
-                  onBoardReserve?.(0);
-                  onEditPicture(object);
-                }}
-              >
-                ✎ Edit picture
-              </button>
-            ) : null}
-            {gesture.withheld ? (
-              <p className="object-depth-note">{gesture.withheld}</p>
-            ) : null}
-          </div>,
-          document.body,
-        )
-      : null;
+    gesture?.lifted && gesture.bar ? (
+      <ObjectDepthBar
+        kind={gesture.object.kind}
+        depth={gesture.depth ?? gesture.object.depth}
+        options={gesture.options}
+        withheld={gesture.withheld}
+        anchorBookId={gesture.anchorBookId}
+        bar={gesture.bar}
+        onPick={pick}
+        onClose={dismissGesture}
+        onTakeOff={() => void takeOff(gesture.object)}
+        onEditPicture={
+          gesture.object.kind === "photo" && onEditPicture
+            ? () => {
+                const object = gesture.object;
+                dismissGesture();
+                onEditPicture(object);
+              }
+            : undefined
+        }
+      />
+    ) : null;
 
   return {
     bind,

@@ -1870,8 +1870,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     listShelfObjects: async () => listShelfObjects(objectContext),
     placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId, style) => placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId, style),
     updateShelfObjectPicture: async (objectId, style) => updateShelfObjectPicture(objectContext, objectId, style),
-    moveShelfObject: async (objectId, depth, anchorBookId, x, afterBookId) =>
-      moveShelfObject(objectContext, objectId, depth, anchorBookId, x, afterBookId),
+    moveShelfObject: async (objectId, depth, anchorBookId, x, afterBookId, shelfId) =>
+      moveShelfObject(objectContext, objectId, depth, anchorBookId, x, afterBookId, shelfId),
     removeShelfObject: async (objectId) =>
       removeShelfObject(objectContext, objectId),
     listStacks: async () => listStacks(stackContext),

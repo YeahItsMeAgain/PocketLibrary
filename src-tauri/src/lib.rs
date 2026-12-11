@@ -1719,7 +1719,7 @@ fn update_shelf_object_picture(
     api.update_shelf_object_picture(object_id, style)
 }
 
-/// Move an object to another depth, or another book at the same depth.
+/// Move an object to another depth, book or shelf.
 #[tauri::command]
 fn move_shelf_object(
     api: tauri::State<'_, Api>,
@@ -1728,8 +1728,9 @@ fn move_shelf_object(
     book_id: Option<i64>,
     x: Option<i64>,
     after_book_id: Option<i64>,
+    shelf_id: Option<i64>,
 ) -> Result<ShelfObject, ApiError> {
-    api.move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
+    api.move_shelf_object_to_shelf(object_id, shelf_id, depth, book_id, x, after_book_id)
 }
 
 /// Take one object off the shelf.

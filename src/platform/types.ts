@@ -1108,9 +1108,8 @@ export interface Platform {
     style: ShelfObjectStyleInput,
   ): Promise<ShelfObject>;
   /**
-   * Move an object to another depth, or to another book at the same depth.
-   * One object per anchor per depth: attaching over an occupied depth bumps
-   * that object onto the board, and the board must have room for it.
+   * Move an object to another depth, book or shelf (the shelf change and the
+   * new seat commit together; an occupied anchored depth bumps onto the board).
    */
   moveShelfObject(
     objectId: number,
@@ -1118,6 +1117,7 @@ export interface Platform {
     anchorBookId: number | null,
     x?: number,
     afterBookId?: number | null,
+    shelfId?: number | null,
   ): Promise<ShelfObject>;
   /** Take one object off the shelf. */
   removeShelfObject(objectId: number): Promise<void>;
