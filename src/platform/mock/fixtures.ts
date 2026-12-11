@@ -43,7 +43,7 @@ import type {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-  appVersion: "0.4.5",
+  appVersion: "0.4.6",
   schemaVersion: 21,
 };
 
