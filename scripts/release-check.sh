@@ -242,6 +242,26 @@ else
         bad "$label hash $actual != expected $expected_sha"
       fi
     done <<<"$EXPECTED"
+
+    # The runtime ships once, in jniLibs (byte-pinned above); a duplicate in
+    # the model assets is Phase 1 waste and must stay absent.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/spine/libonnxruntime.so"; then
+      bad "duplicate assets/spine/libonnxruntime.so present; the only copy is lib/arm64-v8a/libonnxruntime.so"
+    else
+      ok "no duplicate assets/spine/libonnxruntime.so"
+    fi
+
+    # libc++_shared.so must ship AGP-stripped (~394 KB compressed), not the
+    # ~2.28 MB unstripped NDK copy. The exact raw size (1,253,544 bytes) is
+    # asserted by android-build.sh against the stripped intermediate.
+    LIBCPP_COMPRESSED="$(
+      unzip -lv "$APK" 2>/dev/null | awk '$NF == "lib/arm64-v8a/libc++_shared.so" { print $3 }'
+    )"
+    if [ -n "$LIBCPP_COMPRESSED" ] && [ "$LIBCPP_COMPRESSED" -le 500000 ]; then
+      ok "lib/arm64-v8a/libc++_shared.so is stripped ($LIBCPP_COMPRESSED bytes compressed)"
+    else
+      bad "lib/arm64-v8a/libc++_shared.so compressed size '${LIBCPP_COMPRESSED:-missing}'; expected ~394000 stripped"
+    fi
   fi
 fi
 

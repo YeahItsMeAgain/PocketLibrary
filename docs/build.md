@@ -142,7 +142,8 @@ these edits back:
 |---|---|
 | `compileSdk = 36`, `targetSdk = 36` (template pins 37, which this machine's `sdkmanager` does not offer) | `app/build.gradle.kts` |
 | Environment-driven release signing (`POCKETLIBRARY_KEYSTORE*`), failing loudly if a release build has no key | `app/build.gradle.kts` |
-| `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen` | `app/build.gradle.kts` |
+| `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen`; plus `keepDebugSymbols.add("**/libonnxruntime.so")` — the only strip exemption, so the pinned runtime stays byte-identical to its AAR hash (AGP-stripping it gains 0 compressed bytes) | `app/build.gradle.kts` |
+| The template's mis-scoped debug `packaging.jniLibs.keepDebugSymbols` block (`*/arm64-v8a/*.so` etc.) is deleted: in AGP 9 it resolves against `android {}` instead of the debug build type, so it went global and AGP copied every release `.so` verbatim. Without it AGP strips `libc++_shared.so` with `--strip-unneeded` to 1,253,544 bytes (~0.39 MB compressed). The NDK is also pinned from `NDK_HOME` (`ndkPath`/`ndkVersion` from `source.properties` `Pkg.Revision`) so AGP finds `llvm-strip`; unset `NDK_HOME` is a no-op | `app/build.gradle.kts` |
 | `androidResources { noCompress.add("zst") }` so the vendored alignment frame is stored, not deflated twice | `app/build.gradle.kts` |
 | Playback and download foreground-service permissions and services (`AudioService`, `DownloadService`) | `app/src/main/AndroidManifest.xml` |
 | `REQUEST_INSTALL_PACKAGES` permission, the `FileProvider` provider, and a portrait-only main activity (`android:screenOrientation="portrait"`) | `app/src/main/AndroidManifest.xml` |
@@ -175,8 +176,11 @@ npm install                     # once, if node_modules is missing
 The script sources `scripts/android-env.sh`, re-applies the Android patches from
 section 2, stages the spine models, ONNX Runtime and the alignment bundle, runs
 `npm run tauri android build -- --apk --target aarch64 --ci`, and then
-sanity-checks the APK (version, `assets/spine/*`, `assets/align/*`,
-`lib/arm64-v8a/libonnxruntime.so`, `extractNativeLibs="true"`). It is safe to
+sanity-checks the APK (version, `assets/spine/*` with no duplicate
+`assets/spine/libonnxruntime.so`, `assets/align/*`,
+`lib/arm64-v8a/libonnxruntime.so`, a stripped `libc++_shared.so` (~0.39 MB
+compressed; 1,253,544 bytes raw in the release stripped intermediate) and no
+"Unable to strip" warning in the build log, `extractNativeLibs="true"`). It is safe to
 re-run; a second run applies no patches and rebuilds only what changed.
 
 ### Vendored alignment bundle
@@ -201,6 +205,11 @@ The spine models were measured for the same treatment and left alone:
 compressed they total 36.2 MB against 36.3 MB after the APK's own deflate, so
 the 134 KB difference does not justify a second path. `libonnxruntime.so` is
 never compressed: it must stay loadable from `jniLibs`.
+`scripts/stage-spine-android-assets.sh` extracts it from the pinned AAR,
+verifies its size and SHA-256, and places it only in `jniLibs/arm64-v8a/` —
+there is no copy under `assets/spine/` and no fallback extraction in
+`spine_assets.rs`; an absent native runtime is a hard, intelligible error in
+diagnostics (via `spine.log`) instead.
 
 With no release keystore (for example on a CI runner), set
 `POCKETLIBRARY_ANDROID_UNSIGNED=1` to build a debug APK instead. The same
@@ -356,7 +365,11 @@ and the repo's customisations live in `scripts/android-patches/`:
 1. the `compileSdk`/`targetSdk` 36 edit from section 2;
 2. the environment-driven `signingConfigs`/`buildTypes.release` block from this
    section;
-3. `useLegacyPackaging = true` under `packaging.jniLibs`;
+3. `useLegacyPackaging = true` and the ORT-only
+   `keepDebugSymbols.add("**/libonnxruntime.so")` under `packaging.jniLibs`,
+   deletion of the template's mis-scoped debug `keepDebugSymbols` block (so
+   AGP strips `libc++_shared.so`), and the `NDK_HOME` NDK pin
+   (`ndkPath`/`ndkVersion`);
 4. `UpdatesPlugin.kt`, the `REQUEST_INSTALL_PACKAGES` permission, the
    `FileProvider` provider, and the `updates/` path in `file_paths.xml`;
 5. the aubergine theme/splash resources and branded launcher mipmaps.

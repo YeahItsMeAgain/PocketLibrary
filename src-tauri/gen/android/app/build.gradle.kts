@@ -34,8 +34,25 @@ if (buildingRelease && !releaseSigningReady) {
     )
 }
 
+// Pin the NDK from NDK_HOME (see apply.py) so AGP finds llvm-strip.
+val pocketLibraryNdkHome = System.getenv("NDK_HOME")
+val pocketLibraryNdkRevision = pocketLibraryNdkHome?.let { home ->
+    val sourceProperties = File(home, "source.properties")
+    if (sourceProperties.isFile) {
+        val properties = Properties()
+        sourceProperties.inputStream().use { properties.load(it) }
+        properties.getProperty("Pkg.Revision")?.trim()?.takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
+}
+
 android {
     // SDK 37 is not yet offered by this machine's sdkmanager; 36 is supported by AGP 9.x.
+    if (pocketLibraryNdkHome != null && pocketLibraryNdkRevision != null) {
+        ndkPath = pocketLibraryNdkHome
+        ndkVersion = pocketLibraryNdkRevision
+    }
     compileSdk = 36
     namespace = "app.pocketlibrary"
     defaultConfig {
@@ -62,12 +79,6 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             if (releaseSigningReady) {
@@ -92,6 +103,7 @@ android {
             // the APK and are mapped directly, so that directory has no
             // libonnxruntime.so. Force extraction on install instead.
             useLegacyPackaging = true
+            keepDebugSymbols.add("**/libonnxruntime.so")
         }
     }
     androidResources {

@@ -73,7 +73,54 @@ PACKAGING = """    packaging {
             // the APK and are mapped directly, so that directory has no
             // libonnxruntime.so. Force extraction on install instead.
             useLegacyPackaging = true
+            // Keep debug symbols for the pinned ONNX Runtime only: the
+            // release check hashes the APK entry byte-identical to the AAR
+            // pin, and AGP-stripping it would change those bytes for zero
+            // compressed gain. Everything else is stripped by AGP (the Rust
+            // library is already cargo-stripped; libc++_shared.so is not),
+            // which is why the template's mis-scoped block below is deleted.
+            keepDebugSymbols.add("**/libonnxruntime.so")
         }
+    }
+"""
+
+# The upstream Tauri template puts this block inside getByName("debug"), but
+# ApplicationBuildType has no `packaging` property in AGP 9.x, so Kotlin
+# resolves it against the outer android {} extension and the globs go global:
+# AGP then copies every release .so verbatim, libc++_shared.so included
+# (tauri#15884). Deleting it lets AGP's strip task run --strip-unneeded.
+MISSCOPED_KEEP_DEBUG_SYMBOLS = """            packaging {
+                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
+                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
+                jniLibs.keepDebugSymbols.add("*/x86/*.so")
+                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
+            }
+"""
+
+# AGP finds its strip tool via ndkPath/ndkVersion (or its default NDK),
+# never via NDK_HOME (tauri#16173). Pin both from NDK_HOME when it is set
+# and readable so llvm-strip is found; a no-op for Android Studio sync.
+# `File`/`Properties` are unqualified on purpose: in a Gradle Kotlin script
+# `java` is the Project extension, shadowing the java.* packages. File is a
+# Gradle default import and Properties comes from the template's own import.
+NDK_PRELUDE = """
+// Pin the NDK from NDK_HOME (see apply.py) so AGP finds llvm-strip.
+val pocketLibraryNdkHome = System.getenv("NDK_HOME")
+val pocketLibraryNdkRevision = pocketLibraryNdkHome?.let { home ->
+    val sourceProperties = File(home, "source.properties")
+    if (sourceProperties.isFile) {
+        val properties = Properties()
+        sourceProperties.inputStream().use { properties.load(it) }
+        properties.getProperty("Pkg.Revision")?.trim()?.takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
+}
+"""
+
+NDK_ANDROID = """    if (pocketLibraryNdkHome != null && pocketLibraryNdkRevision != null) {
+        ndkPath = pocketLibraryNdkHome
+        ndkVersion = pocketLibraryNdkRevision
     }
 """
 
@@ -234,6 +281,18 @@ def patch_build_gradle() -> None:
     if "POCKETLIBRARY_KEYSTORE" not in text:
         text = insert_before(text, "\nandroid {", SIGNING_PRELUDE)
 
+    if "pocketLibraryNdkRevision" not in text:
+        text = insert_before(text, "\nandroid {", NDK_PRELUDE)
+
+    if "ndkPath =" not in text:
+        anchor = "    compileSdk = 36\n"
+        if anchor not in text:
+            sys.exit(f"error: patch anchor not found: {anchor!r}")
+        text = text.replace(anchor, NDK_ANDROID + anchor, 1)
+
+    if MISSCOPED_KEEP_DEBUG_SYMBOLS in text:
+        text = text.replace(MISSCOPED_KEEP_DEBUG_SYMBOLS, "", 1)
+
     if "signingConfigs {" not in text:
         text = insert_before(text, "    buildTypes {", SIGNING_CONFIGS)
 
@@ -251,6 +310,18 @@ def patch_build_gradle() -> None:
     if "useLegacyPackaging" not in text:
         text = insert_before(text, "    compileOptions {", PACKAGING)
 
+    # Trees patched before the ORT exemption existed already have the
+    # packaging block; splice the keep line into it instead of duplicating.
+    if 'keepDebugSymbols.add("**/libonnxruntime.so")' not in text:
+        anchor = "            useLegacyPackaging = true\n"
+        if anchor not in text:
+            sys.exit(f"error: patch anchor not found: {anchor!r}")
+        text = text.replace(
+            anchor,
+            anchor + '            keepDebugSymbols.add("**/libonnxruntime.so")\n',
+            1,
+        )
+
     if 'noCompress.add("zst")' not in text:
         text = insert_before(text, "    compileOptions {", ANDROID_RESOURCES)
 
@@ -264,8 +335,9 @@ def patch_build_gradle() -> None:
     write_text(
         BUILD_GRADLE,
         text,
-        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging, "
-        "noCompress zst, Media3",
+        "compileSdk/targetSdk 36, env release signing, NDK pin from NDK_HOME, "
+        "useLegacyPackaging + ORT-only keepDebugSymbols (mis-scoped debug "
+        "block deleted so AGP strips libc++), noCompress zst, Media3",
     )
 
 

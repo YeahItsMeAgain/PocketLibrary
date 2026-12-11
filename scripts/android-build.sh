@@ -88,7 +88,12 @@ info "Staging spine models, ONNX Runtime, the alignment bundle and the dictionar
 
 info "Building the $BUILD_VARIANT APK (arm64)"
 cd "$REPO_ROOT"
-npm run tauri android build -- "${BUILD_ARGS[@]}"
+BUILD_LOG="$(mktemp "${TMPDIR:-/tmp}/pocketlibrary-android-build.XXXXXX.log")"
+npm run tauri android build -- "${BUILD_ARGS[@]}" 2>&1 | tee "$BUILD_LOG"
+if grep -q "Unable to strip the following libraries" "$BUILD_LOG"; then
+  die "AGP could not strip native libraries (see $BUILD_LOG); check the NDK pin in build.gradle.kts"
+fi
+rm -f "$BUILD_LOG"
 
 [ -f "$APK" ] || die "build finished but no APK at $APK"
 
@@ -109,12 +114,35 @@ grep -q "versionCode='$EXPECTED_CODE'" <<<"$BADGING" \
   || die "APK versionCode does not match $EXPECTED_CODE: $BADGING"
 
 CONTENTS="$(unzip -l "$APK")"
-for asset in det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx libonnxruntime.so; do
+for asset in det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx; do
   grep -q "assets/spine/$asset" <<<"$CONTENTS" \
     || die "APK is missing assets/spine/$asset"
 done
 grep -q "lib/arm64-v8a/libonnxruntime.so" <<<"$CONTENTS" \
   || die "APK is missing lib/arm64-v8a/libonnxruntime.so"
+# The runtime ships once, in jniLibs. A duplicate under assets/spine/ is the
+# waste removed in Phase 1; its absence is asserted, not merely not staged.
+if grep -q "assets/spine/libonnxruntime.so" <<<"$CONTENTS"; then
+  die "APK contains duplicate assets/spine/libonnxruntime.so; the only copy must be lib/arm64-v8a/libonnxruntime.so"
+fi
+
+# libc++_shared.so must ship AGP-stripped (--strip-unneeded via the Android
+# patch applier's keepDebugSymbols fix), not the ~9.2 MB unstripped NDK copy:
+# ~1,253,544 bytes raw / ~394 KB compressed for the pinned NDK 28.2 stripper.
+LIBCPP_COMPRESSED="$(
+  unzip -lv "$APK" | awk '$NF == "lib/arm64-v8a/libc++_shared.so" { print $3 }'
+)"
+[ -n "$LIBCPP_COMPRESSED" ] \
+  || die "APK is missing lib/arm64-v8a/libc++_shared.so"
+[ "$LIBCPP_COMPRESSED" -le 500000 ] \
+  || die "lib/arm64-v8a/libc++_shared.so is $LIBCPP_COMPRESSED bytes compressed; expected ~394000 stripped, not the unstripped NDK copy"
+if [ "$BUILD_VARIANT" = "release" ]; then
+  STRIPPED_LIBCPP="$ANDROID_PROJECT/app/build/intermediates/stripped_native_libs/universalRelease/stripUniversalReleaseDebugSymbols/out/lib/arm64-v8a/libc++_shared.so"
+  [ -f "$STRIPPED_LIBCPP" ] \
+    || die "stripped libc++ intermediate not found at $STRIPPED_LIBCPP"
+  [ "$(wc -c < "$STRIPPED_LIBCPP" | tr -d '[:space:]')" = "1253544" ] \
+    || die "stripped libc++ intermediate is not 1253544 bytes (AGP --strip-unneeded, pinned NDK stripper): $STRIPPED_LIBCPP"
+fi
 
 # The alignment bundle is vendored, so the APK must carry exactly the staged
 # bytes: presence, size (via the hash input) and SHA-256.
@@ -154,4 +182,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/*, assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/* (no duplicate ORT), assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"

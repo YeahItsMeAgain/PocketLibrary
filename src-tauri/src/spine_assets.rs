@@ -11,9 +11,10 @@
 //! `jniLibs`, so Android installs it into the app's native library directory
 //! and `applicationInfo.nativeLibraryDir` is the path passed to `ort` via
 //! `ORT_DYLIB_PATH`. Android 10+ W^X rules make app-private storage an
-//! unsupported place to `dlopen` a shared library; jniLibs is the supported
-//! location. The asset copy of the `.so` is only a legacy fallback for APKs
-//! that genuinely lack the native library.
+//! unsupported place to `dlopen` a shared library; jniLibs is the only
+//! supported location. There is no asset copy of the `.so`: if the native
+//! library is absent, resolution fails with a hard, intelligible error that
+//! lands in diagnostics instead of extracting a duplicate runtime.
 //!
 //! Host/dev builds read the same files from `SPINE_MODELS_DIR` and
 //! `SPINE_MIGAN` instead, without copying or caching.
@@ -30,9 +31,6 @@ use crate::asset_copy::{self, panic_text};
 
 /// Subdirectory under `<app_data_dir>/spine/models/` holding the verified set.
 pub const MODEL_DIR_NAME: &str = "spine-v1";
-/// Subdirectory under `<app_data_dir>/spine/runtime/` for the legacy asset
-/// fallback when `applicationInfo.nativeLibraryDir/libonnxruntime.so` is absent.
-pub const ORT_DIR_NAME: &str = "spine-ort-v2";
 /// Environment variable consumed by `ort`'s `load-dynamic` mode.
 pub const ORT_DYLIB_ENV: &str = "ORT_DYLIB_PATH";
 
@@ -71,8 +69,9 @@ const SPINE_MODELS: [(&str, u64, &str); 4] = [
     ),
 ];
 
-/// ONNX Runtime shared object, also mirrored into `assets/spine/` as a legacy
-/// fallback. The normal Android path comes from `nativeLibraryDir`.
+/// ONNX Runtime shared object, shipped only in `jniLibs`. The Android path
+/// comes from `nativeLibraryDir`; the name/size/SHA pin is shared with the
+/// staging script that verifies the AAR member before placing it there.
 const ORT_DYLIB: (&str, u64, &str) = (
     "libonnxruntime.so",
     36_307_784,
@@ -126,10 +125,10 @@ pub fn install_panic_hook(app_data_dir: PathBuf) {
 ///
 /// On Android, models are extracted from the APK into
 /// `<app_data_dir>/spine/models/spine-v1/` and cached. `ORT_DYLIB_PATH` is set
-/// to `<applicationInfo.nativeLibraryDir>/libonnxruntime.so`; if that file is
-/// absent, the `assets/spine/libonnxruntime.so` fallback is extracted into
-/// `<app_data_dir>/spine/runtime/spine-ort-v2/`. Everywhere else the files are
-/// read from `SPINE_MODELS_DIR` / `SPINE_MIGAN` and returned as-is.
+/// to `<applicationInfo.nativeLibraryDir>/libonnxruntime.so`; if that file (or
+/// the native library directory itself) is absent, resolution is a hard
+/// error — there is no asset fallback to extract. Everywhere else the files
+/// are read from `SPINE_MODELS_DIR` / `SPINE_MIGAN` and returned as-is.
 ///
 /// The whole resolution is single-flight and panic-guarded: a panic (for
 /// example `ndk_context::android_context()` when the context was never
@@ -331,59 +330,43 @@ fn android_ensure_models(app_data_dir: &Path) -> Result<SpineModelPaths, String>
     }
 
     // Android 10+ W^X: shared libraries must be loaded from the APK's native
-    // library directory, not from app-private storage. jniLibs is the
-    // supported location; the assets copy is only a legacy fallback.
-    let native_ort = match native_library_dir() {
-        Ok(dir) => {
-            let candidate = dir.join(ORT_DYLIB.0);
-            if candidate.is_file() {
-                log(app_data_dir, &format!("ort: using {}", candidate.display()));
-                Some(candidate)
-            } else {
-                log(
-                    app_data_dir,
-                    &format!(
-                        "ort: {} is absent; falling back to assets",
-                        candidate.display()
-                    ),
-                );
-                None
-            }
-        }
+    // library directory, not from app-private storage. jniLibs is the only
+    // supported location; an absent runtime is a hard error, never a fallback
+    // extraction of a duplicate asset into app-private storage.
+    let ort_dylib = match native_library_dir() {
+        Ok(dir) => require_native_ort(&dir)?,
         Err(error) => {
-            log(
-                app_data_dir,
-                &format!("ort: nativeLibraryDir unavailable: {error}"),
-            );
-            None
+            return Err(format!(
+                "ONNX Runtime native library directory is missing: {error}; \
+                 spine art cannot be generated without libonnxruntime.so — \
+                 reinstall PocketLibrary, and if it persists export diagnostics"
+            ));
         }
     };
-    let ort_dylib = match native_ort {
-        Some(path) => path,
-        None => {
-            log(app_data_dir, "ort: extracting runtime from APK assets");
-            ensure_ort_from_assets(app_data_dir)?
-        }
-    };
+    log(app_data_dir, &format!("ort: using {}", ort_dylib.display()));
 
     set_ort_dylib(&ort_dylib);
     paths.ort_dylib = ort_dylib;
     Ok(paths)
 }
 
-/// Legacy fallback: extract `assets/spine/libonnxruntime.so` into app storage.
-/// This only runs when `nativeLibraryDir/libonnxruntime.so` is genuinely
-/// absent, so normal APKs never duplicate or execute the runtime from data.
-#[cfg(target_os = "android")]
-fn ensure_ort_from_assets(app_data_dir: &Path) -> Result<PathBuf, String> {
-    let runtime_root = app_data_dir.join("spine").join("runtime");
-    let cache_dir = runtime_root.join(ORT_DIR_NAME);
-    let path = cache_dir.join(ORT_DYLIB.0);
-    if cache_valid(&cache_dir, &[ORT_DYLIB]) {
-        return Ok(path);
+/// Resolve the ONNX Runtime library Android installed from `jniLibs` into
+/// `nativeLibraryDir`. An absent file is a hard, intelligible error (surfaced
+/// in diagnostics via `spine.log`); there is deliberately no fallback copy.
+#[cfg(any(target_os = "android", test))]
+fn require_native_ort(native_library_dir: &Path) -> Result<PathBuf, String> {
+    let candidate = native_library_dir.join(ORT_DYLIB.0);
+    if candidate.is_file() {
+        Ok(candidate)
+    } else {
+        Err(format!(
+            "ONNX Runtime library {} is missing from the APK native library \
+             directory ({}); spine art cannot be generated without it — \
+             reinstall PocketLibrary, and if it persists export diagnostics",
+            ORT_DYLIB.0,
+            candidate.display()
+        ))
     }
-    extract_assets(&[ORT_DYLIB], &cache_dir, ORT_DIR_NAME)?;
-    Ok(path)
 }
 
 #[cfg(target_os = "android")]
@@ -525,6 +508,31 @@ mod tests {
 
         let error = verify_file(&file, 6, HELLO_SHA).expect_err("wrong size must fail");
         assert!(error.contains("size mismatch"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn absent_native_runtime_is_a_hard_error_not_a_fallback() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let error = require_native_ort(temp.path()).expect_err("absent native runtime must fail");
+        assert!(
+            error.contains("libonnxruntime.so"),
+            "error must name the missing library: {error}"
+        );
+        assert!(
+            error.contains("missing"),
+            "error must say the library is missing: {error}"
+        );
+        assert!(
+            error.contains("native library"),
+            "error must name the native library directory: {error}"
+        );
+
+        let present = temp.path().join("libonnxruntime.so");
+        fs::write(&present, b"elf").expect("write runtime");
+        assert_eq!(
+            require_native_ort(temp.path()).expect("present runtime resolves"),
+            present
+        );
     }
 
     #[test]

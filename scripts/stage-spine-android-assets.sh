@@ -7,13 +7,13 @@
 #   src-tauri/gen/android/app/src/main/assets/spine/rec.onnx
 #   src-tauri/gen/android/app/src/main/assets/spine/keys.txt
 #   src-tauri/gen/android/app/src/main/assets/spine/migan_pipeline_v2.onnx
-#   src-tauri/gen/android/app/src/main/assets/spine/libonnxruntime.so   (fallback)
 #   src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
 #
 # ONNX Runtime is loaded from the APK's native library directory (jniLibs).
 # Android 10+ W^X rules make app-private storage an unsupported place to
-# dlopen a shared library, so jniLibs is the real load path; the assets copy is
-# kept only for spine_assets.rs's legacy fallback.
+# dlopen a shared library, so jniLibs is the only load path. There is no
+# assets copy of the runtime; spine_assets.rs treats an absent native
+# library as a hard diagnostics error.
 #
 # No Java or Android SDK is required: the ONNX Runtime shared object is taken
 # from the local AAR with `unzip`. Run `npm run tauri android init` first if the
@@ -124,13 +124,13 @@ copy_verified "keys.txt" "$MODELS_DIR/keys.txt" \
 copy_verified "migan_pipeline_v2.onnx" "$MIGAN_SRC" \
   "${MANIFEST_BYTES[3]}" "${MANIFEST_SHA256[3]}"
 
-# Extract once into a temp file, verify, then use the same verified bytes for
-# both the jniLibs load path and the assets fallback.
+# Extract once into a temp file, verify, then move the verified bytes into
+# the jniLibs load path. No copy goes into the assets staging directory: the
+# runtime is loaded from nativeLibraryDir, so a second copy there is waste.
 unzip -p "$ORT_AAR" "$ORT_MEMBER" > "$ORT_STAGING" \
   || die "could not extract $ORT_MEMBER from $ORT_AAR"
 verify_file "libonnxruntime.so" "$ORT_STAGING" "$ORT_AAR:$ORT_MEMBER" \
   "${MANIFEST_BYTES[4]}" "${MANIFEST_SHA256[4]}"
-cp "$ORT_STAGING" "$STAGING_DIR/libonnxruntime.so"
 mv -f "$ORT_STAGING" "$JNI_LIBS_DIR/libonnxruntime.so"
 
 # Swap the verified staging directory into place only after every hash passed.
@@ -141,8 +141,7 @@ trap - EXIT
 echo "Staged spine assets for the Tauri Android build:"
 echo "  project:   $ANDROID_PROJECT"
 echo "  models:    ${ASSETS_DIR#"$REPO_ROOT"/} (APK assets/spine/)"
-echo "  ORT lib:   ${JNI_LIBS_DIR#"$REPO_ROOT"/} (loaded from nativeLibraryDir)"
-echo "  fallback:  ${ASSETS_DIR#"$REPO_ROOT"/}/libonnxruntime.so"
+echo "  ORT lib:   ${JNI_LIBS_DIR#"$REPO_ROOT"/} (loaded from nativeLibraryDir; no assets copy)"
 echo
 printf '  %-26s %12s  %s\n' "file" "bytes" "sha256"
 for i in "${!MANIFEST_NAMES[@]}"; do
