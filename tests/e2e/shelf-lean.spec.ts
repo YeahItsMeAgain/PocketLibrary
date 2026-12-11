@@ -558,8 +558,14 @@ test("a second preview position keeps neighbours still until the drop", async ({
 
   // A second, clearly different insertion: the end of the row. The strip
   // carries only the insertion marker (index 6); the row is still unmoved.
+  // Aim past the last book into the strip's empty tail rather than at its
+  // centre: the centre is inside that book's stack zone, so a dwell there
+  // (the assertions below take longer than the dwell on a loaded machine)
+  // would turn this reorder into a pile candidate and the drop would
+  // stack — or refuse for room — instead of moving to the end. Past the
+  // zone's 20px expansion no pile candidate exists at any dwell.
   const last = await layoutBox(page, 7);
-  await page.mouse.move(last.x + last.width / 2, source.y);
+  await page.mouse.move(last.x + last.width / 2 + 32, source.y);
   await page.waitForTimeout(30);
   await expect(
     page.locator('section[data-shelf-id="1"] .spines'),
