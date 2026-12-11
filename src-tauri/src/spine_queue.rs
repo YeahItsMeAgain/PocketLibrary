@@ -518,6 +518,15 @@ impl SpineQueue {
     }
 }
 
+/// True when the align pack is installed (or provided by the host
+/// development override), so spine generation may begin.
+fn align_pack_ready(app: &AppHandle) -> bool {
+    let Ok(data_dir) = app.path().app_data_dir() else {
+        return false;
+    };
+    crate::align_assets::model_paths(&data_dir).is_some()
+}
+
 fn run_worker(app: AppHandle) {
     loop {
         let queue = app.state::<SpineQueue>();
@@ -528,6 +537,13 @@ fn run_worker(app: AppHandle) {
         // Models are required. Keep jobs pending instead of dropping them; a
         // later status check or enqueue kicks the worker again.
         if !service.models_ready() {
+            queue.mark_waiting();
+            break;
+        }
+        // No spine generation until every first-launch download has
+        // finished (owner, ticket 10): the spine pack landing alone does
+        // not start the queue while the align pack is still in flight.
+        if !align_pack_ready(&app) {
             queue.mark_waiting();
             break;
         }

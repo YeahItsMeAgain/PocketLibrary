@@ -264,8 +264,9 @@ fn coordinate(app: &AppHandle) {
 /// Run one pack's resolver on a blocking thread. The resolver owns the
 /// fetcher (`.part` retention, Range resume, hash retry-once, storage
 /// guard) and the atomic install; this function translates its verdict
-/// back into supervisor state and kicks the spine queue when the spine
-/// pack lands, so queued spines generate without a relaunch.
+/// back into supervisor state and kicks the spine queue once every pack
+/// is in, so queued spines generate without a relaunch — but never
+/// before the last download finishes (ticket 10).
 fn spawn_transfer(app: &AppHandle, bundle_id: &str) {
     let (data_dir, cancel, progress) = {
         let Some(sup) = app.try_state::<PackSupervisor>() else {
@@ -292,16 +293,25 @@ fn spawn_transfer(app: &AppHandle, bundle_id: &str) {
         if let Some(sup) = app.try_state::<PackSupervisor>() {
             sup.lock().transfer_finished(&bundle_id, result, installed);
         }
-        if installed && bundle_id == crate::spine_service::BUNDLE_ID {
-            // Queued spine jobs were waiting on exactly this. Invalidate
-            // the cached model slot first (ticket 06), then kick: the
-            // worker re-derives readiness from the filesystem and the
-            // queued spines generate without a relaunch.
-            if let Some(service) = app.try_state::<crate::spine_service::SpineService>() {
-                service.invalidate_models();
+        if installed {
+            if bundle_id == crate::spine_service::BUNDLE_ID {
+                // Invalidate the cached model slot (ticket 06) so the
+                // worker re-derives readiness from the filesystem.
+                if let Some(service) = app.try_state::<crate::spine_service::SpineService>() {
+                    service.invalidate_models();
+                }
             }
-            if let Some(queue) = app.try_state::<crate::spine_queue::SpineQueue>() {
-                queue.kick();
+            // Kick the spine queue only once every pack is in: a spine
+            // install alone must not start generation while align is
+            // still downloading (ticket 10; the worker also refuses
+            // until the align pack is installed). An align install
+            // always kicks — the worker parks again until the spine
+            // pack lands, and that install kicks once more.
+            let align_ready = crate::align_assets::model_paths(&data_dir).is_some();
+            if align_ready || bundle_id == crate::align_assets::BUNDLE_ID {
+                if let Some(queue) = app.try_state::<crate::spine_queue::SpineQueue>() {
+                    queue.kick();
+                }
             }
         }
         coordinate(&app);

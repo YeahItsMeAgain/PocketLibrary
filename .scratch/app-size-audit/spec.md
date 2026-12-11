@@ -110,16 +110,17 @@ and only opens the library once every pack is ready.
   Strings disclose exact MB, especially on metered override.
 - **Before packs land the app is gated; after they land everything
   works.** The spine queue still waits (persisted across relaunch) and
-  fires the moment its pack arrives, even while another pack is still
-  downloading behind the gate; Follow stays off with existing honest copy
-  until the align pack lands.
+  does not start until *every* pack has arrived (owner, ticket 10): the
+  spine pack landing alone never starts generation while another pack is
+  still downloading behind the gate. Follow stays off with existing honest
+  copy until the align pack lands.
 - **Slot invalidation.** Spine status becomes read-only: it no
   longer triggers model installation as a side effect. Cached model-load
   results keep successes only and are invalidated on pack install; a
-  missing-model error is re-checked against the filesystem. On pack
-  completion the spine queue is kicked and the UI re-queries spine status —
-  spines must generate without relaunch after a background download (this is
-  the #1 risk and gets an explicit test).
+  missing-model error is re-checked against the filesystem. Once every
+  pack is in, the spine queue is kicked and the UI re-queries spine
+  status — spines must generate without relaunch after a background
+  download (this is the #1 risk and gets an explicit test).
 - **Decoupled ONNX Runtime init.** Splitting the runtime-location step out
   of spine extraction so alignment can initialise the runtime independently
   of the spine status call. The runtime itself stays in the base APK's

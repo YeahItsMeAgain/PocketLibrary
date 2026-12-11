@@ -88,7 +88,8 @@ which the platform's foreground-service rules require, and the service
 still runs if notification permission is denied — the Assets page remains
 the progress surface. Until the packs land the library sits behind that
 page; the spine queue waits (persisted across relaunch) and fires automatically
-when its pack arrives, without a relaunch, because pack completion
+only once every pack has arrived, without a relaunch, because pack
+completion
 invalidates cached model-load successes, re-checks a missing-model error
 against the filesystem, kicks the queue and re-queries spine status —
 and spine status itself is now read-only, installing nothing as a side
