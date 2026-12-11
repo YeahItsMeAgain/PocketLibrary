@@ -45,3 +45,5 @@ to 20 with its data intact.
 ## Numbers
 
 - Version 0.4.2 (versionCode 4002), Android 8.0+, arm64-v8a
+- APK: `PocketLibrary-0.4.2.apk` · 159,893,709 bytes
+- SHA-256 `4bb7255c5829eff5eddfb7840662241f5edb74557ac42365963c1cf7c35af516`
