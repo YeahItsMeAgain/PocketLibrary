@@ -973,8 +973,7 @@ fn a_board_object_crossing_shelves_spends_room_on_the_target_only() {
             0,
         )
         .expect("board clock");
-    let clock_spend =
-        object_size_px(ShelfObjectKind::AlarmClock).width + SPINE_GAP_PX;
+    let clock_spend = object_size_px(ShelfObjectKind::AlarmClock).width + SPINE_GAP_PX;
     let first_used = api.shelf_room(first).expect("first room").used_px;
     let second_used = api.shelf_room(second.id).expect("second room").used_px;
 
