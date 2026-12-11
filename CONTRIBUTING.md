@@ -1,7 +1,7 @@
 # Contributing to PocketLibrary
 
-Thanks for helping. This is a small, privacy-first Android reading app; keep
-changes focused and keep the app working without an account, cloud service or
+Thanks for helping. This is a small privacy-first Android reading app. Keep
+changes focused. Keep the app working without an account, a cloud service, or
 telemetry.
 
 ## Issues
@@ -39,10 +39,10 @@ npx playwright install chromium   # once, if the browser is missing
 (unless `POCKETLIBRARY_ANDROID_UNSIGNED=1`) a local release keystore.
 
 The fast gate is the only job that runs on every push and pull request. The
-Android APK job is manual (`workflow_dispatch`); in CI it builds a debug APK
-when no release keystore is present, and asserts the APK contains the spine
-assets and native libraries. Release signing stays local because its keystore
-is a secret.
+Android APK job is manual (`workflow_dispatch`). In CI it builds a debug APK
+when no release keystore is present. It asserts the APK contains the spine
+assets and native libraries. Release signing stays local. Its keystore is a
+secret.
 
 Useful extra checks:
 
@@ -66,11 +66,10 @@ Build and sign a release APK locally with the commands in
   headless host. Run `cargo fmt` and keep `cargo clippy` clean.
 - Keep modules within the size budgets checked by
   `npm run check:structure` (`scripts/check-structure.mjs`). TypeScript under
-  `src/` warns at 600 lines; Rust under `core/src`, `spine/src` and
-  `src-tauri/src` warns at 800; either fails at 1,000 lines unless the file is
+  `src/` warns at 600 lines. Rust under `core/src`, `spine/src`, and
+  `src-tauri/src` warns at 800. Either fails at 1,000 lines unless the file is
   allowlisted in the script with a reason and a follow-up. Allowlisted files
-  are pinned to their current size, so split them instead of growing the
-  baseline.
+  are pinned to their current size. Split them. Do not grow the baseline.
 - Keep the crate dependency arrows one-way: `core` must not depend on Tauri or
   `pocketlibrary-spine` in its shipped graph (a dev-dependency on the engine is
   allowed for host integration tests), `spine` must not depend on `core` or
@@ -107,8 +106,9 @@ the issue rather than rewriting history silently.
 
 ## Device testing
 
-Emulator and Playwright coverage is not enough for storage, sharing and reader
+Emulator and Playwright coverage is not enough for storage, sharing, and reader
 gestures. Before a release, run the [device checklist](docs/device-checklist.md)
-on a physical phone against a signed release APK. In particular, verify install-over-upgrade, SAF
-folder access, EPUB/PDF reading, backup import/export, the Android back stack,
-and the diagnostics share sheet with its save-picker fallback.
+on a physical phone against a signed release APK. Verify in particular:
+install-over-upgrade, SAF folder access, EPUB/PDF reading, backup import/export,
+the Android back stack, and the diagnostics share sheet with its save-picker
+fallback.

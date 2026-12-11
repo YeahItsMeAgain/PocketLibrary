@@ -10,7 +10,7 @@ How the engineering skills should consume this repo's domain documentation.
   work in, and do not re-litigate one without saying so.
 
 If either is missing, proceed silently. The `/domain-modeling` skill creates them
-lazily when a term or decision actually gets resolved; do not propose them upfront.
+lazily when a term or decision gets resolved. Do not propose them upfront.
 
 ## File structure
 
@@ -23,13 +23,14 @@ lazily when a term or decision actually gets resolved; do not propose them upfro
 
 ## Use the glossary's vocabulary
 
-When your output names a domain concept — an issue title, a refactor proposal, a
-hypothesis, a test name — use the term as `GLOSSARY.md` defines it, including its
-`_Avoid_` list. Do not drift to the synonyms the glossary rules out.
+Use the glossary term when your output names a domain concept. This applies to
+issue titles, refactor proposals, hypotheses, and test names. Use the term as
+`GLOSSARY.md` defines it, including its `_Avoid_` list. Do not drift to the
+synonyms the glossary rules out.
 
-If the concept you need is not in the glossary, that is a signal: either you are
-inventing language the project does not use, or there is a real gap worth raising
-with `/domain-modeling`.
+If the concept you need is not in the glossary, treat that as a signal. You are
+either inventing language the project does not use, or you have found a real gap
+worth raising with `/domain-modeling`.
 
 ## Flag ADR conflicts
 

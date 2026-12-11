@@ -1,7 +1,7 @@
 # Diagnostics and log export
 
-PocketLibrary keeps a local diagnostics log so a reader can send a useful report
-without developer tools, `adb` or a support code. Nothing is uploaded: the app
+PocketLibrary keeps a local diagnostics log. A reader can send a useful report
+without developer tools, `adb`, or a support code. Nothing is uploaded. The app
 makes no network calls for diagnostics.
 
 ## What is recorded
