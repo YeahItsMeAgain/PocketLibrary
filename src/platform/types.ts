@@ -254,6 +254,25 @@ export interface SpineStatus {
   error: string | null;
 }
 
+/* -------------------------------------------------- downloadable packs (ticket 05) */
+
+/** The pinned downloadable model packs, in catalog order (spine, align). */
+export type PackBundleId = "spine-v1" | "align-wav2vec2-base960h-int8-en-v1";
+/** Mirrors the shell's `PackState` (camelCase on the wire). */
+export type PackState = "missing" | "queued" | "waitingForWifi" | "waitingForNetwork" | "downloading" | "paused" | "failed" | "ready";
+/** Mirrors the shell's `PackStatus` (camelCase on the wire). */
+export interface PackStatus {
+  bundleId: PackBundleId;
+  title: string;
+  state: PackState;
+  receivedBytes: number;
+  totalBytes: number;
+  downloadBytes: number;
+  error: string | null;
+  online: boolean;
+  metered: boolean;
+}
+
 /** One book whose automatic spine job failed and is waiting for a retry. */
 export interface SpineQueueFailure {
   bookId: number;
@@ -1226,6 +1245,14 @@ export interface Platform {
   onSpineQueue(handler: SpineQueueListener): Promise<() => void>;
   /** Subscribe to `spine://progress`; resolves to an unsubscribe function. */
   onSpineProgress(handler: SpineProgressListener): Promise<() => void>;
+  /** Every pinned pack's state, in catalog order; re-derived from disk. */
+  packStatus(): Promise<PackStatus[]>;
+  /** Tap on Download; without `allowMetered` metered parks in `waitingForWifi`. */
+  packDownload(bundleId: PackBundleId, allowMetered: boolean): Promise<PackStatus>;
+  /** Stop now, keep resumable bytes; never auto-resumes. */
+  packPause(bundleId: PackBundleId): Promise<PackStatus>;
+  /** Stop now, withdraw intent; resumable bytes are kept. */
+  packCancel(bundleId: PackBundleId): Promise<PackStatus>;
 }
 
 export type Invoke = typeof invoke;

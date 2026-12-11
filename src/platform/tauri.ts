@@ -48,6 +48,7 @@ import type {
   LibraryStatus,
   Narration,
   NarrationCandidate,
+  PackStatus,
   PairNarrationOutcome,
   TextCandidate,
   PlaybackState,
@@ -372,6 +373,13 @@ export function createTauriPlatform(call: Invoke): Platform {
       listen<SpineProgress>(SPINE_PROGRESS_EVENT, (event) =>
         handler(event.payload),
       ),
+    packStatus: () => call<PackStatus[]>("pack_status"),
+    packDownload: (bundleId, allowMetered) =>
+      call<PackStatus>("pack_download", { bundleId, allowMetered }),
+    packPause: (bundleId) =>
+      call<PackStatus>("pack_pause", { bundleId }),
+    packCancel: (bundleId) =>
+      call<PackStatus>("pack_cancel", { bundleId }),
   };
   return traced(base, (method, error) => {
     void call("log_diagnostic", {

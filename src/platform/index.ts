@@ -11,6 +11,7 @@ import {
   type MockAlignConfig,
   type MockConfig,
   type MockEnrichmentConfig,
+  type MockPacksConfig,
   type MockSpineConfig,
   type MockUpdateConfig,
 } from "./mock";
@@ -25,6 +26,7 @@ export {
   type MockAlignConfig,
   type MockConfig,
   type MockEnrichmentConfig,
+  type MockPacksConfig,
   type MockSpineConfig,
   type MockUpdateConfig,
 };

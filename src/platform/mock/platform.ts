@@ -113,6 +113,7 @@ import { mockSearch } from "./search";
 import { MOCK_AUDIO_RESULTS, MOCK_BAY_RESULT } from "./audioFixtures";
 import { createMockPlayback, listeningReadingState, mockKeepScreenOn } from "./playback";
 import { createMockAlign, installAlignHook, mockAlignCommands } from "./align";
+import { createMockPacks, mockPackCommands } from "./packs";
 import {
   mockNarrationCandidates,
   mockRelinkNarration,
@@ -153,6 +154,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   );
   const align = createMockAlign(config.align ?? {});
   installAlignHook(align);
+  const packs = createMockPacks(config.packs ?? {});
   const playback = createMockPlayback({
     narrations: () => narrations,
     // Listening writes the same row the reader writes: one Position per Book.
@@ -1055,6 +1057,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
 
   const base: Platform = {
     ...mockAlignCommands(align),
+    ...mockPackCommands(packs),
     ...previewMock(config),
     appInfo: async () => MOCK_APP_INFO,
     searchLibgen: async (query) => mockSearch(config, query, false),

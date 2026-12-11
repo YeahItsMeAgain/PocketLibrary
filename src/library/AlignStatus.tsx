@@ -19,6 +19,8 @@ import {
   owedSummary,
 } from "../reader/follow";
 import { useAlignActivity } from "./alignActivity";
+import { ALIGN_BUNDLE_ID } from "../alignSpec";
+import { PackAction } from "../assets/PacksPanel";
 
 const STAGE: Record<AlignStage, string> = {
   preparing: "reading the narration",
@@ -187,10 +189,14 @@ export function AlignStatus({ bookId }: { bookId: number }) {
   }
   if (status.model.state === "missing") {
     return (
-      <Line
-        state="model"
-        text="The alignment model is not installed, so Follow cannot start."
-      />
+      <>
+        <Line
+          state="model"
+          text="The alignment model is not installed, so Follow cannot start."
+        />
+        {/* Ticket 05: offer the align pack download in place. */}
+        <PackAction bundleId={ALIGN_BUNDLE_ID} />
+      </>
     );
   }
   if (status.model.state === "error") {
