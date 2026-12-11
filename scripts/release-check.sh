@@ -34,9 +34,9 @@ MANIFEST=".scratch/spine-cover-art-prototype/v8-models/MANIFEST.json"
 V8_RESULTS=".scratch/spine-cover-art-prototype/v8-app/results.json"
 ALIGN_STAGE="scripts/stage-align-android-assets.sh"
 ALIGN_MANIFEST=".scratch/align/MANIFEST.json"
-ALIGN_RUST="src-tauri/src/align_assets.rs"
+ALIGN_RUST="src-tauri/src/align_assets"
 ALIGN_RELEASE="scripts/release.sh"
-SPINE_RUST="src-tauri/src/spine_assets.rs"
+SPINE_RUST="src-tauri/src/spine_assets"
 SPINE_RELEASE="scripts/release.sh"
 
 FAILURES=0
@@ -238,7 +238,7 @@ if (!packSha256 || !packBytes || !bundleId) {
   fail("cannot parse the stage script pack pin (PACK_SHA256/PACK_BYTES/SPINE_BUNDLE_ID)");
 }
 const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
-const rust = fs.readFileSync(rustPath, "utf8");
+const rust = fs.readdirSync(rustPath).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(`${rustPath}/${f}`, "utf8")).join("\n");
 if (!rust.includes(packSha256)) {
   fail(`spine_assets.rs does not pin the pack sha256 ${packSha256}`);
 }
@@ -346,7 +346,7 @@ if (!packSha256 || !packBytes || !bundleId) {
 }
 const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
 
-const rust = fs.readFileSync(rustPath, "utf8");
+const rust = fs.readdirSync(rustPath).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(`${rustPath}/${f}`, "utf8")).join("\n");
 if (!rust.includes(packSha256)) {
   fail(`align_assets.rs does not pin the pack sha256 ${packSha256}`);
 }
