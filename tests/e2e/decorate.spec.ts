@@ -607,6 +607,49 @@ test("Make it yours opens the Edit picture page, and the framing persists", asyn
   expect(objects[0].finish).toBe("walnut");
 });
 
+test("a chosen photo file is read into the frame preview", async ({ page }) => {
+  await seed(page);
+  await openDecorate(page);
+  await page.getByTestId("decorate-make-yours").tap();
+  await expect(page.getByTestId("edit-picture-page")).toBeVisible();
+
+  // A 1x1 PNG, as the file picker would hand back a chosen photo.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.locator('input[aria-label="Choose your own photo"]').setInputFiles({
+    name: "holiday.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+
+  // The preview paints the reader's photo (downscaled to a JPEG data URL),
+  // and no refusal is showing.
+  await expect(page.getByTestId("edit-picture-page")).not.toContainText(
+    "could not be read",
+  );
+  const background = await page
+    .locator(".edit-picture-preview .object-photo-image")
+    .evaluate((element) => element.style.backgroundImage);
+  expect(background).toContain("data:image/jpeg");
+
+  // Bytes no decoder can read refuse honestly, and choosing a preset after
+  // that clears the refusal rather than leaving it over the new picture.
+  await page.locator('input[aria-label="Choose your own photo"]').setInputFiles({
+    name: "photo.heic",
+    mimeType: "image/heic",
+    buffer: Buffer.from("not a picture"),
+  });
+  await expect(page.getByTestId("edit-picture-page")).toContainText(
+    "could not be read",
+  );
+  await page.getByTestId("edit-picture-preset-portrait").tap();
+  await expect(page.getByTestId("edit-picture-page")).not.toContainText(
+    "could not be read",
+  );
+});
+
 test("the lantern placed from its card has a flickering flame", async ({
   page,
 }) => {

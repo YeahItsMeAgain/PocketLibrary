@@ -74,6 +74,16 @@ import type {
   UpdateInstallResult,
 } from "./types";
 
+/** Base64 for a byte string, chunked so a full-size photo cannot blow the call stack. */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
 /**
  * Build the Tauri adapter around an invoke function.
  *
@@ -230,6 +240,11 @@ export function createTauriPlatform(call: Invoke): Platform {
         panX: style.panX ?? null,
         panY: style.panY ?? null,
         imageDataUrl: style.imageDataUrl ?? null,
+      }),
+    decodePictureImage: (bytes, maxEdge = 640) =>
+      call<string | null>("decode_picture_image", {
+        dataBase64: bytesToBase64(bytes),
+        maxEdge,
       }),
     moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
       call<ShelfObject>("move_shelf_object", {

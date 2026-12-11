@@ -1,4 +1,4 @@
-import type { ShelfObject, ShelfPictureStyle } from "../platform";
+import { platform, type ShelfObject, type ShelfPictureStyle } from "../platform";
 
 /**
  * A framed photo's dressing: the defaults a fresh `photo` object carries, the
@@ -89,14 +89,30 @@ export function pictureStyleOf(
   };
 }
 
-/**
- * Shrink a chosen image file to a bounded JPEG data URL: longest edge at most
- * `maxEdge` px, so the stored string stays far under the core's 600k bound.
- */
-export async function downscaleImageFile(
-  file: File,
-  maxEdge = 640,
-): Promise<string> {
+/** Draw one decoded source onto a bounded canvas and read it back as JPEG. */
+function drawToJpegDataUrl(
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  maxEdge: number,
+): string {
+  if (sourceWidth <= 0 || sourceHeight <= 0) {
+    throw new Error("That picture could not be read.");
+  }
+  const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("That picture could not be read.");
+  context.drawImage(source, 0, 0, width, height);
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+/** Decode through an `<img>` over a blob URL — the path desktop browsers take. */
+async function decodeViaImgElement(file: File, maxEdge: number): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -105,20 +121,70 @@ export async function downscaleImageFile(
       img.onerror = () => reject(new Error("That picture could not be read."));
       img.src = url;
     });
-    const scale = Math.min(
-      1,
-      maxEdge / Math.max(image.naturalWidth, image.naturalHeight),
-    );
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("That picture could not be read.");
-    context.drawImage(image, 0, 0, width, height);
-    return canvas.toDataURL("image/jpeg", 0.82);
+    return drawToJpegDataUrl(image, image.naturalWidth, image.naturalHeight, maxEdge);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * Decode through `createImageBitmap`. On Android WebViews this reaches the
+ * platform image decoder, which accepts formats the `<img>` path refuses
+ * (HEIC/HEIF on devices whose WebView build has no HEIF `<img>` support), and
+ * it applies EXIF orientation explicitly instead of relying on the element.
+ */
+async function decodeViaImageBitmap(file: File, maxEdge: number): Promise<string> {
+  if (typeof createImageBitmap !== "function") {
+    throw new Error("That picture could not be read.");
+  }
+  const bitmap = await createImageBitmap(file, {
+    imageOrientation: "from-image",
+  } as ImageBitmapOptions);
+  try {
+    return drawToJpegDataUrl(bitmap, bitmap.width, bitmap.height, maxEdge);
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * Shrink a chosen image file to a bounded JPEG data URL: longest edge at most
+ * `maxEdge` px, so the stored string stays far under the core's 600k bound.
+ *
+ * Decoding tries the WebView's own paths first, then hands the raw bytes to
+ * the shell (`platform.decodePictureImage`): Android's platform decoders
+ * accept every format the gallery holds — HEIC/HEIF and AVIF included —
+ * where a WebView `<img>` rejects them outright. The shell answers with the
+ * same bounded JPEG data URL, so whichever path succeeded the stored string
+ * is shaped alike.
+ */
+export async function downscaleImageFile(
+  file: File,
+  maxEdge = 640,
+): Promise<string> {
+  const attempts: Array<() => Promise<string>> = [
+    () => decodeViaImgElement(file, maxEdge),
+    () => decodeViaImageBitmap(file, maxEdge),
+  ];
+  for (const attempt of attempts) {
+    try {
+      return await attempt();
+    } catch {
+      // Fall through to the next decoder; the last resort is the shell.
+    }
+  }
+  // The shell path copies the file several times over the bridge (bytes →
+  // base64 → JSON → native arrays), so it is kept for photo-sized files
+  // only; anything larger refuses here instead of spending the memory.
+  const MAX_NATIVE_DECODE_BYTES = 25 * 1024 * 1024;
+  if (file.size <= MAX_NATIVE_DECODE_BYTES) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const decoded = await platform.decodePictureImage(bytes, maxEdge);
+      if (decoded) return decoded;
+    } catch {
+      // Fall through to the refusal below.
+    }
+  }
+  throw new Error("That picture could not be read.");
 }

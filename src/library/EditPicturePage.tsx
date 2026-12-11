@@ -79,7 +79,7 @@ export function EditPicturePage({
       const imageDataUrl = await downscaleImageFile(file);
       patch({ imageDataUrl, panX: 50, panY: 50 });
     } catch {
-      setError("That picture could not be read. Try a JPG or PNG photo.");
+      setError("That picture could not be read. Try a JPG, PNG or HEIC photo.");
     } finally {
       setBusy(false);
     }
@@ -196,9 +196,10 @@ export function EditPicturePage({
                 className="edit-picture-chip"
                 data-testid={`edit-picture-preset-${preset.id}`}
                 aria-pressed={style.imageDataUrl === preset.dataUrl}
-                onClick={() =>
-                  patch({ imageDataUrl: preset.dataUrl, panX: 50, panY: 50 })
-                }
+                onClick={() => {
+                  setError(null);
+                  patch({ imageDataUrl: preset.dataUrl, panX: 50, panY: 50 });
+                }}
               >
                 {preset.label}
               </button>

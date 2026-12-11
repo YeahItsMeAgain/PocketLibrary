@@ -1867,6 +1867,9 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     listShelfObjects: async () => listShelfObjects(objectContext),
     placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId, style) => placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId, style),
     updateShelfObjectPicture: async (objectId, style) => updateShelfObjectPicture(objectContext, objectId, style),
+    // The mock runs in a browser, whose own decoders run before this seam;
+    // there is no shell decoder to fall back to.
+    decodePictureImage: async () => null,
     moveShelfObject: async (objectId, depth, anchorBookId, x, afterBookId) =>
       moveShelfObject(objectContext, objectId, depth, anchorBookId, x, afterBookId),
     removeShelfObject: async (objectId) =>

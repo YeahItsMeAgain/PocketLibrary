@@ -22,8 +22,8 @@ use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DefineMissReason, DefineOutcome, DefineSource, DeviceCoverPreview, Download, DownloadRequest,
-    EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, ImportMode, Label,
-    LabelUsage, LibraryStatus, Narration, NarrationCandidate, PairNarrationOutcome, ReadingState,
+    EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, ImportMode, Label, LabelUsage,
+    LibraryStatus, Narration, NarrationCandidate, PairNarrationOutcome, ReadingState,
     ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
     ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
 };
@@ -41,6 +41,7 @@ mod download_service;
 mod download_sink;
 #[cfg(target_os = "android")]
 mod library_tidy;
+mod picture;
 mod priority;
 #[cfg(target_os = "android")]
 mod saf;
@@ -2018,7 +2019,8 @@ pub fn run() {
             .plugin(updates::android_plugin())
             .plugin(audio::android_plugin())
             .plugin(download_service::android_plugin())
-            .plugin(align_foreground::android_plugin());
+            .plugin(align_foreground::android_plugin())
+            .plugin(picture::android_plugin());
     }
 
     builder
@@ -2096,6 +2098,7 @@ pub fn run() {
             list_shelf_objects,
             place_shelf_object,
             update_shelf_object_picture,
+            picture::decode_picture_image,
             move_shelf_object,
             remove_shelf_object,
             list_stacks,

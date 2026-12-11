@@ -1089,6 +1089,17 @@ export interface Platform {
     style: ShelfObjectStyleInput,
   ): Promise<ShelfObject>;
   /**
+   * Decode a chosen photo's bytes to a bounded JPEG data URL in the shell,
+   * longest edge at most `maxEdge` px. The last resort behind the WebView's
+   * own decoders: Android platform decoders accept HEIC/HEIF and AVIF files
+   * a WebView `<img>` refuses. `null` when no shell decoder could read the
+   * bytes (the browser mock has none; its WebView paths run first anyway).
+   */
+  decodePictureImage(
+    bytes: Uint8Array,
+    maxEdge?: number,
+  ): Promise<string | null>;
+  /**
    * Move an object to another depth, or to another book at the same depth.
    * One object per anchor per depth: attaching over an occupied depth bumps
    * that object onto the board, and the board must have room for it.

@@ -30,7 +30,7 @@ wreq = { version = "=0.16.5", default-features = false, features = ["tokio-rt", 
 pocketlibrary_core = { path = "../core" }
 pocketlibrary-spine = { path = "../spine" }
 base64 = "0.22"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.10"
 # The alignment model ships zstd-compressed inside the APK; wreq-util already
 # pulls the same crate in, so this adds no new native build.
