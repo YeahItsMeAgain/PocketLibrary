@@ -49,3 +49,5 @@ and behind books on a full shelf.
 ## Numbers
 
 - Version 0.4.4 (versionCode 4004), Android 8.0+, arm64-v8a
+- APK: `PocketLibrary-0.4.4.apk` · 159,899,181 bytes
+- SHA-256 `8c8c7b742cb0624ed02832dcfd0b62c57cf9871d73d28c8989c2627b55037a88`
