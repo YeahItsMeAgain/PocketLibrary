@@ -22,8 +22,8 @@ use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
     DefineMissReason, DefineOutcome, DefineSource, DeviceCoverPreview, Download, DownloadRequest,
-    EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, ImportMode, Label,
-    LabelUsage, LibraryStatus, Narration, NarrationCandidate, PairNarrationOutcome, ReadingState,
+    EnrichmentMode, EnrichmentOutcome, EnrichmentSettings, ImportMode, Label, LabelUsage,
+    LibraryStatus, Narration, NarrationCandidate, PairNarrationOutcome, ReadingState,
     ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
     ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
 };
