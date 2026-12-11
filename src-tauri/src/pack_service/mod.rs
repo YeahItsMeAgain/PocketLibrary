@@ -64,11 +64,10 @@ const SPINE_TOTAL_BYTES: u64 = 2_432_880 + 10_690_752 + 26_250 + 28_079_181;
 /// the pinned spine-pack archive size when it defines the archive.
 const SPINE_DOWNLOAD_BYTES: u64 = 36_198_074;
 
-/// Align wire bytes: the pinned packed model (60,950,669, the `.zst` frame
-/// in `align_assets::BUNDLE`) plus the three small JSON files
-/// (2,094 + 215 + 358). Ticket 03 replaces this with the single hosted
-/// pack archive's pinned size when it defines the archive.
-const ALIGN_DOWNLOAD_BYTES: u64 = 60_950_669 + 2_094 + 215 + 358;
+/// Align wire bytes: the single hosted pack archive's pinned size
+/// (`align_assets::PACK_BYTES`, ticket 03) — imported, not copied, so the
+/// catalog cannot drift from the pin the fetcher verifies against.
+const ALIGN_DOWNLOAD_BYTES: u64 = crate::align_assets::PACK_BYTES;
 
 /// The packs the Assets page can offer, in display order (the smaller
 /// spine pack first, matching the page copy in the audit). Bundle ids and
@@ -874,7 +873,7 @@ mod tests {
         assert_eq!(entries[1].total_bytes, 95_286_046);
         // Wire sizes the page quotes.
         assert_eq!(entries[0].download_bytes, 36_198_074);
-        assert_eq!(entries[1].download_bytes, 60_953_336);
+        assert_eq!(entries[1].download_bytes, crate::align_assets::PACK_BYTES);
     }
 
     #[test]
