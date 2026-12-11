@@ -156,7 +156,12 @@ export function createMockPacks(config: MockPacksConfig = {}): MockPacks {
     if (pack.timer !== null) return "downloading";
     if (pack.failedError !== null) return "failed";
     if (pack.userStarted && !mayTransfer(pack)) {
-      return pack.online ? "waitingForWifi" : "waitingForNetwork";
+      // Mirror the Rust wire mapping: Unknown (offline+metered bools)
+      // parks in waitingForWifi; only a classified Offline
+      // (offline+unmetered) is waitingForNetwork.
+      return pack.online || pack.metered
+        ? "waitingForWifi"
+        : "waitingForNetwork";
     }
     if (pack.userStarted) return "queued";
     if (pack.userStopped) return "paused";
@@ -180,7 +185,7 @@ export function createMockPacks(config: MockPacksConfig = {}): MockPacks {
 
   const packs: PackRuntime[] = [
     seedPack(SPINE_BUNDLE_ID, "Spine art models", 41_229_063, 36_161_135, online, metered, config.spine),
-    seedPack(ALIGN_BUNDLE_ID, "Narration alignment model", 95_213_443, 60_953_336, online, metered, config.align),
+    seedPack(ALIGN_BUNDLE_ID, "Narration alignment model", 95_286_046, 60_952_420, online, metered, config.align),
   ];
 
   const find = (bundleId: string): PackRuntime => {

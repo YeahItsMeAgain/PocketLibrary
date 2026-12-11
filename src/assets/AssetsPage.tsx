@@ -103,11 +103,15 @@ export function AssetsPage({
       run: () => paused.forEach((pack) => onDownload(pack, false)),
     };
   } else if (waitingWifi.length > 0) {
-    if (waitingWifi.some((pack) => pack.online)) {
+    // "Anyway" is only honest when the connection is KNOWN metered
+    // (online+metered on the wire). While classification is still
+    // resolving (boot-time Unknown), the tap is a plain Download.
+    const knownMetered = waitingWifi.some((pack) => pack.online);
+    if (knownMetered) {
       statusLine = "Waiting for Wi-Fi — or download now on this connection.";
     }
     primary = {
-      label: `Download anyway · ${formatPackSize(wireBytes(waitingWifi))}`,
+      label: `${knownMetered ? "Download anyway" : "Download"} · ${formatPackSize(wireBytes(waitingWifi))}`,
       testId: "assets-primary-action",
       className: "secondary-action assets-action",
       run: () => waitingWifi.forEach((pack) => onDownload(pack, true)),

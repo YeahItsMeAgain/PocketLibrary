@@ -212,6 +212,28 @@ test("the app-update banner stays off the gate and returns once the shelf opens"
   await expect(page.getByTestId("update-banner")).toBeVisible();
 });
 
+test("while classification is still unknown the button is a plain Download, not Download anyway", async ({
+  page,
+}) => {
+  await boot(page, {
+    // Boot-time Unknown on the wire: offline+metered bools, pack parked.
+    online: false,
+    metered: true,
+    spine: { state: "waitingForWifi" },
+    align: { state: "ready" },
+  });
+  await expect(page.getByTestId("assets-page")).toBeVisible();
+  await expect(page.getByTestId("assets-status")).toContainText(
+    "Preparing your library",
+  );
+  await expect(page.getByTestId("assets-primary-action")).toContainText(
+    "Download · 36.2 MB",
+  );
+  await expect(page.getByTestId("assets-primary-action")).not.toContainText(
+    "anyway",
+  );
+});
+
 test("auto-started downloads progress under the overall bar, pause and resume, then completion opens the shelf", async ({
   page,
 }) => {

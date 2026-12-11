@@ -138,8 +138,20 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
       return
     }
     val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    // Owner call (2026-12-11): a validated Wi-Fi/Ethernet connection counts
+    // as unmetered for the mandatory first-launch download, even when the
+    // network does not assert NOT_METERED (some routers/carriers omit it,
+    // which left the gate parked on "Download anyway" at home). Cellular
+    // stays metered unless the system says NOT_METERED, so mobile data is
+    // still never spent without the sized override.
+    val localUnmetered =
+      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+        (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+          capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
     val metered =
-      online && !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+      online &&
+        !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+        !localUnmetered
     // Transports in the log line are the device evidence if a network
     // is ever classified unexpectedly (e.g. Wi-Fi without NOT_METERED
     // really is a metered hotspot; cellular as the default network
