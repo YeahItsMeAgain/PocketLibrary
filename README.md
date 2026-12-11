@@ -62,7 +62,7 @@ adb install -r PocketLibrary-0.4.4.apk
 
 The release is signed with `CN=PocketLibrary`. Installing over an earlier release
 with the same key keeps the database, folder grant and settings. On first launch,
-choose a normal subfolder such as `Documents/PocketLibrary`; Android will not
+choose a normal subfolder such as `Documents/PocketLibrary`. Android will not
 grant the storage root or `Download`.
 
 APK: `PocketLibrary-0.4.4.apk` · 159,899,181 bytes · SHA-256
@@ -83,9 +83,9 @@ source scripts/android-env.sh
 npm run tauri android build -- --apk --target aarch64 --ci
 ```
 
-CI runs the fast gate (`./scripts/check.sh`); `./scripts/check.sh --help` lists
+CI runs the fast gate (`./scripts/check.sh`). `./scripts/check.sh --help` lists
 its stages. The full suite and APK build are opt-in (`./scripts/check.sh full`,
-`./scripts/check.sh android`); the manual Android workflow builds an unsigned
+`./scripts/check.sh android`). The manual Android workflow builds an unsigned
 debug APK when no release keystore is configured.
 
 ## Architecture

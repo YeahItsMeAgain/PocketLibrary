@@ -1,8 +1,8 @@
 # Device checklist
 
 Run these on a real phone against the signed release, not a debug build. This is
-the release's definition of done: Playwright runs against the browser mock, so
-storage, sharing and reader gestures are only covered here.
+the release's definition of done. Playwright runs against the browser mock.
+Storage, sharing, and reader gestures have no other coverage.
 
 - [ ] Fresh install, then install the next release over it without uninstalling;
       the library folder grant, shelves, labels and progress survive.

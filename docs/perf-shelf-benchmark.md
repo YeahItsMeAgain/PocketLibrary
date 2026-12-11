@@ -26,10 +26,10 @@ results are `perf/results/phase2-before.json` (phase 1 rerun) and
 | Full-wall traversal | not measured | **3,435 → 3,741 nodes (+8.9%)** | ≤15% growth |
 
 The 400 ms target remains a load-time miss (495–532 ms across runs). The initial
-`list_books` IPC still returns the whole catalogue; the renderer mounts only the
-window, but a first-window-only backend command is future work. Reader fonts are
-deliberately not subsetted because EPUB text is arbitrary; they stay lazy. The
-original ticket 13 report below is kept as the historical baseline.
+`list_books` IPC still returns the whole catalogue. The renderer mounts only the
+window. A first-window-only backend command is future work. Reader fonts are not
+subsetted. EPUB text is arbitrary. The fonts stay lazy. The original ticket 13
+report below is kept as the historical baseline.
 
 ## Historical baseline (ticket 13, phase 1)
 

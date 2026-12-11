@@ -8,10 +8,10 @@ download, and no telemetry.
 ## Why not `tauri-plugin-updater`?
 
 The official plugin is desktop-only. Its crate documentation says *"Supported
-platforms: Windows, Linux and macOS"*, its installation instructions gate the
-dependency behind `cfg(any(target_os = "macos", windows, target_os = "linux"))`,
-and it applies desktop bundles (MSI/NSIS, `.app.tar.gz`, AppImage). Tauri v2 has
-no Android APK installer backend in that plugin, so PocketLibrary uses a focused
+platforms: Windows, Linux and macOS"*. Its installation instructions gate the
+dependency behind `cfg(any(target_os = "macos", windows, target_os = "linux"))`.
+It applies desktop bundles (MSI/NSIS, `.app.tar.gz`, AppImage). Tauri v2 has
+no Android APK installer backend in that plugin. PocketLibrary uses a focused
 custom updater:
 
 | Piece | File |
@@ -59,9 +59,9 @@ https://github.com/YeahItsMeAgain/PocketLibrary/releases/latest/download/latest.
 * `signature` — the **contents of the `.sig` file** (not base64-encoded a second
   time). This is the same encoding the official Tauri updater uses.
 
-The manifest is not itself signed; the APK signature is what authenticates the
-download. Tauri's signer binds the trusted comment to the release version, and
-the Rust verifier rejects a signature whose `version:` field does not match the
+The manifest is not itself signed. The APK signature authenticates the
+download. Tauri's signer binds the trusted comment to the release version. The
+Rust verifier rejects a signature whose `version:` field does not match the
 manifest.
 
 ## One-time key setup
@@ -143,8 +143,8 @@ Write them as a message to the user, not a changelog for the next developer.
 - **Before you update** only when there is something to know (a migration, a
   rebuild, signing in again). Drop the section otherwise.
 - **If something looks wrong** — the one useful thing they can check and send.
-- Put the mechanism, measurements and evidence at the bottom under **Why it
-  happened** / **Numbers**. Curious people scroll; everyone else stops after the
+- Put the mechanism, measurements, and evidence at the bottom under **Why it
+  happened** / **Numbers**. Curious people scroll. Everyone else stops after the
   first screen.
 - Write like a person: short sentences, second person, no "leverage", "robust",
   "seamless", no em-dash pile-ups, and never a "Root cause" heading above the
@@ -153,8 +153,8 @@ Write them as a message to the user, not a changelog for the next developer.
   notes` heading, the APK size, the SHA-256 and the version/versionCode.
 
 Run the [device checklist](device-checklist.md) on a physical phone before
-calling the release done; it is the release's definition of done, and the only
-coverage for storage, sharing and reader gestures.
+calling the release done. It is the release's definition of done. It is the only
+coverage for storage, sharing, and reader gestures.
 
 The one release command is:
 
@@ -188,11 +188,11 @@ Useful flags:
 
 ### Never rebuild a published version
 
-`latest.json` carries a version, and the app offers an update only when that
+`latest.json` carries a version. The app offers an update only when that
 version is newer than the installed one (`core/src/updates.rs`,
 `is_newer_than`). A rebuild of the same version is therefore **invisible** to
-everyone who already installed it: the newer APK on the release page only
-reaches fresh installs, while existing users keep the build that was replaced.
+everyone who already installed it. The newer APK on the release page reaches
+only fresh installs. Existing users keep the build that was replaced.
 
 0.1.23 was rebuilt twice after publishing (68,221,237 → 68,222,685 →
 68,222,757 bytes), so the tracking fixes in those rebuilds never reached the
