@@ -61,6 +61,20 @@ pub enum Error {
         free_px: i64,
     },
 
+    /// Placing over an occupied anchored depth would bump its occupant onto
+    /// a board with no room for it. Same `shelf_full` code as [`Error::ShelfFull`],
+    /// but the message names the bumped occupant and ITS width — the numbers
+    /// are the occupant's, never the incoming object's.
+    #[error(
+        "shelf {id} has no room to take the bumped {kind}: {needs_px} px is needed and {free_px} px is free"
+    )]
+    ObjectBumpFull {
+        id: i64,
+        kind: String,
+        needs_px: i64,
+        free_px: i64,
+    },
+
     #[error("shelf {id} holds {used_px} px of books, which does not fit {requested_px} px")]
     ShelfTooNarrow {
         id: i64,
@@ -264,6 +278,7 @@ impl Error {
             Self::ShelfNotFound { .. } => "shelf_not_found",
             Self::InvalidShelfOrdinal { .. } => "invalid_shelf_ordinal",
             Self::ShelfFull { .. } => "shelf_full",
+            Self::ObjectBumpFull { .. } => "shelf_full",
             Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
             Self::LastShelf => "last_shelf",
             Self::ShelfNotEmpty { .. } => "shelf_not_empty",
@@ -359,6 +374,9 @@ impl Error {
             Self::ShelfNotFound { .. } => "That shelf could not be found.",
             Self::InvalidShelfOrdinal { .. } => "That shelf position does not exist.",
             Self::ShelfFull { .. } => "That shelf has no room left for this book.",
+            Self::ObjectBumpFull { .. } => {
+                "That shelf has no room left for the piece it would bump."
+            }
             Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
             Self::LastShelf => "The last shelf cannot be deleted.",
             Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
@@ -484,6 +502,14 @@ impl From<Error> for ApiError {
                 needs_px, free_px, ..
             } => format!(
                 "That shelf has no room left: it needs {needs_px} px and has {free_px} px free."
+            ),
+            Error::ObjectBumpFull {
+                kind,
+                needs_px,
+                free_px,
+                ..
+            } => format!(
+                "Standing here would push the {kind} onto a full board: it needs {needs_px} px and has {free_px} px free."
             ),
             Error::ShelfTooNarrow {
                 used_px,

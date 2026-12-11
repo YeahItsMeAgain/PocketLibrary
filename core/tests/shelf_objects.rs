@@ -365,6 +365,25 @@ fn a_bump_onto_a_full_board_is_refused_and_changes_nothing() {
         )
         .expect_err("the bumped candle does not fit the board");
     assert_eq!(error.code, "shelf_full");
+    // The refusal names the OCCUPANT's width (candle 28 + seam), never the
+    // incoming skull's (128 + seam): the bump is what does not fit.
+    assert!(
+        error.message.contains("push the candle"),
+        "names the bumped occupant: {}",
+        error.message
+    );
+    assert!(
+        error.message.contains(&format!("{} px", 28 + SPINE_GAP_PX)),
+        "needs the candle's width plus its gap: {}",
+        error.message
+    );
+    assert!(
+        !error
+            .message
+            .contains(&format!("{} px", 128 + SPINE_GAP_PX)),
+        "never the incoming object's width: {}",
+        error.message
+    );
 
     let objects = api.list_shelf_objects().expect("objects");
     assert_eq!(objects.len(), 1, "the refused second object is not added");
@@ -372,6 +391,89 @@ fn a_bump_onto_a_full_board_is_refused_and_changes_nothing() {
         objects[0].depth,
         ShelfObjectDepth::Front,
         "the first object kept its depth"
+    );
+}
+
+#[test]
+fn a_photo_stands_in_front_and_behind_a_full_board_but_not_on_it() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    // The board is exactly as wide as the row spends: a photo ON it needs
+    // 70 + seam px that are not there, in front or behind it needs none.
+    let used = api.shelf_room(shelf).expect("room").used_px;
+    api.set_shelf_width(shelf, used).expect("tighten");
+
+    let style = || ShelfObjectStyle {
+        image_data_url: Some("data:image/jpeg;base64,AAAA".to_string()),
+        ..Default::default()
+    };
+    let front = api
+        .place_shelf_object_styled(
+            shelf,
+            ShelfObjectKind::Photo,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            4,
+            None,
+            style(),
+        )
+        .expect("a photo in front of a book on a full board");
+    assert_eq!(front.depth, ShelfObjectDepth::Front);
+    let behind = api
+        .place_shelf_object_styled(
+            shelf,
+            ShelfObjectKind::Photo,
+            ShelfObjectDepth::Behind,
+            Some(alpha),
+            4,
+            None,
+            style(),
+        )
+        .expect("a photo behind a book on a full board");
+    assert_eq!(behind.depth, ShelfObjectDepth::Behind);
+    assert_eq!(
+        api.shelf_room(shelf).expect("room").used_px,
+        used,
+        "anchored photos spend no row width"
+    );
+
+    let board = api.place_shelf_object_styled(
+        shelf,
+        ShelfObjectKind::Photo,
+        ShelfObjectDepth::Board,
+        None,
+        0,
+        None,
+        style(),
+    );
+    let error = board.expect_err("no room on the board for a photo");
+    assert_eq!(error.code, "shelf_full");
+    assert!(
+        error.message.contains(&format!("{} px", 70 + SPINE_GAP_PX)),
+        "needs the photo's width plus its gap: {}",
+        error.message
+    );
+    assert!(
+        error.message.contains("0 px free"),
+        "names the free room: {}",
+        error.message
+    );
+
+    // On top still needs a pile, photo or not.
+    let top = api.place_shelf_object_styled(
+        shelf,
+        ShelfObjectKind::Photo,
+        ShelfObjectDepth::Top,
+        Some(alpha),
+        0,
+        None,
+        style(),
+    );
+    assert_eq!(
+        top.expect_err("a lone book is not a pile").code,
+        "stack_not_found"
     );
 }
 

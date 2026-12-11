@@ -772,3 +772,181 @@ for (const edge of [
     expect(landed.x + landed.width).toBeLessThanOrEqual(interior.right + 1.5);
   });
 }
+
+/**
+ * The owner's 0.4.2 shelf pair: shelf A with five uprights and room to
+ * their right; shelf B with one upright, a three-book pile and a board
+ * plant, its board nearly full. A framed photo in front or behind spends
+ * no board width, so it stands on either shelf in those depths even
+ * though the board lane itself is short of room on B.
+ */
+function ownerShelves(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 352 },
+      { id: 2, ordinal: 1, widthPx: 352 },
+    ],
+    books: [
+      ...Array.from({ length: 5 }, (_, index) =>
+        mockBook(index + 1, `Alpha Volume ${index + 1}`, 1, index),
+      ),
+      mockBook(6, "Bravo Upright", 2, 0),
+      mockBook(7, "Bravo Pile Bottom", 2, 1),
+      mockBook(8, "Bravo Pile Middle", 2, 2),
+      mockBook(9, "Bravo Pile Top", 2, 3),
+    ],
+    stacks: [
+      {
+        stackId: 7,
+        shelfId: 2,
+        bands: [
+          { bookId: 7, position: 0, yawDeg: 0, dxPx: 0, dzPx: 0 },
+          { bookId: 8, position: 1, yawDeg: 4, dxPx: 2, dzPx: 2 },
+          { bookId: 9, position: 2, yawDeg: -3, dxPx: -2, dzPx: 4 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      {
+        id: 101,
+        shelfId: 2,
+        kind: "plant",
+        depth: "board",
+        bookId: null,
+        afterBookId: null,
+        x: 0,
+      },
+    ],
+  };
+}
+
+async function tapStack(page: Page) {
+  const pile = page.getByTestId("stack").first();
+  await pile.scrollIntoViewIfNeeded();
+  const box = await pile.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+test("a photo stands in front of the pile on a nearly full board, in whole px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 851 });
+  await seed(page, ownerShelves());
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-photo").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  await tapStack(page);
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-shelf-id", "2");
+
+  // The board lane is honestly withheld — with whole pixels, never the
+  // raw measured fraction — while front (which spends no board width and
+  // bumps nobody) is simply offered.
+  await expect(page.getByTestId("decorate-depth-board")).toHaveCount(0);
+  await expect(page.getByTestId("decorate-depth-front")).toBeVisible();
+  const note = await bar.locator(".object-depth-note").innerText();
+  expect(note).toMatch(/^The board needs 81 px and has \d+ px free\.$/);
+  expect(note).not.toMatch(/\d+\.\d+/);
+
+  const preview = await page.getByTestId("decorate-preview").boundingBox();
+  expect(preview).not.toBeNull();
+
+  await page.getByTestId("decorate-depth-front").tap();
+  const photo = page
+    .locator('section[data-shelf-id="2"] [data-object-kind="photo"]')
+    .first();
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute("data-depth", "front");
+  await expect(page.getByTestId("decorate-placement")).toHaveCount(0);
+
+  // It settled where the preview stood.
+  const landed = await photo.boundingBox();
+  expect(landed).not.toBeNull();
+  if (preview && landed) {
+    expect(Math.abs(landed.x - preview.x)).toBeLessThanOrEqual(4);
+  }
+
+  // Leave Edit so the settled wall — photo in front of the pile, plant on
+  // the board — is what the screenshot shows, dock gone.
+  await page.getByTestId("edit-shelf-done").tap();
+  await photo.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: ".scratch/shelf-scenes/stack-compare/photo-front.png",
+  });
+
+  // And it is still there, in front, after a reload.
+  await page.reload();
+  await page.getByTestId("library-wall").waitFor();
+  const reloaded = page
+    .locator('section[data-shelf-id="2"] [data-object-kind="photo"]')
+    .first();
+  await expect(reloaded).toBeVisible();
+  await expect(reloaded).toHaveAttribute("data-depth", "front");
+});
+
+test("a photo stands behind the last book on the roomy shelf, and on top needs a pile", async ({
+  page,
+}) => {
+  await seed(page, ownerShelves());
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-photo").tap();
+  await tapBook(page, 5);
+
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-shelf-id", "1");
+  await expect(page.getByTestId("decorate-depth-top")).toHaveCount(0);
+  await expect(bar.locator(".object-depth-note")).toContainText(
+    "On top needs a stack",
+  );
+
+  await page.getByTestId("decorate-depth-behind").tap();
+  const photo = page
+    .locator('section[data-shelf-id="1"] [data-object-kind="photo"]')
+    .first();
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute("data-depth", "behind");
+});
+
+test("carrying a photo in hand across a shelf boundary places it on the target shelf", async ({
+  page,
+}) => {
+  await seed(page, ownerShelves());
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-photo").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+
+  const from = await page.locator('.spine[data-book-id="1"]').boundingBox();
+  const to = await page.locator('.spine[data-book-id="6"]').boundingBox();
+  expect(from).not.toBeNull();
+  expect(to).not.toBeNull();
+  if (!from || !to) return;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 12,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  const bar = page.getByTestId("decorate-depth-control");
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-shelf-id", "2");
+
+  await page.getByTestId("decorate-depth-front").tap();
+  const photo = page
+    .locator('section[data-shelf-id="2"] [data-object-kind="photo"]')
+    .first();
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute("data-depth", "front");
+  await expect(
+    page.locator('section[data-shelf-id="1"] [data-object-kind="photo"]'),
+  ).toHaveCount(0);
+});

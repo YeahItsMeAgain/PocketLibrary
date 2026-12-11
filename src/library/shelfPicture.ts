@@ -116,8 +116,25 @@ export async function downscaleImageFile(
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("That picture could not be read.");
-    context.drawImage(image, 0, 0, width, height);
-    return canvas.toDataURL("image/jpeg", 0.82);
+    const paint = () =>
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    paint();
+    // The core refuses a picture string over 600k chars, and a detailed
+    // 640px JPEG can cross that at full quality — trade quality, then
+    // size, until the stored string is safely under the bound instead of
+    // letting the placement fail for a reason no depth lane can fix.
+    let url = canvas.toDataURL("image/jpeg", 0.82);
+    for (const quality of [0.68, 0.54, 0.42]) {
+      if (url.length <= 550_000) break;
+      url = canvas.toDataURL("image/jpeg", quality);
+    }
+    while (url.length > 550_000 && canvas.width > 160) {
+      canvas.width = Math.max(80, Math.floor(canvas.width / 2));
+      canvas.height = Math.max(80, Math.floor(canvas.height / 2));
+      paint();
+      url = canvas.toDataURL("image/jpeg", 0.5);
+    }
+    return url;
   } finally {
     URL.revokeObjectURL(url);
   }

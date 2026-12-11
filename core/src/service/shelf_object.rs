@@ -478,8 +478,9 @@ fn bump_to_board(
     let occupant_width = object_size_px(occupant.kind).width;
     let needed = needed_px(items, occupant_width);
     if used + needed > width_px {
-        return Err(Error::ShelfFull {
+        return Err(Error::ObjectBumpFull {
             id: shelf_id,
+            kind: occupant.kind.as_str().to_owned(),
             needs_px: needed,
             free_px: free_px(width_px, used),
         });

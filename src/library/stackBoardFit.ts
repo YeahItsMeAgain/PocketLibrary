@@ -203,8 +203,10 @@ export function stackBoardFit(args: {
   return {
     fits: usedPx + neededPx <= boardPx,
     usedPx,
-    neededPx,
-    freePx: Math.max(0, boardPx - usedPx),
+    // The refusal names whole pixels (the board width it is measured
+    // against is a fractional client width, the pile footprint a float).
+    neededPx: Math.round(neededPx),
+    freePx: Math.round(Math.max(0, boardPx - usedPx)),
   };
 }
 

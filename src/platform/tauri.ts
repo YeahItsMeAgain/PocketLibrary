@@ -216,9 +216,13 @@ export function createTauriPlatform(call: Invoke): Platform {
         printVariant: style?.printVariant ?? null,
         finish: style?.finish ?? null,
         mat: style?.mat ?? null,
-        cropZoom: style?.cropZoom ?? null,
-        panX: style?.panX ?? null,
-        panY: style?.panY ?? null,
+        // INTEGER columns on the core side: a fractional pan/crop from a
+        // drag would fail command deserialization before the core ever
+        // saw it, so the wire rounds here as the last seam.
+        cropZoom:
+          style?.cropZoom == null ? null : Math.round(style.cropZoom),
+        panX: style?.panX == null ? null : Math.round(style.panX),
+        panY: style?.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style?.imageDataUrl ?? null,
       }),
     updateShelfObjectPicture: (objectId, style) =>
@@ -226,9 +230,9 @@ export function createTauriPlatform(call: Invoke): Platform {
         objectId,
         finish: style.finish ?? null,
         mat: style.mat ?? null,
-        cropZoom: style.cropZoom ?? null,
-        panX: style.panX ?? null,
-        panY: style.panY ?? null,
+        cropZoom: style.cropZoom == null ? null : Math.round(style.cropZoom),
+        panX: style.panX == null ? null : Math.round(style.panX),
+        panY: style.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style.imageDataUrl ?? null,
       }),
     moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
