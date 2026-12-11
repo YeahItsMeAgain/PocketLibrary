@@ -1,5 +1,16 @@
 # Alignment is on-device, in listening order, and reports failure as a verdict
 
+**Superseded in part by [ADR 0016](0016-downloadable-model-packs.md).** The
+passages below that describe how the aligner model is obtained — downloaded
+beside the spine bundle, and, after the Hugging Face incident of 2026-11-30
+(upstream republished the model and every pinned hash stopped matching),
+vendored into the APK — are superseded: the bundle now ships as an immutable,
+self-hosted, content-addressed downloadable pack, per ADR 0016. This note
+marks those passages superseded; it does not rewrite them. Everything else
+in this record stands: on-device alignment, scheduling in listening order,
+the failure-as-verdict rule, and the measurements. ADR 0015 (dictionary)
+is untouched by that change.
+
 The text following the voice is the feature that makes one Position worth
 having, and it needs a map from the narration's timings to the book's sentences.
 Three ways to get one were considered and one was refused outright.

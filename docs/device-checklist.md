@@ -75,3 +75,51 @@ storage, sharing and reader gestures are only covered here.
       paused) and confirm whether the alignment notification appears; if Android
       refuses the background start, the log says `align.service_refused` and the
       queue must still resume at the next launch.
+
+## Model packs (ADR 0016)
+
+- [ ] Fresh install: with a ready library, the Assets page appears on first
+      launch and lists both missing packs by plain name with their exact
+      sizes; nothing downloads on its own — each download starts only from its
+      button. Pair a narration before downloading and confirm Follow stays
+      honestly off; generate a spine before downloading and confirm it queues
+      rather than failing.
+- [ ] Background completion and Pause: on Wi-Fi, start both pack downloads,
+      then Home/background the app (and lock the screen for a while): the
+      download continues, the notification progresses, and the Assets page and
+      Settings show live progress on return. Press **Pause** in the
+      notification, confirm the download stops and partial bytes are kept,
+      resume it, let it complete in the background, and confirm completion
+      lands (Settings/Assets show both packs installed) with no relaunch —
+      then pair a narration and confirm Follow works.
+- [ ] Metered waiting and sized override: on a metered connection (or with
+      Wi-Fi off), try to start a pack download and confirm it waits as
+      "Waiting for Wi-Fi" and spends no mobile data without a tap; read the
+      exact megabytes on the override button, tap it, and confirm that one
+      download proceeds on mobile data. Then start a download on Wi-Fi, switch
+      to metered mid-download, and confirm it pauses to "Waiting for Wi-Fi"
+      and resumes by itself back on an unmetered network.
+- [ ] Kill mid-download: swipe PocketLibrary away from Recents (or kill it)
+      halfway through a pack download, reopen it, and confirm the download
+      resumes from where it stopped — progress continues from the partial
+      bytes, not from zero — and completes.
+- [ ] Skip downloads: tap **Continue without downloading** on the Assets page
+      and confirm the library, shelf (typographic/Cloth spines), reading,
+      playback, acquisition, settings and dictionary all work with no packs
+      installed; queued spine generation waits across a relaunch (the Cloth
+      shelf persists, nothing is dropped), and Follow stays off with its
+      honest copy.
+- [ ] Spine pack only, without relaunch: with the align pack still missing,
+      download the spine pack alone and confirm the queued spines generate
+      and the shelf fills in with art spines *without relaunching the app* —
+      this is the check that must not need a restart trick.
+- [ ] Align without the spine pack: with the spine pack absent, download the
+      align pack alone, pair a narration, and confirm alignment runs and
+      Follow works; alignment must not depend on a spine status call or on
+      the spine pack having arrived first.
+- [ ] Upgrade survival: with both packs installed and working, install the
+      next release over it without uninstalling (airplane mode on if you want
+      the no-network half proven) and confirm there is no Assets page, no
+      pack re-download, and both spine generation and Follow work immediately;
+      packs survive the upgrade untouched, exactly as the library grant,
+      shelves, labels and progress do.

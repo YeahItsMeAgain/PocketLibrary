@@ -125,8 +125,10 @@ NDK_ANDROID = """    if (pocketLibraryNdkHome != null && pocketLibraryNdkRevisio
 """
 
 ANDROID_RESOURCES = """    androidResources {
-        // The vendored alignment model is already a zstd frame. Storing it
-        // avoids deflating high-entropy data a second time at build time.
+        // Retained from when the alignment bundle shipped in the APK as a
+        // zstd frame. Both bundles are downloadable packs now (ADR 0016),
+        // so no model asset is stored here; the entry is kept unchanged so
+        // the generated Gradle does not churn.
         noCompress.add("zst")
     }
 """
