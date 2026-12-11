@@ -183,15 +183,6 @@ const ALLOWLIST = [
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
   },
   {
-    path: "src-tauri/src/spine_service.rs",
-    // Refreshed 2026-11-28; cover repair and status reporting are the next split.
-    baseline: 1267,
-    reason:
-      "Per-book generation, cache install, cover repair and model status share one service module and its host tests.",
-    followUp:
-      "Extract cover repair and status reporting into focused shell modules.",
-  },
-  {
     path: "src/reader/EpubReader.tsx",
     // 2026-11-29: ticket 10 added Follow's per-Book state, sentence tapping and
     // the lit-sentence chase alongside the existing reader lifecycle.
