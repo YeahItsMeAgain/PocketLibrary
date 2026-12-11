@@ -66,6 +66,26 @@
   margin-top: 0.7rem;
 }
 
+.assets-progress {
+  height: 1.1rem;
+  margin-top: 1rem;
+  border-radius: 999px;
+  background: rgba(201, 168, 106, 0.25);
+  overflow: hidden;
+}
+
+.assets-progress-fill {
+  height: 100%;
+  background: #c9a86a;
+  transition: width 0.3s ease;
+}
+
+.assets-progress-label {
+  margin: 0.45rem 0 0;
+  font-weight: 600;
+  text-align: center;
+}
+
 .assets-actions {
   display: flex;
   flex-wrap: wrap;

@@ -23,24 +23,24 @@ content-addressed, hash-pinned archive hosted by this project on GitHub
 Releases, fetched once on first use, verified, and cached in app-private
 storage where it survives APK upgrades: align pack out → 71.7 MB, spine pack
 out → 35.3 MB base APK. On first launch (and whenever a pinned pack is
-missing) the user meets a dedicated Assets screen that explains each missing
-pack in plain language with its exact size, downloads on tap, keeps
-downloading in the background via a foreground service, and can be skipped —
-the app stays fully usable (library, shelf with typographic spines, reading,
-audiobook playback, acquisition, settings, bundled dictionary) until packs
-arrive.
+missing) the user meets a dedicated Assets screen — mandatory and
+game-style (owner reversal, ticket 10): it explains each missing pack in
+plain language with its exact size, auto-starts the downloads on an
+unmetered connection under one overall loading bar (sized tap on
+metered), keeps downloading in the background via a foreground service,
+and only opens the library once every pack is ready.
 
 ## User Stories
 
 1. As a new user, I want a small first download (~35 MB), so that installing the app is fast and cheap on data.
-2. As a new user, I want to be told exactly what the optional model downloads are andexactly how big each one is, so that I can decide when to fetch them.
+2. As a new user, I want to be told exactly what the model downloads are and exactly how big each one is, so that I know what my first launch is fetching.
 3. As a user on a metered connection, I want nothing to download without my tap, and the button to show the exact megabytes, so that I never spend mobile data by surprise.
 4. As a user, I want to start a pack download and leave the Assets screen (or background the app), so that the download continues with a progress notification I can pause or cancel.
 5. As a user who loses connectivity mid-download, I want the download to resume from where it stopped — across network loss, app death, and app upgrades — so that I never restart a 61 MB fetch from zero.
 6. As a user, I want a failed or interrupted pack download to keep its partial bytes (except on hash mismatch, which retries once), so that retrying is cheap.
 7. As a user upgrading the app, I want already-downloaded packs to survive the upgrade untouched — no re-download, no Assets screen — so that upgrades stay small and instant.
 8. As a user, I want a half-installed or corrupted pack never to replace a working one, so that a failed update can't break spine generation or alignment that works today.
-9. As a reader, I want the library, shelf (with typographic spines), reading, audiobook playback, acquisition, settings, and the bundled dictionary to work fully before any pack arrives, so that skipping downloads costs nothing essential.
+9. As a new user, I want downloads to start automatically on first launch under one overall progress bar, so that the app is ready to use with no hunting through settings (owner reversal: mandatory, game-style — supersedes the original skip story).
 10. As a reader, I want spine generation to queue while the spine pack is missing and to fire automatically when it arrives — without relaunching the app — so that my shelf fills in on its own.
 11. As a reader, I want Follow narration alignment to stay honestly off until the align pack arrives, instead of failing obscurely, so that I know what to download to enable it.
 12. As a user pairing narration for the first time, I want the existing alignment status to offer the pack download in place, so that I don't have to hunt for the Assets screen.
@@ -98,17 +98,21 @@ arrive.
   Downloads only ever start from a visible user tap, satisfying platform
   FGS-start rules. Notification permission denial still runs the service; the
   Assets screen remains the progress surface.
-- **Assets screen.** Shown on first launch with a ready library whenever a
-  pinned pack is missing; dismissal is in-memory per launch and missing-ness
-  is re-derived from a status command, not persisted flags. Per-pack
-  plain-language name + exact size, Download (per-pack / all), and Continue
-  without downloading. Settings and the pairing-time alignment status drive
-  the same pack commands. Strings disclose exact MB, especially on metered
-  override.
-- **App stays usable without packs.** Library, shelf (typographic spines),
-  reading, playback, acquisition, settings, and the bundled dictionary all
-  work. The spine queue waits (persisted across relaunch) and fires on pack
-  arrival; Follow stays off with existing honest copy.
+- **Assets screen (mandatory, game-style; owner reversal 2026-12-11,
+  ticket 10).** Shown on first launch with a ready library whenever a
+  pinned pack is missing, and it stays until every pack is ready — there
+  is no skip/continue. Missing-ness is re-derived from a status command,
+  not persisted flags. On an unmetered connection the downloads auto-start
+  (queued one at a time by the supervisor) under an overall loading bar;
+  on a metered connection the sized tap starts them. Per-pack
+  plain-language name + exact size and per-pack controls remain. Settings
+  and the pairing-time alignment status drive the same pack commands.
+  Strings disclose exact MB, especially on metered override.
+- **Before packs land the app is gated; after they land everything
+  works.** The spine queue still waits (persisted across relaunch) and
+  fires the moment its pack arrives, even while another pack is still
+  downloading behind the gate; Follow stays off with existing honest copy
+  until the align pack lands.
 - **Slot invalidation.** Spine status becomes read-only: it no
   longer triggers model installation as a side effect. Cached model-load
   results keep successes only and are invalidated on pack install; a
@@ -161,9 +165,10 @@ Confirmed seams (owner-approved):
 4. **Device checklist (manual, owner's phone)** — fresh install → Assets
    screen → Wi-Fi download continues in background with Pause → complete →
    Follow works; metered → "Waiting for Wi-Fi" + sized override; kill
-   mid-download → relaunch resumes; skip downloads → Cloth shelf, queue
-   waits, spine-only download generates without relaunch; align works with
-   spine pack absent; **upgrade over a pack-installed build → no Assets
+   mid-download → relaunch resumes on the mandatory page; spine pack
+   completing generates queued spines without relaunch (pause the other
+   pack to stage it); align works without any spine status call;
+   **upgrade over a pack-installed build → no Assets
    screen, no network**. The one gate is `./scripts/check.sh` before code
    changes; Android build is the supported APK path.
 
@@ -185,6 +190,11 @@ Confirmed seams (owner-approved):
   ("skip check, proceed"), overriding the handoff's escalate-if-firing rule.
   Mitigation retained: the absent-runtime case becomes a hard, intelligible
   diagnostics error after removal.
+- **Owner reversal (2026-12-11, ticket 10):** the optional/skip design is
+  replaced by mandatory game-style first-launch downloads with an overall
+  loading bar. Metered tap-first with exact MB is retained; unmetered
+  auto-starts. This supersedes the "Continue without downloading" and
+  usable-before-packs decisions above wherever they conflict.
 - **Sequencing:** whole plan in one run (`implement-spec`): spec + tickets
   on this branch, implementer subagents per ticket on the task graph,
   integrator merges. Repo parallel-work rules apply: one worktree per

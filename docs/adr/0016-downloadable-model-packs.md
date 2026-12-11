@@ -64,28 +64,30 @@ Range-ignoring server by restarting. A download that cannot fit —
 pack plus working space — is refused up front with a clear message,
 before it fills the disk.
 
-**Delivery is tap-first, and the app is fully usable without packs.** On
-first launch with a ready library, and whenever a pinned pack is missing,
-a dedicated Assets page explains each missing pack in plain language with
-its exact size and offers Download per pack or for all, or *Continue
-without downloading*; dismissal is in-memory per launch and
-missing-ness is re-derived from status, not persisted flags. Settings
-and the pairing-time alignment status drive the same pack commands, and
-nothing downloads without a tap: the default is unmetered/Wi-Fi only,
-connectivity is bridged from the platform network callback into the pack
-supervisor, a metered or lost connection pauses an explicitly started
+**Delivery is mandatory and game-style at first launch.** On first launch
+with a ready library, and whenever a pinned pack is missing, a dedicated
+Assets page explains each missing pack in plain language with its exact
+size under one overall loading bar, and it stays until every pack is
+ready — there is no skip. Missing-ness is re-derived from status, not
+persisted flags. On an unmetered connection the downloads auto-start
+(queued one at a time by the supervisor); on a metered connection the
+sized tap starts them, and the metered override button shows the exact
+megabytes. Settings and the pairing-time alignment status drive the same
+pack commands. Connectivity is bridged from the platform network callback
+into the pack supervisor: a metered or lost connection pauses a started
 download to a "Waiting for Wi-Fi" state and resumes it on an unmetered
-network, and the metered override button shows the exact megabytes.
+network. (The original design was optional/tap-first with a "Continue
+without downloading" escape; the owner replaced it with this mandatory
+form on 2026-12-11 before first release of the packs.)
 Started downloads continue in a foreground service (`dataSync`, not
 stopped with the task, modelled on the existing download service) with a
 progress notification carrying Pause and Cancel derived from pack state;
 the service is a view of that state and outlives the activity, downloads
-only ever start from a visible tap as the platform's foreground-service
-rules require, and the service still runs if notification permission is
-denied — the Assets page remains the progress surface. Without packs the
-library, the shelf with typographic (Cloth) spines, reading, audiobook
-playback, acquisition, settings and the bundled dictionary all work; the
-spine queue waits (persisted across relaunch) and fires automatically
+only ever start while the Assets page is the visible foreground surface
+which the platform's foreground-service rules require, and the service
+still runs if notification permission is denied — the Assets page remains
+the progress surface. Until the packs land the library sits behind that
+page; the spine queue waits (persisted across relaunch) and fires automatically
 when its pack arrives, without a relaunch, because pack completion
 invalidates cached model-load successes, re-checks a missing-model error
 against the filesystem, kicks the queue and re-queries spine status —

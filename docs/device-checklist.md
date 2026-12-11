@@ -80,10 +80,11 @@ storage, sharing and reader gestures are only covered here.
 
 - [ ] Fresh install: with a ready library, the Assets page appears on first
       launch and lists both missing packs by plain name with their exact
-      sizes; nothing downloads on its own — each download starts only from its
-      button. Pair a narration before downloading and confirm Follow stays
-      honestly off; generate a spine before downloading and confirm it queues
-      rather than failing.
+      sizes under one overall loading bar; on Wi-Fi both downloads start by
+      themselves (no button, no way past the page), and on metered data
+      nothing starts until the sized tap. Pair a narration before the packs
+      land and confirm Follow stays honestly off; generate a spine before
+      the spine pack lands and confirm it queues rather than failing.
 - [ ] Background completion and Pause: on Wi-Fi, start both pack downloads,
       then Home/background the app (and lock the screen for a while): the
       download continues, the notification progresses, and the Assets page and
@@ -103,20 +104,22 @@ storage, sharing and reader gestures are only covered here.
       halfway through a pack download, reopen it, and confirm the download
       resumes from where it stopped — progress continues from the partial
       bytes, not from zero — and completes.
-- [ ] Skip downloads: tap **Continue without downloading** on the Assets page
-      and confirm the library, shelf (typographic/Cloth spines), reading,
-      playback, acquisition, settings and dictionary all work with no packs
-      installed; queued spine generation waits across a relaunch (the Cloth
-      shelf persists, nothing is dropped), and Follow stays off with its
-      honest copy.
-- [ ] Spine pack only, without relaunch: with the align pack still missing,
-      download the spine pack alone and confirm the queued spines generate
-      and the shelf fills in with art spines *without relaunching the app* —
-      this is the check that must not need a restart trick.
-- [ ] Align without the spine pack: with the spine pack absent, download the
-      align pack alone, pair a narration, and confirm alignment runs and
-      Follow works; alignment must not depend on a spine status call or on
-      the spine pack having arrived first.
+- [ ] Mandatory game-style first launch: on a fresh install the Assets page
+      appears with an overall loading bar and both downloads auto-start on
+      Wi-Fi with no tap and no way past the page (there is no Continue/skip
+      button); read the exact total megabytes, background the app, and
+      confirm the notification progress continues. On metered data nothing
+      auto-starts — confirm the sized tap is required instead.
+- [ ] Spine lands first, without relaunch: pause the align pack on the
+      Assets page while the spine pack downloads, and confirm the queued
+      spines generate and the shelf would fill with art spines *without
+      relaunching the app* (visible once the gate opens) — this is the
+      check that must not need a restart trick.
+- [ ] Align independent of spine status: with the align pack downloaded
+      (spine paused or still queued), pair a narration after the gate opens
+      and confirm alignment runs and Follow works; alignment must not
+      depend on a spine status call or on the spine pack having arrived
+      first.
 - [ ] Upgrade survival: with both packs installed and working, install the
       next release over it without uninstalling (airplane mode on if you want
       the no-network half proven) and confirm there is no Assets page, no

@@ -371,9 +371,8 @@ export function PacksSection() {
     >
       <h3 id="settings-packs">Model downloads</h3>
       <p className="settings-note">
-        Optional packs, fetched once on tap and kept across upgrades. Nothing
-        downloads on a metered connection without the sized override, and the
-        library works without them.
+        Model packs, fetched once and kept across upgrades. Nothing downloads
+        on a metered connection without the sized override.
       </p>
       {packs && packs.length > 0 ? (
         <PackList

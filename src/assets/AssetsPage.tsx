@@ -1,17 +1,17 @@
 /**
- * The Assets screen (ticket 05): the first-launch gate for missing packs.
- *
- * Shown only while a pinned pack is not ready; dismissal is the parent's
- * in-memory per-launch state (`onContinue`), never persisted. Every size is
- * the pack's exact wire bytes, and nothing downloads until a tap.
+ * The Assets screen (ticket 05): the mandatory first-launch gate for
+ * missing packs, game-style. It stays up until every pinned pack is
+ * ready — there is no skip or continue. On an unmetered connection the
+ * gate auto-starts the downloads (see AssetsGate) and this page is a
+ * loading bar; on a metered connection the sized tap starts them. Every
+ * size is the pack's exact wire bytes.
  */
 import type { PackStatus } from "../platform";
 import { PackList, type PackActions } from "./PacksPanel";
-import { formatPackSize } from "./packCopy";
+import { formatPackSize, overallAssetsPercent } from "./packCopy";
 
 interface AssetsPageProps extends PackActions {
   packs: PackStatus[];
-  onContinue: () => void;
 }
 
 export function AssetsPage({
@@ -20,8 +20,13 @@ export function AssetsPage({
   onDownload,
   onPause,
   onCancel,
-  onContinue,
 }: AssetsPageProps) {
+  const percent = overallAssetsPercent(packs);
+  const receivedBytes = packs.reduce(
+    (sum, pack) => sum + Math.min(pack.receivedBytes, pack.totalBytes),
+    0,
+  );
+  const totalBytes = packs.reduce((sum, pack) => sum + pack.totalBytes, 0);
   const waiting = packs.filter((pack) => pack.state === "waitingForWifi");
   const actionable = packs.filter(
     (pack) =>
@@ -48,14 +53,36 @@ export function AssetsPage({
     <main id="library-main" className="placeholder" data-testid="assets-page">
       <section className="placeholder-card">
         <p className="kicker">Assets</p>
-        <h2>Optional model downloads</h2>
+        <h2>Downloading your library assets</h2>
         <div className="rule" aria-hidden="true">
           <span>❧</span>
         </div>
         <p>
-          Your library works without these. Download a pack now or fetch it
-          later from Settings — nothing downloads until you tap, and a pack
-          fetched once is kept across upgrades.
+          PocketLibrary is fetching its spine-art and narration models —
+          about{" "}
+          {formatPackSize(
+            packs.reduce((sum, pack) => sum + pack.downloadBytes, 0),
+          )}{" "}
+          in total, once only. They are kept across upgrades, and your
+          shelves open as soon as they arrive.
+        </p>
+
+        <div
+          className="assets-progress"
+          role="progressbar"
+          data-testid="assets-progress"
+          aria-valuemin={0}
+          aria-valuemax={totalBytes}
+          aria-valuenow={receivedBytes}
+          aria-valuetext={`${percent}%`}
+        >
+          <div
+            className="assets-progress-fill"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        <p className="assets-progress-label" role="status">
+          Downloading assets · {percent}%
         </p>
 
         <PackList
@@ -84,21 +111,10 @@ export function AssetsPage({
 
         {started ? (
           <p className="settings-note">
-            Downloads you started keep going in the background. Their
-            progress stays visible here and in Settings.
+            You can leave the app — downloads keep going in the background
+            and this page carries on where they left off.
           </p>
         ) : null}
-
-        <div className="assets-actions">
-          <button
-            type="button"
-            className="secondary-action"
-            data-testid="assets-continue"
-            onClick={onContinue}
-          >
-            Continue without downloading
-          </button>
-        </div>
       </section>
     </main>
   );

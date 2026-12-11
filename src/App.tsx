@@ -44,8 +44,8 @@ import {
 } from "./player/PlaybackProvider";
 import { MiniBar } from "./player/MiniBar";
 // --- Assets gate (ticket 05) -------------------------------------------------
-// The gate itself lives in src/assets/AssetsGate.tsx; the shell only owns the
-// per-launch dismissal flag and passes it in. Ticket 06's completion
+// The gate itself lives in src/assets/AssetsGate.tsx; it is mandatory while
+// a pinned pack is missing (no dismissal). Ticket 06's completion
 // re-query hooks into AssetsGate's `onAllReady` seam below — keep any further
 // additions inside this delimited area.
 import { AssetsGate } from "./assets/AssetsGate";
@@ -142,8 +142,6 @@ function AppShell() {
     }
   });
   const [updateFocusRequest, setUpdateFocusRequest] = useState(0);
-  // --- Assets gate (ticket 05): in-memory per-launch dismissal only. ---
-  const [assetsDismissed, setAssetsDismissed] = useState(false);
   // Ticket 06: when every pack lands, re-query spine status (the shell
   // kicks the spine queue from that command), so queued spines generate
   // without a relaunch.
@@ -752,14 +750,10 @@ function AppShell() {
     }
     // --- Assets gate (ticket 05) -------------------------------------------
     // Shown exactly when the library is ready and a pinned pack is missing;
-    // dismissal is in-memory per launch (above). Ticket 06: the spine
+    // mandatory until every pack is ready. Ticket 06: the spine
     // completion re-query passes in as `onAllReady`.
     return (
-      <AssetsGate
-        dismissed={assetsDismissed}
-        onDismiss={() => setAssetsDismissed(true)}
-        onAllReady={onAssetsAllReady}
-      >
+      <AssetsGate onAllReady={onAssetsAllReady}>
         <LibraryWall
           reloadKey={reloadKey}
           focusBookId={focusBookId}

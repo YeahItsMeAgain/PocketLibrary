@@ -7,7 +7,7 @@
  */
 import type { PackStatus } from "../platform";
 
-/** `36_198_074` → `"36.2 MB"`, `60_953_336` → `"61 MB"`. */
+/** `36_161_135` → `"36.2 MB"`, `60_952_420` → `"61 MB"`. */
 export function formatPackSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
   const text = (bytes / 1_000_000).toFixed(1).replace(/\.0$/, "");
@@ -26,6 +26,21 @@ export function packPercent(pack: PackStatus): number {
   if (pack.totalBytes <= 0) return 0;
   const percent = Math.round((pack.receivedBytes / pack.totalBytes) * 100);
   return Math.min(100, Math.max(0, percent));
+}
+
+/**
+ * Whole-percent progress across the whole pack set on the installed-basis
+ * denominators (the game-style overall loading bar). Ready packs report
+ * received == total, so they contribute 100% naturally.
+ */
+export function overallAssetsPercent(packs: PackStatus[]): number {
+  const total = packs.reduce((sum, pack) => sum + pack.totalBytes, 0);
+  if (total <= 0) return 0;
+  const received = packs.reduce(
+    (sum, pack) => sum + Math.min(pack.receivedBytes, pack.totalBytes),
+    0,
+  );
+  return Math.min(100, Math.max(0, Math.round((received / total) * 100)));
 }
 
 /** One plain line per wire state; downloading carries its percent when known. */
