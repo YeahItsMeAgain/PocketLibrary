@@ -14,13 +14,8 @@
 //! owns the shared Range-resume fetcher in `packs` and the atomic install.
 //! The supervisor cancels by setting the resolver's cancel atomic (the
 //! fetcher keeps its hash-keyed `.part`), and reads progress from the
-//! resolver's atomic. The resolvers' own hosting switches (tickets 03 and
-//! 06: project-hosted packs instead of APK assets) land inside those
-//! functions without changing this seam; the one known gap is spine, whose
-//! resolver today takes neither a cancel switch nor a progress counter —
-//! pause/cancel of a spine transfer takes effect at the next resolver
-//! checkpoint once ticket 06 wires the pack fetcher in, and its progress
-//! stays indeterminate until then.
+//! resolver's atomic. Both resolvers fetch their project-hosted pack
+//! (tickets 03 and 06) with cancel + progress wired through the same seam.
 //!
 //! Connectivity arrives from the Kotlin `ConnectivityManager` callback
 //! through `PackBridge.onConnectivity`: metered, unmetered, lost, regained.
@@ -53,16 +48,14 @@ use state::{CatalogEntry, Connectivity, Effect, PackStatus, SupervisorState};
 use state::{ServiceStep, ServiceView, compose, service_step};
 
 /// Spine installed-basis bytes: the sum of the four pinned files in
-/// `spine_assets::SPINE_MODELS` (2,432,880 + 10,690,752 + 26,250 +
-/// 28,079,181). The pin list is private to that module; ticket 06, which
-/// defines the spine pack, replaces this sum with the pack's own pin.
-const SPINE_TOTAL_BYTES: u64 = 2_432_880 + 10_690_752 + 26_250 + 28_079_181;
+/// `spine_assets::SPINE_MODELS`, imported from that module (ticket 06) so
+/// the catalog cannot drift from the pins.
+const SPINE_TOTAL_BYTES: u64 = crate::spine_assets::TOTAL_INSTALLED_BYTES;
 
-/// Spine wire bytes: `zstd -19` frames of the four pinned files, measured
-/// from the exact shipped bytes (det 2,219,959 + rec 9,427,059 + keys
-/// 16,681 + migan 24,534,375 = 36,198,074). Ticket 06 replaces this with
-/// the pinned spine-pack archive size when it defines the archive.
-const SPINE_DOWNLOAD_BYTES: u64 = 36_198_074;
+/// Spine wire bytes: the single hosted pack archive's pinned size
+/// (`spine_assets::PACK_BYTES`, ticket 06) — imported, not copied, so the
+/// catalog cannot drift from the pin the fetcher verifies against.
+const SPINE_DOWNLOAD_BYTES: u64 = crate::spine_assets::PACK_BYTES;
 
 /// Align wire bytes: the single hosted pack archive's pinned size
 /// (`align_assets::PACK_BYTES`, ticket 03) — imported, not copied, so the
@@ -131,12 +124,9 @@ fn pack_installed(app: &AppHandle, data_dir: &std::path::Path, bundle_id: &str) 
     if bundle_id == crate::align_assets::BUNDLE_ID {
         crate::align_assets::bundle_ready(data_dir)
     } else if bundle_id == crate::spine_service::BUNDLE_ID {
-        // `SpineService::status` is today's only public spine-cache check:
-        // it reports "ready"/"bundled" once the verified cache validates.
-        // Ticket 06 makes status a read-only filesystem check, which is
-        // exactly what this caller wants; until then the first call also
-        // performs the existing APK-asset extraction, as every other
-        // status caller already does.
+        // `SpineService::status` is a read-only filesystem check (ticket
+        // 06): it reports "ready"/"bundled" once the verified cache is on
+        // disk, installs nothing, and is exactly what this caller wants.
         app.try_state::<crate::spine_service::SpineService>()
             .is_some_and(|service| {
                 let models = service.status().models;
@@ -303,9 +293,13 @@ fn spawn_transfer(app: &AppHandle, bundle_id: &str) {
             sup.lock().transfer_finished(&bundle_id, result, installed);
         }
         if installed && bundle_id == crate::spine_service::BUNDLE_ID {
-            // Queued spine jobs were waiting on exactly this. The kick is
-            // idempotent; ticket 06 additionally invalidates the cached
-            // model slot on install inside the spine service.
+            // Queued spine jobs were waiting on exactly this. Invalidate
+            // the cached model slot first (ticket 06), then kick: the
+            // worker re-derives readiness from the filesystem and the
+            // queued spines generate without a relaunch.
+            if let Some(service) = app.try_state::<crate::spine_service::SpineService>() {
+                service.invalidate_models();
+            }
             if let Some(queue) = app.try_state::<crate::spine_queue::SpineQueue>() {
                 queue.kick();
             }
@@ -315,9 +309,8 @@ fn spawn_transfer(app: &AppHandle, bundle_id: &str) {
     watch(app.clone());
 }
 
-/// The transfer itself, behind the resolvers' existing entry points.
-/// Align's resolver takes the cancel switch and progress counter; spine's
-/// takes neither yet (see the module doc).
+/// The transfer itself, behind the resolvers' existing entry points. Both
+/// resolvers take the supervisor's cancel switch and progress counter.
 fn ensure_pack(
     data_dir: &std::path::Path,
     bundle_id: &str,
@@ -327,7 +320,7 @@ fn ensure_pack(
     if bundle_id == crate::align_assets::BUNDLE_ID {
         crate::align_assets::ensure_bundle(data_dir, cancel, progress).map(|_| ())
     } else if bundle_id == crate::spine_service::BUNDLE_ID {
-        crate::spine_assets::ensure_models(data_dir).map(|_| ())
+        crate::spine_assets::ensure_models(data_dir, cancel, progress).map(|_| ())
     } else {
         Err(format!("unknown pack {bundle_id}"))
     }
@@ -872,7 +865,7 @@ mod tests {
         assert_eq!(entries[0].total_bytes, 41_229_063);
         assert_eq!(entries[1].total_bytes, 95_286_046);
         // Wire sizes the page quotes.
-        assert_eq!(entries[0].download_bytes, 36_198_074);
+        assert_eq!(entries[0].download_bytes, crate::spine_assets::PACK_BYTES);
         assert_eq!(entries[1].download_bytes, crate::align_assets::PACK_BYTES);
     }
 

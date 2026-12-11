@@ -1,14 +1,12 @@
-//! Copy APK assets into app-private storage, verify them, and cache the result.
+//! Copy bundle files into app-private storage, verify them, and cache the
+//! result. The spine and alignment bundles install the same way — copy from
+//! the unpacked pack payload, verify size and SHA-256, then rename the
+//! staged directory into place. Neither bundle ships in the APK any more,
+//! so there is no APK-asset source; JNI stays only for the Android context
+//! the ONNX Runtime lookup needs (see `spine_assets`).
 //!
-//! Android does not expose APK assets as ordinary files and compresses them
-//! unless told otherwise, so the native side copies each asset out through the
-//! Java `AssetManager`. The JNI helper lives here once: the spine bundle and the
-//! alignment bundle both install a vendored set the same way — copy, verify
-//! size and SHA-256, then rename the staged directory into place.
-//!
-//! An asset may be a zstd frame of the installed file (`Asset::zstd`). The
-//! alignment model ships that way because it compresses by a third; the spine
-//! models do not, because the APK's own deflate already gets almost all of it.
+//! An asset may be a zstd frame of the installed file (`Asset::zstd`), as
+//! the alignment model is; the spine payload files ship plain.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -36,30 +34,6 @@ pub struct Asset<'a> {
 pub trait AssetSource {
     /// Copy `name` (a path under `assets/`) to `dest`.
     fn copy(&self, name: &str, dest: &Path) -> Result<(), String>;
-}
-
-/// The real APK assets, read through `AssetManager` on Android.
-#[cfg(target_os = "android")]
-pub struct ApkAssets;
-
-#[cfg(target_os = "android")]
-impl AssetSource for ApkAssets {
-    fn copy(&self, name: &str, dest: &Path) -> Result<(), String> {
-        copy_asset_to_file(name, dest)
-    }
-}
-
-/// The APK's assets when this build can read them. Host builds cannot: they
-/// use a directory on disk instead, so the caller falls back to its other path.
-pub fn apk_asset_source() -> Option<&'static dyn AssetSource> {
-    #[cfg(target_os = "android")]
-    {
-        Some(&ApkAssets)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        None
-    }
 }
 
 /// Copy a set of assets into `staged` and verify every installed file.
@@ -267,99 +241,6 @@ pub(crate) fn jni_failure(
     } else {
         format!("{context}: {error}")
     }
-}
-
-/// Copy one APK asset to `dest` through the Android AssetManager. Returns an
-/// error instead of panicking so no unwind can cross the JNI boundary.
-#[cfg(target_os = "android")]
-pub fn copy_asset_to_file(asset_name: &str, dest: &Path) -> Result<(), String> {
-    use jni::JavaVM;
-    use jni::objects::{JObject, JValue};
-    use std::io::Write as _;
-
-    let ctx = android_context()?;
-    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }
-        .map_err(|error| format!("JNI JavaVM::from_raw: {error}"))?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|error| format!("JNI attach_current_thread: {error}"))?;
-
-    // `ndk-context` holds a global reference to the app Context.
-    let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
-    let assets = env
-        .call_method(
-            &context,
-            "getAssets",
-            "()Landroid/content/res/AssetManager;",
-            &[],
-        )
-        .and_then(|value| value.l())
-        .map_err(|error| jni_failure(&mut env, "Context.getAssets", error))?;
-
-    let java_name = env
-        .new_string(asset_name)
-        .map_err(|error| jni_failure(&mut env, "new_string", error))?;
-    let stream = env
-        .call_method(
-            &assets,
-            "open",
-            "(Ljava/lang/String;)Ljava/io/InputStream;",
-            &[(&java_name).into()],
-        )
-        .and_then(|value| value.l())
-        .map_err(|error| {
-            jni_failure(&mut env, &format!("AssetManager.open({asset_name})"), error)
-        })?;
-
-    let chunk: i32 = 64 * 1024;
-    let buffer = env
-        .new_byte_array(chunk)
-        .map_err(|error| jni_failure(&mut env, "new_byte_array", error))?;
-    let mut out =
-        File::create(dest).map_err(|error| format!("create {}: {error}", dest.display()))?;
-
-    let read_result = (|| -> Result<(), String> {
-        loop {
-            let read = env
-                .call_method(
-                    &stream,
-                    "read",
-                    "([BII)I",
-                    &[(&buffer).into(), JValue::Int(0), JValue::Int(chunk)],
-                )
-                .and_then(|value| value.i())
-                .map_err(|error| {
-                    jni_failure(&mut env, &format!("InputStream.read({asset_name})"), error)
-                })?;
-            if read < 0 {
-                break;
-            }
-            if read == 0 {
-                continue;
-            }
-            let mut signed = vec![0i8; read as usize];
-            env.get_byte_array_region(&buffer, 0, &mut signed)
-                .map_err(|error| {
-                    jni_failure(
-                        &mut env,
-                        &format!("get_byte_array_region({asset_name})"),
-                        error,
-                    )
-                })?;
-            let bytes: Vec<u8> = signed.into_iter().map(|byte| byte as u8).collect();
-            out.write_all(&bytes)
-                .map_err(|error| format!("write {}: {error}", dest.display()))?;
-        }
-        Ok(())
-    })();
-
-    if let Err(error) = env.call_method(&stream, "close", "()V", &[]) {
-        let _ = jni_failure(&mut env, &format!("InputStream.close({asset_name})"), error);
-    }
-    read_result?;
-    out.flush()
-        .map_err(|error| format!("flush {}: {error}", dest.display()))?;
-    Ok(())
 }
 
 #[cfg(test)]

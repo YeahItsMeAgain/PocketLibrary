@@ -8,12 +8,14 @@
 //! and the model bundle id.
 //!
 //! Nothing here touches the network. Models come from `spine_assets`, which
-//! extracts the APK assets on first use and sets `ORT_DYLIB_PATH`.
+//! fetches the hosted spine pack on first use (or reads the host-dev files)
+//! and sets `ORT_DYLIB_PATH`.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use std::time::SystemTime;
@@ -35,8 +37,9 @@ use pocketlibrary_spine::{SPINE_H, SPINE_W};
 
 use crate::spine_assets::{self, SpineModelPaths};
 
-/// Model bundle version. Part of the cache key and the status payload.
-pub const BUNDLE_ID: &str = "spine-v1";
+/// Model bundle version. Part of the cache key and the status payload. One
+/// source with the installed directory name: `spine_assets::BUNDLE_ID`.
+pub const BUNDLE_ID: &str = crate::spine_assets::BUNDLE_ID;
 /// Page estimate used when a book has no reliable page count.
 const ESTIMATED_PAGES: u32 = 320;
 
@@ -183,6 +186,18 @@ impl SpineService {
         self.cache.remove_book(book_id);
     }
 
+    /// Invalidate the cached model resolution (and any engine built from it).
+    /// Called when the spine pack installs: the next resolution re-derives
+    /// paths from the filesystem instead of trusting a pre-install result.
+    pub fn invalidate_models(&self) {
+        if let Ok(mut slot) = self.models.lock() {
+            *slot = None;
+        }
+        if let Ok(mut engine) = self.engine.lock() {
+            *engine = None;
+        }
+    }
+
     /// True when this book already has a shelf-eligible strip the wall can
     /// paint. An artifact that exists but cannot project, or that carries a
     /// `fallback` verdict, is *not* cached: the worker must regenerate it.
@@ -196,16 +211,26 @@ impl SpineService {
         spine_strip::shelf_strip(&prepared.dir).is_some()
     }
 
-    /// Resolve the bundled models once. Never builds an ONNX session.
+    /// True when the models are installed. Read-only: a cached success is
+    /// trusted, but failures are never cached, so an empty slot re-checks
+    /// the filesystem — a pack installed after a missing-model error (by a
+    /// background download, or by a previous process) is seen without a
+    /// relaunch. Never builds an ONNX session and never downloads.
     pub fn models_ready(&self) -> bool {
-        let mut slot = match self.models.lock() {
-            Ok(slot) => slot,
-            Err(_) => return false,
-        };
-        if slot.is_none() {
-            *slot = Some(spine_assets::ensure_models(&self.app_data_dir));
+        self.models_ready_with(|dir| spine_assets::cache_ready(dir))
+    }
+
+    fn models_ready_with(&self, fs_ready: impl FnOnce(&Path) -> bool) -> bool {
+        {
+            let slot = match self.models.lock() {
+                Ok(slot) => slot,
+                Err(_) => return false,
+            };
+            if matches!(slot.as_ref(), Some(Ok(_))) {
+                return true;
+            }
         }
-        matches!(slot.as_ref(), Some(Ok(_)))
+        fs_ready(&self.app_data_dir)
     }
 
     /// Read a cached artifact without running inference. Call from a blocking
@@ -276,56 +301,27 @@ impl SpineService {
         spine_strip::shelf_book_ids(self.cache.books_dir())
     }
 
-    /// Resolve the model bundle once and report it. Never builds the engine.
+    /// Report the model bundle state. Read-only: never resolves, downloads
+    /// or installs anything — the answer is re-derived from the filesystem
+    /// on every call, so a freshly installed pack shows as ready at once.
+    /// Never builds the engine.
     pub fn status(&self) -> SpineStatus {
-        let mut slot = match self.models.lock() {
-            Ok(slot) => slot,
-            Err(_) => {
-                return SpineStatus {
-                    models: "error",
-                    bundle_id: BUNDLE_ID,
-                    bytes: 0,
-                    model_path: Some(self.models_dir().display().to_string()),
-                    model_present: false,
-                    error: Some("The spine model state could not be read.".to_owned()),
-                };
-            }
-        };
-        if slot.is_none() {
-            *slot = Some(spine_assets::ensure_models(&self.app_data_dir));
-        }
-        match slot.as_ref() {
-            Some(Ok(paths)) => SpineStatus {
+        match spine_assets::ready_model_paths(&self.app_data_dir) {
+            Some(paths) => SpineStatus {
                 models: READY_STATE,
                 bundle_id: BUNDLE_ID,
-                bytes: bundle_bytes(paths),
+                bytes: bundle_bytes(&paths),
                 model_path: paths.det.parent().map(|path| path.display().to_string()),
-                model_present: models_present(paths),
+                model_present: models_present(&paths),
                 error: None,
             },
-            Some(Err(error)) => {
-                // The raw filesystem/JNI detail stays in `spine.log`; the
-                // WebView only receives a short, user-safe reason.
-                spine_assets::log(
-                    &self.app_data_dir,
-                    &format!("status: models unavailable: {error}"),
-                );
-                SpineStatus {
-                    models: classify_model_error(error),
-                    bundle_id: BUNDLE_ID,
-                    bytes: 0,
-                    model_path: Some(self.models_dir().display().to_string()),
-                    model_present: false,
-                    error: Some(user_safe_model_error(error).to_owned()),
-                }
-            }
             None => SpineStatus {
-                models: "error",
+                models: "missing",
                 bundle_id: BUNDLE_ID,
                 bytes: 0,
                 model_path: Some(self.models_dir().display().to_string()),
                 model_present: false,
-                error: Some("The spine model state could not be resolved.".to_owned()),
+                error: Some("models missing".to_owned()),
             },
         }
     }
@@ -450,26 +446,43 @@ impl SpineService {
     }
 
     fn model_paths(&self) -> Result<SpineModelPaths, ApiError> {
+        self.model_paths_with(|| {
+            // Generation is an explicit user action (the automatic queue is
+            // gated by the read-only `models_ready`), so resolving here may
+            // fetch the pack; it is never cancelled from this path.
+            let cancel = AtomicBool::new(false);
+            let progress = AtomicU64::new(0);
+            spine_assets::ensure_models(&self.app_data_dir, &cancel, &progress)
+        })
+    }
+
+    /// The cached-success slot: a successful resolution is reused, a failed
+    /// one is forgotten immediately, so the next call re-resolves against
+    /// the filesystem instead of replaying a stale missing-model error.
+    fn model_paths_with(
+        &self,
+        ensure: impl FnOnce() -> Result<SpineModelPaths, String>,
+    ) -> Result<SpineModelPaths, ApiError> {
         let mut slot = self
             .models
             .lock()
             .map_err(|_| api_error("spine_models", "The spine model state could not be read."))?;
-        if slot.is_none() {
-            *slot = Some(spine_assets::ensure_models(&self.app_data_dir));
+        if let Some(Ok(paths)) = slot.as_ref() {
+            return Ok(paths.clone());
         }
-        match slot.as_ref() {
-            Some(Ok(paths)) => Ok(paths.clone()),
-            Some(Err(error)) => {
+        match ensure() {
+            Ok(paths) => {
+                *slot = Some(Ok(paths.clone()));
+                Ok(paths)
+            }
+            Err(error) => {
                 eprintln!("pocketlibrary spine: models unavailable: {error}");
+                *slot = None;
                 Err(api_error(
                     "spine_models_missing",
                     "The spine engine is not ready yet. Its models are missing.",
                 ))
             }
-            None => Err(api_error(
-                "spine_models_missing",
-                "The spine engine is not ready yet. Its models are missing.",
-            )),
         }
     }
 
@@ -628,6 +641,7 @@ const READY_STATE: &str = "bundled";
 #[cfg(not(target_os = "android"))]
 const READY_STATE: &str = "ready";
 
+#[allow(dead_code)]
 fn classify_model_error(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
     if lower.contains("missing") || lower.contains("not found") || lower.contains("does not exist")
@@ -642,6 +656,7 @@ fn classify_model_error(error: &str) -> &'static str {
 ///
 /// The raw detail (filesystem paths, hashes, JNI messages) is written to
 /// `spine/spine.log`; it must never reach the WebView.
+#[allow(dead_code)]
 fn user_safe_model_error(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
     if lower.contains("missing") || lower.contains("not found") || lower.contains("does not exist")
@@ -852,6 +867,8 @@ mod tests {
             shelf_id: None,
             slot_index: None,
             reading_status: pocketlibrary_core::ReadingStatus::Unread,
+            lean_deg: 0.0,
+            foot_offset: 0.0,
             labels: Vec::new(),
         };
         assert_eq!(pages_of(&book), (ESTIMATED_PAGES, true));
@@ -1058,6 +1075,136 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let service = SpineService::new(temp.path().to_path_buf());
         assert!(service.cached_strips().is_empty());
+    }
+
+    /// The #1 slot-invalidation risk, driven at the service seam with the
+    /// injected resolver/filesystem checks `model_paths`/`models_ready`
+    /// delegate to in production: a missing-model failure must not be
+    /// cached, a pack installed afterwards must be seen in the same
+    /// process, and `invalidate_models` (called on pack install) must drop
+    /// the cached success so the filesystem decides again.
+    #[test]
+    fn a_missing_model_error_never_hides_a_freshly_installed_pack() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let service = SpineService::new(temp.path().to_path_buf());
+        let installed = SpineModelPaths {
+            det: temp.path().join("spine-v1/det.onnx"),
+            rec: temp.path().join("spine-v1/rec.onnx"),
+            keys: temp.path().join("spine-v1/keys.txt"),
+            migan: temp.path().join("spine-v1/migan_pipeline_v2.onnx"),
+            ort_dylib: temp.path().join("libonnxruntime.so"),
+        };
+
+        // Before the pack arrives: not ready, and generation fails.
+        assert!(!service.models_ready_with(|_| false));
+        let error = service
+            .model_paths_with(|| Err("missing spine-v1: No such file".to_owned()))
+            .expect_err("missing models must fail generation");
+        assert_eq!(error.code, "spine_models_missing");
+
+        // The failure was not cached: the next resolution re-runs against
+        // the (now installed) pack instead of replaying the stale error.
+        // This is the background-completion path — same service, no relaunch.
+        let paths = service
+            .model_paths_with(|| Ok(installed.clone()))
+            .expect("generation proceeds after install");
+        assert_eq!(paths.det, installed.det);
+
+        // Successes are cached: neither resolution nor the FS check runs again.
+        let again = service
+            .model_paths_with(|| panic!("a cached success must be reused"))
+            .expect("cached success");
+        assert_eq!(again.migan, installed.migan);
+        assert!(service.models_ready_with(|_| panic!("cached success short-circuits")));
+
+        // Pack install invalidates: the slot clears and readiness comes
+        // from the filesystem again, in both directions.
+        service.invalidate_models();
+        assert!(!service.models_ready_with(|_| false));
+        assert!(service.models_ready_with(|_| true));
+        let regained = service
+            .model_paths_with(|| Ok(installed.clone()))
+            .expect("resolution after invalidation");
+        assert_eq!(regained.det, installed.det);
+    }
+
+    /// `status()` is read-only: it installs nothing, resolves nothing into
+    /// the slot, and reflects a verified cache installed into the same
+    /// app-data root (the relaunch/background-completion filesystem path).
+    #[test]
+    fn status_is_read_only_and_reflects_the_installed_cache() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let service = SpineService::new(temp.path().to_path_buf());
+
+        // Install a verified cache at the real pinned sizes (contents are
+        // irrelevant to the manifest+size cache check).
+        let cache = temp.path().join("spine/models/spine-v1");
+        fs::create_dir_all(&cache).expect("cache dir");
+        for (name, bytes) in [
+            ("det.onnx", 2_432_880u64),
+            ("rec.onnx", 10_690_752),
+            ("keys.txt", 26_250),
+            ("migan_pipeline_v2.onnx", 28_079_181),
+        ] {
+            fs::write(cache.join(name), vec![0u8; bytes as usize]).expect("model file");
+        }
+        // verified.json in the exact format spine_assets writes.
+        let mut files = String::new();
+        for (i, (name, bytes, sha)) in [
+            (
+                "det.onnx",
+                2_432_880u64,
+                "3439588c030faea393a54515f51e983d8e155b19a2e8aba7891934c1cf0de526",
+            ),
+            (
+                "rec.onnx",
+                10_690_752,
+                "897a3ededb38fee0dae2c1ccee38241f37df202c9509e3abca02e9217c5ee615",
+            ),
+            (
+                "keys.txt",
+                26_250,
+                "a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492",
+            ),
+            (
+                "migan_pipeline_v2.onnx",
+                28_079_181,
+                "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            if i > 0 {
+                files.push_str(",\n");
+            }
+            files.push_str(&format!(
+                "    {{\"name\": \"{name}\", \"bytes\": {bytes}, \"sha256\": \"{sha}\"}}"
+            ));
+        }
+        fs::write(
+            cache.join("verified.json"),
+            format!("{{\n  \"schema\": 1,\n  \"version\": \"spine-v1\",\n  \"files\": [\n{files}\n  ]\n}}\n"),
+        )
+        .expect("verified.json");
+
+        let status = service.status();
+        assert_eq!(status.models, READY_STATE);
+        assert_eq!(status.bundle_id, "spine-v1");
+        assert_eq!(status.bytes, 41_229_063);
+        assert!(status.model_present);
+        assert_eq!(
+            status.model_path.as_deref(),
+            Some(cache.to_string_lossy().as_ref())
+        );
+        assert_eq!(status.error, None);
+
+        // Read-only proof: status populated nothing into the models slot.
+        let slot = service.models.lock().expect("slot");
+        assert!(
+            slot.is_none(),
+            "status must not resolve models as a side effect"
+        );
     }
 
     #[test]

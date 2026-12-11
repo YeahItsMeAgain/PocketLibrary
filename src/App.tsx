@@ -144,6 +144,14 @@ function AppShell() {
   const [updateFocusRequest, setUpdateFocusRequest] = useState(0);
   // --- Assets gate (ticket 05): in-memory per-launch dismissal only. ---
   const [assetsDismissed, setAssetsDismissed] = useState(false);
+  // Ticket 06: when every pack lands, re-query spine status (the shell
+  // kicks the spine queue from that command), so queued spines generate
+  // without a relaunch.
+  const onAssetsAllReady = useCallback(() => {
+    void platform.spineStatus().catch(() => {
+      // The Settings panel and the next launch retry; the queue stays pending.
+    });
+  }, []);
   const update = useUpdateCheck(status !== null);
   useAutomaticEnrichment(status?.state === "ready");
   const pullRef = useRef<HTMLButtonElement>(null);
@@ -744,12 +752,13 @@ function AppShell() {
     }
     // --- Assets gate (ticket 05) -------------------------------------------
     // Shown exactly when the library is ready and a pinned pack is missing;
-    // dismissal is in-memory per launch (above). Ticket 06: pass the spine
-    // completion re-query as `onAllReady` here.
+    // dismissal is in-memory per launch (above). Ticket 06: the spine
+    // completion re-query passes in as `onAllReady`.
     return (
       <AssetsGate
         dismissed={assetsDismissed}
         onDismiss={() => setAssetsDismissed(true)}
+        onAllReady={onAssetsAllReady}
       >
         <LibraryWall
           reloadKey={reloadKey}

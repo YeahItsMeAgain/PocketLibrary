@@ -10,12 +10,14 @@
 #   2. checks that src-tauri/gen/android exists (run
 #      `npm run tauri android init -- --ci` once if it does not);
 #   3. re-applies our Android patches idempotently (scripts/android-patch.sh);
-#   4. stages the spine models and ONNX Runtime
-#      (scripts/stage-spine-android-assets.sh); the alignment bundle is a
-#      downloadable pack and is deliberately not staged (see step 6);
+#   4. stages ONNX Runtime into jniLibs (and builds the spine pack to a
+#      throwaway path) via scripts/stage-spine-android-assets.sh; the spine
+#      and alignment bundles are downloadable packs, deliberately not staged
+#      into the APK (see step 6);
 #   5. runs `npm run tauri android build -- --apk --target aarch64 --ci`;
 #   6. prints the APK path and sanity-checks version, assets, native libs and
-#      extractNativeLibs, including that no alignment assets are present.
+#      extractNativeLibs, including that no spine or alignment assets are
+#      present.
 #
 # No secret is stored here: release signing comes from scripts/android-env.sh
 # and the environment (POCKETLIBRARY_KEYSTORE*).
@@ -62,13 +64,18 @@ run \`npm run tauri android init -- --ci\` once, then re-run ./scripts/android-b
 info "Re-applying Android patches (idempotent)"
 "$HERE/android-patch.sh" apply
 
-info "Staging spine models, ONNX Runtime and the dictionary"
-"$HERE/stage-spine-android-assets.sh"
+info "Staging ONNX Runtime (jniLibs) and the dictionary"
+# The stage script also builds the spine pack; here it goes to a throwaway
+# path (release.sh publishes the real one).
+SPINE_PACK_TMP="$(mktemp "${TMPDIR:-/tmp}/pocketlibrary-spine-pack.XXXXXX")"
+SPINE_PACK_OUT="$SPINE_PACK_TMP" "$HERE/stage-spine-android-assets.sh"
+rm -f "$SPINE_PACK_TMP"
 "$HERE/stage-dictionary-android-assets.sh"
 
-# The alignment bundle ships as a downloadable pack, not in the APK. Remove
-# any align assets an older build staged into the generated project, so they
-# cannot leak into this APK (the assertion below then proves absence).
+# Both model bundles ship as downloadable packs, not in the APK. Remove any
+# spine/align assets an older build staged into the generated project, so
+# they cannot leak into this APK (the assertions below then prove absence).
+rm -rf "$ANDROID_PROJECT/app/src/main/assets/spine"
 rm -rf "$ANDROID_PROJECT/app/src/main/assets/align"
 
 info "Building the $BUILD_VARIANT APK (arm64)"
@@ -99,16 +106,17 @@ grep -q "versionCode='$EXPECTED_CODE'" <<<"$BADGING" \
   || die "APK versionCode does not match $EXPECTED_CODE: $BADGING"
 
 CONTENTS="$(unzip -l "$APK")"
-for asset in det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx; do
-  grep -q "assets/spine/$asset" <<<"$CONTENTS" \
-    || die "APK is missing assets/spine/$asset"
-done
 grep -q "lib/arm64-v8a/libonnxruntime.so" <<<"$CONTENTS" \
   || die "APK is missing lib/arm64-v8a/libonnxruntime.so"
 # The runtime ships once, in jniLibs. A duplicate under assets/spine/ is the
 # waste removed in Phase 1; its absence is asserted, not merely not staged.
 if grep -q "assets/spine/libonnxruntime.so" <<<"$CONTENTS"; then
   die "APK contains duplicate assets/spine/libonnxruntime.so; the only copy must be lib/arm64-v8a/libonnxruntime.so"
+fi
+# The spine bundle is a downloadable pack, so the APK must carry none of it.
+# Absence is asserted, not merely not staged.
+if grep -q "assets/spine/" <<<"$CONTENTS"; then
+  die "APK contains assets/spine/*; the spine models ship as a downloadable pack, not in the APK"
 fi
 
 # libc++_shared.so must ship AGP-stripped (--strip-unneeded via the Android
@@ -154,4 +162,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/* (no duplicate ORT, no assets/align/*), assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); no assets/spine/*, no assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"

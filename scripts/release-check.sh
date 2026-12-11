@@ -5,7 +5,9 @@
 # tree and artifacts that should exist after a release build:
 #   - every version/schema claim and the docs (via scripts/check-docs.mjs);
 #   - the APK at the expected path, its signature, alignment and badging;
-#   - assets/spine/* hashes against the model manifest;
+#   - the spine pack: model manifest, pack builder (stage script),
+#     spine_assets.rs pins and release.sh agree, and the APK carries no
+#     spine assets (the bundle ships as a pack);
 #   - the alignment pack: manifest, pack builder (stage script), Rust pins
 #     and release.sh agree, the bundle sources match the manifest, and the
 #     APK carries no alignment assets (the bundle ships as a pack);
@@ -34,6 +36,8 @@ ALIGN_STAGE="scripts/stage-align-android-assets.sh"
 ALIGN_MANIFEST=".scratch/align/MANIFEST.json"
 ALIGN_RUST="src-tauri/src/align_assets.rs"
 ALIGN_RELEASE="scripts/release.sh"
+SPINE_RUST="src-tauri/src/spine_assets.rs"
+SPINE_RELEASE="scripts/release.sh"
 
 FAILURES=0
 passes=0
@@ -172,11 +176,11 @@ if [ -f "$APK" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-section "Bundled spine assets"
+section "Spine pack"
 EXPECTED="$(
-  node - "$STAGE_SCRIPT" "$MANIFEST" "$V8_RESULTS" <<'NODE' 2>/tmp/pocketlibrary-assets.err
+  node - "$STAGE_SCRIPT" "$MANIFEST" "$V8_RESULTS" "$SPINE_RUST" "$SPINE_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-assets.err
 const fs = require("node:fs");
-const [, , stagePath, manifestPath, resultsPath] = process.argv;
+const [, , stagePath, manifestPath, resultsPath, rustPath, releasePath] = process.argv;
 
 function fail(message) {
   console.error(message);
@@ -184,6 +188,9 @@ function fail(message) {
 }
 if (!fs.existsSync(manifestPath)) fail(`missing ${manifestPath}`);
 if (!fs.existsSync(resultsPath)) fail(`missing ${resultsPath}`);
+for (const file of [rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
+}
 
 const stage = fs.readFileSync(stagePath, "utf8");
 const bytes = stage.match(/MANIFEST_BYTES=\(([^)]*)\)/s)?.[1].trim().split(/\s+/);
@@ -221,27 +228,67 @@ for (let index = 0; index < names.length; index += 1) {
   }
   console.log(`${name} ${hashes[index]}`);
 }
+
+// The pack pin: stage script, spine_assets.rs and release.sh must agree,
+// and no APK-asset resolution may creep back into the spine resolver.
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES=([0-9]+)/)?.[1];
+const bundleId = stage.match(/SPINE_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !packBytes || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/PACK_BYTES/SPINE_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
+const rust = fs.readFileSync(rustPath, "utf8");
+if (!rust.includes(packSha256)) {
+  fail(`spine_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(packBytes)) {
+  fail(`spine_assets.rs does not pin the pack size ${packBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`spine_assets.rs does not use bundle id ${bundleId}`);
+}
+for (const name of names.slice(0, 4)) {
+  if (!rust.includes(expected[name])) {
+    fail(`${name}: spine_assets.rs does not pin installed sha256 ${expected[name]}`);
+  }
+}
+for (const forbidden of ["assets/spine", "apk_asset_source", "ApkAssets"]) {
+  if (rust.includes(forbidden)) {
+    fail(`spine_assets.rs must not reference ${forbidden}; the spine bundle is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the spine bundle id ${bundleId}`);
+}
+if (!release.includes("stage-spine-android-assets.sh")) {
+  fail("release.sh does not build the spine pack via the stage script");
+}
+console.log(`# pack ${packName} ${packBytes} ${packSha256}`);
 NODE
 )"
 
 if [ -z "$EXPECTED" ]; then
-  bad "could not resolve expected asset hashes (see /tmp/pocketlibrary-assets.err)"
+  bad "could not resolve the spine pack pins (see /tmp/pocketlibrary-assets.err)"
 else
   ok "model manifest and stage script agree"
   if [ -f "$APK" ]; then
     while read -r name expected_sha; do
       [ -n "$name" ] || continue
+      case "$name" in \#) continue ;; esac
       if [ "$name" = "libonnxruntime.so" ]; then
         actual="$(unzip -p "$APK" "lib/arm64-v8a/$name" 2>/dev/null | sha256_stdin)"
         label="lib/arm64-v8a/$name"
+        if [ "$actual" = "$expected_sha" ]; then
+          ok "$label"
+        else
+          bad "$label hash $actual != expected $expected_sha"
+        fi
+      elif unzip -l "$APK" 2>/dev/null | grep -q "assets/spine/$name"; then
+        bad "assets/spine/$name present in the APK; the spine models ship as a downloadable pack"
       else
-        actual="$(unzip -p "$APK" "assets/spine/$name" 2>/dev/null | sha256_stdin)"
-        label="assets/spine/$name"
-      fi
-      if [ "$actual" = "$expected_sha" ]; then
-        ok "$label"
-      else
-        bad "$label hash $actual != expected $expected_sha"
+        ok "no assets/spine/$name in the APK (spine models are a downloadable pack)"
       fi
     done <<<"$EXPECTED"
 
