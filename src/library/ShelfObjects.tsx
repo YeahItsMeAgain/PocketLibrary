@@ -43,6 +43,7 @@ import {
   type DragSnapshot,
 } from "./objectPreview";
 import { ShelfObjectArt } from "./shelfObjectArt";
+import type { PileTopBand } from "./stackPose";
 
 export { anchorElement, clampBoardObjectPaint, useAnchorObjects } from "./shelfObjectAnchor";
 export {
@@ -109,6 +110,8 @@ interface ObjectGesture {
   preview: { left: number; top: number; width: number; height: number } | null;
   /** Each pile's painted top face, for a `top` object's seat. */
   stackTopFaces?: ReadonlyMap<number, number>;
+  /** Each pile's host band, for an on-top drop's stored offset. */
+  stackTopBands?: ReadonlyMap<number, PileTopBand>;
   /**
    * The pickup snapshot every pointermove reads instead of the DOM: the
    * strip rect, the measured case interior and the row items in their
@@ -139,6 +142,8 @@ interface UseShelfObjectDragArgs {
    * and the committed seat agree without waiting for a DOM read.
    */
   stackTopFaces?: ReadonlyMap<number, number>;
+  /** Each pile's host band, for an on-top drop's stored offset. */
+  stackTopBands?: ReadonlyMap<number, PileTopBand>;
   onChanged: (change: ShelfObjectChange) => void;
   onNotice: (message: string | null) => void;
   /** Offer the committed move or removal to the wall's Undo ledger. */
@@ -208,6 +213,7 @@ export function useShelfObjectDrag({
   editMode = false,
   stackBases = [],
   stackTopFaces,
+  stackTopBands,
   onChanged,
   onNotice,
   onCommitted,
@@ -409,6 +415,7 @@ export function useShelfObjectDrag({
           release: () => {},
           preview: null,
           stackTopFaces,
+          stackTopBands,
           snapshot,
           stripEl: strip,
           objects: shelfObjects,
@@ -701,6 +708,7 @@ export function useShelfObjectDrag({
             freeLeft: current.seamLeft,
             boardSeamAfterBookId: current.boardSeamAfterBookId,
             stackTopFaces: current.stackTopFaces,
+            stackTopBands: current.stackTopBands,
           },
           depth,
           stripEl,
@@ -739,6 +747,7 @@ export function useShelfObjectDrag({
       say,
       stackBases,
       stackTopFaces,
+      stackTopBands,
       takeOff,
     ],
   );
@@ -823,6 +832,7 @@ export function useShelfObjectDrag({
             ? current.boardSeamAfterBookId
             : undefined,
           stackTopFaces: current.stackTopFaces,
+          stackTopBands: current.stackTopBands,
         },
         depth,
         stripEl,

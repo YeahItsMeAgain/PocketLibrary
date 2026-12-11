@@ -36,6 +36,10 @@ import {
   type InteriorBounds,
 } from "./shelfObjectPlan";
 import { ShelfObjectArt } from "./shelfObjectArt";
+import {
+  topObjectStoredXPx,
+  type PileTopBand,
+} from "./stackPose";
 
 /** One object placement, in the platform's own vocabulary. */
 export interface PlaceShelfObjectInput {
@@ -64,6 +68,8 @@ interface DecoratePlacementProps {
   objects: readonly ShelfObject[];
   /** Every pile on the wall, for the same reason. */
   stacks: readonly ShelfStack[];
+  /** Each pile's host band, for an on-top placement's stored offset. */
+  stackTopBands?: ReadonlyMap<number, PileTopBand>;
   /** Commit through the wall; true means the piece was written. */
   onPlace: (input: PlaceShelfObjectInput) => Promise<boolean>;
   /** Take the piece out of hand without writing anything. */
@@ -315,6 +321,7 @@ export function DecoratePlacement({
   shelves,
   objects,
   stacks,
+  stackTopBands,
   onPlace,
   onCancel,
 }: DecoratePlacementProps) {
@@ -610,12 +617,28 @@ export function DecoratePlacement({
           boardAfter = seat.afterBookId;
         }
       }
+      // An on-top piece stores its offset measured at the pile's
+      // reference yaw, through its host band's current turn (see
+      // `topObjectLeftPx`), so it lands on the previewed box and then
+      // rides the band. The spot's x is the pile-coord left edge (the
+      // pile item's left is the pile-coord origin), so its centre is
+      // x + width/2.
+      let placedX = latest.spot.x;
+      if (depth === "top" && latest.spot.anchorBookId !== null) {
+        const host = stackTopBands?.get(latest.spot.anchorBookId);
+        if (host) {
+          const width = OBJECT_SIZES[kind].width;
+          placedX = Math.round(
+            topObjectStoredXPx(latest.spot.x + width / 2, width, host),
+          );
+        }
+      }
       const written = await onPlace({
         shelfId: latest.shelfId,
         kind,
         depth,
         anchorBookId: board ? null : latest.spot.anchorBookId,
-        x: board ? boardX : latest.spot.x,
+        x: board ? boardX : placedX,
         afterBookId: board ? boardAfter : null,
         previewLeftStrip: board ? latest.spot.boardLeft : latest.spot.freeLeft,
         printVariant,
@@ -629,7 +652,7 @@ export function DecoratePlacement({
         draftKeyRef.current = null;
       }
     },
-    [busy, draft, kind, objects, onPlace, picture, printVariant],
+    [busy, draft, kind, objects, onPlace, picture, printVariant, stackTopBands],
   );
 
   const label = KIND_LABELS[kind].toLowerCase();
