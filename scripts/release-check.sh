@@ -6,8 +6,9 @@
 #   - every version/schema claim and the docs (via scripts/check-docs.mjs);
 #   - the APK at the expected path, its signature, alignment and badging;
 #   - assets/spine/* hashes against the model manifest;
-#   - the vendored alignment bundle: manifest, stage script and Rust pins agree,
-#     and the APK carries those exact bytes (stored, not deflated);
+#   - the alignment pack: manifest, pack builder (stage script), Rust pins
+#     and release.sh agree, the bundle sources match the manifest, and the
+#     APK carries no alignment assets (the bundle ships as a pack);
 #   - android:extractNativeLibs="true" and the ONNX Runtime native library;
 #   - the schema migration tests;
 #   - the download page links and quotes the current APK SHA.
@@ -32,6 +33,7 @@ V8_RESULTS=".scratch/spine-cover-art-prototype/v8-app/results.json"
 ALIGN_STAGE="scripts/stage-align-android-assets.sh"
 ALIGN_MANIFEST=".scratch/align/MANIFEST.json"
 ALIGN_RUST="src-tauri/src/align_assets.rs"
+ALIGN_RELEASE="scripts/release.sh"
 
 FAILURES=0
 passes=0
@@ -266,18 +268,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-section "Bundled alignment bundle"
+section "Alignment pack"
 ALIGN_EXPECTED="$(
-  node - "$ALIGN_STAGE" "$ALIGN_MANIFEST" "$ALIGN_RUST" <<'NODE' 2>/tmp/pocketlibrary-align-assets.err
+  node - "$ALIGN_STAGE" "$ALIGN_MANIFEST" "$ALIGN_RUST" "$ALIGN_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-align-assets.err
+const crypto = require("node:crypto");
 const fs = require("node:fs");
-const [, , stagePath, manifestPath, rustPath] = process.argv;
+const path = require("node:path");
+const [, , stagePath, manifestPath, rustPath, releasePath] = process.argv;
 
 function fail(message) {
   console.error(message);
   process.exit(1);
 }
-for (const path of [stagePath, manifestPath, rustPath]) {
-  if (!fs.existsSync(path)) fail(`missing ${path}`);
+for (const file of [stagePath, manifestPath, rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
 }
 
 const stage = fs.readFileSync(stagePath, "utf8");
@@ -287,10 +291,45 @@ const hashes = stage.match(/ALIGN_SHA256=\(([^)]*)\)/s)?.[1].trim().split(/\s+/)
 if (!names || !bytes || !hashes || hashes.length !== names.length) {
   fail("cannot parse the stage script ALIGN_* arrays");
 }
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES=([0-9]+)/)?.[1];
+const bundleId = stage.match(/ALIGN_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !packBytes || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/PACK_BYTES/ALIGN_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
+
+const rust = fs.readFileSync(rustPath, "utf8");
+if (!rust.includes(packSha256)) {
+  fail(`align_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(packBytes)) {
+  fail(`align_assets.rs does not pin the pack size ${packBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`align_assets.rs does not use bundle id ${bundleId}`);
+}
+// The pack is self-hosted: no third-party upstream URL and no APK-asset
+// resolution may creep back into the align resolver.
+for (const forbidden of ["huggingface", "assets/align", "apk_asset_source"]) {
+  if (rust.toLowerCase().includes(forbidden)) {
+    fail(`align_assets.rs must not reference ${forbidden}; the align bundle is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the alignment bundle id ${bundleId}`);
+}
+if (!release.includes("stage-align-android-assets.sh")) {
+  fail("release.sh does not build the alignment pack via the stage script");
+}
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+if (manifest.bundleId !== bundleId) {
+  fail(`MANIFEST bundleId ${manifest.bundleId} != ${bundleId}`);
+}
 const byName = new Map(manifest.files.map((file) => [file.name, file]));
-const rust = fs.readFileSync(rustPath, "utf8");
+const bundleDir = path.join(path.dirname(manifestPath), "bundle");
 
 for (let index = 0; index < names.length; index += 1) {
   const name = names[index];
@@ -305,41 +344,33 @@ for (let index = 0; index < names.length; index += 1) {
   if (!rust.includes(file.installedSha256)) {
     fail(`${name}: align_assets.rs does not pin installed sha256 ${file.installedSha256}`);
   }
-  console.log(`asset ${name} ${bytes[index]} ${hashes[index]}`);
+  // The pack sources themselves must still be the pinned bytes.
+  const sourcePath = path.join(bundleDir, name);
+  if (!fs.existsSync(sourcePath)) fail(`missing pack source ${sourcePath}`);
+  const source = fs.readFileSync(sourcePath);
+  if (source.length !== file.assetBytes) {
+    fail(`${name}: pack source is ${source.length} bytes, expected ${file.assetBytes}`);
+  }
+  const sourceSha = crypto.createHash("sha256").update(source).digest("hex");
+  if (sourceSha !== file.assetSha256) {
+    fail(`${name}: pack source sha256 ${sourceSha} != MANIFEST ${file.assetSha256}`);
+  }
 }
+console.log(`pack ${packName} ${packBytes} ${packSha256}`);
 NODE
 )"
 
 if [ -z "$ALIGN_EXPECTED" ]; then
-  bad "could not resolve the alignment manifest (see /tmp/pocketlibrary-align-assets.err)"
+  bad "could not resolve the alignment pack pins (see /tmp/pocketlibrary-align-assets.err)"
 else
-  ok "alignment manifest, stage script and align_assets.rs agree"
+  ok "alignment manifest, pack builder, align_assets.rs and release.sh agree ($ALIGN_EXPECTED)"
   if [ -f "$APK" ]; then
-    ALIGN_TMP="$(mktemp)"
-    while read -r kind name bytes sha; do
-      [ -n "$kind" ] || continue
-      path="assets/align/$name"
-      if unzip -p "$APK" "$path" >"$ALIGN_TMP" 2>/dev/null; then
-        actual_sha="$(sha256_of "$ALIGN_TMP")"
-        actual_bytes="$(wc -c < "$ALIGN_TMP" | tr -d '[:space:]')"
-        if [ "$actual_sha" = "$sha" ] && [ "$actual_bytes" = "$bytes" ]; then
-          ok "$path ($actual_bytes bytes)"
-        else
-          bad "$path is $actual_bytes bytes / $actual_sha, expected $bytes / $sha"
-        fi
-      else
-        bad "$path is missing from the APK"
-      fi
-    done <<<"$ALIGN_EXPECTED"
-    rm -f "$ALIGN_TMP"
-
-    ALIGN_METHOD="$(
-      unzip -lv "$APK" | awk '$NF == "assets/align/model.onnx.zst" { print $2 }'
-    )"
-    if [ "$ALIGN_METHOD" = "Stored" ]; then
-      ok "assets/align/model.onnx.zst is stored, not deflated"
+    # The alignment bundle ships as a downloadable pack, so the APK must
+    # carry none of it. Absence is asserted, not merely not staged.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/align/"; then
+      bad "APK contains assets/align/*; the alignment bundle ships as a downloadable pack"
     else
-      bad "assets/align/model.onnx.zst is ${ALIGN_METHOD:-missing}; noCompress zst is not applied"
+      ok "no assets/align/* in the APK (alignment bundle is a downloadable pack)"
     fi
   fi
 fi

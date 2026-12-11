@@ -1,26 +1,37 @@
-//! The alignment model bundle: vendored install, download fallback, verify.
+//! The alignment model bundle: hosted pack download, verify, install.
 //!
-//! The bundle is wav2vec2-base-960h, int8 ONNX, with its vocabulary. Android
-//! APKs ship it under `assets/align/` (the model as a zstd frame, the small
-//! JSON files as-is); on first use it is copied into
-//! `<app data>/align/models/<bundle id>/`, verified by size and SHA-256 and
-//! cached, with no network. The download path remains only for a build that
-//! genuinely lacks the asset (host/dev), resuming a partial file with an HTTP
-//! range and leaving `.part` files behind so a cancel continues later. A build
-//! with the asset never downloads: a corrupted asset is an error, not a reason
-//! to fetch a third-party copy.
+//! The bundle is wav2vec2-base-960h, int8 ONNX, with its vocabulary. It no
+//! longer ships in the APK: it arrives as one project-hosted pack, a single
+//! content-addressed `.zst` archive attached to the GitHub release that
+//! introduces these pins, and is fetched through the shared `packs` module
+//! only when the verified cache under `<app data>/align/models/<bundle id>/`
+//! is missing or stale. A pack download therefore never happens on a build
+//! whose cache already verifies — in particular not after an APK upgrade,
+//! because packs install in app-private storage beside the library database
+//! and survive upgrades untouched.
+//!
+//! Pack format: one zstd frame (level 19, single-threaded in the release
+//! tooling so the bytes are deterministic) whose decompressed payload is the
+//! concatenation of the bundle's asset files in [`BUNDLE`] order —
+//! `model.onnx.zst` (itself a zstd frame of the model), then `config.json`,
+//! `preprocessor_config.json` and `vocab.json`. Each file's payload size and
+//! SHA-256 are pinned below, so the split points are known without trusting
+//! anything inside the archive; the fetched pack itself is verified against
+//! [`PACK_BYTES`]/[`PACK_SHA256`] by the fetcher before it is unpacked, and
+//! every unpacked asset and installed file is verified again on the way
+//! through the existing packed-asset path (`asset_copy::install_assets`).
+//! There is no third-party upstream URL anywhere: the pack URL is derived
+//! from the bundle id and the compiled-in packed hash.
 //!
 //! Host development may point `ALIGN_MODELS_DIR` at an already downloaded
 //! directory; that path is used as-is and never requires a network.
 //!
-//! The shared download/install machinery (Range-resume fetcher, storage
-//! guard, hash-keyed staging, atomic install, GC, recovery sweep) lives in
-//! the `packs` module; this module keeps only the alignment bundle's own
-//! manifest and resolve order. Resolving here also initialises the ONNX
-//! Runtime location directly (`spine_assets::ensure_ort_dylib`), so
-//! alignment never depends on a spine status call having run first.
+//! Resolving here also initialises the ONNX Runtime location directly
+//! (`spine_assets::ensure_ort_dylib`), so alignment never depends on a spine
+//! status call having run first.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,7 +44,26 @@ use crate::packs::{self, PackTransport};
 /// Must match the ADR 0009 bundle id. `-en` is load-bearing.
 pub const BUNDLE_ID: &str = "align-wav2vec2-base960h-int8-en-v1";
 
-const DEFAULT_BASE_URL: &str = "https://huggingface.co/Xenova/wav2vec2-base-960h/resolve/main/";
+/// Size of the hosted pack archive, as built by
+/// `scripts/stage-align-android-assets.sh` (zstd -19 `--single-thread` of the
+/// concatenated asset files; the multithreaded encoder is not byte-stable,
+/// which is why the release tooling pins the single-threaded form).
+pub(crate) const PACK_BYTES: u64 = 60_952_420;
+
+/// SHA-256 of the hosted pack archive. This is the pin the fetcher verifies
+/// the download against; the URL's content-addressed name is derived from
+/// its first 16 hex characters.
+pub(crate) const PACK_SHA256: &str =
+    "2c8fab2a905306b60d4ca7d7c45d1793db4302a778e233cf42e17d436f9415b0";
+
+/// Project-hosted release assets only — never a third-party upstream URL.
+const RELEASES_DOWNLOAD_BASE: &str =
+    "https://github.com/YeahItsMeAgain/PocketLibrary/releases/download";
+
+/// File name of the downloaded pack inside its hash-keyed staging directory
+/// (the directory name already carries the pack hash).
+const PACK_LOCAL_NAME: &str = "pack.zst";
+
 const VERIFIED_FILE: &str = "verified.json";
 
 /// Serialise bundle resolution so two callers cannot install into the same
@@ -41,32 +71,32 @@ const VERIFIED_FILE: &str = "verified.json";
 static RESOLVE_LOCK: Mutex<()> = Mutex::new(());
 
 struct BundleFile {
-    /// Path inside the upstream repository (download fallback only).
-    remote: &'static str,
+    /// Name of this file inside the pack payload (and in the unpacked
+    /// staging directory the asset installer copies from).
+    payload: &'static str,
     /// Flat file name in the installed bundle.
     local: &'static str,
     /// Size and SHA-256 of the installed (decompressed) file.
     bytes: u64,
     sha256: &'static str,
-    /// Path inside the APK, when this build vendors the file.
-    asset: Option<&'static str>,
-    /// Size and SHA-256 of the asset bytes themselves, when it is compressed.
+    /// Size and SHA-256 of the payload bytes themselves, when the payload
+    /// file is a compressed frame of the installed file.
     packed: Option<(u64, &'static str)>,
 }
 
-/// The files that ship as one bundle. Sizes and hashes are the upstream
-/// artefacts, checked before the model is ever loaded, and the vendored copy
-/// matches them bit for bit after decompression.
+/// The files that ship as one bundle, in pack-payload order. Sizes and
+/// hashes are checked before the model is ever loaded, and the pack payload
+/// matches them bit for bit.
 const BUNDLE: [BundleFile; 4] = [
     BundleFile {
-        remote: "onnx/model_quantized.onnx",
+        payload: "model.onnx.zst",
         local: "model.onnx",
         // Re-pinned 2026-11-30: Xenova replaced the quantised weights upstream
-        // (95,212,816 -> 95,286,046 bytes). The APK now ships this file, so a
-        // third-party republish can no longer break an installed build.
+        // (95,212,816 -> 95,286,046 bytes). The installed bytes below are the
+        // vendored weights; the pack is self-hosted, so a further upstream
+        // republish can no longer break an installed build.
         bytes: 95_286_046,
         sha256: "cd5040c147381580ed73258143dd8e0c28e800a09e74ee42ee2b3e8cb4d760a3",
-        asset: Some("align/model.onnx.zst"),
         // zstd -19 of the same file: 60,950,669 bytes (36% smaller).
         packed: Some((
             60_950_669,
@@ -74,30 +104,67 @@ const BUNDLE: [BundleFile; 4] = [
         )),
     },
     BundleFile {
-        remote: "config.json",
+        payload: "config.json",
         local: "config.json",
         bytes: 2_094,
         sha256: "ceff8f92e6670ad3633779bd43b3559628c1a64b0868ef6046b23d62b85c69d5",
-        asset: Some("align/config.json"),
         packed: None,
     },
     BundleFile {
-        remote: "preprocessor_config.json",
+        payload: "preprocessor_config.json",
         local: "preprocessor_config.json",
         bytes: 215,
         sha256: "8cdfd65ff4115423185a1512bdae100e2e0cd744f5b322417429944aaafd0827",
-        asset: Some("align/preprocessor_config.json"),
         packed: None,
     },
     BundleFile {
-        remote: "vocab.json",
+        payload: "vocab.json",
         local: "vocab.json",
         bytes: 358,
         sha256: "4178db26b3c7570f6a47f14ac6a1c7b32950b8c2800fb097287e53776934f1c5",
-        asset: Some("align/vocab.json"),
         packed: None,
     },
 ];
+
+/// The content-addressed pack file name for a packed SHA-256:
+/// `<bundle id>-<sha256[:16]>.zst`.
+pub(crate) fn pack_name() -> String {
+    pack_name_for(PACK_SHA256)
+}
+
+fn pack_name_for(sha256: &str) -> String {
+    let short = sha256.get(..16).unwrap_or(sha256);
+    format!("{BUNDLE_ID}-{short}.zst")
+}
+
+/// The project-hosted pack URL for the pinned pack. Packs attach to the app
+/// release tag carrying these pins, and every later release re-attaches the
+/// same content-addressed name (the release tooling builds the pack from the
+/// same pinned sources), so deriving the tag from this build's own version
+/// always names a release that carries the pack this build expects.
+pub(crate) fn pack_url() -> String {
+    format!(
+        "{RELEASES_DOWNLOAD_BASE}/v{}/{}",
+        env!("CARGO_PKG_VERSION"),
+        pack_name()
+    )
+}
+
+/// The URL to download from: the derived project-release URL, unless a host
+/// or dev build overrides the base with `ALIGN_BUNDLE_BASE_URL` (a directory
+/// base the content-addressed pack name is appended to).
+fn pack_download_url() -> String {
+    match std::env::var("ALIGN_BUNDLE_BASE_URL") {
+        Ok(base) if !base.is_empty() => {
+            format!(
+                "{}/{pack_name}",
+                base.trim_end_matches('/'),
+                pack_name = pack_name()
+            )
+        }
+        _ => pack_url(),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AlignModelPaths {
@@ -232,26 +299,21 @@ pub fn ensure_bundle(
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let result = ensure_bundle_with(
-        app_data_dir,
-        &BUNDLE,
-        asset_copy::apk_asset_source(),
-        cancel,
-        || download_bundle(app_data_dir, cancel, progress),
-    );
+    let result = ensure_bundle_with(app_data_dir, &BUNDLE, cancel, || {
+        download_bundle(app_data_dir, cancel, progress)
+    });
     if result.is_ok() {
         progress.store(total_bytes(&BUNDLE), Ordering::SeqCst);
     }
     result
 }
 
-/// Resolve order, shared by the app and its tests: a verified cache first, then
-/// the APK's vendored copy, then the network. `assets` is None (or the APK has
-/// no bundle) only on a build or a platform that ships nothing.
+/// Resolve order, shared by the app and its tests: a verified cache first
+/// (zero network — an upgraded app reuses the pack it already installed),
+/// then the hosted pack download. There is no APK-asset step any more.
 fn ensure_bundle_with(
     app_data_dir: &Path,
     files: &[BundleFile],
-    assets: Option<&dyn AssetSource>,
     cancel: &AtomicBool,
     download: impl FnOnce() -> Result<AlignModelPaths, String>,
 ) -> Result<AlignModelPaths, String> {
@@ -268,68 +330,110 @@ fn ensure_bundle_with(
         return Ok(paths_in(&cache));
     }
 
-    if let Some(assets) = assets
-        && let Some(specs) = asset_specs(files)
-    {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".to_owned());
-        }
-        // Installed bytes and incoming (packed) bytes coexist during the
-        // install, so the pack guard reserves both plus headroom.
-        packs::storage_guard(app_data_dir, total_bytes(files), packed_bytes(files))?;
-        let key = packs::content_key(&manifest_document(files));
-        let staged = packs::install_staging_dir(&root, BUNDLE_ID, &key);
-        let _ = fs::remove_dir_all(&staged);
-        if asset_copy::install_assets(&specs, assets, &staged)? {
-            asset_copy::install_verified_dir(
-                &staged,
-                &cache,
-                BUNDLE_ID,
-                &manifest_document(files),
-            )?;
-            let _ = packs::gc_pack_root(
-                &root,
-                &packs::GcOptions {
-                    pinned_bundle_id: BUNDLE_ID,
-                    active_pack_sha256: &key,
-                    replacement_verified: true,
-                },
-            );
-            return Ok(paths_in(&cache));
-        }
+    if cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".to_owned());
     }
-
     download()
 }
 
-/// Map the bundle manifest onto the shared asset installer. None when this
-/// build vendors no asset at all, so the caller downloads instead.
-fn asset_specs(files: &[BundleFile]) -> Option<Vec<asset_copy::Asset<'_>>> {
+/// Size of one file's payload bytes: its packed size when compressed, else
+/// its installed size.
+fn asset_bytes(file: &BundleFile) -> u64 {
+    file.packed.map(|packed| packed.0).unwrap_or(file.bytes)
+}
+
+/// SHA-256 of one file's payload bytes, matching [`asset_bytes`].
+fn asset_sha256(file: &BundleFile) -> &'static str {
+    file.packed.map(|packed| packed.1).unwrap_or(file.sha256)
+}
+
+/// Map the bundle manifest onto the shared asset installer, over the
+/// unpacked payload files.
+fn asset_specs(files: &[BundleFile]) -> Vec<asset_copy::Asset<'_>> {
     files
         .iter()
-        .map(|file| {
-            let name = file.asset?;
-            let (bytes, sha256) = file.packed.unwrap_or((file.bytes, file.sha256));
-            Some(asset_copy::Asset {
-                name,
-                zstd: file.packed.is_some(),
-                bytes,
-                sha256,
-                local: file.local,
-                installed_bytes: file.bytes,
-                installed_sha256: file.sha256,
-            })
+        .map(|file| asset_copy::Asset {
+            name: file.payload,
+            zstd: file.packed.is_some(),
+            bytes: asset_bytes(file),
+            sha256: asset_sha256(file),
+            local: file.local,
+            installed_bytes: file.bytes,
+            installed_sha256: file.sha256,
         })
         .collect()
 }
 
-/// Incoming packed bytes an APK install holds beside the decompressed
-/// files until each is verified (zero for uncompressed assets).
-fn packed_bytes(files: &[BundleFile]) -> u64 {
-    files
-        .iter()
-        .map(|file| file.packed.map(|packed| packed.0).unwrap_or(0))
-        .sum()
+/// An [`AssetSource`] over a plain directory: the unpacked pack payload.
+struct DirAssets {
+    root: PathBuf,
+}
+
+impl AssetSource for DirAssets {
+    fn copy(&self, name: &str, dest: &Path) -> Result<(), String> {
+        let source = self.root.join(name);
+        fs::copy(&source, dest)
+            .map(|_| ())
+            .map_err(|error| format!("copy {}: {error}", source.display()))
+    }
+}
+
+/// Split a verified pack into its payload files under `out_dir`, each
+/// verified against its pinned payload size and SHA-256. The pack's own
+/// hash was already verified by the fetcher; this is the second line of
+/// defence, and any mismatch is an error — nothing unverified is adopted.
+fn unpack_pack(pack: &Path, files: &[BundleFile], out_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(out_dir)
+        .map_err(|error| format!("create {}: {error}", out_dir.display()))?;
+    let result = unpack_payload(pack, files, out_dir);
+    if result.is_err() {
+        let _ = fs::remove_dir_all(out_dir);
+    }
+    result
+}
+
+fn unpack_payload(pack: &Path, files: &[BundleFile], out_dir: &Path) -> Result<(), String> {
+    let input =
+        File::open(pack).map_err(|error| format!("open pack {}: {error}", pack.display()))?;
+    let mut decoder = zstd::stream::read::Decoder::new(input)
+        .map_err(|error| format!("decode pack {}: {error}", pack.display()))?;
+    let mut buffer = [0u8; 64 * 1024];
+    for file in files {
+        let dest = out_dir.join(file.payload);
+        let expected = asset_bytes(file);
+        let mut written = 0u64;
+        {
+            let mut out = File::create(&dest)
+                .map_err(|error| format!("create {}: {error}", dest.display()))?;
+            while written < expected {
+                let want = std::cmp::min(buffer.len() as u64, expected - written) as usize;
+                let read = decoder
+                    .read(&mut buffer[..want])
+                    .map_err(|error| format!("decode pack {}: {error}", pack.display()))?;
+                if read == 0 {
+                    return Err(format!(
+                        "pack payload ended early at {} ({written} of {expected} bytes)",
+                        file.payload
+                    ));
+                }
+                out.write_all(&buffer[..read])
+                    .map_err(|error| format!("write {}: {error}", dest.display()))?;
+                written += read as u64;
+            }
+            out.flush()
+                .map_err(|error| format!("flush {}: {error}", dest.display()))?;
+        }
+        asset_copy::verify_file(&dest, expected, asset_sha256(file))?;
+    }
+    let mut extra = [0u8; 1];
+    if decoder
+        .read(&mut extra)
+        .map_err(|error| format!("decode pack {}: {error}", pack.display()))?
+        != 0
+    {
+        return Err("pack payload has trailing bytes after the pinned files".to_owned());
+    }
+    Ok(())
 }
 
 /// Download fallback entry point: one download at a time for this pack
@@ -342,85 +446,116 @@ fn download_bundle(
     let transport = packs::WreqTransport::new()?;
     let lock = packs::download_lock(&models_root(app_data_dir));
     let _download_guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    tauri::async_runtime::block_on(download_bundle_with(
+    tauri::async_runtime::block_on(download_pack_with(
         &transport,
         app_data_dir,
+        &BUNDLE,
+        PACK_BYTES,
+        PACK_SHA256,
+        &pack_download_url(),
+        packs::available_bytes(app_data_dir),
         cancel,
         progress,
     ))
 }
 
-/// The download path, over an injected transport (the test seam mirrors
-/// `ensure_bundle_with`'s injected download closure, one level down).
-/// Files land in the hash-keyed download staging directory; each `.part`
-/// is hash-verified by the fetcher (delete-and-retry-once on mismatch)
-/// before it is renamed to its installed name in staging.
-async fn download_bundle_with<T: PackTransport + ?Sized>(
+/// The pack download path, over an injected transport (the test seam mirrors
+/// `ensure_bundle_with`'s injected download closure, one level down). The
+/// pack lands in the pack-hash-keyed download staging directory, is
+/// hash-verified by the fetcher (delete-and-retry-once on mismatch), then
+/// unpacked and installed through the packed-asset path into a second
+/// hash-keyed staging directory, and renamed over the cache only once every
+/// installed file verifies — a failure at any step leaves an existing
+/// verified install untouched.
+async fn download_pack_with<T: PackTransport + ?Sized>(
     transport: &T,
     app_data_dir: &Path,
+    files: &[BundleFile],
+    pack_bytes: u64,
+    pack_sha256: &str,
+    url: &str,
+    available: Option<u64>,
     cancel: &AtomicBool,
     progress: &AtomicU64,
 ) -> Result<AlignModelPaths, String> {
-    let base =
-        std::env::var("ALIGN_BUNDLE_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_owned());
     let root = models_root(app_data_dir);
-    let key = packs::content_key(&manifest_document(&BUNDLE));
-    let staging = packs::download_staging_dir(&root, BUNDLE_ID, &key);
-    let installed = total_bytes(&BUNDLE);
-    // One upfront guard decision for the whole bundle, measured before any
-    // `.part` grows and reused per file, so a download already admitted is
-    // not refused midway by its own staging bytes.
-    let available = packs::available_bytes(app_data_dir);
+    let staging = packs::download_staging_dir(&root, BUNDLE_ID, pack_sha256);
+    let pack_file = staging.join(PACK_LOCAL_NAME);
 
-    let mut total_done = 0u64;
-    for file in &BUNDLE {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".to_owned());
-        }
-        let destination = staging.join(file.local);
-        if asset_copy::verify_file(&destination, file.bytes, file.sha256).is_ok() {
-            total_done = total_done.saturating_add(file.bytes);
-            progress.store(total_done, Ordering::SeqCst);
-            continue;
-        }
-        // The pack guard runs inside `download_part` before this file's
-        // `.part` grows, reserving installed + incoming bytes (~2x).
+    // Reuse a pack file a previous attempt already fetched whole (e.g. it
+    // was cancelled during unpacking); otherwise fetch through the shared
+    // Range-resume fetcher, whose storage guard (installed + incoming pack
+    // bytes + headroom) runs before the `.part` grows.
+    if asset_copy::verify_file(&pack_file, pack_bytes, pack_sha256).is_ok() {
+        progress.store(pack_bytes, Ordering::SeqCst);
+    } else {
         let part = packs::download_part(
             transport,
-            file.remote,
-            &format!("{base}{}", file.remote),
+            &pack_name_for(pack_sha256),
+            url,
             &staging,
-            file.local,
-            file.bytes,
-            file.sha256,
-            installed,
-            installed,
+            PACK_LOCAL_NAME,
+            pack_bytes,
+            pack_sha256,
+            total_bytes(files),
+            pack_bytes,
             available,
             cancel,
             progress,
-            total_done,
+            0,
         )
         .await?;
-        fs::rename(&part, &destination)
-            .map_err(|error| format!("install {}: {error}", destination.display()))?;
-        total_done = total_done.saturating_add(file.bytes);
-        progress.store(total_done, Ordering::SeqCst);
+        fs::rename(&part, &pack_file)
+            .map_err(|error| format!("install {}: {error}", pack_file.display()))?;
+    }
+
+    if cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".to_owned());
+    }
+    let unpacked = staging.join("unpacked");
+    let _ = fs::remove_dir_all(&unpacked);
+    unpack_pack(&pack_file, files, &unpacked)?;
+
+    if cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".to_owned());
+    }
+    let install_staging = packs::install_staging_dir(&root, BUNDLE_ID, pack_sha256);
+    let _ = fs::remove_dir_all(&install_staging);
+    let specs = asset_specs(files);
+    if !asset_copy::install_assets(
+        &specs,
+        &DirAssets {
+            root: unpacked.clone(),
+        },
+        &install_staging,
+    )? {
+        return Err(format!(
+            "pack {} unpacked without its pinned files",
+            pack_name_for(pack_sha256)
+        ));
     }
 
     asset_copy::install_verified_dir(
-        &staging,
+        &install_staging,
         &bundle_dir(app_data_dir),
         BUNDLE_ID,
-        &manifest_document(&BUNDLE),
+        &manifest_document(files),
     )?;
+
+    // The installed cache is verified now; the pack bytes have served their
+    // purpose, so the download staging does not keep a second copy of the
+    // model beside it.
+    let _ = fs::remove_file(&pack_file);
+    let _ = fs::remove_dir_all(&unpacked);
     let _ = packs::gc_pack_root(
         &root,
         &packs::GcOptions {
             pinned_bundle_id: BUNDLE_ID,
-            active_pack_sha256: &key,
+            active_pack_sha256: pack_sha256,
             replacement_verified: true,
         },
     );
+    progress.store(total_bytes(files), Ordering::SeqCst);
     Ok(paths_in(&bundle_dir(app_data_dir)))
 }
 
@@ -428,6 +563,9 @@ async fn download_bundle_with<T: PackTransport + ?Sized>(
 mod tests {
     use super::*;
     use crate::asset_copy::{sha256_file, verify_file};
+    use crate::packs::{PackStream, PackTransport};
+    use std::collections::VecDeque;
+    use std::pin::Pin;
 
     /// `zstd -19` of [`MODEL_RAW`]; the installed form is what is verified.
     const MODEL_RAW: &[u8] = b"alignment model fixture\n";
@@ -441,49 +579,125 @@ mod tests {
         "57075575abd1d4d195994871bf2e96aebd6e3850fc33976fd4664966c59c09e4";
     const VOCAB: &[u8] = b"vocab fixture\n";
     const VOCAB_SHA: &str = "30f7608e49f591748540324d8cf090f7d1e8395a48335b2279038ceead6f26b5";
+    const PACK_URL_TEST: &str = "https://example.test/align-pack.zst";
 
     /// The shipped bundle, scaled down to two tiny files.
     fn test_bundle() -> [BundleFile; 2] {
         [
             BundleFile {
-                remote: "model",
+                payload: "model.onnx.zst",
                 local: "model.onnx",
                 bytes: MODEL_RAW.len() as u64,
                 sha256: MODEL_SHA,
-                asset: Some("align/model.onnx.zst"),
                 packed: Some((MODEL_PACKED.len() as u64, MODEL_PACKED_SHA)),
             },
             BundleFile {
-                remote: "vocab.json",
+                payload: "vocab.json",
                 local: "vocab.json",
                 bytes: VOCAB.len() as u64,
                 sha256: VOCAB_SHA,
-                asset: Some("align/vocab.json"),
                 packed: None,
             },
         ]
     }
 
-    struct TestAssets {
-        root: PathBuf,
+    /// Build a fixture pack: one zstd frame over the concatenated payload
+    /// files, exactly the shipped format. Returns the pack bytes and its
+    /// SHA-256 (the pin a test serves it under).
+    fn fixture_pack(model_payload: &[u8], vocab: &[u8]) -> (Vec<u8>, String) {
+        let mut payload = model_payload.to_vec();
+        payload.extend_from_slice(vocab);
+        let pack = zstd::encode_all(&payload[..], 19).expect("compress fixture pack");
+        let sha = asset_copy::sha256_hex(&pack);
+        (pack, sha)
     }
 
-    impl AssetSource for TestAssets {
-        fn copy(&self, name: &str, dest: &Path) -> Result<(), String> {
-            let source = self.root.join(name);
-            if !source.is_file() {
-                return Err(format!("no such asset: {name}"));
+    struct FakeResponse {
+        status: u16,
+        chunks: Vec<Result<Vec<u8>, String>>,
+    }
+
+    /// Scripted transport: records every URL and range request, plays back
+    /// the queued responses in order.
+    #[derive(Default)]
+    struct FakeTransport {
+        responses: Mutex<VecDeque<FakeResponse>>,
+        requests: Mutex<Vec<(String, Option<u64>)>>,
+    }
+
+    impl FakeTransport {
+        fn new(responses: Vec<FakeResponse>) -> Self {
+            Self {
+                responses: Mutex::new(responses.into()),
+                requests: Mutex::new(Vec::new()),
             }
-            fs::copy(&source, dest)
-                .map(|_| ())
-                .map_err(|error| format!("copy {name}: {error}"))
+        }
+
+        fn requests(&self) -> Vec<(String, Option<u64>)> {
+            self.requests.lock().expect("requests").clone()
+        }
+
+        fn ranges(&self) -> Vec<Option<u64>> {
+            self.requests()
+                .into_iter()
+                .map(|(_, range)| range)
+                .collect()
         }
     }
 
-    fn write_assets(root: &Path, model: &[u8], vocab: &[u8]) {
-        fs::create_dir_all(root.join("align")).expect("asset dir");
-        fs::write(root.join("align/model.onnx.zst"), model).expect("write model");
-        fs::write(root.join("align/vocab.json"), vocab).expect("write vocab");
+    impl PackTransport for FakeTransport {
+        fn fetch<'a>(
+            &'a self,
+            url: &'a str,
+            range_from: Option<u64>,
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(u16, PackStream), String>> + Send + 'a>>
+        {
+            self.requests
+                .lock()
+                .expect("requests")
+                .push((url.to_owned(), range_from));
+            let response = self
+                .responses
+                .lock()
+                .expect("responses")
+                .pop_front()
+                .expect("fake transport ran out of scripted responses");
+            Box::pin(async move {
+                let stream: PackStream = Box::pin(futures_util::stream::iter(response.chunks));
+                Ok((response.status, stream))
+            })
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_download(
+        transport: &FakeTransport,
+        app_data_dir: &Path,
+        files: &[BundleFile],
+        pack_bytes: u64,
+        pack_sha256: &str,
+        available: Option<u64>,
+        cancel: &AtomicBool,
+        progress: &AtomicU64,
+    ) -> Result<AlignModelPaths, String> {
+        tauri::async_runtime::block_on(download_pack_with(
+            transport,
+            app_data_dir,
+            files,
+            pack_bytes,
+            pack_sha256,
+            PACK_URL_TEST,
+            available,
+            cancel,
+            progress,
+        ))
+    }
+
+    fn whole(bytes: &[u8]) -> FakeResponse {
+        FakeResponse {
+            status: 200,
+            chunks: vec![Ok(bytes.to_vec())],
+        }
     }
 
     #[test]
@@ -491,9 +705,30 @@ mod tests {
         assert_eq!(BUNDLE_ID, "align-wav2vec2-base960h-int8-en-v1");
         assert_eq!(BUNDLE.len(), 4);
         assert!(manifest_document(&BUNDLE).contains(BUNDLE_ID));
-        // The vendored copy must decompress to exactly the pinned model.
+        // The pack payload must reproduce exactly the pinned model.
         assert_eq!(BUNDLE[0].bytes, 95_286_046);
         assert_eq!(BUNDLE[0].packed.expect("model is compressed").0, 60_950_669);
+        assert_eq!(BUNDLE[0].payload, "model.onnx.zst");
+        // The hosted pack pin (single-threaded zstd -19 of the concatenated
+        // payload files, built by scripts/stage-align-android-assets.sh).
+        assert_eq!(PACK_BYTES, 60_952_420);
+        assert_eq!(
+            PACK_SHA256,
+            "2c8fab2a905306b60d4ca7d7c45d1793db4302a778e233cf42e17d436f9415b0"
+        );
+    }
+
+    #[test]
+    fn pack_name_and_url_are_content_addressed_on_project_releases() {
+        assert_eq!(
+            pack_name(),
+            "align-wav2vec2-base960h-int8-en-v1-2c8fab2a905306b6.zst"
+        );
+        assert_eq!(
+            pack_url(),
+            "https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/\
+             v0.4.0/align-wav2vec2-base960h-int8-en-v1-2c8fab2a905306b6.zst"
+        );
     }
 
     #[test]
@@ -524,18 +759,29 @@ mod tests {
     }
 
     #[test]
-    fn a_vendored_bundle_installs_verifies_and_is_used() {
+    fn a_pack_download_installs_the_pinned_bundle() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let assets_dir = temp.path().join("assets");
-        write_assets(&assets_dir, MODEL_PACKED, VOCAB);
-        let assets = TestAssets { root: assets_dir };
         let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let split = 5;
+        let transport = FakeTransport::new(vec![FakeResponse {
+            status: 200,
+            chunks: vec![Ok(pack[..split].to_vec()), Ok(pack[split..].to_vec())],
+        }]);
         let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
 
-        let paths = ensure_bundle_with(temp.path(), &files, Some(&assets), &cancel, || {
-            panic!("a vendored bundle must not download")
-        })
-        .expect("install from the APK");
+        let paths = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect("install from the pack");
 
         assert_eq!(fs::read(&paths.model).unwrap(), MODEL_RAW);
         assert_eq!(fs::read(&paths.vocab).unwrap(), VOCAB);
@@ -546,83 +792,281 @@ mod tests {
             manifest_document(&files)
         );
         assert!(
-            !cache.join(".model.onnx.zst").exists(),
+            !cache.join("model.onnx.zst").exists(),
             "the compressed frame is not left in the cache"
         );
+        assert_eq!(
+            transport.requests(),
+            vec![(PACK_URL_TEST.to_owned(), None)],
+            "exactly one pack request, no range on a fresh download"
+        );
+        assert_eq!(
+            progress.load(Ordering::SeqCst),
+            total_bytes(&files),
+            "completion reports the installed total"
+        );
+        // The downloaded pack bytes are not kept beside the install.
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        assert!(
+            !staging.join(PACK_LOCAL_NAME).exists(),
+            "pack file cleaned up"
+        );
+    }
 
-        // A second call reuses the verified cache without touching the assets.
-        let gone = TestAssets {
-            root: temp.path().join("nowhere"),
-        };
-        ensure_bundle_with(temp.path(), &files, Some(&gone), &cancel, || {
-            panic!("a verified cache must be reused")
+    #[test]
+    fn a_verified_cache_is_reused_without_network() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let transport = FakeTransport::new(vec![whole(&pack)]);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+        run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect("initial install");
+
+        // The verified cache passes with zero network: the download closure
+        // must not run at all (this is the APK-upgrade survival path).
+        ensure_bundle_with(temp.path(), &files, &cancel, || {
+            panic!("a verified cache must be reused without downloading")
         })
         .expect("cache hit");
     }
 
     #[test]
-    fn an_apk_without_the_asset_falls_back_to_the_download_path() {
+    fn a_missing_cache_runs_the_pack_download() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let empty = TestAssets {
-            root: temp.path().join("empty"),
-        };
         let cancel = AtomicBool::new(false);
-        let error = ensure_bundle_with(temp.path(), &BUNDLE, Some(&empty), &cancel, || {
-            Err("download fallback ran".to_owned())
+        let error = ensure_bundle_with(temp.path(), &BUNDLE, &cancel, || {
+            Err("pack download ran".to_owned())
         })
         .expect_err("the download path must run");
-        assert!(error.contains("download fallback"), "unexpected: {error}");
+        assert!(error.contains("pack download"), "unexpected: {error}");
     }
 
     #[test]
-    fn a_corrupted_asset_is_an_error_not_a_download() {
+    fn a_pack_download_resumes_its_part_by_range() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let assets_dir = temp.path().join("assets");
-        // A valid zstd frame of different content at the pinned length: the
-        // pinned hash must reject it rather than trusting the frame.
-        let tampered = zstd::encode_all(&b"a different model\n"[..], 19).expect("compress");
-        write_assets(&assets_dir, &tampered, VOCAB);
-        let assets = TestAssets { root: assets_dir };
-        let mut files = test_bundle();
-        files[0].packed = Some((tampered.len() as u64, MODEL_PACKED_SHA));
-        let cancel = AtomicBool::new(false);
-
-        let error = ensure_bundle_with(temp.path(), &files, Some(&assets), &cancel, || {
-            panic!("a corrupted asset must not fall back to the network")
-        })
-        .expect_err("a hash mismatch must fail");
-        assert!(error.contains("sha256 mismatch"), "unexpected: {error}");
-        assert!(!bundle_ready(temp.path()), "nothing unverified is adopted");
-    }
-
-    #[test]
-    fn a_failed_new_install_leaves_the_existing_verified_install_untouched() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let assets_dir = temp.path().join("assets");
-        write_assets(&assets_dir, MODEL_PACKED, VOCAB);
-        let assets = TestAssets {
-            root: assets_dir.clone(),
-        };
         let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
         let cancel = AtomicBool::new(false);
-        ensure_bundle_with(temp.path(), &files, Some(&assets), &cancel, || {
-            panic!("a vendored bundle must not download")
-        })
+        let progress = AtomicU64::new(0);
+
+        // First attempt ends after 8 bytes: the `.part` is kept.
+        let first = FakeTransport::new(vec![whole(&pack[..8])]);
+        let error = run_download(
+            &first,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect_err("a short read must fail");
+        assert!(error.contains("ended at 8 bytes"), "unexpected: {error}");
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        let part = packs::part_path(&staging, PACK_LOCAL_NAME, &sha);
+        assert_eq!(
+            fs::read(&part).unwrap(),
+            pack[..8],
+            "the part is kept for resume"
+        );
+        assert!(!bundle_ready_in(&bundle_dir(temp.path()), &files));
+
+        // Second attempt resumes from the part offset.
+        let second = FakeTransport::new(vec![FakeResponse {
+            status: 206,
+            chunks: vec![Ok(pack[8..].to_vec())],
+        }]);
+        let paths = run_download(
+            &second,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect("resume installs");
+        assert_eq!(second.ranges(), vec![Some(8)]);
+        assert_eq!(fs::read(&paths.model).unwrap(), MODEL_RAW);
+        assert_eq!(fs::read(&paths.vocab).unwrap(), VOCAB);
+    }
+
+    #[test]
+    fn an_already_downloaded_pack_is_reused_without_network() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        // A previous attempt got as far as saving the verified pack file
+        // (e.g. it was cancelled during unpacking): reuse it as-is.
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        fs::create_dir_all(&staging).expect("staging");
+        fs::write(staging.join(PACK_LOCAL_NAME), &pack).expect("saved pack");
+
+        let transport = FakeTransport::new(vec![]);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+        let paths = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect("install from the saved pack");
+        assert!(transport.requests().is_empty(), "no request was made");
+        assert_eq!(fs::read(&paths.model).unwrap(), MODEL_RAW);
+    }
+
+    #[test]
+    fn a_cancelled_pack_download_keeps_its_part_and_installs_nothing() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let transport = FakeTransport::new(vec![whole(&pack)]);
+        let cancel = AtomicBool::new(true);
+        let progress = AtomicU64::new(0);
+
+        let error = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect_err("cancelled");
+        assert_eq!(error, "cancelled");
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        let part = packs::part_path(&staging, PACK_LOCAL_NAME, &sha);
+        assert!(part.exists(), "the part is kept for a later resume");
+        assert!(!bundle_ready_in(&bundle_dir(temp.path()), &files));
+    }
+
+    #[test]
+    fn a_hash_mismatched_pack_is_an_error_never_adopted() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let mut wrong = pack.clone();
+        wrong[0] ^= 0xff;
+        // The fetcher deletes the corrupt part and retries exactly once.
+        let transport = FakeTransport::new(vec![whole(&wrong), whole(&wrong)]);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+
+        let error = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect_err("a corrupted pack must fail");
+        assert!(error.contains("pinned hash"), "unexpected: {error}");
+        assert!(
+            error.contains("try downloading again"),
+            "retryable: {error}"
+        );
+        assert_eq!(transport.ranges(), vec![None, None], "exactly one retry");
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        assert!(
+            !packs::part_path(&staging, PACK_LOCAL_NAME, &sha).exists(),
+            "the corrupt part was deleted"
+        );
+        assert!(!staging.join(PACK_LOCAL_NAME).exists());
+        assert!(!bundle_ready_in(&bundle_dir(temp.path()), &files));
+    }
+
+    #[test]
+    fn a_tampered_pack_payload_is_an_error_never_adopted() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        // A pack whose own hash verifies (it is served under its own pin)
+        // but whose model payload is not the pinned frame: unpacking must
+        // reject it, not adopt it.
+        let tampered =
+            zstd::encode_all(&b"a different model payload, deliberately longer\n"[..], 19)
+                .expect("compress");
+        let (pack, sha) = fixture_pack(&tampered, VOCAB);
+        let transport = FakeTransport::new(vec![whole(&pack)]);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+
+        let error = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
+        .expect_err("a tampered payload must fail");
+        assert!(error.contains("sha256 mismatch"), "unexpected: {error}");
+        assert!(!bundle_ready_in(&bundle_dir(temp.path()), &files));
+    }
+
+    #[test]
+    fn a_failed_pack_install_leaves_the_existing_verified_install_untouched() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+        let good = FakeTransport::new(vec![whole(&pack)]);
+        run_download(
+            &good,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            None,
+            &cancel,
+            &progress,
+        )
         .expect("initial install");
-        let cache = models_root(temp.path()).join(BUNDLE_ID);
+        let cache = bundle_dir(temp.path());
         assert!(bundle_ready_in(&cache, &files));
 
-        // A later bundle whose manifest differs, served a corrupted asset:
-        // verification fails in staging, so the working install must stay.
-        let tampered = zstd::encode_all(&b"a different model\n"[..], 19).expect("compress");
-        write_assets(&assets_dir, &tampered, VOCAB);
-        let tampered_assets = TestAssets { root: assets_dir };
-        let mut next = test_bundle();
-        next[1].sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
-
-        let error = ensure_bundle_with(temp.path(), &next, Some(&tampered_assets), &cancel, || {
-            panic!("a corrupted asset must not fall back to the network")
-        })
+        // A replacement pack with a tampered payload fails verification in
+        // staging, so the working install must stay exactly as it was.
+        let tampered =
+            zstd::encode_all(&b"a different model payload, deliberately longer\n"[..], 19)
+                .expect("compress");
+        let (bad_pack, bad_sha) = fixture_pack(&tampered, VOCAB);
+        let bad = FakeTransport::new(vec![whole(&bad_pack)]);
+        let error = run_download(
+            &bad,
+            temp.path(),
+            &files,
+            bad_pack.len() as u64,
+            &bad_sha,
+            None,
+            &cancel,
+            &progress,
+        )
         .expect_err("the corrupted replacement must fail");
         assert!(error.contains("sha256 mismatch"), "unexpected: {error}");
 
@@ -632,5 +1076,35 @@ mod tests {
         );
         assert_eq!(fs::read(cache.join("model.onnx")).unwrap(), MODEL_RAW);
         assert_eq!(fs::read(cache.join("vocab.json")).unwrap(), VOCAB);
+    }
+
+    #[test]
+    fn the_storage_guard_refuses_before_any_pack_bytes_download() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let files = test_bundle();
+        let (pack, sha) = fixture_pack(MODEL_PACKED, VOCAB);
+        let transport = FakeTransport::new(vec![]);
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicU64::new(0);
+
+        let error = run_download(
+            &transport,
+            temp.path(),
+            &files,
+            pack.len() as u64,
+            &sha,
+            Some(1),
+            &cancel,
+            &progress,
+        )
+        .expect_err("no room for installed + incoming + headroom must be refused");
+        assert!(error.contains("MB free"), "unexpected: {error}");
+        assert!(transport.requests().is_empty(), "no request was made");
+        let staging = packs::download_staging_dir(&models_root(temp.path()), BUNDLE_ID, &sha);
+        assert!(
+            !staging.exists(),
+            "not even the staging directory was created"
+        );
+        assert!(!bundle_ready_in(&bundle_dir(temp.path()), &files));
     }
 }

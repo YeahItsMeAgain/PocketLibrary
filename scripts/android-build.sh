@@ -10,11 +10,12 @@
 #   2. checks that src-tauri/gen/android exists (run
 #      `npm run tauri android init -- --ci` once if it does not);
 #   3. re-applies our Android patches idempotently (scripts/android-patch.sh);
-#   4. stages the spine models, ONNX Runtime and the alignment bundle
-#      (scripts/stage-*-android-assets.sh);
+#   4. stages the spine models and ONNX Runtime
+#      (scripts/stage-spine-android-assets.sh); the alignment bundle is a
+#      downloadable pack and is deliberately not staged (see step 6);
 #   5. runs `npm run tauri android build -- --apk --target aarch64 --ci`;
 #   6. prints the APK path and sanity-checks version, assets, native libs and
-#      extractNativeLibs.
+#      extractNativeLibs, including that no alignment assets are present.
 #
 # No secret is stored here: release signing comes from scripts/android-env.sh
 # and the environment (POCKETLIBRARY_KEYSTORE*).
@@ -36,26 +37,6 @@ die() {
 
 info() {
   printf '==> %s\n' "$*"
-}
-
-sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
-  else
-    die "no sha256sum or shasum found"
-  fi
-}
-
-sha256_stdin() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum | awk '{print $1}'
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 | awk '{print $1}'
-  else
-    die "no sha256sum or shasum found"
-  fi
 }
 
 # shellcheck source=android-env.sh
@@ -81,10 +62,14 @@ run \`npm run tauri android init -- --ci\` once, then re-run ./scripts/android-b
 info "Re-applying Android patches (idempotent)"
 "$HERE/android-patch.sh" apply
 
-info "Staging spine models, ONNX Runtime, the alignment bundle and the dictionary"
+info "Staging spine models, ONNX Runtime and the dictionary"
 "$HERE/stage-spine-android-assets.sh"
-"$HERE/stage-align-android-assets.sh"
 "$HERE/stage-dictionary-android-assets.sh"
+
+# The alignment bundle ships as a downloadable pack, not in the APK. Remove
+# any align assets an older build staged into the generated project, so they
+# cannot leak into this APK (the assertion below then proves absence).
+rm -rf "$ANDROID_PROJECT/app/src/main/assets/align"
 
 info "Building the $BUILD_VARIANT APK (arm64)"
 cd "$REPO_ROOT"
@@ -144,24 +129,11 @@ if [ "$BUILD_VARIANT" = "release" ]; then
     || die "stripped libc++ intermediate is not 1253544 bytes (AGP --strip-unneeded, pinned NDK stripper): $STRIPPED_LIBCPP"
 fi
 
-# The alignment bundle is vendored, so the APK must carry exactly the staged
-# bytes: presence, size (via the hash input) and SHA-256.
-ALIGN_STAGED="$ANDROID_PROJECT/app/src/main/assets/align"
-for asset in model.onnx.zst config.json preprocessor_config.json vocab.json; do
-  grep -q "assets/align/$asset" <<<"$CONTENTS" \
-    || die "APK is missing assets/align/$asset"
-  [ -f "$ALIGN_STAGED/$asset" ] || die "staged assets/align/$asset is missing"
-  staged_sha="$(sha256_of "$ALIGN_STAGED/$asset")"
-  apk_sha="$(unzip -p "$APK" "assets/align/$asset" | sha256_stdin)"
-  [ "$staged_sha" = "$apk_sha" ] \
-    || die "assets/align/$asset in the APK does not match the verified staged file"
-done
-# The model frame is already compressed; aapt must store it, not deflate it.
-ALIGN_METHOD="$(
-  unzip -lv "$APK" | awk '$NF == "assets/align/model.onnx.zst" { print $2 }'
-)"
-[ "$ALIGN_METHOD" = "Stored" ] \
-  || die "assets/align/model.onnx.zst is $ALIGN_METHOD; it must be Stored (noCompress zst)"
+# The alignment bundle is a downloadable pack, so the APK must carry none of
+# it. Absence is asserted, not merely not staged.
+if grep -q "assets/align/" <<<"$CONTENTS"; then
+  die "APK contains assets/align/*; the alignment bundle ships as a downloadable pack, not in the APK"
+fi
 
 # The dictionary bundle is vendored the same way: the APK must carry the
 # exact staged bytes.
@@ -182,4 +154,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/* (no duplicate ORT), assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); assets/spine/* (no duplicate ORT, no assets/align/*), assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"

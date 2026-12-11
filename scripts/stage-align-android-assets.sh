@@ -1,37 +1,42 @@
 #!/usr/bin/env bash
-# Stage the vendored alignment bundle into the generated Tauri Android project.
+# Build the hosted alignment pack from the vendored bundle sources.
 #
-# Output (all consumed by src-tauri/src/align_assets.rs):
-#   src-tauri/gen/android/app/src/main/assets/align/model.onnx.zst
-#   src-tauri/gen/android/app/src/main/assets/align/config.json
-#   src-tauri/gen/android/app/src/main/assets/align/preprocessor_config.json
-#   src-tauri/gen/android/app/src/main/assets/align/vocab.json
+# The alignment bundle no longer ships in the APK. It is published as one
+# content-addressed pack on the GitHub release that introduces these pins
+# (scripts/release.sh) and downloaded on first use (src-tauri/src/
+# align_assets.rs). This script is the pack builder:
 #
-# The model is wav2vec2-base-960h int8 ONNX, stored zstd-compressed (61 MB
-# instead of 95 MB) and decompressed into app-private storage on first use. The
-# .zst is marked noCompress in app/build.gradle.kts, so the APK stores it as-is
-# instead of deflating it twice.
+#   1. verify every source file in .scratch/align/bundle/ against the
+#      manifest pins below (sizes and SHA-256 of the payload bytes);
+#   2. concatenate them in manifest order and compress one zstd frame over
+#      the concatenation (`zstd -19 --single-thread`; the multithreaded
+#      encoder is not byte-stable, so the pin below is the single-threaded
+#      form — the pack format is documented in align_assets.rs);
+#   3. verify the built pack against PACK_BYTES / PACK_SHA256 and only then
+#      move it to ALIGN_PACK_OUT (default:
+#      .scratch/align/pack/<pack name>, a generated artifact that is never
+#      committed; release.sh passes an explicit path in its temp dir).
+#
+# The pack name is content-addressed:
+#   align-wav2vec2-base960h-int8-en-v1-<sha256[:16]>.zst
 #
 # The sources are committed under .scratch/align/bundle/; provenance and the
 # re-vendoring steps are in .scratch/align/README.md. Override the directory
-# with ALIGN_BUNDLE_DIR. No Java or Android SDK is required.
+# with ALIGN_BUNDLE_DIR. No Java or Android SDK is required, and nothing is
+# staged into the Android project any more.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
 
-ANDROID_PROJECT="$REPO_ROOT/src-tauri/gen/android"
-ANDROID_APP="$ANDROID_PROJECT/app"
-ASSETS_ROOT="$ANDROID_APP/src/main/assets"
-ASSETS_DIR="$ASSETS_ROOT/align"
-STAGING_DIR="$ASSETS_ROOT/.align-staging.$$"
-
 BUNDLE_DIR="${ALIGN_BUNDLE_DIR:-$REPO_ROOT/.scratch/align/bundle}"
 
-# The manifest for the exact files the app ships. The model is the upstream
-# int8 artefact; the three JSON files are the upstream configs. Sizes and
-# hashes are pinned again in src-tauri/src/align_assets.rs, which verifies the
-# decompressed model before it is ever loaded.
+# The manifest for the exact files inside the pack, in payload order. The
+# model is the vendored int8 artefact as a zstd frame; the three JSON files
+# are the upstream configs, byte for byte. Sizes and hashes are pinned again
+# in src-tauri/src/align_assets.rs (as payload pins) and in
+# .scratch/align/MANIFEST.json; scripts/release-check.sh cross-checks all
+# three copies.
 ALIGN_NAMES=(model.onnx.zst config.json preprocessor_config.json vocab.json)
 ALIGN_BYTES=(60950669 2094 215 358)
 ALIGN_SHA256=(
@@ -40,6 +45,17 @@ ALIGN_SHA256=(
   8cdfd65ff4115423185a1512bdae100e2e0cd744f5b322417429944aaafd0827
   4178db26b3c7570f6a47f14ac6a1c7b32950b8c2800fb097287e53776934f1c5
 )
+
+# The built pack, pinned in align_assets.rs as PACK_BYTES / PACK_SHA256.
+# Recompute only with a deliberate pin change, with exactly this command
+# shape (file input, not a pipe: the frame header must match):
+#   cat <files in order> > payload.bin
+#   zstd -19 --single-thread -qf -c payload.bin > pack.zst
+ALIGN_BUNDLE_ID="align-wav2vec2-base960h-int8-en-v1"
+PACK_SHA256="2c8fab2a905306b60d4ca7d7c45d1793db4302a778e233cf42e17d436f9415b0"
+PACK_BYTES=60952420
+PACK_NAME="$ALIGN_BUNDLE_ID-${PACK_SHA256:0:16}.zst"
+PACK_OUT="${ALIGN_PACK_OUT:-$REPO_ROOT/.scratch/align/pack/$PACK_NAME}"
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -60,46 +76,60 @@ size_of() {
   wc -c < "$1" | tr -d '[:space:]'
 }
 
-[ -d "$ANDROID_APP/src/main" ] || die "generated Android project not found at $ANDROID_PROJECT
-run \`npm run tauri android init\` first, then re-run this script"
+command -v zstd >/dev/null 2>&1 \
+  || die "zstd not found; the pack pin is the zstd -19 --single-thread bytes, install zstd"
 
 for name in "${ALIGN_NAMES[@]}"; do
   [ -f "$BUNDLE_DIR/$name" ] || die "missing source file: $BUNDLE_DIR/$name"
 done
 
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pocketlibrary-align-pack.XXXXXX")"
 cleanup() {
-  rm -rf "$STAGING_DIR"
+  rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
 
-rm -rf "$STAGING_DIR"
-mkdir -p "$STAGING_DIR"
-
+# Verify every source file before anything is packed.
 for index in "${!ALIGN_NAMES[@]}"; do
   name="${ALIGN_NAMES[$index]}"
   source_file="$BUNDLE_DIR/$name"
-  cp "$source_file" "$STAGING_DIR/$name"
-  got_bytes="$(size_of "$STAGING_DIR/$name")"
-  got_sha="$(sha256_of "$STAGING_DIR/$name")"
+  got_bytes="$(size_of "$source_file")"
+  got_sha="$(sha256_of "$source_file")"
   [ "$got_bytes" = "${ALIGN_BYTES[$index]}" ] \
     || die "$name size mismatch: expected ${ALIGN_BYTES[$index]}, got $got_bytes (source $source_file)"
   [ "$got_sha" = "${ALIGN_SHA256[$index]}" ] \
     || die "$name sha256 mismatch: expected ${ALIGN_SHA256[$index]}, got $got_sha (source $source_file)"
 done
 
-# Swap the verified staging directory into place only after every hash passed.
-rm -rf "$ASSETS_DIR"
-mv "$STAGING_DIR" "$ASSETS_DIR"
-trap - EXIT
-
-echo "Staged the alignment bundle for the Tauri Android build:"
-echo "  project:   $ANDROID_PROJECT"
-echo "  assets:    ${ASSETS_DIR#"$REPO_ROOT"/} (APK assets/align/, model stored, not deflated)"
-echo
-printf '  %-26s %12s  %s\n' "file" "bytes" "sha256"
+CONCAT="$WORK_DIR/payload.bin"
+: > "$CONCAT"
 for name in "${ALIGN_NAMES[@]}"; do
-  [ -f "$ASSETS_DIR/$name" ] || die "staged file disappeared: $ASSETS_DIR/$name"
-  printf '  %-26s %12s  %s\n' "$name" "$(size_of "$ASSETS_DIR/$name")" "$(sha256_of "$ASSETS_DIR/$name")"
+  cat "$BUNDLE_DIR/$name" >> "$CONCAT"
+done
+
+mkdir -p "$(dirname "$PACK_OUT")"
+BUILT="$WORK_DIR/$PACK_NAME"
+zstd -19 --single-thread -qf -c "$CONCAT" > "$BUILT"
+
+got_bytes="$(size_of "$BUILT")"
+got_sha="$(sha256_of "$BUILT")"
+[ "$got_bytes" = "$PACK_BYTES" ] \
+  || die "pack size mismatch: expected $PACK_BYTES, got $got_bytes (pin is stale or the zstd encoder differs; recompute deliberately)"
+[ "$got_sha" = "$PACK_SHA256" ] \
+  || die "pack sha256 mismatch: expected $PACK_SHA256, got $got_sha (pin is stale or the zstd encoder differs; recompute deliberately)"
+
+# Publish the verified pack only after every pin passed.
+mv "$BUILT" "$PACK_OUT"
+
+echo "Built the alignment pack:"
+echo "  pack:      $PACK_NAME"
+echo "  output:    ${PACK_OUT#"$REPO_ROOT"/}"
+echo "  bytes:     $got_bytes"
+echo "  sha256:    $got_sha"
+echo
+printf '  %-26s %12s  %s\n' "payload file" "bytes" "sha256"
+for index in "${!ALIGN_NAMES[@]}"; do
+  printf '  %-26s %12s  %s\n' "${ALIGN_NAMES[$index]}" "${ALIGN_BYTES[$index]}" "${ALIGN_SHA256[$index]}"
 done
 echo
-echo "OK: ${#ALIGN_NAMES[@]} alignment assets match the manifest."
+echo "OK: ${#ALIGN_NAMES[@]} payload files and the pack match the manifest."

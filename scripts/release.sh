@@ -8,8 +8,9 @@
 #   - the fast gate passes;
 #   - the APK is named PocketLibrary-<version>.apk, the name the updater expects;
 #   - latest.json is signed with the updater key and matches the APK;
-#   - the tag and GitHub release carry both assets;
-#   - the public latest.json endpoint and asset URL answer 200.
+#   - the tag and GitHub release carry the APK, the manifest and the
+#     alignment pack (a content-addressed asset that is never overwritten);
+#   - the public latest.json endpoint, asset URL and pack URL answer 200.
 #
 # Usage:
 #   ./scripts/release.sh                    # gate + build + tag + publish + verify
@@ -35,6 +36,16 @@ die() {
 }
 info() {
   printf '==> %s\n' "$*"
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    die "no sha256sum or shasum found"
+  fi
 }
 
 SKIP_GATE=0
@@ -67,6 +78,10 @@ done
 
 VERSION="$(node -p "require('./package.json').version")"
 TAG="v$VERSION"
+# The alignment pack's content-addressed name is this bundle id plus the
+# first 16 hex of the built pack's SHA-256 (derived after the pack is built
+# below; scripts/stage-align-android-assets.sh verifies the full pin).
+ALIGN_BUNDLE_ID="align-wav2vec2-base960h-int8-en-v1"
 NOTES="docs/release-$VERSION.md"
 ASSET="PocketLibrary-$VERSION.apk"
 BUILT_APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
@@ -113,7 +128,7 @@ command -v node >/dev/null || die "node is required"
 command -v gh >/dev/null || die "gh is required"
 
 if [[ $DRY_RUN -eq 1 ]]; then
-  info "Dry run: would run the gate, build $ASSET, sign latest.json, tag $TAG, publish and verify"
+  info "Dry run: would run the gate, build $ASSET, build the $ALIGN_BUNDLE_ID pack, sign latest.json, tag $TAG, publish (never overwriting the pack) and verify"
   exit 0
 fi
 
@@ -144,6 +159,17 @@ fi
 
 info "Signed release asset: $ASSET ($(stat -c%s "$STAGED_APK") bytes)"
 
+# ---- alignment pack --------------------------------------------------------
+# Built and pin-verified by the stage script (which also verifies the source
+# bundle against .scratch/align/MANIFEST.json), then named by its own hash.
+info "Building the alignment pack"
+ALIGN_PACK_OUT="$TMP_DIR/align-pack.zst" "$HERE/stage-align-android-assets.sh"
+PACK_SHA256="$(sha256_of "$TMP_DIR/align-pack.zst")"
+PACK_NAME="$ALIGN_BUNDLE_ID-${PACK_SHA256:0:16}.zst"
+PACK_FILE="$TMP_DIR/$PACK_NAME"
+mv "$TMP_DIR/align-pack.zst" "$PACK_FILE"
+info "Alignment pack: $PACK_NAME ($(stat -c%s "$PACK_FILE") bytes, sha256 $PACK_SHA256)"
+
 # ---- updater manifest ----------------------------------------------------
 # shellcheck source=android-env.sh
 source "$HERE/android-env.sh"
@@ -161,11 +187,29 @@ fi
 
 if gh release view "$TAG" >/dev/null 2>&1; then
   info "Release $TAG exists; replacing the APK and manifest"
+  # Packs are content-addressed and immutable: never clobber one. A pack
+  # already on this release under the same name and size is left untouched;
+  # the same name at a different size is a hard refusal. The pack upload
+  # below never passes --clobber.
+  PACK_UPLOAD_NEEDED=1
+  EXISTING_PACK_SIZE="$(
+    gh release view "$TAG" --json assets \
+      --jq ".assets[] | select(.name == \"$PACK_NAME\") | .size" | head -1
+  )"
+  if [[ -n "$EXISTING_PACK_SIZE" ]]; then
+    [[ "$EXISTING_PACK_SIZE" == "$(stat -c%s "$PACK_FILE")" ]] \
+      || die "pack $PACK_NAME already exists on $TAG at a different size; refusing to overwrite a content-addressed pack"
+    info "Pack $PACK_NAME is already on $TAG; leaving the immutable asset untouched"
+    PACK_UPLOAD_NEEDED=0
+  fi
   gh release upload "$TAG" "$STAGED_APK" latest.json --clobber
+  if [[ $PACK_UPLOAD_NEEDED -eq 1 ]]; then
+    gh release upload "$TAG" "$PACK_FILE"
+  fi
   gh release edit "$TAG" --notes-file "$NOTES" --latest
 else
   info "Creating release $TAG"
-  gh release create "$TAG" "$STAGED_APK" latest.json \
+  gh release create "$TAG" "$STAGED_APK" latest.json "$PACK_FILE" \
     --title "PocketLibrary $VERSION" \
     --notes-file "$NOTES" \
     --latest
@@ -173,11 +217,11 @@ fi
 
 # ---- verify the public updater path -------------------------------------
 info "Verifying the public updater endpoint"
-node --input-type=module - "$VERSION" "$STAGED_APK" <<'NODE'
+node --input-type=module - "$VERSION" "$STAGED_APK" "$PACK_FILE" "$PACK_NAME" <<'NODE'
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 
-const [version, apk] = process.argv.slice(2);
+const [version, apk, packFile, packName] = process.argv.slice(2);
 const manifestUrl =
   "https://github.com/YeahItsMeAgain/PocketLibrary/releases/latest/download/latest.json";
 const expectedUrl = `https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/v${version}/PocketLibrary-${version}.apk`;
@@ -216,7 +260,30 @@ if (problems.length > 0) throw new Error(problems.join("; "));
 
 const asset = await fetch(manifest.url, { method: "HEAD", redirect: "follow" });
 if (!asset.ok) throw new Error(`APK returned ${asset.status}`);
-console.log(`latest.json ${version}; sha256 ${sha256}; asset 200`);
+
+// The pack is content-addressed: its name must carry the first 16 hex of
+// the built pack's own SHA-256, and its public URL must answer.
+const packSha256 = createHash("sha256").update(readFileSync(packFile)).digest("hex");
+const packSize = statSync(packFile).size;
+if (!packName.endsWith(`-${packSha256.slice(0, 16)}.zst`)) {
+  throw new Error(`pack name ${packName} does not carry its sha256 prefix`);
+}
+const packUrl = `https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/v${version}/${packName}`;
+let packStatus = "no response";
+let packOk = false;
+for (let attempt = 0; attempt < 10; attempt += 1) {
+  const response = await fetch(packUrl, { method: "HEAD", redirect: "follow" });
+  packStatus = String(response.status);
+  if (response.ok) {
+    packOk = true;
+    break;
+  }
+  await delay(2000);
+}
+if (!packOk) throw new Error(`pack ${packUrl} returned ${packStatus}`);
+console.log(
+  `latest.json ${version}; sha256 ${sha256}; asset 200; pack ${packName} ${packSize} bytes sha256 ${packSha256}; pack 200`,
+);
 NODE
 
 RELEASE_URL="$(gh release view "$TAG" --json url --jq .url)"
