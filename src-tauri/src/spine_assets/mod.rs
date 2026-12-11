@@ -3,7 +3,8 @@
 //! The four spine files (PP-OCR detector and recogniser, OCR keys, MI-GAN
 //! inpainting pipeline) no longer ship in the APK. They arrive as one
 //! project-hosted pack — a single content-addressed `.zst` archive attached
-//! to the GitHub release that introduces these pins — fetched through the
+//! to the stable `assets-v1` GitHub release (never GitHub's Latest
+//! release) — fetched through the
 //! shared `packs` module only when the verified cache under
 //! `<app data>/spine/models/<bundle id>/` is missing or stale. A pack
 //! download therefore never happens on a build whose cache already verifies

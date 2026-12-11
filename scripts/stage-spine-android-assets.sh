@@ -9,7 +9,7 @@
 #     so jniLibs is the only load path and there is no assets copy)
 #   $SPINE_PACK_OUT (default: .scratch/spine-pack/<pack name>)
 #     The spine bundle no longer ships in the APK. It is published as one
-#     content-addressed pack on the GitHub release that introduces these pins
+#     content-addressed pack on the stable `assets-v1` GitHub release
 #     (scripts/release.sh) and downloaded on first use
 #     (src-tauri/src/spine_assets.rs). This script is the pack builder:
 #       1. verify the four prototype model files against the manifest pins

@@ -11,13 +11,15 @@
 #      `npm run tauri android init -- --ci` once if it does not);
 #   3. re-applies our Android patches idempotently (scripts/android-patch.sh);
 #   4. stages ONNX Runtime into jniLibs (and builds the spine pack to a
-#      throwaway path) via scripts/stage-spine-android-assets.sh; the spine
-#      and alignment bundles are downloadable packs, deliberately not staged
+#      throwaway path) via scripts/stage-spine-android-assets.sh, and builds
+#      the dictionary pack to a throwaway path via
+#      scripts/stage-dictionary-android-assets.sh; the spine, alignment and
+#      dictionary bundles are downloadable packs, deliberately not staged
 #      into the APK (see step 6);
 #   5. runs `npm run tauri android build -- --apk --target aarch64 --ci`;
 #   6. prints the APK path and sanity-checks version, assets, native libs and
-#      extractNativeLibs, including that no spine or alignment assets are
-#      present.
+#      extractNativeLibs, including that no spine, alignment or dictionary
+#      assets are present.
 #
 # No secret is stored here: release signing comes from scripts/android-env.sh
 # and the environment (POCKETLIBRARY_KEYSTORE*).
@@ -64,19 +66,23 @@ run \`npm run tauri android init -- --ci\` once, then re-run ./scripts/android-b
 info "Re-applying Android patches (idempotent)"
 "$HERE/android-patch.sh" apply
 
-info "Staging ONNX Runtime (jniLibs) and the dictionary"
-# The stage script also builds the spine pack; here it goes to a throwaway
-# path (release.sh publishes the real one).
+info "Staging ONNX Runtime (jniLibs) and building the dictionary pack"
+# The stage scripts also build the spine and dictionary packs; here they go
+# to throwaway paths (release.sh publishes the real ones).
 SPINE_PACK_TMP="$(mktemp "${TMPDIR:-/tmp}/pocketlibrary-spine-pack.XXXXXX")"
 SPINE_PACK_OUT="$SPINE_PACK_TMP" "$HERE/stage-spine-android-assets.sh"
 rm -f "$SPINE_PACK_TMP"
-"$HERE/stage-dictionary-android-assets.sh"
+DICTIONARY_PACK_TMP="$(mktemp "${TMPDIR:-/tmp}/pocketlibrary-dictionary-pack.XXXXXX")"
+DICTIONARY_PACK_OUT="$DICTIONARY_PACK_TMP" "$HERE/stage-dictionary-android-assets.sh"
+rm -f "$DICTIONARY_PACK_TMP"
 
-# Both model bundles ship as downloadable packs, not in the APK. Remove any
-# spine/align assets an older build staged into the generated project, so
-# they cannot leak into this APK (the assertions below then prove absence).
+# All three bundles ship as downloadable packs, not in the APK. Remove any
+# spine/align/dictionary assets an older build staged into the generated
+# project, so they cannot leak into this APK (the assertions below then
+# prove absence).
 rm -rf "$ANDROID_PROJECT/app/src/main/assets/spine"
 rm -rf "$ANDROID_PROJECT/app/src/main/assets/align"
+rm -rf "$ANDROID_PROJECT/app/src/main/assets/dictionary"
 
 info "Building the $BUILD_VARIANT APK (arm64)"
 cd "$REPO_ROOT"
@@ -143,16 +149,11 @@ if grep -q "assets/align/" <<<"$CONTENTS"; then
   die "APK contains assets/align/*; the alignment bundle ships as a downloadable pack, not in the APK"
 fi
 
-# The dictionary bundle is vendored the same way: the APK must carry the
-# exact staged bytes.
-DICTIONARY_STAGED="$ANDROID_PROJECT/app/src/main/assets/dictionary/dictionary.sqlite"
-grep -q "assets/dictionary/dictionary.sqlite" <<<"$CONTENTS" \
-  || die "APK is missing assets/dictionary/dictionary.sqlite"
-[ -f "$DICTIONARY_STAGED" ] || die "staged assets/dictionary/dictionary.sqlite is missing"
-staged_sha="$(sha256_of "$DICTIONARY_STAGED")"
-apk_sha="$(unzip -p "$APK" "assets/dictionary/dictionary.sqlite" | sha256_stdin)"
-[ "$staged_sha" = "$apk_sha" ] \
-  || die "assets/dictionary/dictionary.sqlite in the APK does not match the verified staged file"
+# The dictionary is a downloadable pack (ticket 11), so the APK must carry
+# none of it. Absence is asserted, not merely not staged.
+if grep -q "assets/dictionary/" <<<"$CONTENTS"; then
+  die "APK contains assets/dictionary/*; the dictionary ships as a downloadable pack, not in the APK"
+fi
 
 [ -f "$ANDROID_PROJECT/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so" ] \
   || die "staged jniLibs/libonnxruntime.so is missing"
@@ -162,4 +163,4 @@ grep -q 'extractNativeLibs(0x010104ea)=true' <<<"$MANIFEST_XML" \
   || die "APK manifest does not set android:extractNativeLibs=true"
 
 info "APK: $APK"
-info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); no assets/spine/*, no assets/align/*, assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"
+info "Version: $EXPECTED_VERSION ($EXPECTED_CODE); no assets/spine/*, no assets/align/*, no assets/dictionary/*, lib/arm64-v8a/libonnxruntime.so, stripped libc++_shared.so, extractNativeLibs=true OK"

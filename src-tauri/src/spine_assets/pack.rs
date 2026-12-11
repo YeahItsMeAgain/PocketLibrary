@@ -71,17 +71,14 @@ pub(super) fn pack_name_for(sha256: &str) -> String {
     format!("{BUNDLE_ID}-{short}.zst")
 }
 
-/// The project-hosted pack URL for the pinned pack. Packs attach to the app
-/// release tag carrying these pins, and every later release re-attaches the
-/// same content-addressed name (the release tooling builds the pack from the
-/// same pinned sources), so deriving the tag from this build's own version
-/// always names a release that carries the pack this build expects.
+/// The project-hosted pack URL for the pinned pack. Packs attach to the
+/// stable `assets-v1` release (never the app release tag, and never GitHub's
+/// Latest release — the app release owns Latest so the updater endpoint
+/// `/releases/latest/download/latest.json` resolves). The content-addressed
+/// name carries the pinned hash, so one stable tag serves every build whose
+/// pins are unchanged; a pin change publishes a new file under a new name.
 pub(crate) fn pack_url() -> String {
-    format!(
-        "{RELEASES_DOWNLOAD_BASE}/v{}/{}",
-        env!("CARGO_PKG_VERSION"),
-        pack_name()
-    )
+    format!("{RELEASES_DOWNLOAD_BASE}/assets-v1/{}", pack_name())
 }
 
 /// The URL to download from: the derived project-release URL, unless a host
@@ -150,7 +147,7 @@ mod tests {
         assert_eq!(
             pack_url(),
             "https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/\
-                 v0.4.0/spine-v1-20db4697ba29124a.zst"
+                 assets-v1/spine-v1-20db4697ba29124a.zst"
         );
     }
 }

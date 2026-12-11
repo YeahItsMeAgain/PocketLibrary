@@ -1,13 +1,13 @@
 /**
  * The browser mock's downloadable-pack supervisor (ticket 05).
  *
- * Mirrors the shell wire contract exactly: catalog order spine then align,
- * tap-first intent (metered without the override parks in `waitingForWifi`
- * and moves no bytes), one transfer at a time (the other waits `queued`),
- * pause/cancel keep the received bytes, and a finished transfer installs
- * (`ready`). Absent configuration defaults both packs to `ready` — the
- * upgrade-over-installed baseline every other mock scenario assumes — so a
- * test opts into missing packs explicitly.
+ * Mirrors the shell wire contract exactly: catalog order spine, align,
+ * then dictionary, tap-first intent (metered without the override parks in
+ * `waitingForWifi` and moves no bytes), one transfer at a time (the others
+ * wait `queued`), pause/cancel keep the received bytes, and a finished
+ * transfer installs (`ready`). Absent configuration defaults every pack to
+ * `ready` — the upgrade-over-installed baseline every other mock scenario
+ * assumes — so a test opts into missing packs explicitly.
  *
  * Test observability mirrors the spine mock: every pack command is recorded
  * in `window.__POCKETLIBRARY_PACK_CALLS__` and `packStatus` reads are counted
@@ -39,6 +39,7 @@ export interface MockPackCall {
 export interface MockPacksConfig {
   spine?: Partial<PackStatus>;
   align?: Partial<PackStatus>;
+  dictionary?: Partial<PackStatus>;
   online?: boolean;
   metered?: boolean;
   /** Milliseconds between progress ticks while downloading (default 80). */
@@ -67,6 +68,9 @@ interface PackRuntime extends Omit<PackStatus, "state" | "error"> {
 
 const DEFAULT_ERROR =
   "The download stopped before it finished. Your progress is kept — try again.";
+
+/** The dictionary bundle id, mirrored from the shell's catalog (ticket 11). */
+const DICTIONARY_BUNDLE_ID = "dictionary-en-wordnet2025-simple-v1" as const;
 
 /** The catalog defaults: exact pins from the shell's pack catalog. */
 function seedPack(
@@ -186,6 +190,8 @@ export function createMockPacks(config: MockPacksConfig = {}): MockPacks {
   const packs: PackRuntime[] = [
     seedPack(SPINE_BUNDLE_ID, "Spine art models", 41_229_063, 36_161_135, online, metered, config.spine),
     seedPack(ALIGN_BUNDLE_ID, "Narration alignment model", 95_286_046, 60_952_420, online, metered, config.align),
+    // The dictionary pack is the raw SQLite: wire == installed (26,046,464).
+    seedPack(DICTIONARY_BUNDLE_ID, "Dictionary", 26_046_464, 26_046_464, online, metered, config.dictionary),
   ];
 
   const find = (bundleId: string): PackRuntime => {
@@ -276,7 +282,7 @@ export function createMockPacks(config: MockPacksConfig = {}): MockPacks {
   // A pack seeded `downloading` (or `queued` with the slot free) starts
   // moving without a tap, as a transfer the shell already began would on
   // relaunch; a second one waits queued for the slot.
-  for (const [index, seededState] of [config.spine?.state, config.align?.state].entries()) {
+  for (const [index, seededState] of [config.spine?.state, config.align?.state, config.dictionary?.state].entries()) {
     if (
       (seededState === "downloading" || seededState === "queued") &&
       !packs.some((pack) => pack.timer !== null)

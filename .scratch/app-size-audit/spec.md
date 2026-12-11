@@ -188,6 +188,21 @@ Confirmed seams (owner-approved):
 
 ## Further Notes
 
+- **Rebase + assets-v1 + dictionary pack (2026-12-11, ticket 11):** the
+  branch was rebased onto `origin/master` (0.4.4) before ticket 11.
+  Owner decisions then amended this spec: (1) pack hosting moved from the
+  per-version app release tag to one stable **`assets-v1`** GitHub release
+  (content-addressed names carry the pin, so one tag serves every build;
+  `assets-v1` must never become GitHub's Latest release — the app release
+  owns Latest so `/releases/latest/download/latest.json` resolves, after
+  creating `assets-v1` once displaced it and broke the updater endpoint);
+  the app APK/`latest.json` still publish to `v<version>`. (2) The
+  dictionary became a downloadable pack (raw SQLite, byte-identical to
+  master's bundled DB, 26,046,464 bytes), superseding ADR 0015's bundled
+  rule and the "Dictionary pack" Out-of-Scope line above; it is the third
+  mandatory-gate catalog entry, and its installed DB stays writable
+  (online cache, never re-hashed). Pack editing/publishing procedure:
+  `docs/asset-packs.md`.
 - **Owner deviation (2026-12-11):** the verify-before-removing `spine.log`
   phone check for the ORT fallback is waived by explicit owner decision
   ("skip check, proceed"), overriding the handoff's escalate-if-firing rule.

@@ -10,12 +10,13 @@
 //! the transfers.
 //!
 //! A transfer delegates to the bundle's existing resolver
-//! (`align_assets::ensure_bundle`, `spine_assets::ensure_models`), which
-//! owns the shared Range-resume fetcher in `packs` and the atomic install.
-//! The supervisor cancels by setting the resolver's cancel atomic (the
-//! fetcher keeps its hash-keyed `.part`), and reads progress from the
-//! resolver's atomic. Both resolvers fetch their project-hosted pack
-//! (tickets 03 and 06) with cancel + progress wired through the same seam.
+//! (`align_assets::ensure_bundle`, `spine_assets::ensure_models`,
+//! `dictionary_assets::ensure_dictionary_pack`), which owns the shared
+//! Range-resume fetcher in `packs` and the atomic install. The supervisor
+//! cancels by setting the resolver's cancel atomic (the fetcher keeps its
+//! hash-keyed `.part`), and reads progress from the resolver's atomic. All
+//! three resolvers fetch their project-hosted pack (tickets 03, 06 and 11)
+//! with cancel + progress wired through the same seam.
 //!
 //! Connectivity arrives from the Kotlin `ConnectivityManager` callback
 //! through `PackBridge.onConnectivity`: metered, unmetered, lost, regained.
@@ -62,9 +63,17 @@ const SPINE_DOWNLOAD_BYTES: u64 = crate::spine_assets::PACK_BYTES;
 /// catalog cannot drift from the pin the fetcher verifies against.
 const ALIGN_DOWNLOAD_BYTES: u64 = crate::align_assets::PACK_BYTES;
 
+/// Dictionary bytes: the hosted pack is the raw SQLite (ticket 11), so the
+/// wire size and the installed-basis total are the same pinned DB size
+/// (`dictionary_assets::PACK_BYTES`, an alias of its `DB_BYTES`) — imported,
+/// not copied, so the catalog cannot drift from the pin the fetcher
+/// verifies against.
+const DICTIONARY_BYTES: u64 = crate::dictionary_assets::PACK_BYTES;
+
 /// The packs the Assets page can offer, in display order (the smaller
-/// spine pack first, matching the page copy in the audit). Bundle ids and
-/// the align total come from the bundle modules' own public pins.
+/// spine pack first, matching the page copy in the audit; the dictionary
+/// pack third, ticket 11). Bundle ids and the align total come from the
+/// bundle modules' own public pins.
 fn catalog() -> Vec<CatalogEntry> {
     vec![
         CatalogEntry {
@@ -78,6 +87,12 @@ fn catalog() -> Vec<CatalogEntry> {
             title: "Narration alignment model".to_owned(),
             total_bytes: crate::align_assets::AlignModelStatus::ready().total_bytes,
             download_bytes: ALIGN_DOWNLOAD_BYTES,
+        },
+        CatalogEntry {
+            bundle_id: crate::dictionary_assets::BUNDLE_ID.to_owned(),
+            title: "Dictionary".to_owned(),
+            total_bytes: DICTIONARY_BYTES,
+            download_bytes: DICTIONARY_BYTES,
         },
     ]
 }
@@ -123,6 +138,10 @@ impl PackSupervisor {
 fn pack_installed(app: &AppHandle, data_dir: &std::path::Path, bundle_id: &str) -> bool {
     if bundle_id == crate::align_assets::BUNDLE_ID {
         crate::align_assets::bundle_ready(data_dir)
+    } else if bundle_id == crate::dictionary_assets::BUNDLE_ID {
+        // Readiness is the install marker + file only, never a re-hash: the
+        // installed DB is writable (online cache), per ADR 0015/0016.
+        crate::dictionary_assets::dictionary_ready(data_dir)
     } else if bundle_id == crate::spine_service::BUNDLE_ID {
         // `SpineService::status` is a read-only filesystem check (ticket
         // 06): it reports "ready"/"bundled" once the verified cache is on
@@ -338,6 +357,8 @@ fn ensure_pack(
         crate::align_assets::ensure_bundle(data_dir, cancel, progress).map(|_| ())
     } else if bundle_id == crate::spine_service::BUNDLE_ID {
         crate::spine_assets::ensure_models(data_dir, cancel, progress).map(|_| ())
+    } else if bundle_id == crate::dictionary_assets::BUNDLE_ID {
+        crate::dictionary_assets::ensure_dictionary_pack(data_dir, cancel, progress).map(|_| ())
     } else {
         Err(format!("unknown pack {bundle_id}"))
     }
@@ -891,108 +912,4 @@ mod android {
 pub use android::plugin as android_plugin;
 
 #[cfg(test)]
-mod tests {
-    use super::state::PackState as WirePackState;
-    use super::*;
-
-    #[test]
-    fn the_catalog_names_the_two_pinned_packs() {
-        let entries = catalog();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].bundle_id, crate::spine_service::BUNDLE_ID);
-        assert_eq!(entries[1].bundle_id, crate::align_assets::BUNDLE_ID);
-        // Installed-basis totals, from the audit's pinned file sizes.
-        assert_eq!(entries[0].total_bytes, 41_229_063);
-        assert_eq!(entries[1].total_bytes, 95_286_046);
-        // Wire sizes the page quotes.
-        assert_eq!(entries[0].download_bytes, crate::spine_assets::PACK_BYTES);
-        assert_eq!(entries[1].download_bytes, crate::align_assets::PACK_BYTES);
-    }
-
-    #[test]
-    fn a_notification_action_round_trips_through_the_wire_shape() {
-        let report: ActionReport =
-            serde_json::from_str(r#"{"action":"pause","bundleId":"spine-v1"}"#)
-                .expect("parse action");
-        assert_eq!(report.action, Action::Pause);
-        assert_eq!(report.bundle_id.as_deref(), Some("spine-v1"));
-        assert!(report.action.stops_the_pack());
-    }
-
-    #[test]
-    fn only_stop_actions_withdraw_intent() {
-        for action in [Action::Pause, Action::Cancel, Action::Timeout] {
-            assert!(action.stops_the_pack(), "{action:?}");
-        }
-        for action in [
-            Action::Refused,
-            Action::TaskRemoved,
-            Action::WakeLockLost,
-            Action::ServiceLost,
-        ] {
-            assert!(!action.stops_the_pack(), "{action:?}");
-        }
-    }
-
-    #[test]
-    fn connectivity_reports_map_to_the_supervisor_states() {
-        assert_eq!(
-            ConnectivityReport {
-                online: true,
-                metered: false
-            }
-            .connectivity(),
-            Connectivity::Unmetered
-        );
-        assert_eq!(
-            ConnectivityReport {
-                online: true,
-                metered: true
-            }
-            .connectivity(),
-            Connectivity::Metered
-        );
-        assert_eq!(
-            ConnectivityReport {
-                online: false,
-                metered: false
-            }
-            .connectivity(),
-            Connectivity::Offline
-        );
-        let report: ConnectivityReport =
-            serde_json::from_str(r#"{"online":true,"metered":true}"#).expect("parse report");
-        assert_eq!(report.connectivity(), Connectivity::Metered);
-    }
-
-    #[test]
-    fn the_state_wire_words_match_the_page_contract() {
-        let words: Vec<String> = [
-            WirePackState::Missing,
-            WirePackState::Queued,
-            WirePackState::WaitingForWifi,
-            WirePackState::WaitingForNetwork,
-            WirePackState::Downloading,
-            WirePackState::Paused,
-            WirePackState::Failed,
-            WirePackState::Ready,
-        ]
-        .iter()
-        .map(|state| serde_json::to_value(state).expect("state"))
-        .map(|value| value.as_str().expect("state word").to_owned())
-        .collect();
-        assert_eq!(
-            words,
-            [
-                "missing",
-                "queued",
-                "waitingForWifi",
-                "waitingForNetwork",
-                "downloading",
-                "paused",
-                "failed",
-                "ready"
-            ]
-        );
-    }
-}
+mod tests;

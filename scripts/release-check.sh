@@ -11,6 +11,10 @@
 #   - the alignment pack: manifest, pack builder (stage script), Rust pins
 #     and release.sh agree, the bundle sources match the manifest, and the
 #     APK carries no alignment assets (the bundle ships as a pack);
+#   - the dictionary pack: bundle manifest, pack builder (stage script),
+#     dictionary_assets.rs pins and release.sh agree, the vendored DB
+#     matches the manifest, and the APK carries no dictionary assets (the
+#     DB ships as a raw-SQLite pack on the stable assets-v1 release);
 #   - android:extractNativeLibs="true" and the ONNX Runtime native library;
 #   - the schema migration tests;
 #   - the download page links and quotes the current APK SHA.
@@ -38,6 +42,10 @@ ALIGN_RUST="src-tauri/src/align_assets"
 ALIGN_RELEASE="scripts/release.sh"
 SPINE_RUST="src-tauri/src/spine_assets"
 SPINE_RELEASE="scripts/release.sh"
+DICTIONARY_STAGE="scripts/stage-dictionary-android-assets.sh"
+DICTIONARY_MANIFEST=".scratch/word-lookup/bundle/dictionary-bundle.json"
+DICTIONARY_RUST="src-tauri/src/dictionary_assets.rs"
+DICTIONARY_RELEASE="scripts/release.sh"
 
 FAILURES=0
 passes=0
@@ -265,6 +273,12 @@ if (!release.includes(bundleId)) {
 if (!release.includes("stage-spine-android-assets.sh")) {
   fail("release.sh does not build the spine pack via the stage script");
 }
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+if (!rust.includes("assets-v1")) {
+  fail("spine_assets.rs pack_url must target the stable assets-v1 release");
+}
 console.log(`# pack ${packName} ${packBytes} ${packSha256}`);
 NODE
 )"
@@ -370,6 +384,12 @@ if (!release.includes(bundleId)) {
 if (!release.includes("stage-align-android-assets.sh")) {
   fail("release.sh does not build the alignment pack via the stage script");
 }
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+if (!rust.includes("assets-v1")) {
+  fail("align_assets.rs pack_url must target the stable assets-v1 release");
+}
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 if (manifest.bundleId !== bundleId) {
@@ -418,6 +438,107 @@ else
       bad "APK contains assets/align/*; the alignment bundle ships as a downloadable pack"
     else
       ok "no assets/align/* in the APK (alignment bundle is a downloadable pack)"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+section "Dictionary pack"
+DICTIONARY_EXPECTED="$(
+  node - "$DICTIONARY_STAGE" "$DICTIONARY_MANIFEST" "$DICTIONARY_RUST" "$DICTIONARY_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-dictionary-assets.err
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const [, , stagePath, manifestPath, rustPath, releasePath] = process.argv;
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+for (const file of [stagePath, manifestPath, rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
+}
+
+const stage = fs.readFileSync(stagePath, "utf8");
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES="?\s*"?([0-9]+)"?/)?.[1]
+  ?? stage.match(/PACK_BYTES=\$DB_BYTES/)?.[0];
+const bundleId = stage.match(/DICTIONARY_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/DICTIONARY_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.sqlite`;
+
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+if (manifest.bundle_id !== bundleId) {
+  fail(`dictionary-bundle.json bundle_id ${manifest.bundle_id} != ${bundleId}`);
+}
+const db = manifest.dictionary_sqlite ?? {};
+if (db.sha256 !== packSha256) {
+  fail(`dictionary-bundle.json sha256 ${db.sha256} != stage script PACK_SHA256 ${packSha256}`);
+}
+const manifestBytes = String(db.bytes);
+if (!manifestBytes || manifestBytes === "undefined") {
+  fail("dictionary-bundle.json has no dictionary_sqlite.bytes");
+}
+
+// The pack is the raw DB, so the Rust pins must be the manifest's values.
+const rust = fs.readFileSync(rustPath, "utf8");
+if (!rust.includes(packSha256)) {
+  fail(`dictionary_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(manifestBytes)) {
+  fail(`dictionary_assets.rs does not pin the pack size ${manifestBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`dictionary_assets.rs does not use bundle id ${bundleId}`);
+}
+if (!rust.includes("assets-v1")) {
+  fail("dictionary_assets.rs pack_url must target the stable assets-v1 release");
+}
+// The dictionary is a hosted pack now: no APK-asset resolution may creep back.
+for (const forbidden of ["apk_asset_source", "assets/dictionary"]) {
+  if (rust.includes(forbidden)) {
+    fail(`dictionary_assets.rs must not reference ${forbidden}; the dictionary is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the dictionary bundle id ${bundleId}`);
+}
+if (!release.includes("stage-dictionary-android-assets.sh")) {
+  fail("release.sh does not build the dictionary pack via the stage script");
+}
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+
+// The vendored DB itself must still be the pinned bytes.
+const sourcePath = path.join(path.dirname(manifestPath), db.file ?? "dictionary.sqlite");
+if (!fs.existsSync(sourcePath)) fail(`missing pack source ${sourcePath}`);
+const source = fs.readFileSync(sourcePath);
+if (String(source.length) !== manifestBytes) {
+  fail(`pack source is ${source.length} bytes, expected ${manifestBytes}`);
+}
+const sourceSha = crypto.createHash("sha256").update(source).digest("hex");
+if (sourceSha !== db.sha256) {
+  fail(`pack source sha256 ${sourceSha} != dictionary-bundle.json ${db.sha256}`);
+}
+console.log(`pack ${packName} ${manifestBytes} ${packSha256}`);
+NODE
+)"
+
+if [ -z "$DICTIONARY_EXPECTED" ]; then
+  bad "could not resolve the dictionary pack pins (see /tmp/pocketlibrary-dictionary-assets.err)"
+else
+  ok "dictionary bundle manifest, pack builder, dictionary_assets.rs and release.sh agree ($DICTIONARY_EXPECTED)"
+  if [ -f "$APK" ]; then
+    # The dictionary ships as a downloadable pack, so the APK must carry
+    # none of it. Absence is asserted, not merely not staged.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/dictionary/"; then
+      bad "APK contains assets/dictionary/*; the dictionary ships as a downloadable pack"
+    else
+      ok "no assets/dictionary/* in the APK (dictionary is a downloadable pack)"
     fi
   fi
 fi
