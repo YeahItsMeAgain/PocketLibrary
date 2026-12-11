@@ -2,8 +2,9 @@
 //!
 //! The bundle is wav2vec2-base-960h, int8 ONNX, with its vocabulary. It no
 //! longer ships in the APK: it arrives as one project-hosted pack, a single
-//! content-addressed `.zst` archive attached to the GitHub release that
-//! introduces these pins, and is fetched through the shared `packs` module
+//! content-addressed `.zst` archive attached to the stable `assets-v1`
+//! GitHub release (never GitHub's Latest release), and is fetched through
+//! the shared `packs` module
 //! only when the verified cache under `<app data>/align/models/<bundle id>/`
 //! is missing or stale. A pack download therefore never happens on a build
 //! whose cache already verifies — in particular not after an APK upgrade,

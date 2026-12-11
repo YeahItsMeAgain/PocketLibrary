@@ -18,6 +18,7 @@ export function formatPackSize(bytes: number): string {
 export function packShortId(bundleId: string): string {
   if (bundleId === "spine-v1") return "spine";
   if (bundleId.startsWith("align-")) return "align";
+  if (bundleId.startsWith("dictionary-")) return "dictionary";
   return bundleId.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
 }
 
@@ -78,6 +79,9 @@ export function packDescription(bundleId: string): string {
   }
   if (bundleId.startsWith("align-")) {
     return "Lets a narrated book follow the voice, sentence by sentence.";
+  }
+  if (bundleId.startsWith("dictionary-")) {
+    return "Offline word definitions, looked up on this device.";
   }
   return "";
 }

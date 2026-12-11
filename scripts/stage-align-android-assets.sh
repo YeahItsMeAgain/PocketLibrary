@@ -2,7 +2,7 @@
 # Build the hosted alignment pack from the vendored bundle sources.
 #
 # The alignment bundle no longer ships in the APK. It is published as one
-# content-addressed pack on the GitHub release that introduces these pins
+# content-addressed pack on the stable `assets-v1` GitHub release
 # (scripts/release.sh) and downloaded on first use (src-tauri/src/
 # align_assets.rs). This script is the pack builder:
 #

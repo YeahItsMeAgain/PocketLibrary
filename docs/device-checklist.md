@@ -79,19 +79,21 @@ Storage, sharing, and reader gestures have no other coverage.
 ## Model packs (ADR 0016)
 
 - [ ] Fresh install: with a ready library, the Assets page appears on first
-      launch and lists both missing packs by plain name with their exact
-      sizes under one overall loading bar; on Wi-Fi both downloads start by
-      themselves (no button, no way past the page), and on metered data
-      nothing starts until the sized tap. Pair a narration before the packs
-      land and confirm Follow stays honestly off; generate a spine before
-      the spine pack lands and confirm it queues rather than failing.
-- [ ] Background completion and Pause: on Wi-Fi, start both pack downloads,
+      launch and lists the missing packs (spine art models, narration
+      alignment model, dictionary — about 123.2 MB in total) by plain name
+      with their exact sizes under one overall loading bar; on Wi-Fi all
+      downloads start by themselves (no button, no way past the page), and
+      on metered data nothing starts until the sized tap. Pair a narration
+      before the packs land and confirm Follow stays honestly off; generate
+      a spine before the spine pack lands and confirm it queues rather than
+      failing.
+- [ ] Background completion and Pause: on Wi-Fi, start the pack downloads,
       then Home/background the app (and lock the screen for a while): the
       download continues, the notification progresses, and the Assets page and
       Settings show live progress on return. Press **Pause** in the
       notification, confirm the download stops and partial bytes are kept,
       resume it, let it complete in the background, and confirm completion
-      lands (Settings/Assets show both packs installed) with no relaunch —
+      lands (Settings/Assets show all packs installed) with no relaunch —
       then pair a narration and confirm Follow works.
 - [ ] Metered waiting and sized override: on a metered connection (or with
       Wi-Fi off), try to start a pack download and confirm it waits as
@@ -105,11 +107,21 @@ Storage, sharing, and reader gestures have no other coverage.
       resumes from where it stopped — progress continues from the partial
       bytes, not from zero — and completes.
 - [ ] Mandatory game-style first launch: on a fresh install the Assets page
-      appears with an overall loading bar and both downloads auto-start on
+      appears with an overall loading bar and all downloads auto-start on
       Wi-Fi with no tap and no way past the page (there is no Continue/skip
-      button); read the exact total megabytes, background the app, and
-      confirm the notification progress continues. On metered data nothing
-      auto-starts — confirm the sized tap is required instead.
+      button); read the exact total megabytes (~123.2 MB including the
+      dictionary), background the app, and confirm the notification
+      progress continues. On metered data nothing auto-starts — confirm the
+      sized tap is required instead.
+- [ ] Offline dictionary after the gate: the library stays behind the
+      Assets page until every pack — dictionary included — has landed, so
+      there is no word lookup before the downloads; once the gate opens,
+      turn on airplane mode, open a book, select a word and confirm its
+      offline definition appears with no connection. Look up a word the
+      offline dictionary misses, confirm the online fallback is reported
+      honestly while offline, then reconnect, look it up again, go offline
+      and confirm the cached definition now answers offline (the installed
+      dictionary DB is writable by design).
 - [ ] No spine generation until every download finishes: let the spine
       pack land (align starts next), press **Pause** on the Assets page
       during align's download, and confirm *no* spines start generating
@@ -123,9 +135,10 @@ Storage, sharing, and reader gestures have no other coverage.
       and confirm alignment runs and Follow works; alignment must not
       depend on a spine status call or on the spine pack having arrived
       first.
-- [ ] Upgrade survival: with both packs installed and working, install the
+- [ ] Upgrade survival: with all packs installed and working, install the
       next release over it without uninstalling (airplane mode on if you want
       the no-network half proven) and confirm there is no Assets page, no
-      pack re-download, and both spine generation and Follow work immediately;
-      packs survive the upgrade untouched, exactly as the library grant,
-      shelves, labels and progress do.
+      pack re-download, spine generation and Follow work immediately, and
+      offline word lookup still answers; packs survive the upgrade
+      untouched, exactly as the library grant, shelves, labels and progress
+      do.

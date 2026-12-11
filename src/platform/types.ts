@@ -256,8 +256,8 @@ export interface SpineStatus {
 
 /* -------------------------------------------------- downloadable packs (ticket 05) */
 
-/** The pinned downloadable model packs, in catalog order (spine, align). */
-export type PackBundleId = "spine-v1" | "align-wav2vec2-base960h-int8-en-v1";
+/** The pinned downloadable packs, in catalog order (spine, align, dictionary). */
+export type PackBundleId = "spine-v1" | "align-wav2vec2-base960h-int8-en-v1" | "dictionary-en-wordnet2025-simple-v1";
 /** Mirrors the shell's `PackState` (camelCase on the wire). */
 export type PackState = "missing" | "queued" | "waitingForWifi" | "waitingForNetwork" | "downloading" | "paused" | "failed" | "ready";
 /** Mirrors the shell's `PackStatus` (camelCase on the wire). */

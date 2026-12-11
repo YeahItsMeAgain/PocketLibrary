@@ -24,7 +24,7 @@ Compile once, in release. There is no debug artifact worth keeping on this box:
   keystore is configured and falls back to a debug APK, with a notice, when
   there is none (CI); pass `--debug` only when you specifically need a
   debuggable APK. The release APK is about 35 MB.
-  Neither model bundle ships in it, because both are downloadable packs
+  None of the three bundles ships in it, because all are downloadable packs
   (ADR 0016, section 3 below). The debug APK is considerably larger and
   its Rust `target/` is several GB larger.
 - **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
@@ -178,13 +178,16 @@ The script sources `scripts/android-env.sh`, re-applies the Android patches from
 section 2, and stages ONNX Runtime into `jniLibs` via
 `scripts/stage-spine-android-assets.sh` (that script also builds the spine
 pack, to a throwaway path here — `scripts/release.sh` builds the publishable
-one). Neither model bundle is staged into the APK: an older build's
-`assets/spine/` or `assets/align/` in the generated project is deleted first,
-so it cannot leak in. The script then runs
+one). It likewise builds the dictionary pack via
+`scripts/stage-dictionary-android-assets.sh`, to a throwaway path. None of
+the three bundles is staged into the APK: an older build's `assets/spine/`,
+`assets/align/` or `assets/dictionary/` in the generated project is deleted
+first, so it cannot leak in. The script then runs
 `npm run tauri android build -- --apk --target aarch64 --ci`, and sanity-checks
 the APK (version and versionCode match `package.json`,
-`lib/arm64-v8a/libonnxruntime.so` present, *no* `assets/spine/*` and *no*
-`assets/align/*` — absence is asserted, not merely not staged — a stripped
+`lib/arm64-v8a/libonnxruntime.so` present, *no* `assets/spine/*`, *no*
+`assets/align/*` and *no* `assets/dictionary/*` — absence is asserted, not
+merely not staged — a stripped
 `libc++_shared.so` (at most 500,000 bytes compressed; exactly 1,253,544 bytes
 raw in the release stripped intermediate) with no "Unable to strip" warning in
 the build log, the staged `jniLibs/libonnxruntime.so` present, and
@@ -193,18 +196,25 @@ patches and rebuilds only what changed.
 
 ### Model packs: the stage scripts build packs, not APK assets
 
-Neither model bundle ships in the APK (ADR 0016). Each is one
-content-addressed pack, `<bundle-id>-<sha256[:16]>.zst`, published on the
-GitHub release that introduces its pins and downloaded once on first use:
-the URL is derived in code from the bundle id and the compiled-in packed
-SHA-256, and there is no third-party upstream URL anywhere. On the device a
-pack installs under app data — `<app data>/align/models/<bundle-id>/` or
-`<app data>/spine/models/<bundle-id>/`, with `verified.json` — beside the
+None of the three bundles ships in the APK (ADR 0016). Each is one
+content-addressed pack — `<bundle-id>-<sha256[:16]>.zst` for the models,
+the raw `.sqlite` DB for the dictionary — published on the stable
+`assets-v1` GitHub release (never GitHub's Latest release; see
+[`docs/asset-packs.md`](asset-packs.md) for the full editing/publishing
+guide) and downloaded once on first use: the URL is derived in code from
+the bundle id and the compiled-in packed SHA-256, and there is no
+third-party upstream URL anywhere. On the device a pack installs under
+app data — `<app data>/align/models/<bundle-id>/`,
+`<app data>/spine/models/<bundle-id>/` or
+`<app data>/dictionary/<bundle-id>/`, with `verified.json` — beside the
 library database, so it survives APK upgrades untouched and is never
 re-downloaded for an unchanged bundle id; clear-cache does not touch it,
 while uninstall or clearing app storage does. Installation is atomic
 (verify in a content-hash staging directory, then rename; the old install
-is replaced only on success). The two stage scripts are the pack builders:
+is replaced only on success). The installed dictionary DB stays writable
+(it is never re-hashed after install — the online cache writes into it),
+unlike the immutable model packs. The three stage scripts are the pack
+builders:
 
 - `scripts/stage-align-android-assets.sh` verifies every source in the
   committed `.scratch/align/bundle/` against the manifest pins (sizes and
@@ -230,42 +240,61 @@ is replaced only on success). The two stage scripts are the pack builders:
   a hard, intelligible error in diagnostics (via `spine.log`) instead. The
   script also deletes any `assets/spine/` an older build staged, so old
   model files cannot leak into a pack-era APK.
+- `scripts/stage-dictionary-android-assets.sh` verifies the vendored DB
+  (`.scratch/word-lookup/bundle/dictionary.sqlite`) against
+  `dictionary-bundle.json` and the Rust pins, then publishes it **raw** —
+  no zstd frame; the hosted file is the DB itself, byte-identical to the
+  one the APK used to bundle — to `DICTIONARY_PACK_OUT` (default
+  `.scratch/dictionary-pack/<pack name>`), after verifying it against its
+  `PACK_BYTES`/`PACK_SHA256` pins. Nothing is staged into the Android
+  project, and any legacy `assets/dictionary/` is deleted so it cannot
+  leak into a pack-era APK.
 
 Pack pins live in three places that must agree — the stage script, the Rust
 (`PACK_BYTES`/`PACK_SHA256` and the per-file payload pins in
-`align_assets.rs`/`spine_assets.rs`), and `scripts/release.sh` — with the
-manifests as a fourth. `scripts/release-check.sh` cross-checks all of them,
-computes the align pack sources' own hashes, rejects any `huggingface`,
-`assets/align` or `assets/spine` reference creeping back into the resolvers,
-and asserts the APK carries no `assets/spine/*` (including no duplicate
-`assets/spine/libonnxruntime.so`) and no `assets/align/*`, that the
+`align_assets.rs`/`spine_assets.rs`; `DB_BYTES`/`DB_SHA256` in
+`dictionary_assets.rs`), and `scripts/release.sh` — with the manifests as a
+fourth. `scripts/release-check.sh` cross-checks all of them, computes the
+align and dictionary pack sources' own hashes, rejects any `huggingface`,
+`assets/align`, `assets/spine`, `assets/dictionary` or `apk_asset_source`
+reference creeping back into the resolvers, and asserts the APK carries no
+`assets/spine/*` (including no duplicate `assets/spine/libonnxruntime.so`),
+no `assets/align/*` and no `assets/dictionary/*`, that the
 `lib/arm64-v8a/libonnxruntime.so` entry hashes to its AAR pin, and that
 `lib/arm64-v8a/libc++_shared.so` is AGP-stripped (at most 500,000 bytes
 compressed). A corrupted or hash-mismatched pack never replaces a verified
-install; the download path itself is the tap-first Assets page of ADR 0016.
+install; the download path itself is the Assets page of ADR 0016.
 
 ### Publishing packs (`scripts/release.sh`)
 
 `scripts/release.sh` is the pack publisher as well as the release path: it
-builds both packs through the stage scripts into its temp dir, names each
-by its own hash (`<bundle-id>-<sha256[:16]>.zst`), and attaches them to the
-`v<version>` GitHub release alongside the APK and `latest.json`, then
-verifies the public `latest.json`, APK and both pack URLs answer 200.
-Packs are immutable: on a `--reupload` repair the APK and manifest are
-replaced but a pack never is — an existing pack under the same name and
-size is left untouched, the same name at a different size is a hard
-refusal, and pack uploads never pass `--clobber`. `./scripts/android-build.sh`
-alone publishes nothing: it runs the spine stage script only to stage the
-runtime (its pack goes to a throwaway path) and never builds the align
-pack; both publishable packs are built by `release.sh` at release time.
+builds all three packs through the stage scripts into its temp dir, names
+each by its own hash (`<bundle-id>-<sha256[:16]>.zst`, dictionary
+`.sqlite`), and uploads them to the stable `assets-v1` GitHub release —
+ensuring that release exists first and patching it `make_latest=false`
+immediately after creation and again after the uploads, because
+`assets-v1` must never become GitHub's Latest release (the app release
+owns Latest so `/releases/latest/download/latest.json` resolves; see
+[`docs/asset-packs.md`](asset-packs.md)). The APK and `latest.json` still
+publish to the `v<version>` app release, which is made Latest. The script
+then verifies the public `latest.json`, APK and all three pack URLs
+(`…/releases/download/assets-v1/<pack name>`) answer 200. Packs are
+immutable: on a `--reupload` repair the APK and manifest are replaced but
+a pack never is — an existing pack under the same name and size is left
+untouched, the same name at a different size is a hard refusal, and pack
+uploads never pass `--clobber`. `./scripts/android-build.sh` alone
+publishes nothing: it runs the spine stage script only to stage the
+runtime (its pack goes to a throwaway path) and builds the dictionary
+pack to a throwaway path; all publishable packs are built by
+`release.sh` at release time.
 
 With no release keystore (for example on a CI runner), set
 `POCKETLIBRARY_ANDROID_UNSIGNED=1` to build a debug APK instead. The same
-version and native-library assertions still run, including that no spine or
-align assets are present; only signing is skipped (and the exact stripped
-`libc++` intermediate size is asserted on the release variant only). When
-`POCKETLIBRARY_KEYSTORE` is present the script always builds the signed
-release APK.
+version and native-library assertions still run, including that no spine,
+align or dictionary assets are present; only signing is skipped (and the
+exact stripped `libc++` intermediate size is asserted on the release
+variant only). When `POCKETLIBRARY_KEYSTORE` is present the script always
+builds the signed release APK.
 
 ### When to run `tauri android init`
 
@@ -289,9 +318,13 @@ also installs the armv7/i686/x86_64 Rust targets; that is expected. Only
 If you have already run `./scripts/android-patch.sh` and
 `./scripts/stage-spine-android-assets.sh` (which stages ONNX Runtime into
 `jniLibs` and deletes any staged `assets/spine/`), and removed any
-`assets/align/` an older build left in the generated project, the raw Tauri
-command is: (`scripts/stage-align-android-assets.sh` is not part of an APK
-build at all now — it only builds the publishable align pack.)
+`assets/align/` or `assets/dictionary/` an older build left in the
+generated project (or run the dictionary stage script, which deletes the
+latter), the raw Tauri command is:
+(`scripts/stage-align-android-assets.sh` and
+`scripts/stage-dictionary-android-assets.sh` are not part of an APK build
+at all now — the align script only builds the publishable align pack, the
+dictionary script only the publishable dictionary pack.)
 
 ```bash
 source scripts/android-env.sh
@@ -314,10 +347,11 @@ src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-rele
 ```
 
 Release builds are minified and signed with the release key. The current
-arm64 APK is about 35 MB. It carries no spine or align assets at all: both
-ship as separate downloadable packs on the GitHub release (ADR 0016) — the
-align pack is about 61 MB on the wire and the spine pack about 36 MB on the
-wire — and the only model-adjacent binary inside is
+arm64 APK is about 35 MB. It carries no spine, align or dictionary assets
+at all: all three ship as separate downloadable packs on the stable
+`assets-v1` GitHub release (ADR 0016) — the align pack is about 61 MB on
+the wire, the spine pack about 36 MB and the dictionary pack about 26 MB
+(~123.2 MB total) — and the only model-adjacent binary inside is
 `lib/arm64-v8a/libonnxruntime.so`, staged from its pinned AAR. Use
 `--split-per-abi` if you want per-ABI release APKs.
 
@@ -346,7 +380,7 @@ APK=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
 "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -20
 unzip -l "$APK" | grep -E 'lib/arm64-v8a/libonnxruntime.so|lib/arm64-v8a/libc\+\+_shared.so'
-unzip -l "$APK" | grep -E 'assets/(spine|align)/' && echo "UNEXPECTED model assets in APK" || echo "no spine/align assets in APK (packs, ADR 0016)"
+unzip -l "$APK" | grep -E 'assets/(spine|align|dictionary)/' && echo "UNEXPECTED pack assets in APK" || echo "no spine/align/dictionary assets in APK (packs, ADR 0016)"
 sha256sum "$APK"
 ```
 
@@ -518,4 +552,4 @@ machine with the Tauri desktop prerequisites.
   `init/build` do not.
 - **Debug APK is far larger than release**: debug builds keep Rust symbols
   and store native libraries uncompressed. Release builds are much smaller,
-  and neither carries spine or align assets (both are packs, ADR 0016).
+  and neither carries spine, align or dictionary assets (all are packs, ADR 0016).

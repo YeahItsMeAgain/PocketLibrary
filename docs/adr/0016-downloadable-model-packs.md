@@ -17,15 +17,30 @@ to a 35.3 MB base. The pack wire sizes are 60,952,420 bytes for align
 align model. Bundle ids (`spine-v1`,
 `align-wav2vec2-base960h-int8-en-v1`) and pinned bytes did not change in
 this move: a pack decompresses to exactly the models the APK used to carry.
+Ticket 11 (2026-12-11) later moved the dictionary out of the APK the same
+way — a third, raw-SQLite pack of 26,046,464 bytes (~26 MB), byte-identical
+to the DB the APK used to bundle — and moved all pack hosting to one
+stable release tag (below). The full first-launch total is now 123,160,019
+bytes (~123.2 MB). How to build, pin and publish packs is in
+[`docs/asset-packs.md`](../asset-packs.md).
 
 **Hosting is self-hosted, immutable, and content-addressed — never a
 third-party upstream URL.** On 2026-11-30 the upstream publisher of the
 align model republished it and every install's pinned hash stopped
 matching; that Hugging Face incident is what forced the bundle to be
 vendored into the APK. A pack therefore lives only as a project release
-asset, named `<bundle-id>-<sha256[:16]>.zst` and attached to the app
-release tag that introduces its pins (later releases re-attach the same
-content-addressed name, rebuilt from the same pinned sources). Release
+asset, named `<bundle-id>-<sha256[:16]>.zst` (the dictionary pack is the
+raw DB: `.sqlite`, no zstd frame). **Amendment (ticket 11, 2026-12-11):**
+packs attach to one stable release tag, **`assets-v1`**, not to the app
+release tag that introduces their pins — the content-addressed name
+already carries the pin, so one stable tag serves every build with
+unchanged pins, and a pin change simply adds a new file under a new name
+(old files stay forever for older builds). `assets-v1` must **never**
+become GitHub's Latest release: the app release owns Latest so
+`/releases/latest/download/latest.json` resolves, and release tooling
+patches `make_latest=false` on `assets-v1` after creating it and again
+after uploads (creating it once displaced the app release as Latest and
+broke the updater endpoint — see `docs/asset-packs.md`). Release
 tooling never clobbers one: an existing asset under the same name and size
 is left untouched, the same name at a different size is a hard refusal,
 and pack uploads never pass `--clobber`. URLs are derived in code from the
@@ -36,9 +51,10 @@ accepts. A signed packs manifest remains optional later work, not a
 requirement now.
 
 **Packs install in app-private storage and survive upgrades.** An
-installed bundle lives under the app-data directory beside the library
-database — `<app data>/spine/models/<bundle-id>/` or
-`<app data>/align/models/<bundle-id>/`, with a `verified.json` — never in
+installed bundles live under the app-data directory beside the library
+database — `<app data>/spine/models/<bundle-id>/`,
+`<app data>/align/models/<bundle-id>/` or
+`<app data>/dictionary/<bundle-id>/`, with a `verified.json` — never in
 the cache directory, which the OS purges. When the bundle id is unchanged
 across an APK upgrade, the existing verified install passes with zero
 network; that is the point of fetched-once storage. Uninstall or clearing
@@ -97,28 +113,40 @@ effect. Follow narration alignment simply stays off with its existing
 honest copy until the align pack arrives; alignment initialises the
 ONNX Runtime location independently of any spine status call.
 
-**Two things deliberately do not become packs.** ONNX Runtime stays in
+**One thing deliberately does not become a pack.** ONNX Runtime stays in
 the base APK's native-libs slot permanently: the platform forbids
 `dlopen`-ing a shared library from app-private storage (Android 10+ W^X
 rules), so `jniLibs`/`nativeLibraryDir` is the only supported home for
 `libonnxruntime.so` — there is no runtime pack and no split APK. The
 pinned runtime is staged into `jniLibs` byte-identical to its AAR pin,
 the duplicate asset copy and its fallback extraction are gone, and an
-absent native runtime is a hard, intelligible diagnostics error. The
-dictionary stays bundled per ADR 0015, undisturbed: its hard offline
-requirement is not traded for a download here. Packs only, for now — no
-full bundled APK alongside the small base (that hybrid decision is
-deferred until after the spine-pack device pass) and no manual pack
-import; sideload-only distribution stays.
+absent native runtime is a hard, intelligible diagnostics error.
+
+**Amendment (ticket 11, 2026-12-11): the dictionary is now a pack too.**
+As written above, the dictionary originally stayed bundled per ADR 0015,
+undisturbed: its hard offline requirement was not traded for a download.
+The owner reversed that bundled rule: offline-*after-install* is the
+requirement that matters (the mandatory gate downloads the dictionary
+pack with the models before the library opens, and lookups then work
+fully offline), so the dictionary became the third pack — the raw,
+byte-identical DB hosted on `assets-v1`, verified at install, and
+deliberately still **writable** afterwards (never re-hashed; the online
+cache writes into it), unlike the immutable model packs. This supersedes
+ADR 0015's bundled-delivery passage only; its dataset choices and the
+online-fallback semantics are untouched. Packs only, for now — no full
+bundled APK alongside the small base (that hybrid decision is deferred
+until after the spine-pack device pass) and no manual pack import;
+sideload-only distribution stays.
 
 This supersedes the delivery and vendoring passages of ADR 0009
 (on-device alignment itself, its scheduling and its failure verdict are
 untouched) and updates the delivery note in ADR 0005. What it costs:
-first use of spine generation or Follow is now a 36 MB or 61 MB download
-the user chooses, on Wi-Fi unless they override; release tooling must
-build and publish both packs with every release and refuse to overwrite
-them; and the compiled-in hashes are the trust anchor, so a pin change
-is a deliberate bundle change, not a silent asset swap. Rejected, and
+first launch is now a ~123.2 MB download of the three packs (36 MB spine,
+61 MB align, 26 MB dictionary), on Wi-Fi unless the person overrides on a
+metered connection; release tooling must build and publish all three
+packs to `assets-v1` with every release and refuse to overwrite them; and
+the compiled-in hashes are the trust anchor, so a pin change is a
+deliberate bundle change, not a silent asset swap. Rejected, and
 why: hosting on a third-party upstream (the Hugging Face incident is the
 proof it breaks pinned installs), fetching file-by-file from upstream,
 storing packs in the cache directory (the OS purges it, taking upgrade

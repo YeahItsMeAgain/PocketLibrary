@@ -127,7 +127,11 @@ const ALLOWLIST = [
     // framed-photo dressing (schema 20) joined the same seam.
     // 2026-12-11: word lookup added DefineOutcome/DefineSense and the
     // defineWord command to the same seam.
-    baseline: 1231,
+    // 2026-12-11 (ticket 11): the rebased master file already stood at
+    // 1258 lines (2 past the old limit); the dictionary pack id joined
+    // PackBundleId on the same line, so the baseline rises to meet the
+    // file as rebased, with no net growth from ticket 11 itself.
+    baseline: 1233,
     reason:
       "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
     followUp:

@@ -4,6 +4,7 @@ import type { MockPacksConfig, MockUpdateConfig } from "../../src/platform";
 
 const SPINE_ID = "spine-v1";
 const ALIGN_ID = "align-wav2vec2-base960h-int8-en-v1";
+const DICTIONARY_ID = "dictionary-en-wordnet2025-simple-v1";
 
 type PackCall = {
   method: string;
@@ -91,6 +92,41 @@ test("missing packs show only the game-style loading bar and auto-start, with no
   await expect(page.getByTestId("library-wall")).toHaveCount(0);
 });
 
+test("the dictionary pack missing alone gates, auto-downloads and opens the library", async ({
+  page,
+}) => {
+  // Spine and align stay at their absent-default `ready`; only the
+  // dictionary is missing, and that alone must hold the gate (ticket 11:
+  // the dictionary is the third mandatory catalog entry).
+  await boot(page, {
+    stepMs: 40,
+    dictionary: { state: "missing" },
+  });
+  await expect(page.getByTestId("assets-page")).toBeVisible();
+  await expect(page.getByTestId("library-wall")).toHaveCount(0);
+
+  // It auto-starts without a tap, like the model packs.
+  await expect
+    .poll(async () =>
+      (await packCalls(page))
+        .filter((call) => call.method === "packDownload")
+        .map((call) => call.bundleId),
+    )
+    .toContain(DICTIONARY_ID);
+
+  // Completion opens the gate by itself, and Settings shows it ready.
+  await expect(page.getByTestId("library-wall")).toBeVisible();
+  await expect(page.getByTestId("assets-page")).toHaveCount(0);
+  await openSettings(page);
+  const section = page.getByTestId("settings-packs");
+  await expect(section.getByTestId("pack-state-dictionary")).toContainText(
+    "Ready",
+  );
+  await expect(section.getByTestId("pack-size-dictionary")).toContainText(
+    "26 MB",
+  );
+});
+
 test("an upgrade over installed packs shows no page and starts no download", async ({
   page,
 }) => {
@@ -148,6 +184,8 @@ test("on a metered connection the auto-start spends no bytes and the sized singl
   ).toEqual([]);
 
   const primary = page.getByTestId("assets-primary-action");
+  // The sized total sums only the not-ready packs (spine + align here;
+  // the dictionary is at its ready default, so its 26 MB is not quoted).
   await expect(primary).toContainText("Download anyway · 97.1 MB");
   // The override is a quiet secondary action, never the giant gold
   // primary button: waiting is the default state, not a call to spend.
@@ -268,7 +306,7 @@ test("auto-started downloads progress under the overall bar, pause and resume, t
   await expect(page.getByTestId("assets-page")).toHaveCount(0);
 });
 
-test("after the mandatory download completes, Settings shows both packs ready", async ({
+test("after the mandatory download completes, Settings shows all packs ready", async ({
   page,
 }) => {
   await boot(page, {
@@ -288,6 +326,9 @@ test("after the mandatory download completes, Settings shows both packs ready", 
   await expect(section.getByTestId("pack-size-align")).toContainText("61 MB");
   await expect(section.getByTestId("pack-state-spine")).toContainText("Ready");
   await expect(section.getByTestId("pack-state-align")).toContainText("Ready");
+  await expect(section.getByTestId("pack-state-dictionary")).toContainText(
+    "Ready",
+  );
 });
 
 test("a failed pack shows its error and retries from the page", async ({

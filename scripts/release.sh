@@ -8,10 +8,11 @@
 #   - the fast gate passes;
 #   - the APK is named PocketLibrary-<version>.apk, the name the updater expects;
 #   - latest.json is signed with the updater key and matches the APK;
-#   - the tag and GitHub release carry the APK, the manifest and the
-#     alignment and spine packs (content-addressed assets that are never
-#     overwritten);
-#   - the public latest.json endpoint, asset URL and pack URL answer 200.
+#   - the tag and GitHub release carry the APK and the manifest; the
+#     alignment, spine and dictionary packs (content-addressed assets that
+#     are never overwritten) live on the stable `assets-v1` release, which
+#     must never become GitHub's Latest release;
+#   - the public latest.json endpoint, asset URL and pack URLs answer 200.
 #
 # Usage:
 #   ./scripts/release.sh                    # gate + build + tag + publish + verify
@@ -84,6 +85,12 @@ TAG="v$VERSION"
 # the stage scripts verify the full pins).
 ALIGN_BUNDLE_ID="align-wav2vec2-base960h-int8-en-v1"
 SPINE_BUNDLE_ID="spine-v1"
+DICTIONARY_BUNDLE_ID="dictionary-en-wordnet2025-simple-v1"
+# Packs are hosted on this stable release tag, NOT on the app release tag:
+# pack URLs derive from the pinned hash alone, so one tag serves every
+# build with unchanged pins. See ensure_assets_release below for the
+# never-Latest rule that keeps the updater endpoint resolving.
+ASSETS_TAG="assets-v1"
 NOTES="docs/release-$VERSION.md"
 ASSET="PocketLibrary-$VERSION.apk"
 BUILT_APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
@@ -130,7 +137,7 @@ command -v node >/dev/null || die "node is required"
 command -v gh >/dev/null || die "gh is required"
 
 if [[ $DRY_RUN -eq 1 ]]; then
-  info "Dry run: would run the gate, build $ASSET, build the $ALIGN_BUNDLE_ID and $SPINE_BUNDLE_ID packs, sign latest.json, tag $TAG, publish (never overwriting the packs) and verify"
+  info "Dry run: would run the gate, build $ASSET, build the $ALIGN_BUNDLE_ID, $SPINE_BUNDLE_ID and $DICTIONARY_BUNDLE_ID packs, sign latest.json, tag $TAG, publish the packs immutably to $ASSETS_TAG (never GitHub Latest) and verify"
   exit 0
 fi
 
@@ -184,6 +191,18 @@ SPINE_PACK_FILE="$TMP_DIR/$SPINE_PACK_NAME"
 mv "$TMP_DIR/spine-pack.zst" "$SPINE_PACK_FILE"
 info "Spine pack: $SPINE_PACK_NAME ($(stat -c%s "$SPINE_PACK_FILE") bytes, sha256 $SPINE_PACK_SHA256)"
 
+# ---- dictionary pack -------------------------------------------------------
+# Built and pin-verified by the stage script (which also verifies the
+# vendored DB against dictionary-bundle.json). The pack is the raw SQLite —
+# no zstd frame — so the name carries its hash with a `.sqlite` suffix.
+info "Building the dictionary pack"
+DICTIONARY_PACK_OUT="$TMP_DIR/dictionary-pack.sqlite" "$HERE/stage-dictionary-android-assets.sh"
+DICTIONARY_PACK_SHA256="$(sha256_of "$TMP_DIR/dictionary-pack.sqlite")"
+DICTIONARY_PACK_NAME="$DICTIONARY_BUNDLE_ID-${DICTIONARY_PACK_SHA256:0:16}.sqlite"
+DICTIONARY_PACK_FILE="$TMP_DIR/$DICTIONARY_PACK_NAME"
+mv "$TMP_DIR/dictionary-pack.sqlite" "$DICTIONARY_PACK_FILE"
+info "Dictionary pack: $DICTIONARY_PACK_NAME ($(stat -c%s "$DICTIONARY_PACK_FILE") bytes, sha256 $DICTIONARY_PACK_SHA256)"
+
 # ---- updater manifest ----------------------------------------------------
 # shellcheck source=android-env.sh
 source "$HERE/android-env.sh"
@@ -192,6 +211,57 @@ source "$HERE/android-env.sh"
 info "Signing the updater manifest"
 node scripts/make-latest.mjs --apk "$STAGED_APK" --notes-file "$NOTES" --out latest.json
 
+# ---- stable assets release ----------------------------------------------
+# Packs live on the stable `$ASSETS_TAG` release, NOT on the app release
+# tag: pack URLs are derived in code from the bundle id + compiled-in
+# packed SHA-256 alone, so one stable tag serves every build whose pins
+# are unchanged (docs/asset-packs.md).
+#
+# TRAP (hit live while creating assets-v1, ticket 11): creating a GitHub
+# release makes it GitHub's "Latest" release by default. If `$ASSETS_TAG`
+# ever becomes Latest, the Tauri updater endpoint
+# /releases/latest/download/latest.json 404s — assets-v1 carries no
+# latest.json — and installed apps stop seeing updates. The app release
+# must own Latest. Guarantee it structurally: patch `$ASSETS_TAG`
+# make_latest=false immediately after creating it, and again defensively
+# after the uploads below in case it was freshly created (by anyone) as
+# Latest in between.
+REPO_SLUG="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
+[[ -n "$REPO_SLUG" ]] || REPO_SLUG="YeahItsMeAgain/PocketLibrary"
+
+ensure_assets_release() {
+  if ! gh release view "$ASSETS_TAG" >/dev/null 2>&1; then
+    info "Creating stable pack release $ASSETS_TAG"
+    gh release create "$ASSETS_TAG" \
+      --title "Downloadable asset packs" \
+      --notes "Content-addressed downloadable packs for PocketLibrary (spine art models, narration alignment model, dictionary), fetched by the app on first launch and verified against compiled-in pins. This stable release is never GitHub's Latest release — the app release owns Latest so the updater endpoint resolves."
+  fi
+  local release_id
+  release_id="$(gh api "repos/$REPO_SLUG/releases/tags/$ASSETS_TAG" --jq .id)"
+  gh api -X PATCH "repos/$REPO_SLUG/releases/$release_id" -f make_latest=false >/dev/null
+  info "Pack release $ASSETS_TAG is pinned as not-Latest (the app release owns Latest)"
+}
+
+# Packs are content-addressed and immutable: never clobber one. A pack
+# already on $ASSETS_TAG under the same name and size is left untouched;
+# the same name at a different size is a hard refusal. Pack uploads never
+# pass --clobber.
+upload_immutable_pack() {
+  local file="$1" name="$2"
+  local existing_size
+  existing_size="$(
+    gh release view "$ASSETS_TAG" --json assets \
+      --jq ".assets[] | select(.name == \"$name\") | .size" | head -1
+  )"
+  if [[ -n "$existing_size" ]]; then
+    [[ "$existing_size" == "$(stat -c%s "$file")" ]] \
+      || die "pack $name already exists on $ASSETS_TAG at a different size; refusing to overwrite a content-addressed pack"
+    info "Pack $name is already on $ASSETS_TAG; leaving the immutable asset untouched"
+    return 0
+  fi
+  gh release upload "$ASSETS_TAG" "$file"
+}
+
 # ---- tag + release -------------------------------------------------------
 if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   info "Tagging $TAG"
@@ -199,57 +269,35 @@ if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   git push origin "$TAG"
 fi
 
+ensure_assets_release
+
 if gh release view "$TAG" >/dev/null 2>&1; then
   info "Release $TAG exists; replacing the APK and manifest"
-  # Packs are content-addressed and immutable: never clobber one. A pack
-  # already on this release under the same name and size is left untouched;
-  # the same name at a different size is a hard refusal. The pack upload
-  # below never passes --clobber.
-  PACK_UPLOAD_NEEDED=1
-  EXISTING_PACK_SIZE="$(
-    gh release view "$TAG" --json assets \
-      --jq ".assets[] | select(.name == \"$PACK_NAME\") | .size" | head -1
-  )"
-  if [[ -n "$EXISTING_PACK_SIZE" ]]; then
-    [[ "$EXISTING_PACK_SIZE" == "$(stat -c%s "$PACK_FILE")" ]] \
-      || die "pack $PACK_NAME already exists on $TAG at a different size; refusing to overwrite a content-addressed pack"
-    info "Pack $PACK_NAME is already on $TAG; leaving the immutable asset untouched"
-    PACK_UPLOAD_NEEDED=0
-  fi
-  SPINE_PACK_UPLOAD_NEEDED=1
-  EXISTING_SPINE_PACK_SIZE="$(
-    gh release view "$TAG" --json assets \
-      --jq ".assets[] | select(.name == \"$SPINE_PACK_NAME\") | .size" | head -1
-  )"
-  if [[ -n "$EXISTING_SPINE_PACK_SIZE" ]]; then
-    [[ "$EXISTING_SPINE_PACK_SIZE" == "$(stat -c%s "$SPINE_PACK_FILE")" ]] \
-      || die "pack $SPINE_PACK_NAME already exists on $TAG at a different size; refusing to overwrite a content-addressed pack"
-    info "Pack $SPINE_PACK_NAME is already on $TAG; leaving the immutable asset untouched"
-    SPINE_PACK_UPLOAD_NEEDED=0
-  fi
   gh release upload "$TAG" "$STAGED_APK" latest.json --clobber
-  if [[ $PACK_UPLOAD_NEEDED -eq 1 ]]; then
-    gh release upload "$TAG" "$PACK_FILE"
-  fi
-  if [[ $SPINE_PACK_UPLOAD_NEEDED -eq 1 ]]; then
-    gh release upload "$TAG" "$SPINE_PACK_FILE"
-  fi
   gh release edit "$TAG" --notes-file "$NOTES" --latest
 else
   info "Creating release $TAG"
-  gh release create "$TAG" "$STAGED_APK" latest.json "$PACK_FILE" "$SPINE_PACK_FILE" \
+  gh release create "$TAG" "$STAGED_APK" latest.json \
     --title "PocketLibrary $VERSION" \
     --notes-file "$NOTES" \
     --latest
 fi
 
+upload_immutable_pack "$PACK_FILE" "$PACK_NAME"
+upload_immutable_pack "$SPINE_PACK_FILE" "$SPINE_PACK_NAME"
+upload_immutable_pack "$DICTIONARY_PACK_FILE" "$DICTIONARY_PACK_NAME"
+
+# Defensive re-pin: assets-v1 must never be GitHub Latest (see the trap
+# note above). The app release was just made Latest; this keeps it that way.
+ensure_assets_release
+
 # ---- verify the public updater path -------------------------------------
 info "Verifying the public updater endpoint"
-node --input-type=module - "$VERSION" "$STAGED_APK" "$PACK_FILE" "$PACK_NAME" "$SPINE_PACK_FILE" "$SPINE_PACK_NAME" <<'NODE'
+node --input-type=module - "$VERSION" "$STAGED_APK" "$PACK_FILE" "$PACK_NAME" "$SPINE_PACK_FILE" "$SPINE_PACK_NAME" "$DICTIONARY_PACK_FILE" "$DICTIONARY_PACK_NAME" <<'NODE'
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 
-const [version, apk, packFile, packName, spinePackFile, spinePackName] = process.argv.slice(2);
+const [version, apk, packFile, packName, spinePackFile, spinePackName, dictionaryPackFile, dictionaryPackName] = process.argv.slice(2);
 const manifestUrl =
   "https://github.com/YeahItsMeAgain/PocketLibrary/releases/latest/download/latest.json";
 const expectedUrl = `https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/v${version}/PocketLibrary-${version}.apk`;
@@ -290,18 +338,20 @@ const asset = await fetch(manifest.url, { method: "HEAD", redirect: "follow" });
 if (!asset.ok) throw new Error(`APK returned ${asset.status}`);
 
 // The packs are content-addressed: each name must carry the first 16 hex
-// of its built pack's own SHA-256, and its public URL must answer.
+// of its built pack's own SHA-256 (before its .zst/.sqlite suffix), and
+// its public URL on the stable assets-v1 release must answer.
 const packSummaries = [];
 for (const [file, name] of [
   [packFile, packName],
   [spinePackFile, spinePackName],
+  [dictionaryPackFile, dictionaryPackName],
 ]) {
   const packSha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
   const packSize = statSync(file).size;
-  if (!name.endsWith(`-${packSha256.slice(0, 16)}.zst`)) {
+  if (!name.includes(`-${packSha256.slice(0, 16)}.`)) {
     throw new Error(`pack name ${name} does not carry its sha256 prefix`);
   }
-  const packUrl = `https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/v${version}/${name}`;
+  const packUrl = `https://github.com/YeahItsMeAgain/PocketLibrary/releases/download/assets-v1/${name}`;
   let packStatus = "no response";
   let packOk = false;
   for (let attempt = 0; attempt < 10; attempt += 1) {
