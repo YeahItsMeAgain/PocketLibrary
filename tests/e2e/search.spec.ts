@@ -447,7 +447,7 @@ test("a download finishing after leaving search refreshes and scrolls the wall",
   const shelves: Shelf[] = [1, 2, 3, 4].map((id, ordinal) => ({
     id,
     ordinal,
-    capacity: 12,
+    widthPx: 640,
   }));
   const books: Book[] = [];
   let nextId = 1;

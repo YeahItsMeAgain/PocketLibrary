@@ -26,6 +26,23 @@ fn version_eight(conn: &Connection) {
         .expect("mark as version eight");
 }
 
+/// Version 8 plus books the shelf-object test can anchor against. Each entry is
+/// (content hash, title, authors, added_at) and lands on the first shelf.
+pub(super) fn version_eight_with_books(conn: &Connection, books: &[(&str, &str, &[&str], i64)]) {
+    version_eight(conn);
+    for (hash, title, authors, added_at) in books {
+        let authors_json =
+            serde_json::to_string(&authors.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+                .expect("authors json");
+        conn.execute(
+            "INSERT INTO books (content_hash, path, format, title, authors, added_at)
+                 VALUES (?1, ?2, 'epub', ?3, ?4, ?5)",
+            rusqlite::params![hash, format!("{title}.epub"), title, authors_json, added_at],
+        )
+        .expect("insert book");
+    }
+}
+
 #[test]
 fn version_nine_adds_audio_books_and_narrations() {
     let mut conn = Connection::open_in_memory().expect("in-memory database");
@@ -311,8 +328,10 @@ fn version_fourteen(conn: &Connection) {
     version_eight(conn);
     for batch in [
         MIGRATE_V8_TO_V9,
+        MIGRATE_V8_TO_V9_POSE,
         MIGRATE_V9_TO_V10,
         MIGRATE_V10_TO_V11,
+        SHELF_OBJECT_MIGRATION,
         MIGRATE_V11_TO_V12,
         MIGRATE_V12_TO_V13,
         MIGRATE_V13_TO_V14,
@@ -403,4 +422,74 @@ fn version_fourteen_carries_an_acquisition_jacket() {
         [],
     )
     .expect_err("the CHECK still rejects an unknown provenance");
+}
+
+#[test]
+fn a_pre_rebase_shelf_database_upgrades_without_a_duplicate_column() {
+    // The phone that ran the pre-rebase 0.1.31 shelf build holds this exact
+    // shape: shelves.width_px and book_pose.foot_offset exist, capacity is
+    // still the width the row spends, and user_version says 13. The ladder
+    // must ask the tables, not trust the version, or every launch dies on
+    // "duplicate column name: width_px".
+    let mut conn = Connection::open_in_memory().expect("in-memory database");
+    version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1)]);
+    // The pre-rebase arms, applied at 13: the width column plus the pose
+    // table with its foot column, capacity left in place.
+    conn.execute_batch(
+        "ALTER TABLE shelves ADD COLUMN width_px INTEGER NOT NULL DEFAULT 640
+             CHECK (width_px > 0);
+         CREATE TABLE IF NOT EXISTS book_pose (
+             book_id     INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+             lean_deg    REAL NOT NULL DEFAULT 0
+                         CHECK (lean_deg >= -10 AND lean_deg <= 10),
+             updated_at  INTEGER NOT NULL
+         );
+         ALTER TABLE book_pose ADD COLUMN foot_offset REAL NOT NULL DEFAULT 0
+             CHECK (foot_offset >= -600 AND foot_offset <= 600);
+         CREATE TABLE shelf_object (
+             id         INTEGER PRIMARY KEY,
+             shelf_id   INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+             kind       TEXT NOT NULL
+                        CHECK (kind IN ('plant', 'candle', 'frame', 'skull', 'car')),
+             depth      TEXT NOT NULL CHECK (depth IN ('behind', 'board', 'front')),
+             book_id    INTEGER REFERENCES books(id) ON DELETE CASCADE,
+             x          INTEGER NOT NULL DEFAULT 0,
+             created_at INTEGER NOT NULL,
+             CHECK ((depth = 'board') = (book_id IS NULL))
+         );
+         PRAGMA user_version = 13;",
+    )
+    .expect("build the pre-rebase shape");
+
+    // The shelf's width reflects what its row spends, so the upgrade keeps
+    // the room the reader already had.
+    let width: i64 = conn
+        .query_row("SELECT width_px FROM shelves WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .expect("read the carried width");
+    assert!(width > 0, "a carried width_px is not reset to the default");
+
+    migrate(&mut conn).expect("the pre-rebase database upgrades cleanly");
+
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("read version");
+    assert_eq!(version, SCHEMA_VERSION);
+
+    // The carried width survived; capacity is gone as the room model wants.
+    let width: i64 = conn
+        .query_row("SELECT width_px FROM shelves WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .expect("read the kept width");
+    assert!(width > 0);
+    let capacity: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelves') WHERE name = 'capacity'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read capacity presence");
+    assert_eq!(capacity, 0, "the slot count is dropped once more");
 }

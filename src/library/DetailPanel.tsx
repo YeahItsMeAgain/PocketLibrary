@@ -54,7 +54,6 @@ const CoverChooser = lazy(() =>
 
 export interface DetailPanelProps {
   bookId: number;
-  shelfLabel: string;
   onClose: () => void;
   onRead: (book: Book) => void;
   onBookChanged: (patch: {
@@ -65,6 +64,7 @@ export interface DetailPanelProps {
     readingStatus?: ReadingStatus;
     labels?: Label[];
     spineStyle?: BookDetail["spineStyle"];
+    leanDeg?: number;
   }) => void;
   onLabelsChanged: () => void;
   onDeleted: (bookId: number) => void;
@@ -74,7 +74,6 @@ export interface DetailPanelProps {
 
 export function DetailPanel({
   bookId,
-  shelfLabel: shelfMarkLabel,
   onClose,
   onRead,
   onBookChanged,
@@ -531,9 +530,9 @@ export function DetailPanel({
       ? detail.authors.join(" · ")
       : "Unknown author";
   const editionYear = detail?.publishedDate?.slice(0, 4);
-  const byline = [authors, editionYear, `Shelf ${shelfMarkLabel}`]
-    .filter(Boolean)
-    .join(" · ");
+  // The wall no longer prints shelf ordinals: the detail belongs to the book,
+  // and the shelf it happens to stand on is already behind the panel.
+  const byline = [authors, editionYear].filter(Boolean).join(" · ");
   const activePlayback = playback?.bookId === bookId ? playback : null;
   const alignVerdict = narration
     ? alignmentVerdict(artifacts[bookId] ?? null)
@@ -876,10 +875,6 @@ export function DetailPanel({
                   <span>
                     <em>Edition</em>
                     <b>{detail.publishedDate?.slice(0, 4) ?? "—"}</b>
-                  </span>
-                  <span>
-                    <em>Shelf</em>
-                    <b>{shelfMarkLabel}</b>
                   </span>
                   <span>
                     <em>Format</em>

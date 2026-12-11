@@ -10,7 +10,7 @@ async function boot(page: Page, updates: MockUpdateConfig) {
       state: "ready",
       folderName: "PocketLibrary",
       books: [],
-      shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+      shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
       updates: config,
     };
   }, updates);

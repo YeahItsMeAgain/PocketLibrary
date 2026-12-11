@@ -38,7 +38,7 @@ async function boot(
             labels: nextLabels,
           },
         ],
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         // These cover the manual studio; automatic preparation is exercised
         // by spine-queue.spec.ts.
         spine: { queueStartPaused: true, ...nextSpine },

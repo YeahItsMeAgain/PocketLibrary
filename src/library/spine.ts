@@ -108,6 +108,20 @@ export function shelfSpineStyle(book: Book): SpineStyle {
   };
 }
 
+export type SpineStyleName = "art" | "cloth" | "typography";
+
+/**
+ * A missing or unknown style is the Art default.
+ */
+export function spineStyleName(book: Book): SpineStyleName {
+  const value = book.spineStyle as string | undefined;
+  return value === "cloth" || value === "typography" ? value : "art";
+}
+
+export function paintsArt(spineStyle: SpineStyleName): boolean {
+  return spineStyle === "art";
+}
+
 export function surname(author: string): string {
   const parts = author.trim().split(/\s+/);
   return parts[parts.length - 1] ?? author;

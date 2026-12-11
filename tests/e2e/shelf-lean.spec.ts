@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Book, MockConfig } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { installLayoutHelpers } from "./layout-helpers";
 
 function mockBook(
@@ -59,7 +60,7 @@ async function seedRow(page: Page) {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
     books: ROW.map(([id, title, hash]) => mockBook(id, title, hash)),
   });
   await page.getByTestId("spine").first().waitFor();
@@ -232,77 +233,6 @@ async function spineAnimations(page: Page) {
   });
 }
 
-type PaintedSpine = { id: number; left: number; top: number; lean: number };
-
-/** Every spine's painted position, including a FLIP that is still running. */
-async function paintedSpines(page: Page): Promise<PaintedSpine[]> {
-  return page.evaluate(() => {
-    const strip = document.querySelector<HTMLElement>(
-      'section[data-shelf-id="1"] .spines',
-    );
-    if (!strip) throw new Error("shelf strip is missing");
-    return [...strip.querySelectorAll<HTMLElement>(":scope > .spine")].map(
-      (element) => {
-        const parent = element.offsetParent as HTMLElement;
-        const parentBox = parent.getBoundingClientRect();
-        const raw = getComputedStyle(element).transform;
-        const matrix = new DOMMatrixReadOnly(raw === "none" ? undefined : raw);
-        return {
-          id: Number(element.dataset.bookId),
-          left: parentBox.left + element.offsetLeft + matrix.e,
-          top: parentBox.top + element.offsetTop + matrix.f,
-          lean: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
-        };
-      },
-    );
-  });
-}
-
-/**
- * The painted position each new FLIP animation starts from. The keyframe is a
- * translate from the spine's new layout offset, so adding the slide's first
- * keyframe to that offset recovers where the animation begins on screen.
- */
-async function flipStarts(page: Page): Promise<PaintedSpine[]> {
-  return page.evaluate(() => {
-    const strip = document.querySelector<HTMLElement>(
-      'section[data-shelf-id="1"] .spines',
-    );
-    if (!strip) throw new Error("shelf strip is missing");
-    return [...strip.querySelectorAll<HTMLElement>(":scope > .spine")]
-      .map((element) => {
-        const animation = document
-          .getAnimations()
-          .find(
-            (entry) =>
-              entry.constructor.name === "Animation" &&
-              (entry.effect as KeyframeEffect | null)?.target === element,
-          );
-        if (!animation) return null;
-        const first =
-          (animation.effect as KeyframeEffect)
-            .getKeyframes()[0]
-            ?.transform?.toString() ?? "";
-        const translate =
-          /translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(first);
-        if (!translate) return null;
-        const parent = element.offsetParent as HTMLElement;
-        const parentBox = parent.getBoundingClientRect();
-        return {
-          id: Number(element.dataset.bookId),
-          left:
-            parentBox.left +
-            element.offsetLeft +
-            Number.parseFloat(translate[1]),
-          top:
-            parentBox.top + element.offsetTop + Number.parseFloat(translate[2]),
-          lean: 0,
-        };
-      })
-      .filter((entry): entry is PaintedSpine => entry !== null);
-  });
-}
-
 /** Sample every spine's painted transform over consecutive frames. */
 async function sampleFrames(page: Page, count = 6) {
   return page.evaluate(async (frames) => {
@@ -326,11 +256,12 @@ async function sampleFrames(page: Page, count = 6) {
   }, count);
 }
 
-/** Press a spine's layout centre until the lift fires. */
-async function longPressAt(page: Page, point: { x: number; y: number }) {
+/** Direct-drag a spine's layout centre until the lift fires (no hold). */
+async function liftAt(page: Page, point: { x: number; y: number }) {
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(point.x + 10, point.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 }
 
@@ -365,19 +296,31 @@ function expectPosedRow(row: RowMeasurement) {
       `book ${spine.id} rests on a neighbour at least 8px taller`,
     ).toBeGreaterThanOrEqual(spine.height + 8);
 
-    // Foot-out is ceil(height * sin(angle)), reserved on the lean side.
+    // Foot-out is ceil(height * sin(angle)). The reserve margin is
+    // written only at a row end, where the lean runs into the frame and
+    // nothing exists for the head to rest on; mid-row the head rests
+    // toward its neighbour with bottoms at the plain column gap
+    // (lean rest), so no margin separates the feet.
     const footOut = Math.ceil(
       Math.sin((degrees * Math.PI) / 180) * spine.height,
     );
-    footOutTotal += footOut;
     if (direction > 0) {
-      expect(spine.marginRight, `book ${spine.id} right reserve`).toBe(footOut);
+      const expectedReserve =
+        index === row.spines.length - 1 ? footOut : 0;
+      expect(spine.marginRight, `book ${spine.id} right reserve`).toBe(
+        expectedReserve,
+      );
       expect(spine.marginLeft, `book ${spine.id} left margin`).toBe(0);
+      footOutTotal += expectedReserve;
       // A right lean pivots on the bottom-right corner.
       expect(spine.originX).toBeCloseTo(spine.width, 0);
     } else {
-      expect(spine.marginLeft, `book ${spine.id} left reserve`).toBe(footOut);
+      const expectedReserve = index === 0 ? footOut : 0;
+      expect(spine.marginLeft, `book ${spine.id} left reserve`).toBe(
+        expectedReserve,
+      );
       expect(spine.marginRight, `book ${spine.id} right margin`).toBe(0);
+      footOutTotal += expectedReserve;
       // A left lean pivots on the bottom-left corner.
       expect(spine.originX).toBeCloseTo(0, 0);
     }
@@ -392,18 +335,27 @@ function expectPosedRow(row: RowMeasurement) {
     expect(lowest).toBeLessThanOrEqual(row.stripBottom + 0.5);
   }
 
-  // The planned row, including every lean's reserve, fits the strip.
+  // The planned row, including every lean's reserve, fits the strip. The
+  // seams count the hand-placed gap the stylesheet draws (SPINE_GAP_PX = 11),
+  // not a fixed one.
   const widths = row.spines.reduce(
     (sum, spine) => sum + spine.declaredWidth,
     0,
   );
-  expect(widths + (row.spines.length - 1) + footOutTotal).toBeLessThanOrEqual(
-    row.stripWidth,
-  );
+  expect(
+    widths + (row.spines.length - 1) * SPINE_GAP_PX + footOutTotal,
+  ).toBeLessThanOrEqual(row.stripWidth);
 
-  // No spine paints across its neighbour.
+  // No spine paints across its neighbour — except a lean-rest pair: a
+  // book leaning toward its neighbour rests its head over the seam, so
+  // the painted quads may meet there. Pairs with no lean into the seam
+  // keep a clear gap.
   for (let index = 1; index < row.spines.length; index += 1) {
-    const gap = minGap(row.spines[index - 1].quad, row.spines[index].quad);
+    const leftBook = row.spines[index - 1];
+    const rightBook = row.spines[index];
+    const resting = leftBook.lean > 0.01 || rightBook.lean < -0.01;
+    if (resting) continue;
+    const gap = minGap(leftBook.quad, rightBook.quad);
     expect(gap, `gap between ${index - 1} and ${index}`).toBeGreaterThanOrEqual(
       0.9,
     );
@@ -434,10 +386,19 @@ test("a narrower shelf keeps every width and drops leans", async ({ page }) => {
   ).length;
   expect(wideLeans).toBeGreaterThan(0);
 
+  // The 320 viewport's strip (~282px) is too narrow for the full seven-book
+  // row with the hand-placed seam (291px upright), so the narrow row is
+  // seeded with the last six books: 247px upright still affords a lean.
+  // addInitScript runs before the reload re-mounts the wall.
+  await page.addInitScript(() => {
+    const raw = window.__POCKETLIBRARY_MOCK__;
+    if (raw && Array.isArray(raw.books)) {
+      raw.books = raw.books.slice(1);
+    }
+  });
   await page.setViewportSize({ width: 320, height: 844 });
-  await expect
-    .poll(() => measureRow(page).then((row) => row.stripWidth))
-    .toBeLessThan(wide.stripWidth);
+  await page.reload();
+  await page.getByTestId("spine").first().waitFor();
   await page.waitForTimeout(100);
 
   const narrow = await measureRow(page);
@@ -465,16 +426,21 @@ test("the row still holds its rules after a real move", async ({ page }) => {
   });
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
 
   const last = page.getByTestId("spine").nth(ROW.length - 1);
   const lastBox = await last.boundingBox();
   expect(lastBox).not.toBeNull();
   if (!lastBox) return;
-  await page.mouse.move(lastBox.x + lastBox.width + 6, lastBox.y + 40, {
-    steps: 8,
-  });
+  // Stay in the target's lower half: a direct drag that ends on an upper half
+  // now means "lay it on", which is a pile, not a reorder.
+  await page.mouse.move(
+    lastBox.x + lastBox.width + 6,
+    lastBox.y + lastBox.height * 0.8,
+    { steps: 8 },
+  );
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
   await expect(page.getByTestId("spine").nth(ROW.length - 1)).toHaveText(
@@ -496,15 +462,17 @@ test("a lifted leaning book keeps an upright ghost from its own box", async ({
   if (!leaning) return;
 
   const box = await layoutBox(page, leaning.id);
-  await longPressAt(page, { x: box.x, y: box.y });
+  await liftAt(page, { x: box.x, y: box.y });
 
   const ghost = await page.getByTestId("spine-drag-ghost").evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const raw = getComputedStyle(element).transform;
     const matrix = new DOMMatrixReadOnly(raw === "none" ? undefined : raw);
     return {
-      left: rect.left,
-      top: rect.top,
+      // The live drag offset is a transform; left/top are the box the ghost
+      // lifted from.
+      left: parseFloat((element as HTMLElement).style.left),
+      top: parseFloat((element as HTMLElement).style.top),
       width: rect.width,
       height: rect.height,
       rotation: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
@@ -521,131 +489,89 @@ test("a lifted leaning book keeps an upright ghost from its own box", async ({
   expect(ghost.top).toBeCloseTo(box.top, 0);
 });
 
-test("a preview slides and re-leans in one motion, and holds still", async ({
+test("neighbours hold still during a drag preview, and the drop settles the row", async ({
   page,
 }) => {
   await seedRow(page);
+  const before = await measureRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
-  // One slot right: the row around the source re-plans, so several visible
-  // neighbours change lean while they slide.
+  await liftAt(page, { x: source.x, y: source.y });
+  // One slot right: mid-drag the row must not re-plan or slide at all —
+  // neighbours keep their exact order, layout and leans until the drop.
   const second = await layoutBox(page, 2);
-  await page.mouse.move(second.x + 10, second.y);
-  // Let React commit the preview before inspecting the animations.
+  await page.mouse.move(second.x + 10, second.top + second.height * 0.8);
   await page.waitForTimeout(30);
 
   const during = await spineAnimations(page);
-  const flips = during.filter((entry) => entry.kind === "Animation");
-  expect(flips.length, "the preview uses Web Animations").toBeGreaterThan(0);
   expect(
-    during.filter(
-      (entry) =>
-        entry.kind === "CSSTransition" && entry.transitionProperty === "transform",
-    ),
-    "the stylesheet transition never animates the preview",
+    during.filter((entry) => entry.kind === "Animation"),
+    "no FLIP slide runs mid-drag",
   ).toHaveLength(0);
 
-  // The slide starts from the old lean, not from an upright or already-turned
-  // spine: at least one keyframe pair turns a leaning book toward a new angle.
-  const reLeaning = flips.some((entry) => {
-    const [first, last] = entry.keyframes;
-    if (!first || !last) return false;
-    const from = /rotate\((-?[\d.]+)deg\)/.exec(first);
-    const to = /rotate\((-?[\d.]+)deg\)/.exec(last);
-    return Boolean(from && to && from[1] !== to[1]);
-  });
-  expect(reLeaning, "a leaning book keeps its old lean at the start").toBe(true);
-
-  // Holding the pointer still at one preview position settles, and no frame
-  // moves again.
-  await page.waitForTimeout(260);
+  // Holding the pointer still moves no frame.
   const frames = await sampleFrames(page, 6);
   for (const frame of frames) expect(frame).toEqual(frames[0]);
 
   const held = await measureRow(page);
-  const heldOrder = held.spines.map((spine) => spine.id);
-  const heldLeans = new Map(held.spines.map((spine) => [spine.id, spine.lean]));
-  expect(heldOrder).toEqual([2, 1, 3, 4, 5, 6, 7]);
+  expect(held.spines.map((spine) => spine.id)).toEqual(
+    before.spines.map((spine) => spine.id),
+  );
+  // The source's own transform is suppressed while lifted (its ghost
+  // carries the book); every neighbour's measured row is byte-identical.
+  const neighboursOf = (row: typeof before) =>
+    row.spines.filter((spine) => spine.id !== 1);
+  expect(neighboursOf(held)).toEqual(neighboursOf(before));
 
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
-  await expect(page.getByTestId("spine").nth(1)).toHaveText("The Collector");
+  await expect(page.getByTestId("spine").nth(1)).toContainText("The Collector");
   await page.waitForTimeout(260);
 
+  // The commit reorders and the row settles into a valid posed row.
   const after = await measureRow(page);
   expectPosedRow(after);
-  expect(after.spines.map((spine) => spine.id)).toEqual(heldOrder);
-  // The row settles into the leans the reader saw, with no second plan.
-  expect(
-    after.spines
-      .filter((spine) => spine.id !== 1)
-      .map((spine) => [spine.id, spine.lean]),
-  ).toEqual(
-    [...heldLeans.entries()].filter(([id]) => id !== 1),
-  );
+  expect(after.spines.map((spine) => spine.id)).toEqual([2, 1, 3, 4, 5, 6, 7]);
 });
 
-test("a second preview inside the slide starts from the painted row", async ({
+test("a second preview position keeps neighbours still until the drop", async ({
   page,
 }) => {
   await seedRow(page);
+  const before = await measureRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
 
-  // First preview: across several slots. The row starts sliding.
+  // First preview: across several slots. Nothing moves. The pointer
+  // stays at the source's own height: following each target centre would
+  // rise to a taller book's centre and read as a stack lift.
   const fourth = await layoutBox(page, 4);
-  await page.mouse.move(fourth.x + 10, fourth.y);
-  // 80ms into the 200ms slide, hold the frame so the next assertion reads the
-  // exact painted position the reader is looking at when the second preview
-  // lands; the app still captures that position, not the slide's destination.
+  await page.mouse.move(fourth.x + 10, source.y);
   await page.waitForTimeout(80);
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      const target = (animation.effect as KeyframeEffect | null)?.target;
-      if (
-        animation.constructor.name === "Animation" &&
-        target instanceof HTMLElement &&
-        target.classList.contains("spine")
-      ) {
-        animation.currentTime = 80;
-        animation.pause();
-      }
-    }
-  });
-  const painted = new Map(
-    (await paintedSpines(page)).map((spine) => [spine.id, spine]),
+  expect((await measureRow(page)).spines.map((s) => s.id)).toEqual(
+    before.spines.map((s) => s.id),
   );
-  // A second, clearly different insertion: the end of the row.
-  const last = await layoutBox(page, 7);
-  await page.mouse.move(last.x + last.width + 6, last.y);
-  await page.waitForTimeout(30);
-
-  const starts = await flipStarts(page);
-  expect(starts.length, "the second preview slides the row").toBeGreaterThan(0);
-  // A destination capture would restart every slide at the first slide's end,
-  // jumping the painted row. At least one spine must start where it was seen.
-  const continuous = starts.filter((start) => {
-    const seen = painted.get(start.id);
-    return seen && Math.hypot(start.left - seen.left, start.top - seen.top) < 1;
-  });
   expect(
-    continuous.length,
-    "the new slide begins at the painted position, not the old destination",
-  ).toBeGreaterThan(0);
+    (await measureRow(page)).spines.filter((s) => s.id !== 1),
+  ).toEqual(before.spines.filter((s) => s.id !== 1));
 
-  // Let any animation the second preview left alone finish before the drop;
-  // the hold above was only to read one exact painted frame.
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) animation.play();
-  });
+  // A second, clearly different insertion: the end of the row. The strip
+  // carries only the insertion marker (index 6); the row is still unmoved.
+  const last = await layoutBox(page, 7);
+  await page.mouse.move(last.x + last.width / 2, source.y);
+  await page.waitForTimeout(30);
+  await expect(
+    page.locator('section[data-shelf-id="1"] .spines'),
+  ).toHaveAttribute("data-insertion-index", "6");
+  expect(
+    (await measureRow(page)).spines.filter((s) => s.id !== 1),
+  ).toEqual(before.spines.filter((s) => s.id !== 1));
+
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
-  // The drop's own FLIP runs for 200ms after the second preview's slide.
   await page.waitForTimeout(500);
 
-  // The end state settles with no frame still moving.
   const frames = await sampleFrames(page, 4);
   for (const frame of frames) expect(frame).toEqual(frames[0]);
   const after = await measureRow(page);
@@ -653,17 +579,20 @@ test("a second preview inside the slide starts from the painted row", async ({
   expectPosedRow(after);
 });
 
-test("a cancelled drag slides the row home instead of snapping", async ({
+test("a cancelled drag returns the book home with neighbours unmoved", async ({
   page,
 }) => {
   await seedRow(page);
   const before = await measureRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
   const second = await layoutBox(page, 2);
   await page.mouse.move(second.x + 10, second.y);
   await page.waitForTimeout(260);
+  expect(
+    (await measureRow(page)).spines.filter((s) => s.id !== 1),
+  ).toEqual(before.spines.filter((s) => s.id !== 1));
 
   // Leave every shelf horizontally, without tripping the edge auto-scroll.
   const escape = await page.evaluate(() => {
@@ -683,16 +612,13 @@ test("a cancelled drag slides the row home instead of snapping", async ({
   const during = await spineAnimations(page);
   expect(
     during.filter((entry) => entry.kind === "Animation").length,
-    "the return home slides with Web Animations",
-  ).toBeGreaterThan(0);
+    "no slide runs on the way out either",
+  ).toBe(0);
 
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
-  // The returning ghost and the source's own settle take up to ~510ms after
-  // the release; wait past both before reading the settled row.
   await page.waitForTimeout(620);
 
-  // The row has settled: no frame moves any spine again.
   const frames = await sampleFrames(page, 4);
   for (const frame of frames) expect(frame).toEqual(frames[0]);
 
@@ -709,16 +635,17 @@ test("a cancelled drag slides the row home instead of snapping", async ({
   expectPosedRow(after);
 });
 
-test("reduced motion applies the new leans without sliding", async ({
+test("reduced motion: neighbours hold still mid-drag and settle on drop", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await seedRow(page);
+  const before = await measureRow(page);
 
   const source = await layoutBox(page, 1);
-  await longPressAt(page, { x: source.x, y: source.y });
+  await liftAt(page, { x: source.x, y: source.y });
   const second = await layoutBox(page, 2);
-  await page.mouse.move(second.x + 10, second.y);
+  await page.mouse.move(second.x + 10, second.top + second.height * 0.8);
   await page.waitForTimeout(30);
 
   const during = await spineAnimations(page);
@@ -731,12 +658,10 @@ test("reduced motion applies the new leans without sliding", async ({
     "reduced motion runs no slide",
   ).toHaveLength(0);
 
-  // The preview still planned: book 3 is upright between its neighbours and
-  // book 4 has turned onto the taller book 5.
-  const held = await measureRow(page);
-  const heldById = new Map(held.spines.map((spine) => [spine.id, spine]));
-  expect(Math.abs(heldById.get(3)!.lean)).toBeLessThan(0.5);
-  expect(heldById.get(4)!.lean).toBeLessThan(-4);
+  // Mid-drag nothing has re-planned: order and leans are the committed row.
+  expect(
+    (await measureRow(page)).spines.filter((s) => s.id !== 1),
+  ).toEqual(before.spines.filter((s) => s.id !== 1));
 
   await page.mouse.up();
   await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);

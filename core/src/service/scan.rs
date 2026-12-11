@@ -12,12 +12,13 @@ use super::mp3_set::{
 };
 use super::pairing::{PairCandidate, folder_of, merge_narration, pick_pair_target, source_extras};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
-use super::{Service, read_setting, shelf_capacity, unix_timestamp};
+use super::{Service, read_setting, unix_timestamp};
 use crate::error::Result;
 use crate::models::{
     BookFormat, CoverSource, NarrationShape, Placement, ScanIssue, ScanIssueReason, ScanReport,
 };
 use crate::source::{FileSource, ScannedBook, collect_books};
+use crate::spine_width::spine_width_px;
 use crate::{cover, identity, metadata};
 
 const COVER_RENDERER_VERSION: &str = "cover_renderer_version";
@@ -253,7 +254,6 @@ impl Service {
         }
 
         let mut shelves = load_shelf_slots(&tx)?;
-        let capacity = shelf_capacity(&tx)?;
         let mut added = 0usize;
         let mut removed = 0usize;
         let mut relinked = 0usize;
@@ -364,8 +364,10 @@ impl Service {
                 },
             );
 
+            let title = parsed.title.clone().unwrap_or_default();
+            let book_width = spine_width_px(hash, &title, &parsed.authors);
             let (shelf_id, slot_index, shelf_ordinal, appended_shelf) =
-                allocate_slot(&tx, &mut shelves, capacity)?;
+                allocate_slot(&tx, &mut shelves, book_width)?;
             insert_book(
                 &tx,
                 NewBook {
@@ -710,8 +712,10 @@ impl Service {
             // No certain match: the narration is an Audiobook of its own and
             // the Flip will offer Pair narration against it.
             let cover = cover::ensure(&self.cover_dir, hash, None, CoverSource::Generated);
+            let audio_title = parsed.title.clone().unwrap_or_default();
+            let audio_width = spine_width_px(hash, &audio_title, &parsed.authors);
             let (shelf_id, slot_index, shelf_ordinal, appended_shelf) =
-                allocate_slot(&tx, &mut shelves, capacity)?;
+                allocate_slot(&tx, &mut shelves, audio_width)?;
             insert_book(
                 &tx,
                 NewBook {

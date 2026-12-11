@@ -12,6 +12,52 @@ export const SHELF_UNIT_PX = 358;
 export const EAGER_SHELF_LIMIT = 12;
 
 /**
+ * The width a new shelf gets when the reader does not pick a number. Both
+ * entry points — the wall's + button and Settings' numeric form — start from
+ * this, so a shelf added either way is the same shape.
+ *
+ * 352 is the phone's drawn board (390 viewport, the case's 19 px frame each
+ * side). The wall measures its own board for the + button, so a wider window
+ * creates a wider shelf; this is the fallback for Settings, which has no case
+ * to measure, and for a layout that has not run yet.
+ *
+ * The prototype's 640 was a scene-space number and never fit the drawn case.
+ */
+export const NEW_SHELF_WIDTH_PX = 352;
+
+/** How wide the board is drawn, in css px, or the phone default. */
+export function measuredBoardWidthPx(): number {
+  if (typeof document === "undefined") return NEW_SHELF_WIDTH_PX;
+  const strip = document.querySelector<HTMLElement>(".v4-cavity .spines");
+  const width = strip?.clientWidth ?? 0;
+  return width > 0 ? width : NEW_SHELF_WIDTH_PX;
+}
+
+/**
+ * Bring the wall's last case into view after Add shelf appends it. The new
+ * case mounts a beat later (and, past the eager limit, only once the scroll
+ * window reaches it), so jump to the foot of the wall first and retry the
+ * reveal until the last case is on screen.
+ */
+export function revealLastShelf(): void {
+  if (typeof window === "undefined") return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reveal = (attempt: number) => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "auto" });
+    window.setTimeout(() => {
+      const sections = document.querySelectorAll("section[data-shelf-id]");
+      const last = sections[sections.length - 1];
+      if (last) {
+        last.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+      } else if (attempt < 12) {
+        reveal(attempt + 1);
+      }
+    }, 60);
+  };
+  reveal(0);
+}
+
+/**
  * One case of lead on each side, as the wall design asks for. The engine's
  * `content-visibility` handles the cases that are just outside the window.
  */

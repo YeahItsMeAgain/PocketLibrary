@@ -109,7 +109,7 @@ const MOCK_CONFIG = {
   state: "ready",
   folderName: "PocketLibrary",
   books: [mockBook(1, "The Difference Engine")],
-  shelves: [{ id: 1, ordinal: 0, capacity: 6 }],
+  shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
   downloads: seededDownloads(),
   downloadStepMs: 600,
   downloadPhaseMs: 600,

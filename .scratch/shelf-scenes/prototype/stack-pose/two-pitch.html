@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stack pose — one angle per book</title>
+<style>
+:root{
+  --brass:#c9a86a; --brass-bright:#ecd6a6; --brass-dim:#8f7446; --cream:#d9cbb2;
+  --display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,"Hoefler Text",Georgia,"Noto Serif",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  background:
+    radial-gradient(ellipse 78% 54% at 50% 0%, rgba(126,82,124,.20), transparent 62%),
+    linear-gradient(180deg,#140c18 0%,#0d0711 62%,#08040a 100%);
+  color:var(--cream);font-family:var(--display);-webkit-font-smoothing:antialiased;
+  padding:20px 18px 40px;
+}
+header{max-width:1060px;margin:0 auto 12px}
+.eyebrow{font-family:var(--sans);font-size:9px;letter-spacing:.26em;text-transform:uppercase;color:var(--brass-dim)}
+h1{margin:5px 0 7px;font-size:25px;font-weight:500;color:#eadcc0}
+h1 em{font-style:italic;color:var(--brass)}
+.note{max-width:800px;margin:0;font-family:var(--sans);font-size:11.5px;line-height:1.65;color:#a2917a}
+.note b{color:#d8c39a;font-weight:500}
+.note a{color:var(--brass);text-decoration:none;border-bottom:1px solid rgba(201,168,106,.4)}
+
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:16px;max-width:1060px;margin:12px auto 0;align-items:start}
+@media (max-width:880px){.wrap{grid-template-columns:1fr}}
+
+.stage{position:relative;border:1px solid rgba(201,168,106,.20);border-radius:3px;overflow:hidden;
+  background:radial-gradient(ellipse 80% 72% at 50% 26%,rgba(70,44,78,.36),transparent 72%),
+             linear-gradient(180deg,#120a16,#08040a);
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.06)}
+.stage svg{display:block;width:100%;height:auto}
+
+.panel{border:1px solid rgba(201,168,106,.18);border-radius:3px;
+  background:linear-gradient(180deg,rgba(26,16,32,.86),rgba(12,7,16,.9));padding:11px 13px 13px}
+.panel h2{margin:0 0 9px;font-family:var(--sans);font-size:8px;letter-spacing:.22em;
+  text-transform:uppercase;color:var(--brass);font-weight:600;
+  display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.panel h2 span{font-size:7.5px;letter-spacing:.12em;color:#7d6d59;text-transform:none;font-weight:400}
+.ctl{margin-bottom:11px}
+.ctl:last-child{margin-bottom:0}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--sans);
+  font-size:10px;color:#b8a68c;margin-bottom:3px;letter-spacing:.01em;gap:8px}
+.ctl label i{font-style:normal;color:#8a7860;font-size:9px}
+.ctl label b{color:var(--brass-bright);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px;flex:0 0 auto}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:17px;background:transparent;cursor:grab;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-moz-range-track{height:2px;background:linear-gradient(90deg,rgba(201,168,106,.55),rgba(201,168,106,.16));border-radius:1px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);
+  box-shadow:0 1px 3px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,245,220,.5)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f2e0b8,#c9a86a 62%,#8f7446);box-shadow:0 1px 3px rgba(0,0,0,.7)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.chip{font-family:var(--sans);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 8px;border:1px solid rgba(201,168,106,.28);border-radius:2px;
+  background:rgba(201,168,106,.05);color:#c2b096;cursor:pointer;transition:.13s}
+.chip:hover{background:rgba(201,168,106,.14);color:#e6d3ae}
+.chip.on{background:rgba(201,168,106,.22);border-color:rgba(236,214,166,.6);color:#f2e2c0}
+.hr{height:1px;background:linear-gradient(90deg,rgba(201,168,106,.22),transparent);margin:13px 0}
+
+.readout{font-family:var(--sans);font-size:10px;line-height:1.7;color:#93826a}
+.readout div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid rgba(201,168,106,.07)}
+.readout div:last-child{border-bottom:0}
+.readout .k{color:#a2917a}
+.readout .v{color:#d8c39a;font-variant-numeric:tabular-nums;font-weight:500}
+.readout .v.bad{color:#d97a72}
+.readout .v.ok{color:#9fbf87}
+
+.verdict{margin-top:10px;padding:8px 10px;border-left:2px solid rgba(217,122,114,.6);
+  background:rgba(217,122,114,.06);font-family:var(--sans);font-size:10.5px;line-height:1.6;color:#c9a89f}
+.verdict.good{border-left-color:rgba(159,191,135,.6);background:rgba(159,191,135,.06);color:#b3c9a4}
+.verdict b{color:#e8d7ab;font-weight:500}
+
+.legend{max-width:1060px;margin:14px auto 0;padding:11px 14px;border-left:2px solid rgba(201,168,106,.4);
+  font-family:var(--sans);font-size:11px;line-height:1.7;color:#a2917a}
+.legend b{color:#d8c39a;font-weight:500}
+.legend code{font-family:ui-monospace,monospace;font-size:10.5px;color:#c9a86a}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Stack angle</div>
+  <h1>Does the pile read as books?</h1>
+  <p class="note">Turn the stack, not the shelf. <b>Pile</b> tips only the pile so you can see
+  covers; the standing books stay straight.</p>
+</header>
+
+<div class="wrap">
+  <div class="stage"><svg id="scene" viewBox="0 0 470 330" role="img" aria-label="A stacked pile, each book turned on its own"></svg></div>
+
+  <div class="panel">
+    <h2>Pitch</h2>
+    <div class="ctl">
+      <label>Pile <b id="lbPitch">10°</b></label>
+      <input type="range" id="pitch" min="0" max="52" step="1" value="10">
+    </div>
+    <div class="ctl">
+      <label>Uprights <b id="lbUp">0°</b></label>
+      <input type="range" id="up" min="0" max="40" step="1" value="0">
+    </div>
+
+    <div class="hr"></div>
+
+    <h2>Turn each book</h2>
+    <div id="bookRows"></div>
+
+    <div class="hr"></div>
+
+    <h2>Stagger</h2>
+    <div class="ctl">
+      <label>Drift <b id="lbDrift">30 px</b></label>
+      <input type="range" id="drift" min="0" max="64" step="1" value="30">
+    </div>
+
+    <div class="chips" style="margin-top:12px">
+      <button class="chip" data-set="photo">Your photo</button>
+      <button class="chip" data-set="flat">Flat</button>
+      <button class="chip" data-set="fan">Fan</button>
+      <button class="chip" data-set="wild">Too far</button>
+    </div>
+
+    <div class="hr"></div>
+
+    <h2>Numbers</h2>
+    <div class="readout" id="readout"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+</div>
+
+
+<script>
+const D2R = Math.PI/180, K = 0.62;
+
+const CORNERS = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+const FACES = { front:[4,5,6,7], back:[1,0,3,2], left:[0,4,7,3], right:[5,1,2,6], top:[3,7,6,2], bottom:[0,1,5,4] };
+const NORMALS = { front:[0,0,1], back:[0,0,-1], left:[-1,0,0], right:[1,0,0], top:[0,1,0], bottom:[0,-1,0] };
+
+function corners(b){
+  const th = (b.yaw||0)*D2R, c = Math.cos(th), s = Math.sin(th);
+  const hx=b.w/2, hy=b.h/2, hz=b.d/2;
+  return CORNERS.map(([sx,sy,sz]) => {
+    const x = sx*hx, y = sy*hy, z = sz*hz;
+    return { x: x*c + z*s + b.x, y: y + b.y, z: -x*s + z*c + b.z };
+  });
+}
+function yawNormal(n, yaw){
+  const th = yaw*D2R, c = Math.cos(th), s = Math.sin(th);
+  return { x: n[0]*c + n[2]*s, y: n[1], z: -n[0]*s + n[2]*c };
+}
+/* Orthographic; camera pitched phi above the board, looking down and away.
+     screenY = -(y·cos φ) + (z·sin φ)   nearer (bigger z) sits LOWER
+     depth   =  (y·sin φ) + (z·cos φ)   bigger = nearer, for sorting          */
+function project(p, phi){
+  const c = Math.cos(phi*D2R), s = Math.sin(phi*D2R);
+  return { x: p.x, y: -(p.y*c) + (p.z*s), z: (p.y*s) + (p.z*c) };
+}
+
+/* Every band carries its OWN yaw. Bottom-first, as the model stores it. */
+const PILE = [
+  { title:"The Whisper Man", author:"ALEX NORTH",      w:218, h:28, d:150,
+    sp:["#2b4a6b","#0b1522"], cover:"#2f4f6e", ink:"#e6dcc2", dim:"#9fb0c6", yaw:18, d0:0.0 },
+  { title:"The Collector",   author:"JOHN FOWLES",     w:214, h:28, d:148,
+    sp:["#9c3440","#3a0d14"], cover:"#b8483c", ink:"#f6e3c4", dim:"#d9b08a", yaw:-9, d0:0.55 },
+  { title:"Going Postal",    author:"TERRY PRATCHETT", w:210, h:34, d:146,
+    sp:["#2f8496","#0c2d35"], cover:"#213050", ink:"#f5e7c4", dim:"#bcd8dd", yaw:18, d0:1.0 },
+];
+const STANDING = [
+  { w:30, h:196, d:150, c:"#5b2026", c2:"#2b0e12", t:"Rock Paper Scissors",  ink:"#f1dfbb" },
+  { w:34, h:188, d:152, c:"#3c4a5e", c2:"#141c26", t:"The Whisper Man",     ink:"#e6dcc2" },
+  { w:29, h:204, d:148, c:"#2d4131", c2:"#152319", t:"You Will Never Be Found", ink:"#eadfc0" },
+  { w:31, h:192, d:154, c:"#4c2842", c2:"#261326", t:"Ready Player One",     ink:"#f0dfbd" },
+  { w:28, h:200, d:150, c:"#4d3426", c2:"#28180f", t:"I Am Pilgrim",         ink:"#f0dfba" },
+  { w:33, h:190, d:146, c:"#20333f", c2:"#0f1c25", t:"Needless Things",      ink:"#e9dec2" },
+];
+
+function draw(state){
+  const { yaws, drift, phi, up } = state;
+  const items = [];
+  let clipId = 0;
+  const clips = [];
+  const eye = { x:0, y:Math.sin(phi*D2R), z:Math.cos(phi*D2R) };
+
+  function place(b, colors, label, ownPhi){
+    const cam = (ownPhi === undefined) ? phi : ownPhi;
+    const cs = corners(b).map(p => project(p, cam));
+    const mine = [];   // this object's svg, in its own paint order
+    const visible = [];
+    for (const [name, idx] of Object.entries(FACES)){
+      if (b.hide && b.hide.includes(name)) continue;
+      const n = yawNormal(NORMALS[name], b.yaw||0);
+      const e2 = { x:0, y:Math.sin(cam*D2R), z:Math.cos(cam*D2R) };
+      if (n.x*e2.x + n.y*e2.y + n.z*e2.z <= 0.0001) continue;
+      visible.push({ name, idx, depth: idx.reduce((s,i)=>s+cs[i].z,0)/idx.length });
+    }
+    visible.sort((a,b2)=>a.depth-b2.depth);
+
+    for (const f of visible){
+      const pts = f.idx.map(i=>`${cs[i].x.toFixed(2)},${cs[i].y.toFixed(2)}`).join(" ");
+      mine.push(`<polygon points="${pts}" fill="${colors[f.name]||"#222"}" stroke="rgba(0,0,0,.45)" stroke-width=".55"/>`);
+      // Page leaves: two hairlines inside a top face read as paper, not plastic.
+      if (f.name === "top" && colors.leaves){
+        const q = f.idx.map(i=>cs[i]);
+        for (const t of [0.3, 0.62]){
+          const ax = q[0].x + (q[3].x - q[0].x) * t, ay = q[0].y + (q[3].y - q[0].y) * t;
+          const bx = q[1].x + (q[2].x - q[1].x) * t, by = q[1].y + (q[2].y - q[1].y) * t;
+          mine.push(`<line x1="${ax.toFixed(2)}" y1="${ay.toFixed(2)}" x2="${bx.toFixed(2)}" y2="${by.toFixed(2)}" stroke="rgba(88,78,60,.30)" stroke-width=".5"/>`);
+        }
+      }
+    }
+
+    // An upright spine shows its title vertically down the front face.
+    if (label && label.vertical){
+      const front = visible.find(f=>f.name === "front");
+      if (front){
+        const a = cs[front.idx[0]], b2 = cs[front.idx[1]];
+        const c2 = cs[front.idx[2]], d2 = cs[front.idx[3]];
+        const cx = (a.x+b2.x+c2.x+d2.x)/4, cy = (a.y+b2.y+c2.y+d2.y)/4;
+        const faceW = Math.hypot(b2.x-a.x, b2.y-a.y);
+        const fs = Math.max(5, Math.min(8.5, faceW * 0.40));
+        const id = "sp" + (clipId++);
+        clips.push(`<clipPath id="${id}"><polygon points="${[a,b2,c2,d2].map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ")}"/></clipPath>`);
+        mine.push(`<g clip-path="url(#${id})"><g transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(90)">
+          <text x="0" y="${(fs*0.34).toFixed(1)}" text-anchor="middle" font-family="Georgia,serif"
+            font-size="${fs.toFixed(1)}" font-weight="600" fill="${label.ink}" opacity=".92">${label.title}</text></g></g>`);
+      }
+    }
+
+    // Lettering follows the band. A yawed face is a slanted parallelogram, so
+    // horizontal text can never fit: rotate onto the band's long axis, size to
+    // its true perpendicular height, and clip as a backstop.
+    if (label && !label.vertical){
+      const front = visible.find(f=>f.name === "front");
+      if (front){
+        const a = cs[front.idx[0]], b2 = cs[front.idx[1]];
+        const c2 = cs[front.idx[2]], d2 = cs[front.idx[3]];
+        const angle = Math.atan2(b2.y - a.y, b2.x - a.x) * 180/Math.PI;
+
+        const longEdge = Math.hypot(b2.x-a.x, b2.y-a.y) || 1;
+        const tri = (p,q,r) => Math.abs((q.x-p.x)*(r.y-p.y) - (r.x-p.x)*(q.y-p.y))/2;
+        const faceH = (tri(a,b2,c2) + tri(a,c2,d2)) / longEdge;
+
+        const cx = (a.x+b2.x+c2.x+d2.x)/4;
+        const cy = (a.y+b2.y+c2.y+d2.y)/4;
+
+        const withAuthor = faceH >= 26;
+        let ft = faceH * (withAuthor ? 0.42 : 0.54);
+        const fa = ft * 0.54;
+        const maxW = longEdge * 0.88;
+        const maxH = faceH * 0.78;
+        const need = label.title.length * 0.52 * ft;
+        if (need > maxW) ft = Math.max(5, ft * (maxW / need));
+
+        const blockH = ft*0.86 + (withAuthor ? fa*1.62 : 0);
+        const top = -blockH/2;
+
+        // clip in UNTRANSFORMED space: outer g clips, inner g rotates
+        const id = "clip" + (clipId++);
+        clips.push(`<clipPath id="${id}"><polygon points="${[a,b2,c2,d2].map(p=>`${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ")}"/></clipPath>`);
+
+        let svg = `<g clip-path="url(#${id})"><g transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${angle.toFixed(2)})">`;
+        if (faceH > 8){
+          svg += `<text class="fit" data-poly='${JSON.stringify([a,b2,c2,d2].map(p=>[+p.x.toFixed(2),+p.y.toFixed(2)]))}' x="0" y="${(top+ft*0.82).toFixed(2)}" text-anchor="middle"
+            font-family="Georgia,serif" font-size="${ft.toFixed(1)}" font-weight="600"
+            fill="${label.ink}" opacity=".95">${label.title}</text>`;
+        }
+        if (withAuthor){
+          svg += `<text class="fit" data-poly='${JSON.stringify([a,b2,c2,d2].map(p=>[+p.x.toFixed(2),+p.y.toFixed(2)]))}' x="0" y="${(top+ft*0.82+fa*1.62).toFixed(2)}" text-anchor="middle"
+            font-family="ui-sans-serif,system-ui" font-size="${fa.toFixed(1)}" letter-spacing="1.1"
+            fill="${label.dim}" opacity=".72">${label.author}</text>`;
+        }
+        svg += `</g></g>`;
+        mine.push(svg);   // after the faces, so nothing of this book covers it
+      }
+    }
+    if (mine.length){
+      const centre = cs.reduce((s2,p)=>s2+p.z,0) / cs.length;
+      const bottomY = Math.min(...cs.map(p=>(b.y - b.h/2)));   // world height of the base
+      items.push({ y: bottomY, depth: centre, group: ownPhi === undefined ? "pile" : "books", svg: mine.join("") });
+    }
+  }
+
+  /* The uprights have their own camera - 0 deg by default, so they stay flat. */
+  const shelfPhi = up;
+
+  /* The pile's footprint on the board: its widest band after that band's own
+     turn, plus the drift it slides by. The runs are placed OUTSIDE this, so a
+     standing book and the pile never occupy the same board - which is what a
+     real shelf does. Without it the pile simply paints over its neighbours. */
+  let pileHalf = 0;
+  {
+    let yy = 0;
+    PILE.forEach((p, i) => {
+      const t = Math.abs(yaws[i]) * D2R;
+      const half = (p.w * Math.cos(t) + p.d * Math.sin(t)) / 2;
+      const cx = drift * (p.d0 - 0.5) * 0.62;
+      pileHalf = Math.max(pileHalf, Math.abs(cx) + half);
+      yy += p.h;
+    });
+  }
+  const AIR = 7;                      // clear board between the pile and a book
+
+  /* standing row: its OWN camera. This is the separation the user asked for —
+     the pile can be seen from above while the uprights stay straight on. */
+  const leftEdge = -(pileHalf + AIR);
+  const leftXs = [];
+  { let x = leftEdge; for (let i = 2; i >= 0; i--){ x -= STANDING[i].w + 1; leftXs[i] = x + STANDING[i].w/2; } }
+  const rightEdge = pileHalf + AIR;
+  const rightXs = [];
+  { let x = rightEdge; for (let i = 3; i <= 5; i++){ rightXs[i] = x + STANDING[i].w/2; x += STANDING[i].w + 1; } }
+
+  for (const s of [
+    { b:STANDING[0], x: leftXs[0] }, { b:STANDING[1], x: leftXs[1] }, { b:STANDING[2], x: leftXs[2] },
+    { b:STANDING[3], x: rightXs[3] }, { b:STANDING[4], x: rightXs[4] }, { b:STANDING[5], x: rightXs[5] },
+  ]){
+    place({ x:s.x, y:s.b.h/2, z:0, w:s.b.w, h:s.b.h, d:s.b.d, yaw:0 },
+          { top:"#c9c0a6", leaves:true, front:s.b.c, back:s.b.c2,
+            left:s.b.c2, right:s.b.c2, bottom:s.b.c2 },
+          { title:s.b.t, ink:s.b.ink, vertical:true }, shelfPhi);
+  }
+
+  /* the pile: each book steps further BACK than the one under it, so every
+     spine stays visible and the top cover faces the camera. */
+  let y = 0;
+  const stepBack = drift * 0.22;
+  PILE.forEach((p, i) => {
+    place({ x: drift*(p.d0-0.5)*0.62, y: y + p.h/2, z: -i*stepBack + (i===1 ? drift*0.34 : 0),
+            w:p.w, h:p.h, d:p.d, yaw: yaws[i] },
+          { top:p.cover, front:p.sp[0], back:p.sp[1], left:p.sp[1], right:p.sp[1], bottom:p.sp[1] },
+          { title:p.title, author:p.author, ink:p.ink, dim:p.dim });
+    y += p.h;
+  });
+
+  // Bottom-first by height; depth breaks ties. Anything higher is drawn later,
+  // so it covers what is beneath it - which is what a camera above the board does.
+  items.sort((a,b) => (a.y - b.y) || (a.depth - b.depth));
+
+  const svg = document.getElementById("scene");
+  const CASE = `
+    <defs>
+      <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2a1a34"/><stop offset="1" stop-color="#150d1c"/></linearGradient>
+      <linearGradient id="pil" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#1b1022"/><stop offset=".35" stop-color="#3d2846"/>
+        <stop offset=".62" stop-color="#523a5c"/><stop offset="1" stop-color="#241530"/></linearGradient>
+      <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#6b4a75"/><stop offset=".45" stop-color="#3f2a49"/><stop offset="1" stop-color="#231530"/></linearGradient>
+      <linearGradient id="brd" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#5d4266"/><stop offset=".3" stop-color="#3d2846"/><stop offset="1" stop-color="#150c1e"/></linearGradient>
+    </defs>
+    <rect x="0" y="0" width="620" height="400" fill="url(#wall)"/>
+    <rect x="0" y="0" width="15" height="400" fill="url(#pil)"/>
+    <rect x="605" y="0" width="15" height="400" fill="url(#pil)" transform="translate(1220,0) scale(-1,1)"/>
+    <rect x="0" y="352" width="620" height="13" fill="url(#lip)"/>
+    <rect x="0" y="365" width="620" height="21" fill="url(#brd)"/>
+    <rect x="0" y="365" width="620" height="1.6" fill="rgba(236,214,166,.30)"/>
+    <rect x="0" y="386" width="620" height="14" fill="#0b060e"/>`;
+
+  svg.setAttribute("viewBox", "0 0 620 400");
+  // Everything is drawn from y=0 upward, but projection pushes points around,
+  // so each group is measured and dropped onto the board line separately.
+  svg.innerHTML = `<defs>${clips.join("")}</defs>${CASE}<g id="content"></g>`;
+  const host = svg.querySelector("#content");
+  let low = 0;
+  try { const bb = probe.getBBox(); low = bb.y + bb.height; } catch(e){ low = 0; }
+  // The standing row is flat-camera and the pile is pitched, so the two groups
+  // have different base offsets. Split them so each can sit on the board.
+  host.innerHTML = `<g id="grp-pile"></g><g id="grp-books"></g>`;
+  const gBooks = host.querySelector("#grp-books");
+  const gPile  = host.querySelector("#grp-pile");
+  gBooks.innerHTML = items.filter(i=>i.group==="books").map(i=>i.svg).join("");
+  gPile.innerHTML  = items.filter(i=>i.group==="pile" ).map(i=>i.svg).join("");
+
+  const drop = g => { try { const bb=g.getBBox(); return bb.y + bb.height; } catch(e){ return 0; } };
+  const baseBooks = drop(gBooks), basePile = drop(gPile);
+
+  // Fit both groups inside the case: interior is 620 - 2*16 pilaster = 588.
+  const extent = g => { try { const b=g.getBBox(); return b.width; } catch(e){ return 1; } };
+  const SC = Math.min(0.92, 556 / Math.max(extent(gBooks), extent(gPile), 1));
+
+  // Both groups are authored around x = 0, so they share one origin; only the
+  // vertical drop differs, because the two cameras project bases differently.
+  gBooks.setAttribute("transform", `translate(310 ${(363 - baseBooks*SC).toFixed(1)}) scale(${SC})`);
+  gPile .setAttribute("transform", `translate(310 ${(363 - basePile *SC).toFixed(1)}) scale(${SC})`);
+  host.removeAttribute("transform");
+
+  // a soft contact shadow where the pile meets the board
+  const sh = document.createElementNS("http://www.w3.org/2000/svg","ellipse");
+  sh.setAttribute("cx","310"); sh.setAttribute("cy","366");
+  sh.setAttribute("rx","150"); sh.setAttribute("ry", (4 + 6*Math.sin(phi*D2R)).toFixed(1));
+  sh.setAttribute("fill","rgba(0,0,0,.55)");
+  svg.insertBefore(sh, svg.children[1]);
+
+  // A pitched, yawed face is a SHEARED parallelogram: a label that fits the
+  // band's length and perpendicular height can still poke out at the ends.
+  // The only reliable test is: are all four corners of the drawn text inside the
+  // face polygon? Shrink until they are.
+  svg.querySelectorAll("text.fit").forEach(t => {
+    const poly = JSON.parse(t.dataset.poly);
+    const g = t.parentElement;
+    const inside = (px, py) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) c = !c;
+      }
+      return c;
+    };
+    const cornersIn = () => {
+      const m = g.transform.baseVal.consolidate().matrix;
+      const bb = t.getBBox();
+      return [[bb.x,bb.y],[bb.x+bb.width,bb.y],
+              [bb.x+bb.width,bb.y+bb.height],[bb.x,bb.y+bb.height]]
+        .map(([x,y]) => inside(m.a*x + m.c*y + m.e, m.b*x + m.d*y + m.f));
+    };
+    let size = parseFloat(t.getAttribute("font-size"));
+    for (let guard = 0; guard < 90; guard++){
+      if (cornersIn().every(Boolean)) break;
+      if (size <= 3.5) break;
+      size *= 0.92;
+      t.setAttribute("font-size", size.toFixed(2));
+    }
+  });
+
+}
+
+/* ---------- readout ---------- */
+function readout(state){
+  const { phi, yaws } = state;
+  // A TURNED book presents more depth to the camera, so its visible cover is
+  // bigger than D*sin(pitch). The extent along the viewing direction is
+  // L*|sin yaw| + D*|cos yaw|; that is what sin(pitch) projects.
+  const top = PILE[2];
+  const spread = y => top.w*Math.abs(Math.sin(y*D2R)) + top.d*Math.abs(Math.cos(y*D2R));
+  const coverCss = spread(yaws[2]) * Math.sin(phi*D2R) * K;
+  const standCss = 150 * Math.sin((state.up||0)*D2R) * K;   // uprights have their own camera
+
+  // the pile's real footprint: widest band after its own turn
+  let foot = 0;
+  PILE.forEach((p,i) => {
+    const t = Math.abs(yaws[i])*D2R;
+    foot = Math.max(foot, p.w*Math.cos(t) + p.d*Math.sin(t));
+  });
+  const grew = (foot/PILE[0].w - 1)*100;
+
+  // the thing that makes a pile look hand-made: neighbours disagreeing
+  let variety = 0;
+  for (let i=1;i<yaws.length;i++) variety = Math.max(variety, Math.abs(yaws[i]-yaws[i-1]));
+
+  document.getElementById("readout").innerHTML = [
+    ["cover visible", `${coverCss.toFixed(1)} css px`, coverCss>=16?"ok":(coverCss>=8?"":"bad")],
+    ["upright top edge", `${standCss.toFixed(1)} css px`, standCss<=4?"ok":(standCss<=14?"":"bad")],
+    ["pile footprint", `+${grew.toFixed(0)}% wide`, grew<=14?"ok":(grew<=26?"":"bad")],
+    ["neighbour disagreement", `${variety.toFixed(0)}°`, variety>=8?"ok":"bad"],
+  ].map(([k,v,c])=>`<div><span class="k">${k}</span><span class="v ${c}">${v}</span></div>`).join("");
+
+  const v = document.getElementById("verdict");
+  if (coverCss < 8){
+    v.className = "verdict";
+    v.innerHTML = `<b>No covers.</b> This is the shelf today.`;
+  } else if (variety < 6){
+    v.className = "verdict";
+    v.innerHTML = `<b>One slab.</b> Give a neighbour a different angle.`;
+  } else if (standCss > 30){
+    v.className = "verdict";
+    v.innerHTML = `<b>The pile reads; the shelf pays.</b> Each upright spine now gains
+      ${standCss.toFixed(0)}px of top edge.`;
+  } else {
+    v.className = "verdict good";
+    v.innerHTML = `<b>Reads as a pile.</b>`;
+  }
+  return { coverCss, standCss, grew, variety };
+}
+
+/* ---------- wiring ---------- */
+const rows = document.getElementById("bookRows");
+rows.innerHTML = PILE.map((p,i)=>`
+  <div class="ctl">
+    <label><span>${p.title} <i>· ${p.author.split(" ")[0]}</i></span><b id="lbYaw${i}">${p.yaw}°</b></label>
+    <input type="range" class="yaw" data-i="${i}" min="-45" max="45" step="1" value="${p.yaw}">
+  </div>`).join("");
+
+/* The four named arrangements. One table: the chip's "on" state and its click
+   both read from here, so they cannot disagree.
+   "photo" is the user's chosen pose - pile at 10 degrees, uprights flat. */
+const PRESETS = {
+  photo:{ y:[18,-9,18], d:30, p:10 },
+  flat: { y:[0,0,0],    d:0,  p:0  },
+  fan:  { y:[24,-14,8], d:22, p:10 },
+  wild: { y:[38,-28,32],d:52, p:10 },
+};
+
+function current(){
+  const yaws = [...document.querySelectorAll(".yaw")].map(el=>+el.value);
+  return { yaws, drift:+document.getElementById("drift").value,
+           phi:+document.getElementById("pitch").value,
+           up:+document.getElementById("up").value };
+}
+function update(){
+  const s = current();
+  document.getElementById("lbPitch").textContent = s.phi + "°";
+  document.getElementById("lbUp").textContent = s.up + "°";
+  document.getElementById("lbDrift").textContent = s.drift + " px";
+  s.yaws.forEach((y,i)=>{ const el=document.getElementById("lbYaw"+i); if(el) el.textContent = y + "°"; });
+  draw(s);
+  const r = readout(s);
+  document.querySelectorAll(".chip").forEach(el=>{
+    const q = PRESETS[el.dataset.set];
+    const on = q && s.phi===q.p && s.drift===q.d && q.y.every((v,i)=>v===s.yaws[i]);
+    el.classList.toggle("on", !!on);
+  });
+  return { ...s, ...r };
+}
+document.querySelectorAll("input[type=range]").forEach(el=>el.addEventListener("input", update));
+document.querySelectorAll(".chip").forEach(el=>{
+  el.addEventListener("click", ()=>{
+    const q = PRESETS[el.dataset.set];
+    document.querySelectorAll(".yaw").forEach((s,i)=>{ s.value = q.y[i]; });
+    document.getElementById("drift").value = q.d;
+    document.getElementById("pitch").value = q.p;
+    update();
+  });
+});
+window.__update = update;
+update();
+</script>
+</body>
+</html>

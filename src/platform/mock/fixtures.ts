@@ -29,6 +29,8 @@ import type {
   Narration,
   ReadingStatus,
   Shelf,
+  ShelfObject,
+  ShelfStack,
   SpineArtifact,
   SpineCropBox,
   SpineRoute,
@@ -41,7 +43,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.3.2",
-  schemaVersion: 15,
+  schemaVersion: 20,
 };
 
 export const MOCK_COVER =
@@ -235,7 +237,12 @@ export interface MockConfig extends MockCoverConfig {
   state?: LibraryState;
   folderName?: string | null;
   books?: Book[];
-  shelfCapacity?: number;
+  /** Width for a shelf the mock has to create; defaults to 640 px. */
+  shelfWidth?: number;
+  /** Reader-placed shelf objects before the session starts. */
+  shelfObjects?: ShelfObject[];
+  /** Reader-made stacks before the session starts, bands bottom-first. */
+  stacks?: ShelfStack[];
   /** Initial download naming pattern; defaults to `DEFAULT_DOWNLOAD_NAMING`. */
   downloadNaming?: string;
   shelves?: Shelf[];
@@ -412,6 +419,10 @@ export interface MockSpineConfig {
   backfillPending?: boolean;
   /** Persisted per-book styles before the session starts. */
   styles?: Record<number, SpineStyle>;
+  /** Persisted per-book leans (signed degrees) before the session starts. */
+  leans?: Record<number, number>;
+  /** Persisted per-book foot offsets (scene px) before the session starts. */
+  footOffsets?: Record<number, number>;
 }
 
 export const MOCK_READING_KEY = "pocketlibrary.mock.reading";
@@ -420,6 +431,10 @@ export const MOCK_ANNOTATIONS_KEY = "pocketlibrary.mock.annotations";
 export const MOCK_DOWNLOAD_NAMING_KEY = "pocketlibrary.mock.downloadNaming";
 export const MOCK_ENRICHMENT_KEY = "pocketlibrary.mock.enrichmentMode";
 export const MOCK_SPINE_STYLES_KEY = "pocketlibrary.mock.spineStyles";
+export const MOCK_BOOK_LEANS_KEY = "pocketlibrary.mock.bookLeans";
+export const MOCK_SHELF_OBJECTS_KEY = "pocketlibrary.mock.shelfObjects";
+export const MOCK_STACKS_KEY = "pocketlibrary.mock.stacks";
+export const MOCK_FOOT_OFFSETS_KEY = "pocketlibrary.mock.footOffsets";
 export const MOCK_DIAGNOSTICS_KEY = "pocketlibrary.mock.diagnostics";
 export const MOCK_SAMPLE_EPUB = "/test-assets/sample.epub";
 export const MOCK_SAMPLE_PDF = "/test-assets/sample.pdf";
@@ -659,16 +674,21 @@ export function mockConfig(): MockConfig {
   return (window as MockWindow).__POCKETLIBRARY_MOCK__ ?? {};
 }
 
+// One owner for this number: shelves.ts. Re-exported so callers that already
+// import it from the fixtures keep working without a second literal.
+import { DEFAULT_SHELF_WIDTH_PX } from "./shelves";
+export { DEFAULT_SHELF_WIDTH_PX };
+
 export function initialShelves(config: MockConfig, books: Book[]): Shelf[] {
   if (config.shelves && config.shelves.length > 0) {
     return config.shelves.map((shelf) => ({ ...shelf }));
   }
-  const capacity = config.shelfCapacity ?? 12;
+  const widthPx = config.shelfWidth ?? DEFAULT_SHELF_WIDTH_PX;
   const ids = new Set(books.map((book) => book.shelfId ?? 1));
   ids.add(1);
   return [...ids]
     .sort((left, right) => left - right)
-    .map((id, ordinal) => ({ id, ordinal, capacity }));
+    .map((id, ordinal) => ({ id, ordinal, widthPx }));
 }
 
 export function orderBooks(books: Book[], shelves: Shelf[]): Book[] {  const rank = new Map(shelves.map((shelf, index) => [shelf.id, index]));
@@ -746,6 +766,24 @@ export function applyDelete(books: Book[], shelves: Shelf[], bookId: number): Bo
       ),
     shelves,
   );
+}
+
+/** A stack list for a config, bands put in position order when absent. */
+export function seedStacks(config: MockConfig): ShelfStack[] {
+  return (config.stacks ?? []).map((stack) => ({
+    ...stack,
+    bands: [...stack.bands]
+      .sort((left, right) => left.position - right.position)
+      .map((band, position) => ({ ...band, position })),
+  }));
+}
+
+/** A shelf object list for a config, with ids assigned when absent. */
+export function seedShelfObjects(config: MockConfig): ShelfObject[] {
+  return (config.shelfObjects ?? []).map((object, index) => ({
+    ...object,
+    id: object.id ?? index + 1,
+  }));
 }
 
 export function seedBooks(source: Book[] | undefined): Book[] {

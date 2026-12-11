@@ -1,0 +1,311 @@
+/**
+ * A reader-set per-book lean, at true phone size.
+ *
+ * The reader owns the angle; the row only clamps. These specs assert what the
+ * reader can see: the layout box never grows, no spine paints over a neighbour
+ * (inward-facing pairs included), the foot stays on the board, the angle
+ * survives a reload and a move, and a refusal says how much room there was.
+ */
+import { expect, test, type Page } from "@playwright/test";
+
+import type { Book, MockConfig } from "../../src/platform";
+import { installLayoutHelpers } from "./layout-helpers";
+import { shelf } from "./shelf-helpers";
+import {
+  assertPosedRowGeometry,
+  measureShelf,
+  spineTransitions,
+} from "./shelf-geometry";
+
+function mockBook(
+  id: number,
+  contentHash: string,
+  slotIndex: number,
+  shelfId = 1,
+): Book {
+  return {
+    id,
+    contentHash,
+    format: "epub",
+    title: `Volume ${id}`,
+    authors: ["An Author"],
+    series: null,
+    language: null,
+    description: null,
+    publisher: null,
+    publishedDate: null,
+    identifier: null,
+    pageCount: null,
+    addedAt: 1_700_000_000,
+    shelfId,
+    slotIndex,
+    readingStatus: "unread",
+    labels: [],
+  };
+}
+
+async function seed(page: Page, config: MockConfig) {
+  await installLayoutHelpers(page);
+  await page.addInitScript((nextConfig) => {
+    (
+      window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
+    ).__POCKETLIBRARY_MOCK__ = nextConfig;
+    window.localStorage.setItem("pocketlibrary.dragHintSeen", "1");
+  }, config);
+  await page.goto("/");
+  await page.getByTestId("library-wall").waitFor();
+}
+
+/** Six books hashes wide enough to vary every spine's width and height. */
+const SIX = [
+  "pose-seed-11",
+  "pose-seed-23",
+  "pose-seed-37",
+  "pose-seed-41",
+  "pose-seed-59",
+  "pose-seed-67",
+];
+
+function sixBooks(leans: Record<number, number> = {}): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [shelf(1, 0)],
+    books: SIX.map((hash, index) => mockBook(index + 1, hash, index)),
+    spine: { queueStartPaused: true, leans },
+  };
+}
+
+test("the layout box never grows, whatever angle the reader asks for", async ({
+  page,
+}) => {
+  await seed(page, sixBooks({ 1: 10, 2: -10, 3: 8, 4: -8, 5: 6, 6: -6 }));
+  await page.waitForTimeout(120);
+
+  const row = await measureShelf(page);
+  expect(row.spines).toHaveLength(SIX.length);
+  assertPosedRowGeometry(row);
+
+  // Every spine keeps the width it declares; only margins and paint differ.
+  for (const spine of row.spines) {
+    expect(spine.offsetWidth, `book ${spine.id} keeps its width`).toBe(
+      spine.declaredWidth,
+    );
+  }
+  // A lean reserves its wedge on the lean side and nothing on the other.
+  for (const spine of row.spines) {
+    if (Math.abs(spine.lean) < 0.01) continue;
+    if (spine.lean > 0) {
+      expect(spine.marginRight).toBeGreaterThan(0);
+      expect(spine.marginLeft).toBe(0);
+    } else {
+      expect(spine.marginLeft).toBeGreaterThan(0);
+      expect(spine.marginRight).toBe(0);
+    }
+  }
+});
+
+test("a 30-seed sweep never paints one spine over another", async ({ page }) => {
+  await seed(page, sixBooks());
+  for (let seedIndex = 0; seedIndex < 30; seedIndex += 1) {
+    // Alternate the direction so adjacent pairs lean toward each other on
+    // every other seed: those share one gap, which may hold both wedges.
+    const leans: Record<number, number> = {};
+    for (let book = 1; book <= SIX.length; book += 1) {
+      const magnitude = ((seedIndex * 3 + book * 2) % 10) + 1;
+      leans[book] = (seedIndex + book) % 2 === 0 ? magnitude : -magnitude;
+    }
+    // Write through the mock's persistence seam, exactly where a reader's pose
+    // lands, then reload so the row plans from the stored angles.
+    await page.evaluate((next) => {
+      window.localStorage.setItem(
+        "pocketlibrary.mock.bookLeans",
+        JSON.stringify(next),
+      );
+    }, leans);
+    await page.reload();
+    await page.getByTestId("library-wall").waitFor();
+    await page.waitForTimeout(40);
+
+    const row = await measureShelf(page);
+    assertPosedRowGeometry(row);
+    for (const spine of row.spines) {
+      if (spine.width >= spine.declaredWidth - 0.5) {
+        expect(spine.offsetWidth).toBe(spine.declaredWidth);
+      }
+    }
+  }
+});
+
+test("an unposed library renders a byte-identical row", async ({ page }) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(80);
+  const first = await measureShelf(page);
+  const used = first.spines.reduce(
+    (sum, spine) =>
+      sum + spine.width + spine.marginLeft + spine.marginRight,
+    0,
+  );
+
+  // The scatter may reserve wedges; what must not change is the *declared*
+  // row width. A pose layer that silently widened a spine would move this.
+  const declared = first.spines.reduce(
+    (sum, spine) => sum + spine.declaredWidth,
+    0,
+  );
+  expect(declared).toBe(first.spines.reduce((sum, spine) => sum + spine.width, 0));
+  expect(used).toBeLessThanOrEqual(first.stripWidth + 0.5);
+
+  await page.reload();
+  await page.getByTestId("library-wall").waitFor();
+  await page.waitForTimeout(80);
+  const second = await measureShelf(page);
+  expect(second.spines.map((spine) => spine.width)).toEqual(
+    first.spines.map((spine) => spine.width),
+  );
+  expect(second.spines.map((spine) => spine.lean)).toEqual(
+    first.spines.map((spine) => spine.lean),
+  );
+});
+
+test("a lean is a property of the binding, so it renders on any shelf", async ({
+  page,
+}) => {
+  // Book 1 is posed and sits on the second case; the pose is stored against
+  // the book, not the shelf, so the second row is the one that leans.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      shelf(1, 0, 384),
+      shelf(2, 1, 384),
+    ],
+    books: [
+      mockBook(1, SIX[0], 0, 2),
+      mockBook(2, SIX[1], 1, 2),
+      mockBook(3, SIX[2], 0, 1),
+      mockBook(4, SIX[3], 1, 1),
+    ],
+    spine: { queueStartPaused: true, leans: { 1: 6 } },
+  });
+  await page.waitForTimeout(100);
+
+  const first = await measureShelf(page, 1);
+  expect(first.spines.find((spine) => spine.id === 1)).toBeUndefined();
+  const second = await measureShelf(page, 2);
+  const posed = second.spines.find((spine) => spine.id === 1);
+  expect(posed?.lean).toBeGreaterThan(0);
+  assertPosedRowGeometry(second);
+
+  // And the mock carries the signed angle as a property of the binding.
+  const stored = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __POCKETLIBRARY_BOOK_LEANS__?: Record<number, number>;
+        }
+      ).__POCKETLIBRARY_BOOK_LEANS__,
+  );
+  expect(stored?.[1]).toBe(6);
+});
+
+test("the book panel no longer carries a lean control", async ({ page }) => {
+  await seed(page, sixBooks());
+  await page.getByTestId("spine").first().tap();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  // Leaning belongs to the shelf's Edit mode; the panel is for the book.
+  await expect(page.getByTestId("detail-lean")).toHaveCount(0);
+  await page.getByTestId("detail-back").tap();
+});
+
+test("a long press lifts the book visually, offers no lean, and opens nothing on release", async ({
+  page,
+}) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+
+  const box = await page.evaluate(() => {
+    const spine = document.querySelector<HTMLElement>(
+      '[data-testid="spine"][data-book-id="1"]',
+    );
+    if (!spine) throw new Error("book 1 is missing");
+    const rect = window.__pocketLibraryLayout!.untransformed(
+      spine,
+      (candidate) => candidate,
+    );
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  const rest = await page
+    .locator('[data-testid="spine"][data-book-id="1"]')
+    .boundingBox();
+  expect(rest).not.toBeNull();
+  if (!rest) return;
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.down();
+  await page.waitForTimeout(460);
+
+  // The still hold lifts the book before any travel: pressed paint on, and
+  // its painted top has risen well clear of hover/active distances.
+  const held = page.locator('[data-testid="spine"][data-book-id="1"]');
+  await expect(held).toHaveClass(/is-pressing/);
+  const lifted = await held.boundingBox();
+  expect(lifted).not.toBeNull();
+  if (!lifted) return;
+  expect(rest.y - lifted.y).toBeGreaterThanOrEqual(6);
+  // But it is visual only: no ghost, no lean strip, no panel.
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await expect(page.getByTestId("lean-strip")).toHaveCount(0);
+  await expect(page.getByTestId("book-detail")).toHaveCount(0);
+
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  // The lift paint is gone, and releasing the long hold is not a tap either.
+  await expect(held).not.toHaveClass(/is-pressing/);
+  await expect(page.getByTestId("book-detail")).toHaveCount(0);
+  await expect(page.getByTestId("lean-strip")).toHaveCount(0);
+
+  // A normal tap still opens the book, as outside Edit always did. The hold's
+  // click guard is short-lived; let it expire first.
+  await page.waitForTimeout(560);
+  await page.getByTestId("spine").first().tap();
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+});
+
+test("a 250ms hold lifts, then release opens the book and clears the lift", async ({
+  page,
+}) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+  const target = page.locator('[data-testid="spine"][data-book-id="1"]');
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(250);
+  // Past the 200ms press-hold threshold, before the 380ms long-press guard.
+  await expect(target).toHaveClass(/is-pressing/);
+  await page.mouse.up();
+
+  // The release is a tap-to-open (250ms is no long press), and the pressed
+  // paint is cleared with the pointer.
+  await expect(page.getByTestId("book-detail")).toBeVisible();
+  await expect(target).not.toHaveClass(/is-pressing/);
+});
+
+test("a hold in the foot zone does not lift the book", async ({ page }) => {
+  await seed(page, sixBooks());
+  await page.waitForTimeout(120);
+  const target = page.locator('[data-testid="spine"][data-book-id="1"]');
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  // The bottom sliver places a foot sideways; a still hold there must not
+  // paint the lift (the foot affordance is travel, not pickup).
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 4);
+  await page.mouse.down();
+  await page.waitForTimeout(320);
+  await expect(target).not.toHaveClass(/is-pressing/);
+  await expect(page.getByTestId("spine-drag-ghost")).toHaveCount(0);
+  await page.mouse.up();
+});

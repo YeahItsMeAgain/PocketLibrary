@@ -1,0 +1,124 @@
+import type { ShelfObject, ShelfPictureStyle } from "../platform";
+
+/**
+ * A framed photo's dressing: the defaults a fresh `photo` object carries, the
+ * preset pictures the Edit picture page offers before the reader brings their
+ * own, and the downscale that keeps a chosen file bounded. The picture itself
+ * travels as a data URL (see `ShelfObject.imageDataUrl`): the core stores one
+ * bounded string per photo, so no file-system or asset-protocol plumbing is
+ * needed anywhere along the seam.
+ */
+
+const presetSVG = (inner: string): string =>
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 580">' +
+      inner +
+      "</svg>",
+  );
+
+export const PICTURE_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  dataUrl: string;
+}> = [
+  {
+    id: "hills",
+    label: "Hills at dusk",
+    dataUrl: presetSVG(
+      '<rect width="440" height="580" fill="#d9a05b"/>' +
+        '<rect y="0" width="440" height="300" fill="#c97e4a"/>' +
+        '<circle cx="330" cy="150" r="58" fill="#f2d492"/>' +
+        '<path d="M0 330 L150 210 L300 330 L440 240 V580 H0Z" fill="#7a4a52"/>' +
+        '<path d="M0 430 L180 330 L330 440 L440 370 V580 H0Z" fill="#453046"/>' +
+        '<path d="M0 510 L220 430 L440 520 V580 H0Z" fill="#2b2030"/>' +
+        '<rect x="58" y="96" width="54" height="10" rx="5" fill="#f6e3b4" opacity=".8"/>' +
+        '<rect x="92" y="76" width="70" height="10" rx="5" fill="#f6e3b4" opacity=".6"/>',
+    ),
+  },
+  {
+    id: "portrait",
+    label: "Studio portrait",
+    dataUrl: presetSVG(
+      '<rect width="440" height="580" fill="#33514f"/>' +
+        '<circle cx="220" cy="250" r="150" fill="#b98a5e"/>' +
+        '<path d="M220 96c84 0 140 62 140 148 0 30-6 54-16 74 30 10 52 30 66 62 14 32 20 74 20 124v76H10v-76c0-50 6-92 20-124 14-32 36-52 66-62-10-20-16-44-16-74C80 158 136 96 220 96Z" fill="#241826"/>' +
+        '<circle cx="220" cy="236" r="96" fill="#3a2c3e"/>' +
+        '<path d="M156 210c10-26 34-42 64-42s54 16 64 42c-18-12-40-18-64-18s-46 6-64 18Z" fill="#171118"/>' +
+        '<ellipse cx="186" cy="250" rx="13" ry="8" fill="#171118"/>' +
+        '<ellipse cx="254" cy="250" rx="13" ry="8" fill="#171118"/>' +
+        '<path d="M196 304c14 10 34 10 48 0" stroke="#171118" stroke-width="7" fill="none" stroke-linecap="round"/>',
+    ),
+  },
+  {
+    id: "bauhaus",
+    label: "Abstract",
+    dataUrl: presetSVG(
+      '<rect width="440" height="580" fill="#e8dcc2"/>' +
+        '<circle cx="150" cy="180" r="110" fill="#c9542e"/>' +
+        '<path d="M440 90v220H220Z" fill="#2e4a6b"/>' +
+        '<rect x="40" y="380" width="360" height="46" fill="#171118"/>' +
+        '<rect x="40" y="446" width="220" height="46" fill="#c9a86a"/>' +
+        '<path d="M260 446h180v134H260Z" fill="#33514f"/>' +
+        '<circle cx="350" cy="120" r="34" fill="#e8dcc2"/>',
+    ),
+  },
+];
+
+/** What a `photo` object carries until the reader edits it. */
+export const DEFAULT_PICTURE_STYLE: ShelfPictureStyle = {
+  finish: "black",
+  mat: true,
+  cropZoom: 100,
+  panX: 50,
+  panY: 50,
+  imageDataUrl: PICTURE_PRESETS[0].dataUrl,
+};
+
+/** The dressing a stored object already carries, with defaults for old rows. */
+export function pictureStyleOf(
+  object: Partial<ShelfObject> | null | undefined,
+): ShelfPictureStyle {
+  return {
+    finish: object?.finish ?? DEFAULT_PICTURE_STYLE.finish,
+    mat: object?.mat ?? DEFAULT_PICTURE_STYLE.mat,
+    cropZoom: object?.cropZoom ?? DEFAULT_PICTURE_STYLE.cropZoom,
+    panX: object?.panX ?? DEFAULT_PICTURE_STYLE.panX,
+    panY: object?.panY ?? DEFAULT_PICTURE_STYLE.panY,
+    imageDataUrl: object?.imageDataUrl ?? DEFAULT_PICTURE_STYLE.imageDataUrl,
+  };
+}
+
+/**
+ * Shrink a chosen image file to a bounded JPEG data URL: longest edge at most
+ * `maxEdge` px, so the stored string stays far under the core's 600k bound.
+ */
+export async function downscaleImageFile(
+  file: File,
+  maxEdge = 640,
+): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("That picture could not be read."));
+      img.src = url;
+    });
+    const scale = Math.min(
+      1,
+      maxEdge / Math.max(image.naturalWidth, image.naturalHeight),
+    );
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("That picture could not be read.");
+    context.drawImage(image, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>Listen lab A vs the app</title>
+<style>
+  :root {
+    --paper: #efe6d2;
+    --ink: #241a12;
+    --brass: #b08d57;
+    --muted: #6c5a45;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 60px;
+    background: #120d09;
+    color: var(--paper);
+    font: 15px/1.5 "Iowan Old Style", Palatino, Georgia, serif;
+  }
+  h1 { font-size: 22px; font-weight: 400; letter-spacing: .04em; margin: 0 0 6px; }
+  p.lede { color: #c8b799; max-width: 62ch; margin: 0 0 26px; }
+  section { margin: 0 0 42px; }
+  h2 {
+    font-size: 13px; font-weight: 400; letter-spacing: .22em;
+    text-transform: uppercase; color: var(--brass);
+    border-bottom: 1px solid rgba(176,141,87,.28); padding-bottom: 8px; margin: 0 0 14px;
+  }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  figure { margin: 0; }
+  figure img { width: 100%; display: block; border: 1px solid rgba(176,141,87,.25); }
+  figcaption { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #a08d6d; margin: 8px 0 0; }
+  ul { margin: 10px 0 0; padding-left: 18px; color: #d9cbb2; font-size: 14px; }
+  li { margin: 4px 0; }
+  @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
+</style>
+<h1>Listen lab (variant A) vs the app</h1>
+<p class="lede">Both at 390&nbsp;&times;&nbsp;844. Left is the lab with its own chrome (the pill at the bottom is prototype chrome, not design). Right is the app driven by its mock. The screens were built from different languages, so the gaps below are structural, not styling drift.</p>
+
+<section>
+  <h2>Shelf</h2>
+  <div class="pair">
+    <figure><img src="proto-shelf.png" alt="Prototype shelf" /><figcaption>Lab — covers face-out on boards</figcaption></figure>
+    <figure><img src="app-shelf.png" alt="App shelf" /><figcaption>App — leather spines in a case</figcaption></figure>
+  </div>
+  <ul>
+    <li>The lab stands <b>six jackets face-out on two boards</b>, title and author printed under each; the app shows <b>spines in a wooden case</b>.</li>
+    <li>Lab header is one line, "The reading room"; the app has the full "Bibliotheca Domestica / Pocket Library / status filters" block above the shelf.</li>
+    <li>Lab has a playing mini-bar over the shelf, the app does not in this shot (no narration in the fixture).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Flip (book detail)</h2>
+  <div class="pair">
+    <figure><img src="proto-flip.png" alt="Prototype flip" /><figcaption>Lab — a light sheet</figcaption></figure>
+    <figure><img src="app-flip.png" alt="App flip" /><figcaption>App — a catalogue plate</figcaption></figure>
+  </div>
+  <ul>
+    <li>Lab: cover, mixed-case title, author, one metadata line ("narration · 5h 42m · 6 chapters · EPUB paired"), blurb, then <b>READ</b> and <b>LISTEN</b> side by side.</li>
+    <li>App: bordered plate, "Back to shelf" and "Edit", an enormous cover with "Change cover", all-caps title, and metadata rows (edition / shelf / format / labels / language / pages).</li>
+    <li>The lab's two buttons are exactly what the owner is now replacing with one "Continue reading".</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Listen (play)</h2>
+  <div class="pair">
+    <figure><img src="proto-play.png" alt="Prototype play" /><figcaption>Lab — the listening room</figcaption></figure>
+    <figure><img src="app-play.png" alt="App listening room" /><figcaption>App — rebuilt from the lab</figcaption></figure>
+  </div>
+  <ul>
+    <li>Closest of the four, because it was built from this screen: cover, byline, chapter, bar with times underneath, transport, controls, numbered chapters.</li>
+    <li>Still open: controls are <b>one row of three bordered cells</b> in the lab, stacked rows in the app; the app's title is larger; the transport is more spread out; the lab has the app-level "The reading room" bar.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Read</h2>
+  <div class="pair">
+    <figure><img src="proto-read.png" alt="Prototype reader" /><figcaption>Lab — chrome, running head, Follow pill</figcaption></figure>
+    <figure><img src="app-read.png" alt="App reader" /><figcaption>App — bare page</figcaption></figure>
+  </div>
+  <ul>
+    <li>Lab keeps a top bar visible: <b>back to shelf, current chapter centred, a Follow on/off pill</b>; the app hides its chrome and shows only the page.</li>
+    <li>Lab prints a running head ("Chapter 1 · The Curse of the Baskervilles"); the app relies on the chapter heading alone.</li>
+    <li>Lab has the mini-bar over the text and a chapter marker; the app shows a percentage only.</li>
+  </ul>
+</section>
+</html>

@@ -117,7 +117,6 @@ function AppShell() {
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeFailed, setNoticeFailed] = useState(false);
   const [diagnosticsHint, setDiagnosticsHint] = useState(false);
-  const [shelfCapacity, setShelfCapacity] = useState<number | null>(null);
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusBookId, setFocusBookId] = useState<number | null>(null);
@@ -562,19 +561,6 @@ function AppShell() {
   useDownloadService(downloads);
   const activeDownloads = downloadActiveCount(downloads);
 
-  useEffect(() => {
-    let alive = true;
-    platform
-      .getShelfCapacity()
-      .then((next) => {
-        if (alive) setShelfCapacity(next);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   const chooseFolder = useCallback(async () => {
     setBusy(true);
     setActionError(null);
@@ -633,27 +619,31 @@ function AppShell() {
     }
   }, [enqueueSpines]);
 
-  const saveCapacity = useCallback(async (capacity: number) => {
-    setBusy(true);
-    setNotice(null);
-    setNoticeFailed(false);
-    try {
-      const applied = await platform.setShelfCapacity(capacity);
-      setShelfCapacity(applied);
-      setReloadKey((key) => key + 1);
-      setNotice(`Shelf capacity set to ${applied}.`);
-    } catch (error) {
-      noteFailure();
-      setNoticeFailed(true);
-      setNotice(
-        isApiError(error)
+  const addShelf = useCallback(
+    async (widthPx: number): Promise<string | null> => {
+      setBusy(true);
+      setNotice(null);
+      setNoticeFailed(false);
+      try {
+        await platform.createShelf(widthPx);
+        setReloadKey((key) => key + 1);
+        // No success notice: the wall's Undo toast is the add's one receipt.
+        // Errors below still surface here, as the wall's library notice.
+        return null;
+      } catch (error) {
+        noteFailure();
+        setNoticeFailed(true);
+        const message = isApiError(error)
           ? error.message
-          : "Shelf capacity could not be saved. Please try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+          : "The shelf could not be added. Please try again.";
+        setNotice(message);
+        return message;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [noteFailure],
+  );
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -705,12 +695,10 @@ function AppShell() {
           status={status}
           busy={busy}
           notice={notice}
-          shelfCapacity={shelfCapacity}
           update={update}
           updateFocusRequest={updateFocusRequest}
           onRescan={rescan}
           onChoose={chooseFolder}
-          onSetCapacity={saveCapacity}
           onLibraryChanged={() => setReloadKey((key) => key + 1)}
           onBack={closeView}
         />
@@ -752,7 +740,9 @@ function AppShell() {
         focusBookId={focusBookId}
         notice={notice}
         noticeFailed={noticeFailed}
+        busy={busy}
         onAddBooks={chooseFolder}
+        onAddShelf={addShelf}
         onFindBook={() => setView("search")}
         onOpenBookChange={setOpenBookId}
       />

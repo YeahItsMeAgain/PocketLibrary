@@ -35,8 +35,8 @@ pub enum Error {
     #[error("book {id} does not exist")]
     BookNotFound { id: i64 },
 
-    #[error("shelf capacity must be greater than zero")]
-    InvalidCapacity,
+    #[error("a shelf width must be greater than zero")]
+    InvalidShelfWidth,
 
     #[error("a download naming pattern cannot be empty")]
     InvalidDownloadNaming,
@@ -48,8 +48,69 @@ pub enum Error {
         slot_index: i64,
     },
 
-    #[error("shelf {id} has no room for another book")]
-    ShelfFull { id: i64 },
+    #[error("shelf {id} does not exist")]
+    ShelfNotFound { id: i64 },
+
+    #[error("shelf position {ordinal} does not exist")]
+    InvalidShelfOrdinal { ordinal: i64 },
+
+    #[error("shelf {id} is out of room: {needs_px} px is needed and {free_px} px is free")]
+    ShelfFull {
+        id: i64,
+        needs_px: i64,
+        free_px: i64,
+    },
+
+    #[error("shelf {id} holds {used_px} px of books, which does not fit {requested_px} px")]
+    ShelfTooNarrow {
+        id: i64,
+        used_px: i64,
+        requested_px: i64,
+    },
+
+    #[error("the last shelf cannot be deleted")]
+    LastShelf,
+
+    #[error("shelf {id} is not empty: {books} books, {stacks} stacks and {objects} objects remain")]
+    ShelfNotEmpty {
+        id: i64,
+        books: i64,
+        stacks: i64,
+        objects: i64,
+    },
+
+    #[error("book {book_id} is not on shelf {shelf_id}, so no object can stand against it")]
+    ObjectAnchor { book_id: i64, shelf_id: i64 },
+
+    #[error("a {kind} stands against book {book_id} on this shelf")]
+    AnchoredObject { book_id: i64, kind: String },
+
+    #[error("shelf object {id} does not exist")]
+    ShelfObjectNotFound { id: i64 },
+
+    #[error("a framed picture needs a bounded picture, crop and frame")]
+    InvalidObjectPicture,
+
+    #[error("a {kind} on the board would overlap {other}")]
+    ObjectOverlap { kind: String, other: String },
+
+    #[error("a stack needs at least two books lying flat")]
+    StackTooShort,
+
+    #[error("book {book_id} is already in a stack; lift it out before forming another")]
+    AlreadyStacked { book_id: i64 },
+
+    #[error("a stack must be formed from books on one shelf")]
+    StackNeedsOneShelf,
+
+    #[error("stack {id} does not exist")]
+    StackNotFound { id: i64 },
+
+    #[error("a band pose is outside the camera's range")]
+    InvalidBandPose,
+
+    #[error("a stack paints {height_px} px, taller than the shelf head's {max_px} px")]
+    StackTooTall { height_px: i64, max_px: i64 },
 
     #[error("label {id} does not exist")]
     LabelNotFound { id: i64 },
@@ -68,6 +129,12 @@ pub enum Error {
 
     #[error("a page count must be greater than zero")]
     InvalidPageCount,
+
+    #[error("a lean of {lean_deg} degrees is outside ±{max}")]
+    InvalidLean { lean_deg: f64, max: f64 },
+
+    #[error("a foot offset of {foot_offset} px is outside ±{max}")]
+    InvalidFootOffset { foot_offset: f64, max: f64 },
 
     #[error("a reader locator cannot be empty")]
     InvalidReaderLocator,
@@ -191,16 +258,34 @@ impl Error {
             Self::SourceUnavailable { .. } => "library_unavailable",
             Self::LockPoisoned => "lock",
             Self::BookNotFound { .. } => "book_not_found",
-            Self::InvalidCapacity => "invalid_capacity",
+            Self::InvalidShelfWidth => "invalid_shelf_width",
             Self::InvalidDownloadNaming => "invalid_download_naming",
             Self::InvalidTarget { .. } => "invalid_target",
+            Self::ShelfNotFound { .. } => "shelf_not_found",
+            Self::InvalidShelfOrdinal { .. } => "invalid_shelf_ordinal",
             Self::ShelfFull { .. } => "shelf_full",
+            Self::ShelfTooNarrow { .. } => "shelf_too_narrow",
+            Self::LastShelf => "last_shelf",
+            Self::ShelfNotEmpty { .. } => "shelf_not_empty",
+            Self::ObjectAnchor { .. } => "invalid_object_anchor",
+            Self::AnchoredObject { .. } => "anchored_object",
+            Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
+            Self::InvalidObjectPicture => "invalid_object_picture",
+            Self::ObjectOverlap { .. } => "object_overlap",
+            Self::StackTooShort => "stack_too_short",
+            Self::AlreadyStacked { .. } => "already_stacked",
+            Self::StackNeedsOneShelf => "stack_needs_one_shelf",
+            Self::StackNotFound { .. } => "stack_not_found",
+            Self::InvalidBandPose => "invalid_band_pose",
+            Self::StackTooTall { .. } => "stack_too_tall",
             Self::LabelNotFound { .. } => "label_not_found",
             Self::LabelExists { .. } => "label_exists",
             Self::InvalidLabelName => "invalid_label_name",
             Self::InvalidLabelColour { .. } => "invalid_label_colour",
             Self::InvalidBookTitle => "invalid_title",
             Self::InvalidPageCount => "invalid_page_count",
+            Self::InvalidLean { .. } => "invalid_lean",
+            Self::InvalidFootOffset { .. } => "invalid_foot_offset",
             Self::InvalidReaderLocator => "invalid_reader_locator",
             Self::BookmarkNotFound { .. } => "bookmark_not_found",
             Self::AnnotationNotFound { .. } => "annotation_not_found",
@@ -268,16 +353,40 @@ impl Error {
             }
             Self::LockPoisoned => "The library is busy. Please try again.",
             Self::BookNotFound { .. } => "That book could not be found.",
-            Self::InvalidCapacity => "Shelf capacity must be at least one book.",
+            Self::InvalidShelfWidth => "A shelf needs a width of at least one pixel.",
             Self::InvalidDownloadNaming => "Choose a pattern for downloaded file names.",
             Self::InvalidTarget { .. } => "That book cannot be placed there.",
-            Self::ShelfFull { .. } => "That shelf is already full.",
+            Self::ShelfNotFound { .. } => "That shelf could not be found.",
+            Self::InvalidShelfOrdinal { .. } => "That shelf position does not exist.",
+            Self::ShelfFull { .. } => "That shelf has no room left for this book.",
+            Self::ShelfTooNarrow { .. } => "That shelf is too narrow for the books already on it.",
+            Self::LastShelf => "The last shelf cannot be deleted.",
+            Self::ShelfNotEmpty { .. } => "That shelf is not empty.",
+            Self::ObjectAnchor { .. } => "That book is not on the shelf the object is standing on.",
+            Self::AnchoredObject { .. } => "A decoration stands against that book on this shelf.",
+            Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
+            Self::InvalidObjectPicture => {
+                "That picture can't be framed: choose a smaller photo or a gentler crop."
+            }
+            Self::ObjectOverlap { .. } => {
+                "That spot is already taken on the board: stand it beside the piece or book it would overlap."
+            }
+            Self::StackTooShort => "A stack needs at least two books lying flat.",
+            Self::AlreadyStacked { .. } => "That book is already in a stack.",
+            Self::StackNeedsOneShelf => "A stack is made from books on one shelf.",
+            Self::StackNotFound { .. } => "That stack could not be found.",
+            Self::InvalidBandPose => "That band cannot be turned or shifted that far.",
+            Self::StackTooTall { .. } => "That pile is taller than the shelf head.",
             Self::LabelNotFound { .. } => "That label could not be found.",
             Self::LabelExists { .. } => "A label with that name already exists.",
             Self::InvalidLabelName => "A label needs a name.",
             Self::InvalidLabelColour { .. } => "Choose one of the printed label colours.",
             Self::InvalidBookTitle => "A book needs a title of 500 characters or fewer.",
             Self::InvalidPageCount => "Page count must be greater than zero.",
+            Self::InvalidLean { .. } => "A book can lean at most 10 degrees from upright.",
+            Self::InvalidFootOffset { .. } => {
+                "A book's foot can slide at most 600 pixels from its slot."
+            }
             Self::InvalidReaderLocator => "The reading position could not be saved.",
             Self::BookmarkNotFound { .. } => "That bookmark could not be found.",
             Self::AnnotationNotFound { .. } => "That annotation could not be found.",
@@ -365,13 +474,59 @@ pub struct ApiError {
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         let code = error.code();
-        // Keep the detailed cause (SAF text, paths, SQL) in logs, never on the wire.
+        // Keep the detailed cause (SAF text, paths, SQL) in logs, never on the
+        // wire. A room refusal is the one exception: its numbers are part of
+        // the answer ("needs 34 px, 12 px free"), and "full" on its own is what
+        // made the old behaviour feel arbitrary. Pixels are not private.
         eprintln!("pocketlibrary error ({code}): {error}");
-        Self {
-            code,
-            message: error.user_message().to_owned(),
-        }
+        let message = match error {
+            Error::ShelfFull {
+                needs_px, free_px, ..
+            } => format!(
+                "That shelf has no room left: it needs {needs_px} px and has {free_px} px free."
+            ),
+            Error::ShelfTooNarrow {
+                used_px,
+                requested_px,
+                ..
+            } => format!(
+                "That shelf already holds {used_px} px of books, more than the {requested_px} px asked for."
+            ),
+            Error::ShelfNotEmpty {
+                books,
+                stacks,
+                objects,
+                ..
+            } => {
+                let mut parts = Vec::new();
+                if books > 0 {
+                    parts.push(counted(books, "book", "books"));
+                }
+                if stacks > 0 {
+                    parts.push(counted(stacks, "stack", "stacks"));
+                }
+                if objects > 0 {
+                    parts.push(counted(objects, "object", "objects"));
+                }
+                format!("That shelf is not empty: {} still on it.", parts.join(", "))
+            }
+            Error::ObjectAnchor { .. } => {
+                "That book is not on the shelf the object is standing on.".to_owned()
+            }
+            Error::AnchoredObject { kind, .. } => {
+                format!(
+                    "The {kind} stands against that book on this shelf — move it in Edit first."
+                )
+            }
+            other => other.user_message().to_owned(),
+        };
+        Self { code, message }
     }
+}
+
+/// One counted noun in a refusal, e.g. `1 book` or `2 books`.
+fn counted(count: i64, singular: &str, plural: &str) -> String {
+    format!("{count} {}", if count == 1 { singular } else { plural })
 }
 
 pub type ApiResult<T> = std::result::Result<T, ApiError>;

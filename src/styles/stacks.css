@@ -1,0 +1,113 @@
+/* Stacks: books lying flat, drawn as their own pitched projection.
+   A pile is a row item exactly as wide as its footprint, so the flex row places
+   it beside the spines and it can never paint over a standing book. The svg's
+   own box carries the pile; an object resting on it is seated from the pile's
+   painted top face, not from the base book's declared box. */
+
+.v4-books > .v4-stack-item {
+  position: relative;
+  flex: 0 0 var(--stack-w);
+  width: var(--stack-w);
+  min-width: var(--stack-w);
+  align-self: flex-end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* The pile is a drawing, not a box: it must not add a scrollbar box of its
+     own, and the case's clip already trims what leaves the cavity. */
+  line-height: 0;
+}
+
+.v4-stack-item > .v4-stack {
+  display: block;
+  overflow: visible;
+  /* A tight shadow only: a wide silhouette-following shadow paints a detached
+     blob below the board line and reads as the pile levitating. The contact
+     ellipses in the SVG ground the pile itself. */
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+
+/* A pile is dragged, never selected: Android's WebView starts a text
+   selection (with its magnifier) on a long-press of the SVG lettering, so
+   the whole pile surface mirrors a spine — no selection, no callout, and
+   `pan-y` so a vertical swipe still scrolls the wall while sideways or
+   rising travel drives the drag (the lift then locks touch-action via
+   `html.is-book-dragging`). The lifted band's ghost wears `.v4-stack` too,
+   so it is covered by the same rules. */
+.v4-stack-item > .v4-stack,
+.v4-stack-band,
+.stack-band-drag-ghost > .v4-stack {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.v4-stack-band {
+  cursor: grab;
+}
+
+/* Band lettering and spine art are paint, never hit targets — like a
+   spine's lettering (`pointer-events: none` there too) — so a press always
+   lands on the band's own polygons and can never start selecting the text. */
+.v4-stack text,
+.v4-stack image {
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.v4-stack-band:active {
+  cursor: grabbing;
+}
+
+/* A still finger held on a band lifts it before any travel, as on a spine;
+   smaller in Edit, where travel only turns or slides the band. */
+.v4-stack-band.is-pressing {
+  transform: translateY(-6px);
+  filter: brightness(1.1);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.v4-shelf.is-edit-mode .v4-stack-band.is-pressing {
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v4-stack-band.is-pressing {
+    transform: none;
+    filter: brightness(1.1);
+  }
+}
+
+/* A lifted band's ghost: the same pitched projection at its own size, pinned
+   where the band was picked up. It carries no press (the layer does not), so
+   the pointer never fights the art. */
+.stack-band-drag-ghost {
+  position: fixed;
+  z-index: 701;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 18px 18px rgba(0, 0, 0, 0.62)) brightness(1.07);
+}
+
+.stack-band-drag-ghost > .v4-stack {
+  display: block;
+  overflow: visible;
+}
+
+.stack-band-drag-ghost.is-returning {
+  transition: transform 0.19s var(--ease-out), opacity 0.19s linear;
+}
+
+/* On-top objects: an object resting on a pile paints above the pile's own art
+   (it is nearer the room's ceiling), and never takes row width. Its `bottom`
+   is written inline from the pile's painted top face. */
+.shelf-object.top {
+  position: absolute;
+  z-index: 11;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.6));
+}

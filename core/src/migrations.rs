@@ -8,6 +8,16 @@
 
 use rusqlite::Connection;
 
+#[path = "migrations/shelf_object.rs"]
+mod shelf_object;
+use shelf_object::MIGRATE_V10_TO_V11 as SHELF_OBJECT_MIGRATION;
+use shelf_object::MIGRATE_V18_TO_V19 as SHELF_OBJECT_AFTER_MIGRATION;
+use shelf_object::MIGRATE_V19_TO_V20 as SHELF_OBJECT_STYLE_MIGRATION;
+
+#[path = "migrations/stack.rs"]
+mod stack;
+use stack::MIGRATE_V12_TO_V13 as STACK_MIGRATION;
+
 use crate::SCHEMA_VERSION;
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -569,6 +579,69 @@ UPDATE reading_state
 UPDATE reading_state SET locator = NULL WHERE locator LIKE 'audio:%';
 "#;
 
+/// M16 turns `shelves.capacity` (a slot count) into `shelves.width_px` (a width
+/// budget). The column add and drop are plain SQL; the per-shelf arithmetic is
+/// done in Rust because SQLite cannot correlate a subquery to the updated row
+/// (no LATERAL join), and because the spine width the wall draws lives in
+/// [`crate::spine_width`], not in SQL.
+///
+/// A shelf that holds books is set to exactly what those books spend (spine
+/// widths plus one gap between each pair), so an existing library loses
+/// nothing and gains no room it did not have. An empty shelf keeps the added
+/// column's default, because there is nothing for it to be full of.
+/// The migration arms are conditional SQL: the phone that ran the pre-rebase
+/// 0.1.31 shelf build already carries `width_px` and `book_pose.foot_offset`,
+/// and a plain `ADD COLUMN` aborts the upgrade there (`user_version` said 13,
+/// the columns said otherwise). Each arm checks `pragma_table_info` and runs
+/// only when its column is genuinely missing.
+const MIGRATE_V15_TO_V16_ADD: &str = r#"
+ALTER TABLE shelves ADD COLUMN width_px INTEGER NOT NULL DEFAULT 640
+    CHECK (width_px > 0);
+"#;
+
+const MIGRATE_V15_TO_V16_DROP: &str = r#"
+ALTER TABLE shelves DROP COLUMN capacity;
+"#;
+
+/// A reader-set lean: one signed number per posed book, in a side table.
+///
+/// `books` has been rebuilt twice (v5 for `cover_source`, v7 for `spine_style`)
+/// and each rebuild is a careful `foreign_keys OFF` dance; pose is decoration
+/// and must not ride on that table. One row per *posed* book, not per book:
+/// absence means `0`, so a library nobody has posed stores nothing and needs no
+/// backfill. Positive tips right, matching the shipped planner.
+///
+/// The batch is additive: `CREATE TABLE IF NOT EXISTS` plus no backfill, and it
+/// sits in the ladder before the narration migrations so every history reaches it.
+const MIGRATE_V8_TO_V9_POSE: &str = r#"
+CREATE TABLE IF NOT EXISTS book_pose (
+    book_id     INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    lean_deg    REAL NOT NULL DEFAULT 0
+                CHECK (lean_deg >= -10 AND lean_deg <= 10),
+    updated_at  INTEGER NOT NULL
+);
+"#;
+
+/// M12 adds the second pose a reader can set: the foot offset.
+///
+/// It rides in `book_pose` beside `lean_deg` rather than as a column on
+/// `books`. Both are the same kind of value — a nudge the reader made to how
+/// one binding sits on its shelf — and `books` has been rebuilt twice (v5,
+/// v7); pose must not ride on the table that gets rebuilt. The column is
+/// plainly additive: existing rows take the default `0`, so an upgraded
+/// library reads every book flush and needs no backfill.
+///
+/// Numbered 12 because the schema versions are pre-assigned across the shelf
+/// tickets: ticket 02 holds 11, so this branch sorts after it and the arm is
+/// independent of whatever 11 adds. The bound mirrors
+/// [`crate::models::MAX_FOOT_OFFSET_PX`]: no shelf in the app is anywhere near
+/// a metre wide, so ±600 scene px is the honest edge of a hand-placed foot.
+/// The service refuses beyond it, never clamps.
+const MIGRATE_V16_TO_V17: &str = r#"
+ALTER TABLE book_pose ADD COLUMN foot_offset REAL NOT NULL DEFAULT 0
+    CHECK (foot_offset >= -600 AND foot_offset <= 600);
+"#;
+
 /// Bring the database up to [`SCHEMA_VERSION`], or fail if it is newer.
 ///
 /// The migration runs in one transaction, so a failed fresh install leaves no
@@ -640,12 +713,14 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 9 {
         tx.execute_batch(MIGRATE_V8_TO_V9)?;
+        tx.execute_batch(MIGRATE_V8_TO_V9_POSE)?;
     }
     if version < 10 {
         tx.execute_batch(MIGRATE_V9_TO_V10)?;
     }
     if version < 11 {
         tx.execute_batch(MIGRATE_V10_TO_V11)?;
+        tx.execute_batch(SHELF_OBJECT_MIGRATION)?;
     }
     if version < 12 {
         tx.execute_batch(MIGRATE_V11_TO_V12)?;
@@ -659,10 +734,126 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 15 {
         tx.execute_batch(MIGRATE_V14_TO_V15)?;
     }
+    if version < 16 {
+        // The phone that ran the pre-rebase 0.1.31 shelf build already has
+        // `width_px` at user_version 13, so the arm must ask the table, not
+        // trust the version. Same reasoning below for `foot_offset`.
+        let has_width_px: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelves')
+             WHERE name = 'width_px'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_width_px == 0 {
+            tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
+            give_every_shelf_a_width(&tx)?;
+            tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+        } else {
+            // The column came from the earlier shelf build; the `capacity`
+            // drop and the width backfill it deserves are the same two steps
+            // without the ALTER.
+            let has_capacity: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('shelves')
+                 WHERE name = 'capacity'",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_capacity > 0 {
+                give_every_shelf_a_width(&tx)?;
+                tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+            }
+        }
+    }
+    if version < 17 {
+        let has_foot_offset: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('book_pose')
+             WHERE name = 'foot_offset'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_foot_offset == 0 {
+            tx.execute_batch(MIGRATE_V16_TO_V17)?;
+        }
+    }
+    if version < 18 {
+        tx.execute_batch(STACK_MIGRATION)?;
+    }
+    if version < 19 {
+        let has_after: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+             WHERE name = 'after_book_id'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_after == 0 {
+            tx.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)?;
+        }
+    }
+    if version < 20 {
+        // Pragma-guarded like the v19 arm: a database rewound after a partial
+        // run must not rebuild twice.
+        let has_style: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+             WHERE name = 'print_variant'",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_style == 0 {
+            tx.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)?;
+        }
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     if rebuild_books {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+    }
+    Ok(())
+}
+
+/// Set every shelf's `width_px` to exactly what its books spend, so existing
+/// libraries migrate full-but-intact: nothing is evicted, and no shelf gains
+/// room it did not already have.
+///
+/// The width of each book is derived from the same identity hash the wall uses
+/// ([`crate::spine_width::spine_width_px`]); the gaps come from
+/// [`crate::shelf_room`]. Runs between adding `width_px` and dropping
+/// `capacity`, while the books' shelf ids are still authoritative.
+fn give_every_shelf_a_width(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let shelves: Vec<i64> = {
+        let mut statement = tx.prepare("SELECT id FROM shelves ORDER BY ordinal")?;
+        statement
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+
+    for shelf_id in shelves {
+        let widths: Vec<i64> = {
+            let mut statement = tx.prepare(
+                "SELECT content_hash, title, authors FROM books
+                 WHERE shelf_id = ?1 ORDER BY slot_index, title COLLATE NOCASE, id",
+            )?;
+            let rows = statement.query_map([shelf_id], |row| {
+                let hash: String = row.get(0)?;
+                let title: String = row.get(1)?;
+                let authors: String = row.get(2)?;
+                Ok((hash, title, authors))
+            })?;
+            let mut widths = Vec::new();
+            for row in rows {
+                let (hash, title, authors) = row?;
+                let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+                widths.push(crate::spine_width::spine_width_px(&hash, &title, &authors));
+            }
+            widths
+        };
+
+        if !widths.is_empty() {
+            let width_px = crate::shelf_room::required_room_px(widths);
+            tx.execute(
+                "UPDATE shelves SET width_px = ?1 WHERE id = ?2",
+                rusqlite::params![width_px, shelf_id],
+            )?;
+        }
     }
     Ok(())
 }

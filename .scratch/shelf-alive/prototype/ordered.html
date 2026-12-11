@@ -1,0 +1,2828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf study — B Ordered</title>
+<style>
+/* ---------------------------------------------------------------- room */
+:root{
+  --brass:#c9a86a; --brass-bright:#ecd6a6; --brass-dim:#8f7446;
+  --cream:#d9cbb2; --ink:#33261a; --paper:#f4e9cf;
+  --display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,"Hoefler Text",Georgia,"Noto Serif",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --room:#0e0810;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
+html{background:var(--room);overflow-x:hidden}
+body{
+  position:relative; min-height:100vh; padding-bottom:120px;
+  overflow-x:hidden; color:var(--cream); background:var(--room);
+  font-family:var(--display); -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility; -webkit-user-select:none; user-select:none;
+  /* Android raises the system Copy / Select all menu on a long press of text,
+     even inside an app WebView. A long press on a spine is the start of a
+     drag, so the callout must never appear; the JS guard beside the pointer
+     listeners also cancels `contextmenu` and `selectstart` on the case. */
+  -webkit-touch-callout:none;
+}
+body::before{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(ellipse 78% 54% at 50% 8%, rgba(126,82,124,.20), transparent 62%),
+    radial-gradient(ellipse 56% 40% at 50% 44%, rgba(201,168,106,.07), transparent 72%),
+    linear-gradient(180deg,#140c18 0%,#0d0711 62%,#08040a 100%);
+}
+body::after{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(ellipse 90% 80% at 50% 40%, transparent 42%, rgba(0,0,0,.52) 100%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 7px);
+}
+.page{position:relative;z-index:1}
+button,select{font:inherit}
+button{color:inherit}
+
+/* --------------------------------------------------------------- header */
+.masthead{
+  max-width:900px; margin:0 auto; padding:26px 30px 0;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:24px;
+}
+.eyebrow{
+  color:var(--brass-dim); font-family:var(--sans); font-size:8.5px;
+  letter-spacing:.26em; text-transform:uppercase; margin-bottom:5px;
+}
+h1{
+  margin:0; color:#e7d8bb; font-size:29px; font-weight:500;
+  letter-spacing:.015em; line-height:1.05;
+}
+h1 em{font-style:normal;color:var(--brass)}
+.model-note{
+  max-width:430px; margin:7px 0 0; color:#9d8f7b; font-size:12.5px;
+  line-height:1.42; letter-spacing:.005em;
+}
+.head-actions{display:flex; gap:8px; align-items:center; padding-top:3px}
+.btn{
+  border:1px solid rgba(201,168,106,.34); border-radius:2px;
+  background:linear-gradient(180deg,rgba(46,30,52,.75),rgba(20,12,26,.75));
+  color:#d8c39a; font-family:var(--sans); font-size:9px; letter-spacing:.14em;
+  text-transform:uppercase; padding:7px 11px; cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.09);
+}
+.btn:hover{border-color:rgba(236,214,166,.62);color:#f1dfb8}
+.btn:active{transform:translateY(1px)}
+.btn.quiet{border-color:rgba(201,168,106,.18);color:#9b8a70;background:transparent}
+
+/* ---------------------------------------------------------------- tray */
+.tray{
+  max-width:840px; margin:17px auto 0; padding:8px 11px 9px;
+  border:1px solid rgba(201,168,106,.17); border-radius:3px;
+  background:linear-gradient(180deg,rgba(33,21,39,.62),rgba(15,9,20,.62));
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.05),0 8px 22px rgba(0,0,0,.22);
+}
+.tray-top{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 6px}
+.tray-kicker{
+  color:#8f7c62;font-family:var(--sans);font-size:8px;letter-spacing:.22em;
+  text-transform:uppercase;
+}
+.room-meter{
+  color:#8f7c62;font-family:var(--sans);font-size:8.5px;letter-spacing:.08em;
+  font-variant-numeric:tabular-nums;
+}
+.room-meter.over{color:#c86b68}
+.tray-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.chip{
+  display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 8px 0 6px;
+  border:1px solid rgba(201,168,106,.25);border-radius:2px;
+  background:linear-gradient(180deg,rgba(53,35,60,.72),rgba(23,14,29,.72));
+  color:#cbb891;font-family:var(--sans);font-size:9px;letter-spacing:.06em;
+  cursor:pointer;white-space:nowrap;
+}
+.chip:hover{border-color:rgba(236,214,166,.55);color:#f0dfb8;background:linear-gradient(180deg,rgba(67,45,74,.8),rgba(28,17,35,.8))}
+.chip svg{width:17px;height:17px;flex:0 0 auto;opacity:.9}
+.chip-add{padding:0 10px;color:#1d1320;background:linear-gradient(180deg,#dcc28c,#b69554);border-color:#e7d3a4;font-weight:600}
+.chip-add:hover{color:#160e19;background:linear-gradient(180deg,#f0dca8,#c6a663)}
+.frame-picker{
+  display:flex;align-items:center;gap:5px;margin-left:auto;padding-left:8px;
+  border-left:1px solid rgba(201,168,106,.16);flex-wrap:wrap;
+}
+.fp-label{color:#8f7c62;font-family:var(--sans);font-size:8px;letter-spacing:.18em;text-transform:uppercase;margin-right:1px}
+select{
+  height:25px;max-width:88px;padding:0 18px 0 5px;border-radius:2px;
+  border:1px solid rgba(201,168,106,.22);color:#c6b28a;
+  background:#1a1021;font-family:var(--sans);font-size:8.5px;letter-spacing:.03em;
+  cursor:pointer;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,#8f7446 50%),linear-gradient(135deg,#8f7446 50%,transparent 50%);
+  background-position:calc(100% - 9px) 10px,calc(100% - 5px) 10px;
+  background-size:4px 4px,4px 4px;background-repeat:no-repeat;
+}
+select:focus{outline:1px solid rgba(236,214,166,.5);outline-offset:1px}
+
+/* --------------------------------------------------------------- scene */
+.scene{display:flex;flex-direction:column;align-items:center;margin:25px 0 0;position:relative}
+.case-fit{position:relative;flex:0 0 auto;width:576px;height:328px;transform-origin:50% 0}
+.case{position:relative;width:576px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.55))}
+.crown{
+  position:relative;height:27px;margin:0 3px;border-radius:3px 3px 0 0;
+  background:
+    linear-gradient(180deg,rgba(230,207,160,.24),transparent 22%),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.22) 0 1px,transparent 1px 9px),
+    linear-gradient(180deg,#3a2540 0%,#271731 38%,#190f20 66%,#100812 100%);
+  box-shadow:inset 0 1px 0 rgba(240,220,180,.24),inset 0 -4px 6px rgba(0,0,0,.62),0 4px 8px rgba(0,0,0,.6);
+}
+.crown::before{
+  content:"";position:absolute;top:7px;right:0;left:0;height:4px;
+  background:linear-gradient(180deg,rgba(230,207,160,.32),rgba(0,0,0,.45) 48%,rgba(230,207,160,.1));
+  box-shadow:0 1px 0 rgba(0,0,0,.5);
+}
+.crown::after{
+  content:"";position:absolute;right:10px;bottom:4px;left:10px;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(230,207,160,.32) 18%,rgba(230,207,160,.08) 50%,rgba(230,207,160,.3) 82%,transparent);
+}
+.crest{
+  position:absolute;top:8px;left:50%;width:62px;height:17px;transform:translateX(-50%);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='18' viewBox='0 0 64 18' fill='none'%3E%3Cpath d='M2 15h18M44 15h18' stroke='%23c9a86a' opacity='.5'/%3E%3Cpath d='M32 2c-3 4-6.5 6-11 6 4 1.8 6.8 4.6 8.2 8 1.1-2.4 2-2.8 2.8-4.2.8 1.4 1.7 1.8 2.8 4.2C36.2 12.6 39 9.8 43 8c-4.5 0-8-2-11-6z' fill='%23c9a86a' opacity='.9'/%3E%3Ccircle cx='32' cy='16' r='1.1' fill='%23c9a86a'/%3E%3C/svg%3E") center/62px 17px no-repeat;
+}
+.cavity{
+  position:relative;height:264px;margin:0 1px;overflow:hidden;
+  background:
+    radial-gradient(120% 70% at 50% -10%,rgba(120,76,120,.3),transparent 62%),
+    repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),rgba(201,168,106,.075) calc(25% - 1px) 25%),
+    repeating-linear-gradient(0deg,transparent 0 calc(50% - 1px),rgba(201,168,106,.045) calc(50% - 1px) 50%),
+    linear-gradient(180deg,#1a1020 0%,#120a16 64%,#0b060e 100%);
+  box-shadow:inset 0 24px 36px rgba(0,0,0,.88),inset 0 0 0 1px rgba(201,168,106,.14),inset 16px 0 26px -18px #000,inset -16px 0 26px -18px #000;
+}
+.cavity::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(90deg,rgba(255,215,160,.025) 0 1px,transparent 1px 5px,rgba(0,0,0,.1) 5px 6px,transparent 6px 19px),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 4px);
+  opacity:.5;
+}
+.back{position:absolute;inset:9px 26px 0;z-index:0;border:1px solid rgba(201,168,106,.12);pointer-events:none;box-shadow:inset 0 0 34px rgba(0,0,0,.7),inset 0 2px 0 rgba(201,168,106,.05)}
+.pil{position:absolute;top:0;bottom:0;z-index:3;width:13px;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.7),rgba(232,214,176,.1) 30%,rgba(0,0,0,.22) 55%,rgba(232,214,176,.08) 74%,rgba(0,0,0,.75)),repeating-linear-gradient(90deg,#33203a 0 2px,#1d1224 2px 4px,#402b46 4px 5px);box-shadow:inset 0 0 0 1px rgba(0,0,0,.45),0 0 10px rgba(0,0,0,.6)}
+.pil::before{content:"";position:absolute;top:0;right:0;left:0;height:9px;background:linear-gradient(180deg,#4a3152,#251730);box-shadow:inset 0 1px 0 rgba(230,207,160,.3),0 1px 3px rgba(0,0,0,.6)}
+.pil-l{left:0}.pil-r{right:0}
+.lamp{
+  position:absolute;top:-34px;left:50%;z-index:2;width:86%;height:176px;pointer-events:none;
+  transform:translateX(-50%);
+  background:radial-gradient(ellipse at 50% 18%,rgba(216,186,130,.22),rgba(140,100,150,.06) 44%,transparent 72%);
+}
+.shelf{
+  position:absolute;top:0;right:7px;bottom:0;left:7px;z-index:6;
+  display:flex;align-items:flex-end;justify-content:flex-start;
+}
+.lip{position:relative;height:9px;margin:0 -1px;background:linear-gradient(180deg,rgba(230,207,160,.3),transparent 26%),linear-gradient(180deg,#4a3052 0%,#2f1d39 48%,#1b1022 100%);box-shadow:inset 0 1px 0 rgba(240,220,180,.26),0 2px 3px rgba(0,0,0,.6)}
+.lip::after{content:"";position:absolute;top:3px;right:8px;left:8px;height:1px;background:linear-gradient(90deg,transparent,rgba(230,207,160,.45),transparent)}
+.board{position:relative;height:18px;margin:0 1px;background:linear-gradient(180deg,rgba(230,207,160,.18),transparent 20%),linear-gradient(180deg,#3d2846 0%,#2a1832 46%,#180d20 100%);box-shadow:inset 0 1px 0 rgba(240,222,184,.22),0 14px 22px rgba(0,0,0,.72),0 3px 0 #0b060e}
+.board::before{content:"";position:absolute;top:0;right:0;left:0;height:1px;background:linear-gradient(90deg,transparent,rgba(230,207,160,.45) 16%,rgba(230,207,160,.16) 50%,rgba(230,207,160,.42) 84%,transparent)}
+.plinth{height:10px;margin:0 7px;border-radius:0 0 2px 2px;background:linear-gradient(180deg,#1c1024,#0b060e 70%,#060309);box-shadow:inset 0 1px 0 rgba(230,207,160,.1),0 6px 12px rgba(0,0,0,.55)}
+.plate{position:absolute;top:3px;left:13px;z-index:5;padding:1px 7px;border:1px solid rgba(201,168,106,.55);background:linear-gradient(180deg,#1e1326,#0f0914);box-shadow:inset 0 1px 0 rgba(230,207,160,.18),0 1px 2px rgba(0,0,0,.6);color:#e2caa0;font-family:var(--sans);font-size:6.2px;letter-spacing:.2em;text-transform:uppercase}
+.case::before,.case::after{content:"";position:absolute;bottom:3px;z-index:0;width:30px;height:30px;opacity:.75;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 34 34' fill='none'%3E%3Cpath d='M3 3c0 16 7 25 27 28' stroke='%239a8058' stroke-width='1.2'/%3E%3Cpath d='M8 4c.5 12 5.5 19 20 22' stroke='%239a8058' stroke-width='1' opacity='.55'/%3E%3Cpath d='M13 5c.6 8 3.6 13 12 15' stroke='%239a8058' stroke-width='1' opacity='.4'/%3E%3Ccircle cx='5' cy='5' r='2' fill='%239a8058' opacity='.7'/%3E%3C/svg%3E") center/30px 30px no-repeat}
+.case::before{left:-8px}.case::after{right:-8px;transform:scaleX(-1)}
+
+/* --------------------------------------------------------------- groups */
+.group{position:relative;flex:0 0 auto;height:100%;display:flex;align-items:flex-end;justify-content:flex-start}
+.group.gap{cursor:default;touch-action:none;pointer-events:none}
+.group.gap .gap-mark{
+  position:absolute;top:16px;bottom:7px;left:50%;width:1px;opacity:0;pointer-events:none;
+  transform:translateX(-50%);
+  background:repeating-linear-gradient(180deg,rgba(201,168,106,.55) 0 3px,transparent 3px 7px);
+  transition:opacity .15s ease;
+}
+.group.gap .gap-label{
+  position:absolute;bottom:9px;left:50%;transform:translateX(-50%) translateY(3px);
+  padding:1px 5px;border:1px solid rgba(201,168,106,.28);background:rgba(15,9,20,.9);
+  color:#a89270;font-family:var(--sans);font-size:6px;letter-spacing:.16em;
+  text-transform:uppercase;white-space:nowrap;opacity:0;pointer-events:none;
+  transition:opacity .15s,transform .15s;
+}
+.group.gap:hover .gap-mark,.group.gap:hover .gap-label{opacity:1}
+.group.gap:hover .gap-label{transform:translateX(-50%) translateY(0)}
+
+/* --------------------------------------------------------------- books */
+.book{
+  position:relative;flex:0 0 auto;border-radius:2px 2px 1px 1px;
+  background:
+    linear-gradient(90deg,rgba(0,0,0,.62) 0%,rgba(0,0,0,.16) 9%,rgba(255,255,255,.14) 27%,rgba(255,255,255,.02) 45%,rgba(0,0,0,.14) 72%,rgba(0,0,0,.58) 96%,rgba(0,0,0,.75) 100%),
+    linear-gradient(180deg,var(--c1) 0%,var(--c2) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,235,190,.22),inset 0 -1px 0 rgba(0,0,0,.6),0 7px 9px -3px rgba(0,0,0,.55);
+  color:var(--ink,#f4e6c4);cursor:grab;touch-action:none;overflow:hidden;
+}
+.book::after{
+  content:"";position:absolute;inset:0;z-index:3;pointer-events:none;opacity:.82;
+  background:
+    linear-gradient(180deg,transparent 0 11px,rgba(216,185,118,.82) 11px 11.8px,transparent 11.8px calc(100% - 16px),rgba(216,185,118,.68) calc(100% - 16px) calc(100% - 15.2px),transparent calc(100% - 15.2px)),
+    linear-gradient(180deg,rgba(255,255,255,.05),transparent 8%,transparent 88%,rgba(0,0,0,.38));
+}
+.book .wear{
+  position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.7;
+  background:
+    linear-gradient(0deg,rgba(12,7,4,.65),rgba(12,7,4,.22) 8%,transparent 22%),
+    linear-gradient(180deg,rgba(210,198,172,.2),transparent 7%),
+    radial-gradient(2px 1.4px at 22% 56%,rgba(122,82,38,.5),transparent 75%),
+    radial-gradient(1.5px 1.1px at 74% 34%,rgba(122,82,38,.4),transparent 75%);
+}
+.book-text{
+  position:absolute;top:28px;right:1px;bottom:24px;left:1px;z-index:4;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:5px;overflow:hidden;pointer-events:none;
+}
+.book .t{
+  flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;
+  writing-mode:vertical-rl;text-orientation:mixed;text-align:center;
+  color:var(--ink,#f4e6c4);font-size:10px;font-weight:600;line-height:.96;
+  letter-spacing:.012em;white-space:normal;overflow-wrap:anywhere;
+  text-shadow:0 1px 1px rgba(0,0,0,.9),0 0 4px rgba(0,0,0,.45);
+}
+.book .a{
+  flex:0 0 auto;max-height:52px;overflow:hidden;
+  writing-mode:vertical-rl;text-orientation:mixed;text-align:center;
+  color:var(--ink-dim,#dccba4);font-size:6.1px;font-weight:500;
+  letter-spacing:.08em;text-transform:uppercase;line-height:1.04;
+  text-shadow:0 1px 1px rgba(0,0,0,.85);
+}
+.book .ribbon{position:absolute;top:0;right:3px;z-index:6;width:8px;height:26px;pointer-events:none}
+.book .ribbon.reading{
+  background:linear-gradient(90deg,#4c0a0f 0%,#8e1b22 30%,#c3353d 50%,#8e1b22 72%,#4c0a0f 100%);
+  box-shadow:1px 1px 2px rgba(0,0,0,.55);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);
+}
+.book .ribbon.reading::after{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:rgba(255,205,180,.25)}
+.book .ribbon.finished{
+  background:linear-gradient(90deg,#8a6a2e 0%,#b08d4a 14%,#d2ac62 34%,#f0dcae 48%,#d2ac62 64%,#b08d4a 84%,#8a6a2e 100%);
+  box-shadow:inset 0 0 0 1px #3a280f,inset 0 1px 0 rgba(255,246,218,.5),inset 0 -1px 0 rgba(56,38,12,.55);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%);
+}
+.book .ribbon.finished::after{content:"";position:absolute;top:2px;bottom:3px;left:1px;width:2px;border-radius:1px;background:linear-gradient(180deg,rgba(255,248,224,.6),rgba(255,248,224,.08) 55%,transparent)}
+.book .chip{
+  position:absolute;right:3px;bottom:31px;left:3px;z-index:5;height:9px;
+  overflow:hidden;border:1px solid rgba(18,8,20,.6);border-radius:1px;
+  background:var(--lc,#6f2a31);box-shadow:inset 0 1px 0 rgba(255,240,214,.16),0 0 0 1px rgba(201,168,106,.32),0 1px 2px rgba(0,0,0,.55);
+  color:#f8edd6;font-family:var(--sans);font-size:5px;font-weight:700;
+  letter-spacing:.02em;line-height:7px;text-align:center;text-transform:uppercase;
+  white-space:nowrap;pointer-events:none;
+}
+
+/* --------------------------------------------------------------- stacks */
+.stack-group{cursor:default}
+.run-books{position:relative;z-index:1}
+.stack{
+  position:relative;z-index:1;width:100%;display:flex;flex-direction:column;justify-content:flex-end;
+  filter:drop-shadow(0 6px 7px rgba(0,0,0,.5));
+}
+.stack-cover{
+  position:relative;height:5px;margin:0;border-radius:1px 1px 0 0;
+  background:
+    linear-gradient(180deg,rgba(240,224,188,.22),transparent 55%),
+    linear-gradient(90deg,rgba(0,0,0,.5),transparent 14%,transparent 86%,rgba(0,0,0,.5)),
+    linear-gradient(180deg,var(--c1,#3a2a2c),var(--c2,#1a1214));
+  box-shadow:inset 0 1px 0 rgba(240,220,180,.28),0 -1px 0 rgba(0,0,0,.5);
+  /* The cover belongs to the top book, so it wears that book's seeded turn. */
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
+}
+.stack-cover::after{
+  content:"";position:absolute;top:1px;right:7px;left:7px;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(201,168,106,.55),transparent);
+}
+.stack-bands{display:flex;flex-direction:column-reverse}
+.band{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:0;height:30px;flex:0 0 30px;overflow:hidden;border-radius:1px;
+  background:
+    linear-gradient(180deg,rgba(0,0,0,.62) 0%,rgba(255,255,255,.16) 16%,rgba(255,255,255,.03) 46%,rgba(0,0,0,.18) 74%,rgba(0,0,0,.66) 100%),
+    linear-gradient(90deg,var(--c2,#2b0e12),var(--c1,#5b2026) 18%,var(--c1,#5b2026) 82%,var(--c2,#2b0e12));
+  /* Each layer is the book's own length (not a shelf-width plank), nudged by
+     margin-left and turned from its own id. The seam shadow is deepened so the
+     layers read as separate physical objects. */
+  box-shadow:0 -2px 3px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.06),inset 0 1px 0 rgba(255,235,190,.14);
+  color:var(--ink,#f4e6c4);cursor:grab;touch-action:none;
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
+}
+.band::before{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.7;
+  background:linear-gradient(90deg,transparent 0 6px,rgba(216,185,118,.6) 6px 6.8px,transparent 6.8px calc(100% - 6.8px),rgba(216,185,118,.55) calc(100% - 6.8px) calc(100% - 6px),transparent calc(100% - 6px));
+}
+.band .bt{
+  position:relative;z-index:2;max-width:calc(100% - 12px);overflow:hidden;
+  color:var(--ink,#f4e6c4);font-size:9.5px;font-weight:600;line-height:1.02;
+  letter-spacing:0;text-align:center;text-overflow:ellipsis;white-space:nowrap;
+  text-shadow:0 1px 1px rgba(0,0,0,.9);
+}
+.band .ba{
+  position:relative;z-index:2;max-width:calc(100% - 12px);overflow:hidden;
+  color:var(--ink-dim,#dccba4);font-family:var(--sans);font-size:5.4px;
+  letter-spacing:.06em;line-height:1.15;text-align:center;text-transform:uppercase;
+  text-overflow:ellipsis;white-space:nowrap;
+}
+.band .bwear{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.55;background:linear-gradient(0deg,rgba(10,6,3,.5),transparent 26%,transparent 78%,rgba(210,198,172,.1))}
+
+/* --------------------------------------------------------------- objects */
+.object-group{display:flex;align-items:flex-end;justify-content:center}
+.object-wrap{position:relative;display:block;cursor:grab;touch-action:none;filter:drop-shadow(0 5px 4px rgba(0,0,0,.55))}
+.object-wrap svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.object-wrap::after{
+  content:"";position:absolute;right:8%;bottom:-2px;left:8%;height:4px;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.62),transparent 72%);
+  pointer-events:none;
+}
+/* The candle's own light: a broad, very low-opacity warm wash painted behind
+   the art (z-index -1), the same role as C's `.obj-glow`. It is a sibling span
+   rather than a pseudo-element so it can be added by every slot renderer
+   (standalone object, top, front, back) without duplicating markup paths. It
+   never takes pointer events, so the oversized wash cannot extend the drag
+   target; the drag ghost is a still clone (see .drag-ghost .flame below). */
+.obj-glow{
+  position:absolute;left:50%;bottom:18%;z-index:-1;
+  width:180px;height:218px;transform:translateX(-50%);
+  pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,rgba(255,178,84,.20),rgba(255,150,60,.07) 42%,transparent 70%);
+}
+/* Only the flame group is animated: transform + opacity, both compositor-only,
+   no per-frame JS. The pivot is the flame's base (y 15.7 in the 50x176
+   viewBox = 8.92%), so it bends at the wick instead of wobbling about its
+   middle or the whole candle's bottom. Keyframes are C's, unchanged, so both
+   variants breathe the same way at their own scale. */
+.flame{
+  transform-box:view-box;
+  transform-origin:50% 8.92%;
+  animation:flicker 2.8s ease-in-out infinite;
+}
+@keyframes flicker{
+  0%,100%{transform:scale(1) rotate(0deg);opacity:1}
+  28%{transform:scale(.94,1.04) rotate(-1.2deg);opacity:.94}
+  56%{transform:scale(1.05,.97) rotate(1deg);opacity:1}
+  78%{transform:scale(.97,1.02) rotate(-.6deg);opacity:.96}
+}
+/* The ghost is a static copy of the grabbed candle: stop its flame so a drag
+   does not keep a live animation inside a left/top-repositioned, filtered
+   layer. The live source is faded to .18 during the drag, so nothing is lost. */
+.drag-ghost .flame{animation:none}
+.top-object{
+  position:absolute;left:50%;z-index:9;transform:translateX(-50%);
+  cursor:grab;touch-action:none;filter:drop-shadow(0 5px 5px rgba(0,0,0,.62));
+}
+.top-object svg{display:block;width:100%;height:100%;pointer-events:none}
+.top-object.lean{transform:translateX(-50%) rotate(-3.5deg);transform-origin:50% 100%}
+.front-object{
+  position:absolute;bottom:0;z-index:12;cursor:grab;touch-action:none;
+  filter:drop-shadow(0 4px 4px rgba(0,0,0,.55));
+}
+.front-object svg{display:block;width:100%;height:100%;pointer-events:none}
+.back-object{
+  position:absolute;bottom:0;z-index:0;cursor:grab;touch-action:none;
+  filter:drop-shadow(0 3px 3px rgba(0,0,0,.5));
+}
+.back-object svg{display:block;width:100%;height:100%;pointer-events:none}
+
+/* ------------------------------------------- sequence rail (move handles) */
+/* The rail is the ordered model made literal: one always-visible tab per
+   group, under the case, in the same left-to-right order. No hover needed.
+   It lives outside .case-fit, so the narrow-screen scale on the case never
+   shrinks the tabs below a finger. */
+.sequence-rail{
+  position:relative;z-index:30;flex:0 0 auto;
+  width:min(576px,100%);height:52px;margin:18px auto 0;padding:3px;
+  border:1px solid rgba(201,168,106,.28);border-radius:3px;
+  background:linear-gradient(180deg,rgba(42,27,49,.94),rgba(12,7,16,.96));
+  box-shadow:0 10px 22px rgba(0,0,0,.55),inset 0 1px 0 rgba(236,214,166,.12);
+  display:flex;align-items:stretch;gap:2px;
+}
+.sequence-rail::before{
+  content:"drag a tab to move a group";position:absolute;left:2px;top:-14px;
+  color:#8f7c62;font-family:var(--sans);font-size:6.5px;letter-spacing:.18em;
+  text-transform:uppercase;white-space:nowrap;
+}
+.rail-cell{
+  position:relative;flex:1 1 0;min-width:26px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:1px;padding:2px 1px;
+  border:1px solid rgba(201,168,106,.16);border-radius:2px;
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(0,0,0,.12));
+  color:#cbb891;font-family:var(--sans);cursor:grab;touch-action:none;overflow:hidden;
+}
+.rail-cell::before{
+  content:"";position:absolute;top:0;right:0;left:0;height:2px;opacity:.8;
+  background:var(--rail,#c9a86a);
+}
+.rail-cell[data-type="run"]{--rail:#b9a17c}
+.rail-cell[data-type="stack"]{--rail:#c98d7d}
+.rail-cell[data-type="object"]{--rail:#8fae8b}
+.rail-cell[data-type="gap"]{--rail:#75677e}
+.rail-cell:hover{border-color:rgba(236,214,166,.55);background:linear-gradient(180deg,rgba(236,214,166,.1),rgba(0,0,0,.14))}
+.rail-cell:active{cursor:grabbing}
+.rail-cell.is-dragged{opacity:.28;border-style:dashed}
+.rail-grip{display:grid;grid-template-columns:repeat(3,3px);grid-auto-rows:3px;gap:2px;flex:0 0 auto;margin-bottom:1px}
+.rail-grip i{display:block;width:3px;height:3px;border-radius:50%;background:#e2caa0;opacity:.9}
+.rail-t{max-width:100%;overflow:hidden;font-size:7.5px;letter-spacing:.1em;text-transform:uppercase;text-overflow:ellipsis;white-space:nowrap;line-height:1.1}
+.rail-w{font-size:6.5px;letter-spacing:.04em;color:#8f7c62;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1}
+.rail-caret{
+  position:absolute;top:1px;bottom:1px;width:2px;transform:translateX(-1px);z-index:3;
+  background:#ecd6a6;box-shadow:0 0 8px rgba(236,214,166,.9);pointer-events:none;
+}
+.rail-caret.refused{background:#d96b66;box-shadow:0 0 10px rgba(217,107,102,.95)}
+.rail-caret::after{
+  content:"";position:absolute;top:-1px;left:50%;transform:translateX(-50%);
+  border:3px solid transparent;border-top-color:#ecd6a6;
+}
+.rail-caret.refused::after{border-top-color:#d96b66}
+.rail-reason{
+  position:absolute;top:calc(100% + 5px);z-index:4;transform:translateX(-50%);
+  padding:2px 6px;border:1px solid rgba(201,168,106,.4);border-radius:2px;
+  background:rgba(14,8,18,.96);color:#ecd6a6;font-family:var(--sans);
+  font-size:7.5px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
+  pointer-events:none;
+}
+.rail-reason.refused{color:#ffb3ae;border-color:rgba(217,107,102,.72);background:rgba(42,12,14,.97)}
+.rail-reason[hidden],.rail-caret[hidden]{display:none}
+.scene-help{
+  max-width:600px;margin:14px auto 0;padding:0 18px;color:#8f7c62;
+  font-family:var(--sans);font-size:9.5px;line-height:1.55;letter-spacing:.02em;
+  text-align:center;
+}
+.scene-help b{color:#cbb891;font-weight:500}
+
+/* --------------------------------------------------------------- dev */
+.dev{
+  position:relative;max-width:780px;margin:24px auto 0;border:1px solid rgba(201,168,106,.18);
+  border-radius:3px;background:linear-gradient(180deg,rgba(26,16,32,.72),rgba(12,7,16,.78));
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.05);
+}
+.dev summary{
+  display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;
+  list-style:none;border-bottom:1px solid transparent;
+}
+.dev summary::-webkit-details-marker{display:none}
+.dev[open] summary{border-bottom-color:rgba(201,168,106,.13)}
+.dev-title{color:#c9a86a;font-family:var(--sans);font-size:8px;letter-spacing:.24em;text-transform:uppercase}
+.dev-meta{margin-left:auto;color:#83725c;font-family:var(--sans);font-size:8.5px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.dev-meta.over{color:#c86b68}
+.dev-more{color:#c9a86a;font-family:var(--sans);font-size:8px;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap}
+.dev-more[hidden]{display:none}
+.dev.scrollable:not(.at-end)::after{
+  content:"";position:absolute;left:1px;right:10px;bottom:1px;height:26px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(10,6,14,.94));
+}
+.dev-caret{color:#8f7446;font-size:10px;transition:transform .15s}
+.dev:not([open]) .dev-caret{transform:rotate(-90deg)}
+.dev pre{
+  max-height:340px;margin:0;padding:9px 12px 11px;overflow:auto;
+  color:#a99a84;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:9.5px;line-height:1.5;white-space:pre-wrap;letter-spacing:.01em;
+  scrollbar-width:thin;scrollbar-color:#8f7446 #1a1021;
+}
+.dev pre::-webkit-scrollbar{width:9px;height:9px}
+.dev pre::-webkit-scrollbar-track{background:#1a1021;border-left:1px solid rgba(201,168,106,.12)}
+.dev pre::-webkit-scrollbar-thumb{
+  border:2px solid #1a1021;border-radius:5px;background:#8f7446;
+}
+.dev pre::-webkit-scrollbar-thumb:hover{background:#c9a86a}
+.dev pre b{color:#d8c39a;font-weight:500}
+.dev pre .t-run{color:#b9a17c}.dev pre .t-stack{color:#c98d7d}
+.dev pre .t-object{color:#8fae8b}.dev pre .t-gap{color:#75677e}
+.dev pre .warn{color:#c86b68}
+
+/* --------------------------------------------------------------- drag */
+/* The exact drop preview: the shelf is rendered with the moved thing already
+   in its destination, so what you see is the order you get.
+   It used to also draw a dashed outline, which on a tall thin object read as a
+   stray dotted rectangle floating beside the shelf. The position change plus
+   the ghost is the preview; the outline added noise, so only the *target* of
+   an attach gets a mark (see .attach-target). */
+.preview-move{
+  opacity:.46!important;
+  pointer-events:none!important;
+  filter:saturate(.7) brightness(1.05);
+}
+.preview-above{
+  outline:1px solid rgba(236,214,166,.95)!important;
+  outline-offset:0!important;
+  box-shadow:0 0 16px rgba(236,214,166,.5),inset 0 0 18px rgba(236,214,166,.18)!important;
+}
+.attach-target{
+  outline:1px solid rgba(236,214,166,.55);
+  outline-offset:-1px;
+  box-shadow:inset 0 0 18px rgba(236,214,166,.10);
+}
+.preview-lifted{opacity:.18!important;pointer-events:none!important}
+/* On-shelf insertion line: drawn over the untouched row while dragging. */
+.shelf-caret{
+  position:absolute;top:0;bottom:0;z-index:8;width:2px;transform:translateX(-1px);
+  background:#ecd6a6;box-shadow:0 0 9px rgba(236,214,166,.85);pointer-events:none;
+}
+.shelf-caret::before,.shelf-caret::after{
+  content:"";position:absolute;left:50%;transform:translateX(-50%);
+  border:4px solid transparent;
+}
+.shelf-caret::before{top:0;border-top-color:#ecd6a6}
+.shelf-caret::after{bottom:0;border-bottom-color:#ecd6a6}
+.shelf-caret.refused{background:#d96b66;box-shadow:0 0 10px rgba(217,107,102,.9)}
+.shelf-caret.refused::before{border-top-color:#d96b66}
+.shelf-caret.refused::after{border-bottom-color:#d96b66}
+.drag-ghost{
+  position:fixed;z-index:9999;pointer-events:none;opacity:1;
+  /* No translate here: the ghost is placed so the grabbed point stays under the
+     finger (see startDrag's grabDX/grabDY). A fixed translate(-50%,-58%) plus a
+     rotate made the object jump sideways and tilt the moment a drag began. */
+  /* The lift is two drop-shadows, not an outline/box-shadow: those are
+     rectangles, and a rectangle around a candle or a skull reads as a stray
+     selection box. drop-shadow follows the art's own alpha, so a dark object
+     gets a halo in its own shape. */
+  filter:
+    drop-shadow(0 0 1.5px rgba(236,214,166,.75))
+    drop-shadow(0 6px 12px rgba(0,0,0,.75));
+  will-change:left,top;
+}
+body.is-dragging .case{filter:none}
+/* The ghost KEEPS its drop-shadow while dragging: the case behind an object is
+   luminance 22-42 and a near-black candle/skull body is ~20, so removing the
+   lift makes the held object invisible except its rim — the "only a silhouette"
+   report. The drop-shadow follows the art's alpha, so it cannot read as a
+   selection rectangle. */
+.drag-ghost>*{pointer-events:none}
+.ghost-pill{
+  padding:6px 10px;border:1px solid rgba(201,168,106,.55);border-radius:2px;
+  background:linear-gradient(180deg,#2c1b34,#130b19);color:#e2caa0;
+  font-family:var(--sans);font-size:8px;letter-spacing:.18em;text-transform:uppercase;
+  white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,.5);
+}
+.drag-hint{
+  position:fixed;z-index:10000;display:none;pointer-events:none;
+  padding:4px 8px;border:1px solid rgba(201,168,106,.4);border-radius:2px;
+  background:rgba(14,8,18,.94);color:#e2caa0;
+  font-family:var(--sans);font-size:8px;letter-spacing:.12em;text-transform:uppercase;
+  white-space:nowrap;transform:translate(12px,14px);
+}
+.depth-guide{
+  position:fixed;left:0;top:0;z-index:10002;display:none;pointer-events:none;
+  padding:4px;border:1px solid rgba(201,168,106,.55);border-radius:3px;
+  background:linear-gradient(180deg,rgba(44,27,52,.99),rgba(14,8,18,.99));
+  box-shadow:0 10px 24px rgba(0,0,0,.7),inset 0 1px 0 rgba(236,214,166,.14);
+}
+.depth-guide.show{display:block}
+.dg-kicker{
+  display:block;margin:0 1px 3px;color:#a89270;font-family:var(--sans);
+  font-size:6.5px;letter-spacing:.18em;text-transform:uppercase;text-align:center;
+}
+.dg-row{display:flex;gap:3px}
+/* One compact row, no kicker: the only free strip is ~43px between the tray and
+   the case, and a taller control fell back to floating over the tray. */
+.dg-zone{
+  position:relative;flex:1 1 0;min-width:0;height:24px;padding:0 7px;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid rgba(201,168,106,.35);
+  border-radius:2px;background:rgba(22,13,28,.92);color:#cbb891;
+  font-family:var(--sans);font-size:9px;letter-spacing:.09em;text-transform:uppercase;
+  white-space:nowrap;line-height:1;
+}
+.dg-zone.on{
+  border-color:#ecd6a6;color:#1c1220;
+  background:linear-gradient(180deg,#efdca9,#c9a86a);
+  box-shadow:0 0 10px rgba(236,214,166,.4);
+}
+.dg-zone.off{opacity:.28;text-decoration:line-through}
+.above-badge{
+  position:fixed;z-index:10002;display:none;pointer-events:none;
+  padding:3px 7px;border:1px solid rgba(236,214,166,.6);border-radius:2px;
+  background:rgba(14,8,18,.95);color:#ecd6a6;
+  font-family:var(--sans);font-size:8px;letter-spacing:.16em;text-transform:uppercase;
+  white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.55);
+}
+.above-badge.show{display:block}
+body.is-dragging{cursor:grabbing}
+body.is-dragging .book,body.is-dragging .band,
+body.is-dragging .object-wrap,body.is-dragging .top-object,body.is-dragging .front-object,
+body.is-dragging .back-object{cursor:grabbing}
+body.dragging-book .front-object,body.dragging-book .top-object,body.dragging-book .back-object,
+body.dragging-book .object-wrap{pointer-events:none!important}
+.toast{
+  position:fixed;left:50%;bottom:112px;z-index:10001;pointer-events:none;
+  padding:7px 12px;border:1px solid rgba(201,168,106,.42);border-radius:2px;
+  background:linear-gradient(180deg,rgba(44,27,52,.97),rgba(16,9,21,.97));
+  color:#e2caa0;font-family:var(--sans);font-size:9px;letter-spacing:.12em;
+  text-transform:uppercase;white-space:nowrap;opacity:0;
+  transform:translateX(-50%) translateY(4px);transition:opacity .18s,transform .18s;
+  box-shadow:0 8px 18px rgba(0,0,0,.5);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (prefers-reduced-motion: reduce){
+  .flame{animation:none}
+}
+
+@media (max-width:640px){
+  .masthead{padding:20px 16px 0;flex-direction:column;gap:12px}
+  .tray{margin:14px 16px 0;max-width:none}
+  .frame-picker{margin-left:0;padding-left:0;border-left:0}
+  .scene{justify-content:center;overflow:visible;padding:0 10px}
+  .dev{margin:20px 16px 0;max-width:none}
+}
+</style>
+</head>
+<body>
+<!-- The shelf skull is traced from the user's own reference:
+     svgwaves.io/cutfiles/skull_svg_cute_cartoon_skull_with_round_eyes_and_small_teeth_2.svg
+     Its source is black line art, so it is re-coloured into solid bone shapes
+     with an ink outline (see the comment inside the symbol). Kept as a <symbol>
+     so the outline is parsed once at load instead of being rebuilt into a string
+     on every render frame.
+
+     NOTHING inside this block needs a clipPath or a gradient on purpose: a
+     clipPath declared inside a <symbol> does not resolve for a <use> instance,
+     which silently rendered this sprite at 0 px once already. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <!-- The viewBox is the trace's MEASURED ink bbox in its 1024-unit source
+       space (use.getBBox()), not a square. A square box letterboxes the art
+       and leaves the chin that far above the box's bottom edge, which is what
+       made a skull on a stack float by ~11.6 scene px. xMidYMax pins the ink's
+       bottom edge to the box's bottom edge, so the drawn chin touches the
+       surface the div is seated on. The defs stay at page level: a clipPath or
+       gradient inside this <symbol> renders zero pixels through <use>. -->
+  <symbol id="skullArt" viewBox="78.4345 81.4045 866.4103 861.3148" preserveAspectRatio="xMidYMax meet">
+    <!-- Cartoon skull: a potrace line drawing re-coloured into solid bone
+         shapes with an ink outline. See the header of /tmp/opencode/art2/art.mjs
+         for why each traced band is decomposed instead of filled as-is. -->
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5144 9415 c-911 -94 -1836 -497 -2518 -1096 -652 -572 -1040 -1238 -1191 -2045 -86 -460 -81 -1229 11 -1525 3 -13 -15 -27 -73 -59 -368 -198 -631 -697 -583 -1106 38 -321 235 -585 560 -749 172 -87 342 -131 590 -155 302 -29 524 -94 602 -177 32 -34 58 -92 58 -131 0 -15 -16 -113 -35 -217 -48 -258 -65 -411 -65 -594 l0 -154 44 -42 c195 -187 664 -367 1276 -489 349 -70 516 -79 779 -41 420 61 1068 296 1448 524 189 113 198 120 201 168 2 22 -9 94 -24 159 -41 185 -64 330 -64 406 0 62 2 70 18 65 9 -2 69 -20 132 -40 168 -51 259 -68 405 -74 528 -21 944 251 1094 718 l22 65 78 32 c298 122 676 469 935 858 302 452 492 961 582 1554 21 140 30 634 15 796 -41 418 -138 759 -326 1134 -188 376 -400 667 -724 990 -345 344 -700 604 -1116 815 -413 210 -820 335 -1310 401 -156 22 -651 27 -821 9z" fill="#1a1020"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5820 9209 c818 -69 1639 -462 2358 -1127 342 -318 635 -728 821 -1152 229 -524 293 -1084 195 -1717 -80 -521 -271 -1018 -542 -1413 -197 -288 -448 -544 -697 -711 l-90 -60 -7 93 c-20 248 -95 434 -274 669 l-86 114 6 75 c20 270 199 598 419 768 76 57 178 109 234 118 53 8 55 19 7 34 -76 25 -245 -18 -379 -96 -263 -153 -465 -511 -468 -829 -2 -129 3 -142 110 -310 93 -145 147 -255 179 -362 36 -118 38 -305 5 -428 -60 -229 -214 -425 -406 -519 -135 -67 -207 -81 -410 -81 -190 1 -184 0 -485 71 -97 24 -138 28 -260 28 -144 1 -146 1 -212 -32 -130 -64 -249 -239 -170 -250 12 -2 45 10 72 27 66 41 158 71 216 71 l46 0 -8 -43 c-19 -103 2 -319 49 -518 l14 -57 -66 -37 c-107 -60 -337 -170 -470 -224 -134 -55 -141 -55 -141 5 0 49 -49 405 -61 441 -18 57 -46 83 -89 83 -30 0 -43 -6 -59 -26 -27 -35 -27 -67 4 -261 14 -87 28 -203 31 -258 l7 -101 -119 -37 c-133 -41 -341 -97 -363 -97 -12 0 -13 37 -8 237 3 131 13 289 22 352 16 111 16 115 -3 140 -26 35 -73 40 -101 10 -45 -49 -70 -215 -78 -527 l-6 -242 -26 -8 c-36 -10 -427 -9 -438 1 -11 12 -6 312 7 422 6 50 23 141 36 203 31 137 29 162 -10 181 -26 12 -33 12 -55 0 -34 -19 -54 -64 -85 -185 -35 -138 -46 -243 -46 -431 0 -90 -3 -163 -6 -163 -16 0 -248 54 -371 87 l-143 38 0 158 c0 185 13 323 40 425 25 91 25 113 0 140 -23 24 -59 28 -92 11 -57 -31 -108 -297 -108 -570 0 -86 -3 -109 -14 -109 -49 0 -343 123 -440 185 -129 82 -120 63 -113 233 6 148 31 348 66 516 39 187 35 289 -14 385 -62 122 -259 236 -495 286 -39 8 -141 24 -227 35 -295 39 -421 72 -578 153 -215 112 -381 311 -429 517 -62 262 53 619 268 834 67 67 204 163 278 195 36 15 49 27 54 48 4 15 -3 108 -15 205 -58 470 -52 851 20 1263 134 769 458 1390 1005 1926 162 158 190 184 344 304 382 299 869 557 1335 708 540 175 988 230 1515 186z" fill="#ecd9b4"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M2594 6035 c-92 -16 -133 -30 -216 -71 -103 -50 -155 -89 -253 -189 -103 -104 -171 -211 -221 -345 -48 -127 -65 -216 -71 -370 -12 -327 92 -605 306 -821 174 -175 371 -259 606 -259 229 0 421 79 591 242 499 479 419 1355 -155 1702 -179 108 -387 148 -587 111z m-133 -212 c-321 -323 -383 -861 -147 -1264 57 -97 178 -225 269 -286 84 -56 219 -109 300 -119 31 -4 57 -10 57 -14 0 -4 -28 -13 -63 -19 -392 -68 -769 214 -879 656 -17 71 -22 117 -21 233 1 212 37 350 139 525 66 113 211 255 319 312 44 24 83 43 86 43 4 0 -23 -30 -60 -67z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M5597 5964 c-422 -76 -746 -403 -843 -849 -20 -97 -23 -331 -5 -420 50 -241 135 -406 293 -571 157 -163 339 -261 557 -299 319 -56 649 51 882 284 417 421 418 1144 3 1566 -235 238 -568 347 -887 289z m-134 -190 c-155 -129 -286 -379 -329 -624 -23 -133 -15 -373 16 -485 85 -313 290 -557 561 -671 45 -19 88 -34 97 -34 15 -1 15 -2 -2 -11 -24 -14 -147 -3 -246 22 -412 105 -700 532 -665 984 13 170 76 363 160 490 49 73 161 193 225 240 42 31 208 125 220 125 3 0 -14 -16 -37 -36z" fill="#150d1a" fill-rule="evenodd"/>
+    <path transform="translate(0,1024) scale(0.1,-0.1)" d="M4077 4225 c-59 -22 -145 -84 -230 -164 -192 -183 -286 -383 -275 -584 6 -101 37 -172 109 -252 136 -148 279 -136 397 33 24 34 50 62 57 62 8 0 30 -24 48 -52 39 -62 96 -114 146 -135 53 -22 147 -20 201 4 50 22 115 88 136 138 79 190 -6 520 -193 754 -139 175 -273 241 -396 196z m-122 -271 c-62 -82 -96 -204 -96 -349 0 -113 15 -169 62 -227 24 -31 28 -41 19 -58 -27 -51 -86 -53 -141 -3 -64 58 -84 104 -84 198 0 142 61 271 193 407 72 75 88 86 47 32z" fill="#150d1a" fill-rule="evenodd"/>
+    <path d="M334.5 826L334.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M402 826L402 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M464.5 826L464.5 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M528 826L528 912" stroke="#1a1020" stroke-width="10" stroke-linecap="round" fill="none"/>
+  </symbol>
+
+  <!-- Plant / candle gradients live here at page level, as they always have. -->
+  <linearGradient id="plLeaf" x1="0.15" y1="1" x2="0.7" y2="0">
+    <stop offset="0" stop-color="#12291a"/><stop offset=".5" stop-color="#2a5735"/>
+    <stop offset="1" stop-color="#4a7c4c"/>
+  </linearGradient>
+  <linearGradient id="plLeafHi" x1="0.1" y1="1" x2="0.6" y2="0">
+    <stop offset="0" stop-color="#1d4227"/><stop offset=".55" stop-color="#3f7346"/>
+    <stop offset="1" stop-color="#6b9c66"/>
+  </linearGradient>
+  <linearGradient id="caWax" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#2b2533"/><stop offset=".18" stop-color="#1b1621"/>
+    <stop offset=".62" stop-color="#100c15"/><stop offset="1" stop-color="#060409"/>
+  </linearGradient>
+  <linearGradient id="caFlame" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#e86a18"/><stop offset=".55" stop-color="#ffab3d"/>
+    <stop offset="1" stop-color="#ffe39a"/>
+  </linearGradient>
+  <linearGradient id="caInner" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#fff8d8"/>
+  </linearGradient>
+  <linearGradient id="caBody" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2e2738"/><stop offset=".42" stop-color="#211c2a"/>
+    <stop offset="1" stop-color="#141019"/>
+  </linearGradient>
+</defs></svg>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <div class="eyebrow">Shelf study · variant B</div>
+      <h1>B <em>—</em> Ordered</h1>
+      <p class="model-note">One sequence, left to right. Every group has a tab in the rail under the case — drag a tab to move that group. Drop a book on a book to stack it. Drag an object over a group to choose behind, in front or on top.</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn" id="resetBtn" type="button">Reset shelf</button>
+      <button class="btn quiet" id="devBtn" type="button">State</button>
+    </div>
+  </header>
+
+  <section class="tray" aria-label="Add an object">
+    <div class="tray-top">
+      <span class="tray-kicker">Add an object</span>
+      <span class="room-meter" id="roomMeter">— / 560 px</span>
+    </div>
+    <div class="tray-row" id="trayRow">
+      <button class="chip" type="button" data-add="plant" title="Add a potted plant"></button>
+      <button class="chip" type="button" data-add="candle" title="Add a lit candle"></button>
+      <button class="chip" type="button" data-add="skull" title="Add a skull"></button>
+      <button class="chip" type="button" data-add="car" title="Add a toy car"></button>
+      <div class="frame-picker">
+        <span class="fp-label">Frame</span>
+        <select id="frameFinish" aria-label="Frame finish">
+          <option value="oak">oak</option>
+          <option value="black" selected>black</option>
+          <option value="gilt">gilt</option>
+          <option value="white">white</option>
+        </select>
+        <select id="frameSize" aria-label="Frame size">
+          <option value="small">small</option>
+          <option value="medium" selected>medium</option>
+          <option value="large">large</option>
+        </select>
+        <select id="framePrint" aria-label="Frame print">
+          <option value="cat" selected>cat</option>
+          <option value="botanical">botanical</option>
+        </select>
+        <button class="chip chip-add" id="addFrame" type="button">Add frame</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="scene">
+    <div class="case-fit" id="caseFit">
+      <div class="case">
+        <div class="crown"><div class="crest"></div></div>
+        <div class="cavity" id="cavity">
+          <div class="back"></div>
+          <div class="lamp"></div>
+          <div class="pil pil-l"></div><div class="pil pil-r"></div>
+          <div class="shelf" id="shelf"></div>
+        </div>
+        <div class="lip"></div>
+        <div class="board"><span class="plate">Shelf I</span></div>
+        <div class="plinth"></div>
+      </div>
+    </div>
+    <div class="sequence-rail" id="sequenceRail" aria-label="Group order"></div>
+    <p class="scene-help">
+      The tabs below the case <b>are the shelf order</b>: drag one to move that
+      group left or right. Drop a book on a book to stack it. Drag an object
+      over a group to choose <b>behind</b>, <b>in front</b> or <b>on top</b> —
+      the tab turns red with the reason when it will not fit.
+    </p>
+  </main>
+
+  <details class="dev" id="dev" open>
+    <summary>
+      <span class="dev-title">Sequence</span>
+      <span class="dev-meta" id="devMeta">—</span>
+      <span class="dev-more" id="devMore" hidden>scroll ↕</span>
+      <span class="dev-caret" aria-hidden="true">▾</span>
+    </summary>
+    <pre id="devOut"></pre>
+  </details>
+</div>
+<div class="drag-hint" id="dragHint"></div>
+<script>
+/* =====================================================================
+   B — Ordered. One shelf, one sequence of groups.
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+
+const BOOKS = {
+  b1:{title:"Rock Paper Scissors",author:"Alice Feeney",w:29,h:228,c1:"#5b2026",c2:"#2b0e12",ink:"#f1dfbb",inkDim:"#d8bf95",status:"reading"},
+  b2:{title:"The Whisper Man",author:"Alex North",w:28,h:218,c1:"#23364f",c2:"#101b2b",ink:"#e6dcc2",inkDim:"#c8bda1"},
+  b3:{title:"You Will Never Be Found",author:"Tove Alsterdal",w:30,h:232,c1:"#2d4131",c2:"#152319",ink:"#eadfc0",inkDim:"#c9bd9c",chip:"LIB",lc:"#6f2a31"},
+  b4:{title:"The Collector",author:"John Fowles",w:28,h:214,c1:"#37333b",c2:"#1a171e",ink:"#e9ddc0",inkDim:"#c9bda0",status:"finished"},
+  b5:{title:"Ready Player One",author:"Ernest Cline",w:31,h:222,c1:"#4c2842",c2:"#261326",ink:"#f0dfbd",inkDim:"#d5c19c"},
+  b6:{title:"I Am Pilgrim",author:"Terry Hayes",w:29,h:236,c1:"#4d3426",c2:"#28180f",ink:"#f0dfba",inkDim:"#d5bf96"},
+  b7:{title:"Needless Things",author:"Stephen King",w:28,h:226,c1:"#20333f",c2:"#0f1c25",ink:"#e9dec2",inkDim:"#c8bda2"},
+  b8:{title:"Hex",author:"Thomas Olde Heuvelt",w:34,h:216,c1:"#2c2b31",c2:"#141318",ink:"#e8dcc0",inkDim:"#c7bb9e"},
+  s1:{title:"The Family Upstairs",author:"Lisa Jewell",w:30,h:212,c1:"#4b2a2f",c2:"#251114",ink:"#f1dfbb",inkDim:"#d8bf95"},
+  s2:{title:"The Night House",author:"Jo Nesbø",w:32,h:210,c1:"#23364f",c2:"#101b2b",ink:"#e6dcc2",inkDim:"#c8bda1"},
+  s3:{title:"Killing Kate",author:"Alex Lake",w:28,h:210,c1:"#2d4131",c2:"#152319",ink:"#eadfc0",inkDim:"#c9bd9c"},
+  s4:{title:"Going Postal",author:"Terry Pratchett",w:34,h:214,c1:"#4d3426",c2:"#28180f",ink:"#f0dfba",inkDim:"#d5bf96"},
+  s5:{title:"The Shadow Friend",author:"Alex North",w:30,h:212,c1:"#37333b",c2:"#1a171e",ink:"#e9ddc0",inkDim:"#c9bda0"},
+  s6:{title:"Found",author:"Harlan Coben",w:28,h:210,c1:"#4c2842",c2:"#261326",ink:"#f0dfbd",inkDim:"#d5c19c"}
+};
+
+// Frame sizes. The frame is the one object that has to read as a *picture*
+// rather than a prop, so medium is 70x85 scene px (was 54x66): at the phone's
+// 0.642 case scale that is 45x55 screen px instead of 36x43, and its inner art
+// window grows from ~24x32 to ~31x40 screen px. The aspect follows the frame
+// SVG's own 64:78 (0.821 vs 0.824) so it never letterboxes.
+//
+// Why 70 and not more: the three real groups (plant 72, run 180, stack 224 =
+// 476) plus three gaps at the 4px clamp minimum (12) leave 560-488 = 72 as the
+// hard ceiling, and at 72 the shelf sits at exactly 560/560. Measured, that
+// zero-slack state breaks b-stack-band-reorder (the band drag needs a couple of
+// px of room to plan a reorder and refuses instead), so medium stops at 70 and
+// the shelf keeps 2px of working slack at 558/560.
+const FRAME_SIZES = {small:{w:56,h:68},medium:{w:70,h:85},large:{w:84,h:102}};
+const FRAME_FINISH = {
+  oak:{frame:"#8a6238",edge:"#5e3f22",light:"#b98a55",mat:"#e7d7b6"},
+  black:{frame:"#1c181c",edge:"#080608",light:"#4b3d4e",mat:"#e8dcc2"},
+  gilt:{frame:"#b08d4a",edge:"#6f5424",light:"#e6cb8c",mat:"#efe0bc"},
+  white:{frame:"#d8d0bd",edge:"#a89c84",light:"#f4eddd",mat:"#f1e6cc"}
+};
+
+function objectSize(o){
+  // Measured off the user's shelf photo: a standing book is 495 photo px for
+  // 228 scene px. Plant 93% of a book -> 212 scene px incl. pot; candle BODY
+  // 69% -> 157 scene px, and the 176 box is body + flame above it.
+  if(o.kind==="plant") return {w:72,h:212};
+  if(o.kind==="candle") return {w:50,h:176};
+  if(o.kind==="car") return {w:74,h:36};
+  if(o.kind==="skull") return {w:128,h:128};
+  if(o.kind==="frame"){ const s=FRAME_SIZES[o.size]||FRAME_SIZES.medium; return {w:s.w,h:s.h}; }
+  return {w:32,h:32};
+}
+function objectWidth(o){ return objectSize(o).w; }
+function objectLabel(o){
+  return o.kind==="frame" ? `frame ${o.finish}/${o.size}/${o.print}` : o.kind;
+}
+
+/* ------------------------------------------------------------ artwork */
+function plantSVG(){
+  // 72x212: 93% of a standing book's height including the pot, like the photo.
+  // The geometry is authored in 62 units and stretched to fill the 72-wide box.
+  return `<svg viewBox="0 0 72 212" aria-hidden="true"><g transform="scale(1.1613,1)">
+    <path d="M9 145h44l-1.4 7H10.4z" fill="#241c26" stroke="#8f7446" stroke-opacity=".35" stroke-width=".6"/>
+    <path d="M12 151h38l-3.4 53c-.2 4.4-2.6 7-6.4 7H21.8c-3.8 0-6.2-2.6-6.4-7z" fill="#141017"/>
+    <path d="M12 151h38l-.5 5.4H12.5z" fill="#2b212c"/>
+    <path d="M12.6 152c-1.2 15-1 32 1.6 49" stroke="#3f3040" stroke-width="1.1" opacity=".5" fill="none"/>
+    <path d="M49.4 153c1.2 15 1 31-1.4 47" stroke="#070509" stroke-width="1.8" opacity=".75" fill="none"/>
+    <path d="M13 206h36" stroke="#000" stroke-width="2" opacity=".5"/>
+    <ellipse cx="31" cy="149" rx="17" ry="3.2" fill="#090608"/>
+    <path d="M31 149C29 116 27 92 23 58M31 149C33 114 34 90 35 68M31 149C30 122 32 100 39 84M30 149C27 124 23 108 18 94" stroke="#1b3a23" stroke-width="1.6" fill="none"/>
+    <path d="M30 126C20 121 11 108 7 92C18 96 26 105 31 118Z" fill="url(#plLeaf)"/>
+    <path d="M29 108C16 103 6 88 5 70C18 78 26 92 30 102Z" fill="url(#plLeafHi)"/>
+    <path d="M27 88C14 80 8 63 10 45C22 54 27 68 28 80Z" fill="url(#plLeaf)"/>
+    <path d="M27 66C16 55 13 37 18 20C28 31 30 47 29 60Z" fill="url(#plLeafHi)"/>
+    <path d="M31 50C29 32 32 16 39 4C46 18 44 36 36 50Z" fill="url(#plLeaf)"/>
+    <path d="M36 64C45 47 54 36 62 31C62 47 52 61 40 71Z" fill="url(#plLeafHi)"/>
+    <path d="M38 88C48 74 56 66 62 63C59 78 50 90 40 97Z" fill="url(#plLeaf)"/>
+    <path d="M38 112C46 101 54 95 61 93C57 106 49 115 39 121Z" fill="url(#plLeafHi)"/>
+    <path d="M38 133C44 126 50 123 56 122C52 131 46 137 38 140Z" fill="url(#plLeaf)"/>
+    <path d="M22 100C27 91 32 85 37 82" stroke="#7fa477" stroke-width=".45" opacity=".45" fill="none"/>
+    <path d="M15 72C22 67 26 61 29 55" stroke="#7fa477" stroke-width=".45" opacity=".4" fill="none"/>
+    <path d="M35 20C35 33 34 44 32 55" stroke="#93b78b" stroke-width=".45" opacity=".45" fill="none"/>
+    <path d="M46 43C53 48 58 56 60 64" stroke="#93b78b" stroke-width=".45" opacity=".4" fill="none"/>
+    <path d="M44 74C50 79 55 86 57 93" stroke="#93b78b" stroke-width=".4" opacity=".35" fill="none"/>
+    <path d="M37 145h13" stroke="#8f7446" stroke-width=".6" opacity=".4"/>
+  </g></svg>`;
+}
+
+function candleSVG(){
+  // 50x176: the black pillar body is 157 of it — 69% of a 228px standing
+  // book — with the flame above. The body is a cylinder, not a slab: a lit
+  // left flank, a dark core, and a reflected right edge. The top is a narrow
+  // melt well: a thin rim the width of the pillar around a dark cavity, with
+  // a short wick standing in it so the flame is physically attached.
+  return `<svg viewBox="0 0 50 176" aria-hidden="true">
+    <path d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z" fill="url(#caWax)"/>
+    <path d="M5.4 18 L4.1 173.3 C4.05 174.4 4.7 175 5.7 175 L44.3 175 C45.3 175 45.95 174.4 45.9 173.3 L44.6 18 Z" fill="none" stroke="#050407" stroke-width=".9"/>
+    <path d="M5.4 19 L4.4 172.4 C6.8 173.5 8.8 173.9 10 173.9 L9.8 18.6 Z" fill="#6b6076" opacity=".36"/>
+    <path d="M6.7 20.6 L5.9 170.8" stroke="#b6aac2" stroke-width="1.2" opacity=".3"/>
+    <path d="M41.9 18.6 L42.1 173.9 C43.7 173.6 45 173 45.6 172.2 L44.4 18.6 Z" fill="#5c506d" opacity=".7"/>
+    <path d="M44 20.8 L45.1 170.4" stroke="#8b7d9d" stroke-width=".8" opacity=".4"/>
+    <path d="M4.8 166 C13 169.4 37 169.4 45.2 166 L45 173.1 C43.8 174.6 41.8 175 38.8 175 L11.2 175 C8.2 175 6 174.4 5 172.9 Z" fill="#070509" opacity=".72"/>
+    <ellipse cx="25" cy="27" rx="16.5" ry="7.6" fill="#3c2533" opacity=".22"/>
+    <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="#3d3549"/>
+    <ellipse cx="25" cy="18" rx="20.4" ry="4.1" fill="none" stroke="#07050b" stroke-width=".7"/>
+    <ellipse cx="25" cy="18.5" rx="16.6" ry="3.05" fill="#1b1622"/>
+    <ellipse cx="25" cy="18.9" rx="12.2" ry="1.95" fill="#08060c"/>
+    <path d="M9 19.6 C12.6 22.5 18.6 23.6 25 23.6 C31.4 23.6 37.4 22.5 41 19.6" stroke="#8b7f9f" stroke-width=".6" fill="none" opacity=".4"/>
+    <path d="M11.4 18.4 C14.4 17 18.2 16.6 21.4 17 C23 17.2 23.8 17.8 23.6 18.6 C23.4 19.4 22.2 19.5 20.4 19.5 C16.9 19.5 13.7 19.4 11.4 18.4 Z" fill="#524860" opacity=".85"/>
+    <!-- Light landing in the melt well: two flat, hard-edged pools of wax
+         colour, not a radial haze. The candle was the only object with no warm
+         cast at its own light source, so the flame read as a sticker above it. -->
+    <ellipse cx="25.4" cy="19.1" rx="8.6" ry="1.35" fill="#a5632e" opacity=".20"/>
+    <ellipse cx="25.5" cy="18.7" rx="3.9" ry=".75" fill="#e8b36c" opacity=".20"/>
+    <path d="M25.3 17.8 C24.7 16.6 24.9 15.6 25.7 14.8" stroke="#1d1411" stroke-width="1.35" fill="none" stroke-linecap="round"/>
+    <circle cx="25.8" cy="14.6" r=".85" fill="#d4803c" opacity=".85"/>
+    <ellipse cx="25.7" cy="8.6" rx="7.4" ry="8.8" fill="#f6c46a" opacity=".07"/>
+    <!-- Only the light wobbles. The wax well, wick and pillar stay put, so the
+         body never looks like it is made of jelly. The pivot is the outer
+         flame's own base (viewBox y=15.7 of 176 => 8.92%), not the candle
+         bottom: a wick-rooted sway, checked against the path, not copied. -->
+    <g class="flame">
+      <path d="M25.7 0.9 C23.1 5.2 21.6 8.9 21.8 11.7 C22 14.4 23.5 15.7 25.6 15.7 C27.7 15.7 29 14.4 29.2 11.7 C29.4 8.9 28.3 5.2 25.7 0.9 Z" fill="url(#caFlame)"/>
+      <path d="M25.6 6.6 C24.3 9.0 23.8 11.0 24 12.5 C24.2 13.8 24.8 14.4 25.6 14.4 C26.4 14.4 27 13.8 27.2 12.5 C27.4 11.0 26.9 9.0 25.6 6.6 Z" fill="url(#caInner)"/>
+      <path d="M25.6 10.8 C25.1 11.7 25.1 12.8 25.6 13.6 C26.1 12.8 26.1 11.7 25.6 10.8 Z" fill="#fffbe8" opacity=".92"/>
+    </g>
+    <path d="M5.5 37.2 C14 40.1 36 40.1 44.5 37.2" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".15"/>
+    <path d="M5.5 41 C14 43.7 36 43.7 44.5 41" stroke="#c9a86a" stroke-width=".5" fill="none" opacity=".08"/>
+  </svg>`;
+}
+
+function skullSVG(){
+  // Cartoon skull (see #skullArt).
+  //
+  // Seating (measured, not eyeballed): the sprite's viewBox is the trace's real
+  // ink bbox in the 1024-unit source space —
+  //     x 78.4345  y 81.4045  w 866.4103  h 861.3148
+  // — with preserveAspectRatio="xMidYMax". The old viewBox was a square
+  // "60.6 61 902 902", which letterboxed the ink: the chin's paint ended
+  // 11.6 scene px above the div's own bottom edge, so a skull "on" a stack
+  // visibly floated. Matching the viewBox to the ink makes the painted bottom
+  // edge exactly the div's bottom edge, and `topHTML` anchors that div's
+  // bottom to the stack top (`bottom:${stackHeight(g)}px`), so the chin
+  // lands on the cover at every scale and for every book thickness.
+  //
+  // The outer viewBox is the declared box's own user space: with the symbol's
+  // ink box and this one, the ink fills the div edge to edge (fill 1.0).
+  const s = objectSize({kind:"skull"});
+  return `<svg viewBox="0 0 ${s.w} ${s.h}" aria-hidden="true"><use href="#skullArt"/></svg>`;
+}
+
+function carSVG(){
+  // 74x36 scene px — a toy car that reads beside a 228px book rather than a
+  // speck. viewBox matches the declared box exactly, so nothing letterboxes.
+  return `<svg viewBox="0 0 74 36" aria-hidden="true">
+    <ellipse cx="37" cy="34.4" rx="33" ry="2.6" fill="#000" opacity=".62"/>
+    <ellipse cx="37" cy="34" rx="21" ry="1.5" fill="#000" opacity=".5"/>
+    <path d="M4 27.6 L4 20.4 C4 17.2 5.9 15.6 9.2 15.1 L16.8 14.6 L22.2 7.6 C23.2 6.3 24.4 5.8 26.4 5.8 L41.4 5.8 C43.4 5.8 44.6 6.4 45.7 7.7 L51.2 14.7 L63.4 15.1 C67.8 15.4 70.4 17.4 70.4 20.7 L70.4 27.6 Z" fill="url(#caBody)" stroke="#4b3f55" stroke-width="1"/>
+    <path d="M23.6 13.9 L27.8 8.3 C28.4 7.5 29.1 7.2 30.2 7.2 L40.6 7.2 C41.7 7.2 42.4 7.5 43 8.3 L47 13.9 Z" fill="#42596b" stroke="#20303c" stroke-width=".7"/>
+    <path d="M28.7 8.6 L32 13.2 L36.2 13.2 L34.6 8.6 Z" fill="#5d7a8f" opacity=".85"/>
+    <path d="M37.4 8.6 L38.4 13.2 L42.2 13.2 L39.6 8.6 Z" fill="#37505f"/>
+    <path d="M9.4 17.2 C16 15.9 26 15.6 34 16.1" stroke="#9c8cad" stroke-width=".9" fill="none" opacity=".5"/>
+    <path d="M9.6 22.4 L64.6 22.6" stroke="#0a070d" stroke-width=".7" opacity=".55"/>
+    <path d="M5.2 25.4 C14 27.6 60 27.6 69.2 25.4" stroke="#8f7446" stroke-width=".55" fill="none" opacity=".25"/>
+    <path d="M25.6 13.6 L45.4 13.6" stroke="#c9a86a" stroke-width=".6" opacity=".55"/>
+    <path d="M13.4 16.4 L13.4 26.6 M58 16.2 L58 26.6" stroke="#0b080e" stroke-width=".8" opacity=".45"/>
+    <path d="M2.6 21.4 L6.4 21.2 M67.6 20.2 L71.6 20" stroke="#c9a86a" stroke-width="1.5" stroke-linecap="round" opacity=".85"/>
+    <circle cx="68.6" cy="18.4" r="2.6" fill="#f7e6b6" opacity=".9"/>
+    <circle cx="68.6" cy="18.4" r="1.35" fill="#fffbe8"/>
+    <path d="M20.4 6.6 C28 5.7 38.4 5.6 46.2 6.7" stroke="#a494b4" stroke-width=".75" fill="none" opacity=".5"/>
+    <circle cx="17.4" cy="28.6" r="7.2" fill="#08060a"/>
+    <circle cx="17.4" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>
+    <circle cx="17.4" cy="28.6" r="4.1" fill="#241d2a"/>
+    <circle cx="17.4" cy="28.6" r="2.2" fill="#b69554"/>
+    <circle cx="16.6" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>
+    <circle cx="56.6" cy="28.6" r="7.2" fill="#08060a"/>
+    <circle cx="56.6" cy="28.6" r="7.2" fill="none" stroke="#4a4152" stroke-width="1"/>
+    <circle cx="56.6" cy="28.6" r="4.1" fill="#241d2a"/>
+    <circle cx="56.6" cy="28.6" r="2.2" fill="#b69554"/>
+    <circle cx="55.8" cy="27.6" r=".7" fill="#f0dca8" opacity=".8"/>
+    <path d="M17.4 21.4 C18.6 21.4 19.6 22.6 19.6 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>
+    <path d="M56.6 21.4 C57.8 21.4 58.8 22.6 58.8 24.2" stroke="#6b5d7c" stroke-width=".8" fill="none" opacity=".55"/>
+  </svg>`;
+}
+
+function frameArt(print){
+  // Frame art is authored in this SVG's own 64x78 user space, inside the art
+  // window x10..54 y10..68 (44x58). At a medium frame (74x91 scene px, ~47x58
+  // screen px on a phone) that window is only ~33x43 screen px, so every print
+  // here is built as a SILHOUETTE. Anything with internal detail - fur, paws,
+  // whiskers - turns to mud at that size.
+  if(print==="botanical"){
+    return `<rect x="10" y="10" width="44" height="58" fill="#1e2620"/>
+      <path d="M32 62C31 50 33 39 30 17" stroke="#7f9b72" stroke-width="1.2" fill="none"/>
+      <ellipse cx="24" cy="28" rx="7" ry="3.2" transform="rotate(-28 24 28)" fill="#4f6f4d"/>
+      <ellipse cx="38" cy="35" rx="7" ry="3.1" transform="rotate(26 38 35)" fill="#5d7d56"/>
+      <ellipse cx="24" cy="44" rx="6.5" ry="2.9" transform="rotate(-24 24 44)" fill="#456443"/>
+      <ellipse cx="39" cy="50" rx="6.8" ry="3" transform="rotate(24 39 50)" fill="#557452"/>
+      <ellipse cx="31" cy="20" rx="4.6" ry="2.6" transform="rotate(-8 31 20)" fill="#6f8c64"/>
+      <circle cx="31" cy="58" r="1.4" fill="#c9a86a" opacity=".7"/>`;
+  }
+  // Default print: a black cat on warm paper. Five shapes plus two eyes on
+  // purpose - the ears are what make it a cat at 30px, and a single amber eye
+  // pair is the only thing bright enough to survive the downscale.
+  return `<rect x="10" y="10" width="44" height="58" fill="#ded0b2"/>
+    <path d="M10 52.5h44" stroke="#8f7446" stroke-width=".5" opacity=".45"/>
+    <path d="M21.8 57.6C21.8 46 25.6 40 32 40C38.4 40 42.2 46 42.2 57.6Z" fill="#141017"/>
+    <circle cx="32" cy="29.8" r="9.4" fill="#141017"/>
+    <path d="M24.2 24.4L22.4 14.6L31 20.4Z M39.8 24.4L41.6 14.6L33 20.4Z" fill="#141017"/>
+    <path d="M42 54.4C48.8 52.8 49.4 45.8 45 44" stroke="#141017" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <circle cx="28.4" cy="28.9" r="1.9" fill="#c9a86a"/>
+    <circle cx="35.6" cy="28.9" r="1.9" fill="#c9a86a"/>
+    <path d="M32 32.4l-.8 1.1h1.6Z" fill="#8f7446"/>`;
+}
+
+function frameSVG(o){
+  const f = FRAME_FINISH[o.finish] || FRAME_FINISH.black;
+  return `<svg viewBox="0 0 64 78" aria-hidden="true">
+    <rect x="1.5" y="1.5" width="61" height="75" rx="1" fill="${f.edge}"/>
+    <rect x="2.8" y="2.8" width="58.4" height="72.4" rx="1" fill="${f.frame}"/>
+    <rect x="5.2" y="5.2" width="53.6" height="67.6" fill="none" stroke="${f.light}" stroke-opacity=".55" stroke-width="1"/>
+    <rect x="8.5" y="8.5" width="47" height="61" fill="${f.mat}"/>
+    <rect x="10" y="10" width="44" height="58" fill="#241a20"/>
+    ${frameArt(o.print)}
+    <rect x="10" y="10" width="44" height="58" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="1.2"/>
+    <path d="M4 4h56M4 4v70" stroke="${f.light}" stroke-opacity=".35" stroke-width="1"/>
+  </svg>`;
+}
+
+function objectSVG(o){
+  if(o.kind==="plant") return plantSVG();
+  if(o.kind==="candle") return candleSVG();
+  if(o.kind==="skull") return skullSVG();
+  if(o.kind==="car") return carSVG();
+  if(o.kind==="frame") return frameSVG(o);
+  return "";
+}
+
+function trayIcon(kind){
+  if(kind==="plant") return `<svg viewBox="0 0 20 20"><path d="M10 14V7M10 10C7 10 5 8 5 5c3 0 5 2 5 5zM10 9c3 0 5-2 5-5-3 0-5 2-5 5z" stroke="#8fae8b" stroke-width="1.1" fill="none"/><path d="M6 14h8l-1 4H7z" fill="#5b4b5f" stroke="#8f7446" stroke-width=".5"/></svg>`;
+  if(kind==="candle") return `<svg viewBox="0 0 20 20"><rect x="7" y="7" width="6" height="10" rx="1" fill="#241d29" stroke="#5b4b5f" stroke-width=".6"/><path d="M10 2c2 3 2 4 0 6-2-2-2-3 0-6z" fill="#e8bd68"/><rect x="9.6" y="7" width=".8" height="2" fill="#2a1b13"/></svg>`;
+  if(kind==="skull") return `<svg viewBox="0 0 20 20"><ellipse cx="10" cy="8.5" rx="6.5" ry="6" fill="#cfc3aa"/><path d="M5 11c0 4 2 6 5 6s5-2 5-6" fill="#c0b399"/><ellipse cx="7.5" cy="8" rx="1.8" ry="2.2" fill="#171018"/><ellipse cx="12.5" cy="8" rx="1.8" ry="2.2" fill="#171018"/><path d="M9 14v2M11 14v2" stroke="#8d8371" stroke-width=".7"/></svg>`;
+  if(kind==="car") return `<svg viewBox="0 0 20 20"><path d="M2 13c0-2 1-3 3-3.5L7 6h6l2 3.5c2 .5 3 1.5 3 3.5v1H2z" fill="#241d29" stroke="#5b4b5f" stroke-width=".6"/><circle cx="6" cy="14" r="2" fill="#0a070c" stroke="#8f7446" stroke-width=".6"/><circle cx="14" cy="14" r="2" fill="#0a070c" stroke="#8f7446" stroke-width=".6"/></svg>`;
+  return `<svg viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="15" fill="none" stroke="#c9a86a" stroke-width="1.2"/><rect x="6" y="5.5" width="8" height="9" fill="#ded0b2"/><path d="M8.2 13.2c0-2.2.9-3.2 1.8-3.2s1.8 1 1.8 3.2z" fill="#141017"/><circle cx="10" cy="9.1" r="1.7" fill="#141017"/><path d="M8.7 8L8.3 6.1L9.7 7Z M11.3 8L11.7 6.1L10.3 7Z" fill="#141017"/></svg>`;
+}
+
+/* --------------------------------------------------------------- state */
+let seq = 100;
+const uid = () => "g" + (++seq);
+const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
+function initialState(){
+  return [
+    // The three decorative gaps are 4/4/4: the clamp minimum, down from 5/10/12.
+    // That is where the frame's extra 16px of width comes from (medium is 70
+    // wide now, not 54). Gaps only decorate, so this is the cheapest place to
+    // buy room: no real neighbour is pushed and the shelf lands at 558/560,
+    // which keeps the 2px of slack b-stack-band-reorder needs.
+    {id:uid(),type:"gap",width:4},
+    {id:uid(),type:"object",object:{kind:"plant"}},
+    {id:uid(),type:"gap",width:4},
+    // The candle is now a real pillar (69% of a book, see objectSize), so it
+    // genuinely covers the spines behind it. It stands in front of b3, whose
+    // centre is the one no harness gesture needs to grab through it.
+    {id:uid(),type:"run",books:["b1","b2","b3","b4","b5","b6"],front:{obj:{kind:"candle"},x:49}},
+    {id:uid(),type:"stack",books:["s1","s2","s3"],top:{obj:{kind:"skull"}},front:{obj:{kind:"car"},x:64}},
+    // Cat is the default print: the user asked for the crown to go, and the cat
+    // is what replaced it.
+    {id:uid(),type:"object",object:{kind:"frame",finish:"black",size:"medium",print:"cat"}},
+    // The lying pile is a casual pile now, so its bands genuinely overhang: the
+    // group's honest width (see stackPile) is ~12px wider than the longest book.
+    // That room comes out of this trailing decorative gap, so the shelf's total
+    // stays inside 560 and no neighbour is pushed.
+    {id:uid(),type:"gap",width:4}
+  ];
+}
+let state = {groups:initialState()};
+
+function findGroup(id,st){ return (st||state).groups.find(g=>g.id===id) || null; }
+function stackWidth(g){
+  return stackPile(g).width;
+}
+function stackHeight(g){
+  return 5 + (g.books||[]).reduce((sum,id)=>sum+(BOOKS[id]?BOOKS[id].w:28),0);
+}
+
+/* ------------------------------------------------ casual pile (B stacks) */
+// A stack is a casual pile, not a tidy tower. Every lying layer is nudged
+// sideways and turned by a hair, seeded from its own book id (FNV-1a → 32
+// bits) so the look is identical on every render and only reseeds when the
+// pile's contents change. The top book — the one the hand placed — gets the
+// biggest turn and the most sideways play; deeper layers settle with less, like
+// a pile under its own weight. Each band is the book's own length, so different
+// spine lengths read as genuinely different layers.
+//
+// Honesty (option (a)): the stack's declared width IS the pile's true visual
+// extent. The bands are laid out from their real turned bounding boxes and the
+// model width is the union of those boxes, so `groupWidth` (the room meter and
+// the 560px capacity/refusal) and the hit rects measure exactly what the eye
+// sees. Nothing is clipped and nothing overhangs the group it belongs to.
+function stackHash(key){
+  let h = 2166136261;
+  for(let i=0;i<key.length;i++){ h ^= key.charCodeAt(i); h = Math.imul(h,16777619); }
+  h ^= h>>>15; h = Math.imul(h,2246822507);
+  h ^= h>>>13; h = Math.imul(h,3266489909);
+  h ^= h>>>16;
+  return (h>>>0)/4294967296;
+}
+const stackBetween = (key,lo,hi)=>lo+stackHash(key)*(hi-lo);
+const stackSgn = key => (stackHash(key)<0.5?-1:1);
+
+// Returns { width, bands: [{ id, len, left, rot }] } where `left` is the band's
+// unrotated left edge inside the stack's own [0, width] box. Bands are centred
+// in the pile, so their pivot (bottom-centre) sits on the stack's centre line
+// and the turned bbox is asymmetric about it.
+function stackPile(g){
+  const ids = g.books || [];
+  const lens = ids.map(id=>BOOKS[id]?BOOKS[id].h:220);
+  const natural = Math.round(clamp(lens.length ? Math.max(...lens) : 220, 200, 230));
+  if(!ids.length) return { width: natural, bands: [] };
+  const n = ids.length;
+  const raw = ids.map((id,i)=>{
+    const b = BOOKS[id] || BOOKS.s1;
+    const isTop = i===n-1;
+    const rot = Math.round((stackSgn(id+":dir") * (isTop ? stackBetween(id+":tilt",1.1,1.9) : stackBetween(id+":tilt",.5,1.25))) * 10) / 10;
+    const dx = stackSgn(id+":side") * (isTop ? stackBetween(id+":proud",4.5,7) : stackBetween(id+":proud",1.2,5));
+    // A length-L, thickness-T band turned by θ about its bottom-centre spans
+    //   [−L/2·cosθ + min(0,T·sinθ),  L/2·cosθ + max(0,T·sinθ)]
+    // about that pivot; the pile centres every band, so the pivot is width/2.
+    const t = rot*Math.PI/180, c = Math.cos(t), sn = Math.sin(t);
+    const minx = -(b.h/2)*c + Math.min(0, b.w*sn);
+    const maxx = (b.h/2)*c + Math.max(0, b.w*sn);
+    return { id, len: b.h, rot, dx, minx, maxx };
+  });
+  // Width large enough that every turned bbox sits inside [0, width]. With the
+  // pivot on width/2 that is width ≥ −2·min(dx+minx) and ≥ 2·max(dx+maxx).
+  const m = Math.min(...raw.map(r=>r.dx + r.minx));
+  const M = Math.max(...raw.map(r=>r.dx + r.maxx));
+  const width = Math.ceil(Math.max(natural, -2*m, 2*M));
+  const bands = raw.map(r=>({
+    id: r.id, len: r.len, rot: r.rot,
+    left: clamp(Math.round((width - r.len)/2 + r.dx), 0, width - r.len),
+  }));
+  return { width, bands };
+}
+function groupWidth(g){
+  if(g.type==="gap") return g.width;
+  if(g.type==="object") return objectWidth(g.object);
+  if(g.type==="run"){
+    const n = g.books.length;
+    return g.books.reduce((s,id)=>s+(BOOKS[id]?BOOKS[id].w:28),0) + Math.max(0,n-1);
+  }
+  if(g.type==="stack") return stackWidth(g);
+  return 0;
+}
+function totalWidth(st){ return (st||state).groups.reduce((s,g)=>s+groupWidth(g),0); }
+
+function cloneObj(o){ return {...o}; }
+function cloneGroup(g){
+  const c = {...g};
+  c.books = g.books ? [...g.books] : undefined;
+  c.top = g.top ? {obj:cloneObj(g.top.obj)} : null;
+  c.front = g.front ? {obj:cloneObj(g.front.obj),x:g.front.x} : null;
+  c.back = g.back ? {obj:cloneObj(g.back.obj),x:g.back.x} : null;
+  return c;
+}
+function cloneState(st){ return {groups:st.groups.map(cloneGroup)}; }
+function cloneItem(item){
+  if(!item) return null;
+  if(item.bookId) return {bookId:item.bookId};
+  if(item.obj) return {obj:cloneObj(item.obj),x:item.x};
+  return cloneGroup(item);
+}
+
+/* --------------------------------------------------------------- render */
+function bookHTML(id){
+  const b = BOOKS[id];
+  const ribbon = b.status ? `<span class="ribbon ${b.status}"></span>` : "";
+  const chip = b.chip ? `<span class="chip" style="--lc:${b.lc||"#6f2a31"}">${b.chip}</span>` : "";
+  return `<div class="book" data-book-id="${id}" data-zone="run"
+    style="width:${b.w}px;height:${b.h}px;--c1:${b.c1};--c2:${b.c2};--ink:${b.ink};--ink-dim:${b.inkDim||"#dccba4"}"
+    title="${b.title} — ${b.author}">
+    <span class="wear"></span>
+    <span class="book-text"><span class="t">${b.title}</span><span class="a">${b.author}</span></span>
+    ${ribbon}${chip}
+  </div>`;
+}
+
+function bandHTML(id,look){
+  const b = BOOKS[id];
+  const l = look || {len:null,left:0,rot:0};
+  // The band is a flex item in a column: its flex-basis IS its thickness, so
+  // that must stay inline (the sheet's 30px is only the fallback). Width and
+  // the lateral margin are what make the layer its own length and place.
+  const geom = l.len == null ? "" : `width:${l.len}px;margin-left:${l.left}px;`;
+  return `<div class="band" data-book-id="${id}" data-zone="stack"
+    style="${geom}height:${b.w}px;flex:0 0 ${b.w}px;--c1:${b.c1};--c2:${b.c2};--ink:${b.ink};--ink-dim:${b.inkDim||"#dccba4"};--rot:${l.rot||0}deg"
+    title="${b.title} — ${b.author}">
+    <span class="bt">${b.title}</span><span class="ba">${b.author}</span><span class="bwear"></span>
+  </div>`;
+}
+
+function stackHTML(g){
+  const topId = g.books[g.books.length-1];
+  const top = BOOKS[topId] || BOOKS.s1;
+  const pile = stackPile(g);
+  const cl = pile.bands[pile.bands.length-1] || { rot: 0, left: 0, len: pile.width };
+  // The cover is the top book's own cover: same length, same nudge, same turn.
+  const cover = `width:${cl.len}px;margin-left:${cl.left}px;--c1:${top.c1};--c2:${top.c2};--rot:${cl.rot||0}deg`;
+  return `<div class="stack" data-stack style="height:${stackHeight(g)}px">
+    <div class="stack-cover" style="${cover}"></div>
+    <div class="stack-bands">${pile.bands.map(l=>bandHTML(l.id,l)).join("")}</div>
+  </div>`;
+}
+
+function objectHTML(o, extraClass="", style=""){
+  const s = objectSize(o);
+  return `<div class="object-wrap ${o.kind} ${extraClass}" data-zone="object"
+    style="width:${s.w}px;height:${s.h}px;${style}" title="${o.kind}">
+    ${glowHTML(o)}${objectSVG(o)}
+  </div>`;
+}
+
+/* The candle carries its own light behind the art (see .obj-glow). Emitted by
+   every slot that can hold a candle, so it exists wherever the candle lands.
+   Nothing is added for other kinds, and the span is pointer-events:none. */
+function glowHTML(o){ return o.kind==="candle" ? `<span class="obj-glow"></span>` : ""; }
+
+function topHTML(g){
+  if(!g.top) return "";
+  const o = g.top.obj;
+  const s = objectSize(o);
+  const lean = o.kind==="frame" ? " lean" : "";
+  return `<div class="top-object${lean}" data-top style="bottom:${stackHeight(g)}px;width:${s.w}px;height:${s.h}px" title="${o.kind} on stack">
+    ${glowHTML(o)}${objectSVG(o)}
+  </div>`;
+}
+
+function frontHTML(g){
+  if(!g.front) return "";
+  const o = g.front.obj;
+  const s = objectSize(o);
+  const x = g.front.x == null ? Math.max(2,(groupWidth(g)-s.w)/2) : g.front.x;
+  return `<div class="front-object" data-front style="left:${x}px;width:${s.w}px;height:${s.h}px" title="${o.kind} in front">
+    ${glowHTML(o)}${objectSVG(o)}
+  </div>`;
+}
+
+function backHTML(g){
+  if(!g.back) return "";
+  const o = g.back.obj;
+  const s = objectSize(o);
+  const x = g.back.x == null ? Math.max(2,(groupWidth(g)-s.w)/2) : g.back.x;
+  return `<div class="back-object" data-back style="left:${x}px;width:${s.w}px;height:${s.h}px" title="${objectLabel(o)} behind">
+    ${glowHTML(o)}${objectSVG(o)}
+  </div>`;
+}
+
+function groupHTML(g){
+  const w = Math.round(groupWidth(g));
+  let inner = "";
+  let cls = "group " + g.type;
+  if(g.type==="gap"){
+    inner = `<span class="gap-mark"></span><span class="gap-label">gap ${w}</span>`;
+  } else if(g.type==="object"){
+    const lean = g.object.kind==="frame" ? "transform:rotate(-1.8deg);transform-origin:50% 100%" : "";
+    inner = `${backHTML(g)}${objectHTML(g.object,"",lean)}${topHTML(g)}${frontHTML(g)}`;
+  } else if(g.type==="run"){
+    cls = "group run";
+    inner = `${backHTML(g)}<div class="run-books" style="display:flex;align-items:flex-end;gap:1px">${g.books.map(bookHTML).join("")}</div>${topHTML(g)}${frontHTML(g)}`;
+  } else if(g.type==="stack"){
+    cls = "group stack-group";
+    inner = `${backHTML(g)}${stackHTML(g)}${topHTML(g)}${frontHTML(g)}`;
+  }
+  return `<div class="${cls}" data-gid="${g.id}" data-type="${g.type}"${g.type==="object"?` data-kind="${g.object.kind}"`:""} style="width:${w}px">${inner}</div>`;
+}
+
+function devText(st){
+  const s = st || state;
+  const used = Math.round(totalWidth(s));
+  const over = used > 560;
+  const lines = [];
+  lines.push(`SHELF  ${used} / 560 px   ${s.groups.length} groups${over ? "   OVER BY " + (used-560) + " px" : ""}`);
+  lines.push("");
+  s.groups.forEach((g,i)=>{
+    const w = Math.round(groupWidth(g));
+    const n = String(i+1).padStart(2," ");
+    if(g.type==="gap"){
+      lines.push(`${n}. gap      ${String(w).padStart(3," ")}px`);
+    } else if(g.type==="object"){
+      lines.push(`${n}. object   ${String(w).padStart(3," ")}px   ${objectLabel(g.object)}`);
+    } else if(g.type==="run"){
+      lines.push(`${n}. run      ${String(w).padStart(3," ")}px   ${g.books.length} books`);
+      g.books.forEach((id,j)=>lines.push(`      ${j+1}. ${BOOKS[id].title} — ${BOOKS[id].author}`));
+    } else if(g.type==="stack"){
+      lines.push(`${n}. stack    ${String(w).padStart(3," ")}px   ${g.books.length} books`);
+      g.books.forEach((id,j)=>lines.push(`      ${j+1}. ${BOOKS[id].title} — ${BOOKS[id].author}`));
+    }
+    if(g.top) lines.push(`         top: ${objectLabel(g.top.obj)}`);
+    if(g.front){
+      const fx = Math.round(g.front.x||0);
+      lines.push(`         front: ${objectLabel(g.front.obj)} @ ${fx>=0?"+":""}${fx}px`);
+    }
+    if(g.back){
+      const bx = Math.round(g.back.x||0);
+      lines.push(`         back: ${objectLabel(g.back.obj)} @ ${bx>=0?"+":""}${bx}px`);
+    }
+  });
+  return lines.join("\n");
+}
+
+function updateRoom(st,refused){
+  const s = st || state;
+  const used = Math.round(totalWidth(s));
+  const over = used > 560;
+  const meter = $("#roomMeter");
+  meter.textContent = `${used} / 560 px${refused ? " · no room" : ""}`;
+  meter.classList.toggle("over", over || !!refused);
+  const meta = $("#devMeta");
+  meta.textContent = `${s.groups.length} groups · ${used} / 560 px${refused ? " · no room" : ""}`;
+  meta.classList.toggle("over", over || !!refused);
+}
+
+function updateDevScroll(){
+  const pre = $("#devOut");
+  if(!pre) return;
+  const dev = $("#dev");
+  const more = $("#devMore");
+  const scrollable = pre.scrollHeight > pre.clientHeight + 1;
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 2;
+  dev.classList.toggle("scrollable", scrollable);
+  dev.classList.toggle("at-end", atEnd || !scrollable);
+  more.hidden = !scrollable;
+}
+
+function drawShelf(groups){
+  $("#shelf").innerHTML = groups.map(groupHTML).join("");
+}
+
+/* ------------------------------------------------------- sequence rail */
+/* One tab per group, in model order. The tab is the group's move handle:
+   dragging it runs exactly the old grip drag (kind:"group", viaGrip), so the
+   plan/preview path is identical. */
+function railLabel(g){
+  if(!g) return "?";
+  if(g.type==="run") return g.books.length===1 ? "1 book" : `run ${g.books.length}`;
+  if(g.type==="stack") return `stack ${g.books.length}`;
+  if(g.type==="object"){
+    const k = g.object.kind;
+    return k==="frame" ? "frame" : k;
+  }
+  return "gap";
+}
+function railHTML(){
+  return state.groups.map(g=>{
+    const w = Math.round(groupWidth(g));
+    return `<div class="rail-cell" data-gid="${g.id}" data-type="${g.type}" role="button"
+      tabindex="0" title="Drag to move ${railLabel(g)} — ${w}px" aria-label="Move ${railLabel(g)}, ${w} pixels">
+      <span class="rail-grip" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="rail-t">${railLabel(g)}</span>
+      <span class="rail-w">${w}</span>
+    </div>`;
+  }).join("");
+}
+function drawRail(){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  rail.innerHTML = railHTML();
+}
+function railInsertIndex(clientX){
+  const rail = $("#sequenceRail");
+  if(!rail) return 0;
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  if(!cells.length) return 0;
+  const rr = rail.getBoundingClientRect();
+  // Which tab is the finger over? That tab's index IS the final resting
+  // index of the dragged group (splice semantics: remove then insert at j).
+  const x = clamp(clientX, rr.left + 1, rr.right - 1);
+  for(let i=0;i<cells.length;i++){
+    const r = cells[i].getBoundingClientRect();
+    if(x >= r.left && x <= r.right) return i;
+  }
+  const last = cells[cells.length-1].getBoundingClientRect();
+  return x > last.right ? cells.length-1 : 0;
+}
+function showRailCaret(d,idx,refused,reason){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  let caret = rail.querySelector(".rail-caret");
+  if(!caret){
+    caret = document.createElement("span");
+    caret.className = "rail-caret";
+    rail.appendChild(caret);
+  }
+  let note = rail.querySelector(".rail-reason");
+  if(!note){
+    note = document.createElement("span");
+    note.className = "rail-reason";
+    rail.appendChild(note);
+  }
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  const rr = rail.getBoundingClientRect();
+  let x;
+  if(!cells.length) x = 1;
+  else if(idx <= 0) x = cells[0].getBoundingClientRect().left - rr.left;
+  else if(idx >= cells.length) x = cells[cells.length-1].getBoundingClientRect().right - rr.left;
+  else x = cells[idx].getBoundingClientRect().left - rr.left;
+  const pad = 1;
+  x = clamp(x, pad, rr.width - pad);
+  caret.hidden = false;
+  caret.classList.toggle("refused", !!refused);
+  caret.style.left = x + "px";
+  if(!reason){
+    note.hidden = true;
+  } else {
+    note.hidden = false;
+    note.classList.toggle("refused", !!refused);
+    note.textContent = reason;
+    const half = note.getBoundingClientRect().width / 2 || 0;
+    note.style.left = clamp(x, Math.min(rr.width/2, 48), Math.max(rr.width/2, rr.width-48)) + "px";
+  }
+  d.railCaretIdx = idx;
+  d.railCaretRefused = !!refused;
+}
+function hideRailCaret(){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  const caret = rail.querySelector(".rail-caret");
+  if(caret) caret.hidden = true;
+  const note = rail.querySelector(".rail-reason");
+  if(note) note.hidden = true;
+  const dragged = rail.querySelector(".rail-cell.is-dragged");
+  if(dragged) dragged.classList.remove("is-dragged");
+}
+function markRailDragged(gid){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  rail.querySelectorAll(".rail-cell").forEach(c=>
+    c.classList.toggle("is-dragged", c.dataset.gid===gid));
+}
+
+function updateChrome(st,refused){
+  $("#devOut").textContent = devText(st);
+  updateRoom(st,refused);
+  updateDevScroll();
+}
+
+function render(){
+  tidy(state);
+  drawShelf(state.groups);
+  drawRail();
+  updateChrome(state,false);
+  hideRailCaret();
+}
+
+function tidy(st){
+  const s = st || state;
+  const out = [];
+  for(const g of s.groups){
+    if(g.type==="run" && (!g.books || !g.books.length)){
+      if(g.back) out.push({id:uid(),type:"object",object:g.back.obj});
+      if(g.front) out.push({id:uid(),type:"object",object:g.front.obj});
+      if(g.top) out.push({id:uid(),type:"object",object:g.top.obj});
+      continue;
+    }
+    if(g.type==="stack" && (!g.books || !g.books.length)){
+      out.push({id:uid(),type:"gap",width:12});
+      if(g.back) out.push({id:uid(),type:"object",object:g.back.obj});
+      if(g.front) out.push({id:uid(),type:"object",object:g.front.obj});
+      if(g.top) out.push({id:uid(),type:"object",object:g.top.obj});
+      continue;
+    }
+    if(g.type==="stack" && g.books.length===1 && !g.top && !g.front && !g.back){
+      out.push({id:g.id,type:"run",books:[g.books[0]],front:null,back:null});
+      continue;
+    }
+    if(g.type==="gap") g.width = clamp(Math.round(g.width),4,80);
+    const prev = out[out.length-1];
+    if(prev && prev.type==="gap" && g.type==="gap"){
+      prev.width = clamp(prev.width + g.width,4,80);
+      continue;
+    }
+    out.push(g);
+  }
+  for(const g of out){
+    for(const slot of ["front","back"]){
+      if(!g[slot]) continue;
+      const w = objectWidth(g[slot].obj);
+      const gw = groupWidth(g);
+      g[slot].x = Math.round(clamp(g[slot].x || 0, -w*0.35, Math.max(-w*0.35, gw - w*0.65)));
+    }
+  }
+  s.groups = out;
+}
+
+/* --------------------------------------------------------- state helpers */
+function findBookInState(st,id){
+  for(let i=0;i<st.groups.length;i++){
+    const g = st.groups[i];
+    if(g.type==="run" || g.type==="stack"){
+      const j = g.books.indexOf(id);
+      if(j>=0) return {group:g,index:j,groupIndex:i,type:g.type};
+    }
+  }
+  return null;
+}
+
+function bumpAttachment(st,target,slot){
+  const old = target[slot];
+  if(!old) return;
+  target[slot] = null;
+  const i = st.groups.indexOf(target);
+  if(i<0) return;
+  st.groups.splice(i+1,0,{id:uid(),type:"object",object:cloneObj(old.obj),top:null,front:null,back:null});
+}
+
+function putAttachment(st,target,slot,obj,x){
+  if(slot==="top"){
+    if(target.top) bumpAttachment(st,target,"top");
+    target.top = {obj};
+    return;
+  }
+  if(target[slot]) bumpAttachment(st,target,slot);
+  const w = objectWidth(obj);
+  const gw = groupWidth(target);
+  const px = x==null ? Math.round((gw-w)/2) : Math.round(x);
+  target[slot] = {obj,x:Math.round(clamp(px,-w*0.35,Math.max(-w*0.35,gw-w*0.65)))};
+}
+
+function stackBookAbove(st,targetBookId,bookId){
+  for(let i=0;i<st.groups.length;i++){
+    const g = st.groups[i];
+    if((g.type==="run" || g.type==="stack") && g.books.includes(targetBookId)){
+      if(g.type==="stack"){
+        const ti = g.books.indexOf(targetBookId);
+        g.books.splice(ti+1,0,bookId);
+        return true;
+      }
+      const idx = g.books.indexOf(targetBookId);
+      const left = g.books.slice(0,idx);
+      const right = g.books.slice(idx+1);
+      const front = g.front || null;
+      const back = g.back || null;
+      const stack = {id:uid(),type:"stack",books:[targetBookId,bookId],top:null,front:null,back:null};
+      const repl = [];
+      if(left.length) repl.push({id:uid(),type:"run",books:left,front:null,back:null});
+      repl.push(stack);
+      if(right.length) repl.push({id:uid(),type:"run",books:right,front:null,back:null});
+      st.groups.splice(i,1,...repl);
+      if(front){
+        const r = repl.find(x=>x.type==="run");
+        if(r) r.front = front; else stack.front = front;
+      }
+      if(back){
+        const r = repl.find(x=>x.type==="run");
+        if(r) r.back = back; else stack.back = back;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Reordering a band inside its own stack.  B's array is bottom-first too:
+   .stack-bands is column-reverse and stackHTML paints the top cover from
+   books[last], so books[0] is the book on the shelf and the last entry is on
+   top.  The dragged band is lifted out of the hit set; its slot among the
+   other bands is chosen by which *seam* the finger is over.  Seams run 0 (the
+   shelf floor) .. n (on top of the pile); a finger in the upper half of a band
+   picks the seam above it, the lower half the seam below it, above the pile is
+   the top seam, below it the floor.  Returned index is into the array with the
+   dragged band removed.  Hovering the band's own footprint returns its own
+   index, so a release back where it was is an honest no-op. */
+function stackReorderPlan(d,x,y){
+  if(d.sourceType!=="stack") return null;
+  const hg = groupAt(d.hitRects,x,y);
+  if(!hg || hg.gid!==d.sourceGid) return null;
+  const src = findGroup(d.sourceGid,d.base);
+  if(!src || src.type!=="stack" || !src.books) return null;
+  // d.base was built with the dragged book already spliced out; its ORIGINAL
+  // bottom-first index is d.itemBookIndex, and n is the original pile length.
+  const p = d.itemBookIndex;
+  if(p==null) return null;
+  // Bands of the original stack (before the book was lifted), top-first on
+  // screen.  Their screen spans, in order, give the seams.
+  const bands = d.origRects.books.filter(b=>b.gid===d.sourceGid);
+  if(bands.length<2) return null;
+  const n = bands.length;
+  const topFirst = [...bands].sort((a,b)=>a.top-b.top);
+  let seamTopFirst = n; // below the pile by default
+  for(let i=0;i<topFirst.length;i++){
+    const bnd = topFirst[i];
+    if(y>=bnd.top && y<=bnd.bottom){
+      seamTopFirst = y < (bnd.top+bnd.bottom)/2 ? i : i+1; // upper half = above
+      break;
+    }
+    if(y < bnd.top){ seamTopFirst = i; break; }
+    seamTopFirst = i+1;
+  }
+  // seamTopFirst counts from the TOP (0 = above the whole pile).  Convert to an
+  // insertion index in the bottom-first array with the dragged book removed.
+  const seamBottom = n - seamTopFirst;          // 0 = floor .. n = top
+  let idx = seamBottom <= p ? seamBottom : seamBottom - 1; // account for lift
+  idx = clamp(idx,0,n-1);
+  return {kind:"stackReorder",gid:src.id,index:idx,home:idx===p,seamTopFirst};
+}
+function stackReorderSeamY(d,seamTopFirst){
+  const bands = [...d.origRects.books.filter(b=>b.gid===d.sourceGid)].sort((a,b)=>a.top-b.top);
+  if(seamTopFirst<=0) return bands.length?bands[0].top:null;
+  if(seamTopFirst>=bands.length) return bands.length?bands[bands.length-1].bottom:null;
+  return bands[seamTopFirst].top;
+}
+
+/* ------------------------------------------------------------ geometry */
+function rectOf(el){
+  const r = el.getBoundingClientRect();
+  return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,
+    cx:r.left+r.width/2,cy:r.top+r.height/2};
+}
+function pointIn(r,x,y){
+  return !!r && x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
+}
+function measureBase(){
+  const shelfEl = $("#shelf");
+  const sr = rectOf(shelfEl);
+  const scale = sr.width ? sr.width/560 : 1;
+  const groups = [];
+  [...shelfEl.children].forEach((el,index)=>{
+    if(!el.classList || !el.classList.contains("group")) return;
+    const r = rectOf(el);
+    const stackEl = el.querySelector(".stack");
+    groups.push(Object.assign({el,index,gid:el.dataset.gid,type:el.dataset.type,
+      stack:stackEl ? rectOf(stackEl) : null},r));
+  });
+  const books = [];
+  shelfEl.querySelectorAll(".book,.band").forEach(el=>{
+    const gEl = el.closest(".group");
+    const gid = gEl ? gEl.dataset.gid : null;
+    const g = groups.find(x=>x.gid===gid);
+    books.push(Object.assign({el,id:el.dataset.bookId,zone:el.dataset.zone,gid,
+      index:g ? books.filter(b=>b.gid===gid).length : 0},rectOf(el)));
+  });
+  return {shelf:sr,scale,groups,books};
+}
+function insertionIndexGroups(R,x){
+  let idx = 0;
+  for(const g of R.groups){ if(x > g.cx) idx++; }
+  return idx;
+}
+function groupAt(R,x,y){
+  for(const g of R.groups){ if(pointIn(g,x,y)) return g; }
+  return null;
+}
+
+/* ----------------------------------------------------------- drop plans */
+function isObjectDrag(d){
+  return (d.kind==="group" && d.isObject) || d.kind==="front" || d.kind==="top" || d.kind==="back";
+}
+function slotEnabled(type,slot){
+  if(slot==="top") return type==="stack";
+  if(slot==="back") return type==="run" || type==="stack";
+  return true;
+}
+function legalSlot(type,slot){
+  if(!slotEnabled(type,slot)) return "front";
+  if(type==="object" && slot!=="front") return "front";
+  return slot;
+}
+function defaultSlot(tg,y){
+  if(tg.type==="stack" && tg.stack && y < tg.stack.top + tg.stack.height*0.34) return "top";
+  return "front";
+}
+function slotFromGuide(d,x){
+  const segs = d.guideSegs || [];
+  for(const s of segs){
+    if(x>=s.rect.left && x<=s.rect.right) return s.slot;
+  }
+  let best = segs[0] ? segs[0].slot : "front";
+  let bd = Infinity;
+  for(const s of segs){
+    const c = s.rect.left + s.rect.width/2;
+    const dd = Math.abs(x-c);
+    if(dd<bd){ bd=dd; best=s.slot; }
+  }
+  return best;
+}
+/* Stacking is a deliberate vertical gesture, not a sideways one.  An `above`
+   plan replaces the target standing book with a lying pile whose width is the
+   book's LENGTH (~220-241), so a sweep along the row took the default scene's
+   558 to 737-742 and refused: every time the finger crossed the MIDDLE of a
+   spine the hint alternated between "Between books" (honest reorder) and
+   "needs 740 / room 560 — over by 180".  Nothing in the gesture had asked for
+   a pile — the finger was at the same height as the row the whole time.
+   Requiring a real lift keeps the capability — drop ONTO a book or a pile —
+   while an ordinary sideways drag stays an insertion.
+
+   The signal is the PEAK lift since the press, not the current dy: a human
+   "pick it up and lay it on" raises the book well above the row and then brings
+   it back down onto the target's head, so at release |dy| can be small again.
+   Peak is monotonic for the gesture, so the plan does not flicker between
+   "reorder" and "above" while the hand descends. */
+const ABOVE_LIFT = 24;      // scene px of lift that means "put it on top"
+function aboveIntent(d){
+  // y and d.startY are client px; the model is in scene px.
+  const lift = (d.startY||0) - Math.min(d.peakY != null ? d.peakY : d.y, d.y);
+  return lift >= ABOVE_LIFT * (d.scale || 1);
+}
+/* A lift over a run is still "onto the row": the book under the finger is the
+   pile it would join.  Picking it by x means a lifted finger anywhere over the
+   row (including just above the spines) has one predictable answer instead of
+   depending on whether it happens to be inside a spine's box. */
+function bookAtX(books,x){
+  let best = null, bd = Infinity;
+  for(const b of books){
+    const dd = x < b.left ? b.left-x : x > b.right ? x-b.right : 0;
+    if(dd < bd){ bd = dd; best = b; }
+  }
+  return best;
+}
+/* A run book dragged sideways off the end of its row but NOT lifted onto a
+   pile still belongs to that row.  Sending it to the source run's end that
+   faces the finger keeps the row intact instead of quietly turning one run
+   into two (a 24px nudge of b6 used to send it into Stack A and the row
+   re-packed: "everything jumped left").  `slack` is how far past the run's own
+   edge still counts as "still on the row"; a deliberate pull across the shelf
+   (past that) keeps the old "become your own group" answer. */
+function homeRunPlan(d,x,slack=0){
+  if(d.sourceType!=="run" || !d.sourceGroupId) return null;
+  const run = d.base.groups.find(g=>g.id===d.sourceGroupId);
+  const rg = d.hitRects.groups.find(g=>g.gid===d.sourceGroupId);
+  if(!run || !rg || run.type!=="run") return null;
+  if(x < rg.left - slack || x > rg.right + slack) return null;
+  return {kind:"bookReorder",targetGid:d.sourceGroupId,index:x >= rg.cx ? run.books.length : 0};
+}
+function runSlack(d){
+  const run = d.base.groups.find(g=>g.id===d.sourceGroupId);
+  if(!run || !run.books) return 0;
+  let w = 0;
+  for(const id of run.books) w = Math.max(w, BOOKS[id] ? BOOKS[id].w : 28);
+  return w;
+}
+function computeBookPlan(d,x,y){
+  const R = d.hitRects;
+  // A band dragged over its own stack reorders the pile instead of stacking on
+  // itself (which was a no-op at best, and a mid-pile drop at worst).  Checked
+  // first because a band's own hit rect still sits in the lifted layout.
+  const rp = stackReorderPlan(d,x,y);
+  if(rp) return rp;
+  const lifted = aboveIntent(d);
+  const hb = R.books.find(b=>pointIn(b,x,y));
+  if(hb && hb.zone==="stack"){
+    // A lying book IS a pile: the only sensible horizontal answer here is the
+    // pile under the finger.  A book that is ALREADY a band (the user is
+    // dragging an unstacked layer) has no "row" to stay in, so it may stack
+    // here horizontally.  A standing book that merely grazes the neighbouring
+    // stack stays in its own row (see homeRunPlan) instead of silently
+    // becoming a band — that was Defect 2.
+    if(lifted || d.sourceType==="stack") return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+  }
+  if(hb){
+    // A seam is an insertion, lifted or not: the edges stay legible answers.
+    const edge = Math.min(14,Math.max(5,hb.width*0.3));
+    if(x < hb.left + edge) return {kind:"bookReorder",targetGid:hb.gid,index:hb.index};
+    if(x > hb.right - edge) return {kind:"bookReorder",targetGid:hb.gid,index:hb.index+1};
+    if(lifted) return {kind:"above",targetBookId:hb.id,index:insertionIndexGroups(R,x)};
+    // Sideways within the row: the seam nearest the finger, so the plan moves
+    // monotonically through the run instead of flipping to a pile in every
+    // spine's middle.
+    return {kind:"bookReorder",targetGid:hb.gid,index:x <= hb.cx ? hb.index : hb.index+1};
+  }
+  const hg = groupAt(R,x,y);
+  // A lifted finger is usually ABOVE the shelf art by the time it is over the
+  // destination, so `groupAt` can miss the group it is pointing at.  Resolve a
+  // deliberate lift by the group whose x-span the finger is over, ignoring y:
+  // the hand has already said "put it on this thing" by lifting.
+  const liftedGroup = lifted ? groupUnderX(R,x) : null;
+  if(hg && hg.type==="run"){
+    const bs = R.books.filter(b=>b.gid===hg.gid);
+    if(lifted){
+      const b = bookAtX(bs,x);
+      if(b) return {kind:"above",targetBookId:b.id,index:insertionIndexGroups(R,x)};
+    }
+    let idx = 0;
+    for(const b of bs){ if(x > b.cx) idx++; }
+    return {kind:"bookReorder",targetGid:hg.gid,index:idx};
+  }
+  if(hg && hg.type==="stack"){
+    const g = findGroup(hg.gid,d.base);
+    const top = g && g.books[g.books.length-1];
+    // The pile's bounding box reaches up through the skull into empty air.  A
+    // finger there is not on the pile unless the hand has actually lifted onto
+    // it; otherwise a run book stays in its row (see homeRunPlan).
+    if(top && lifted) return {kind:"above",targetBookId:top,index:insertionIndexGroups(R,x)};
+    return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+  }
+  if(liftedGroup && liftedGroup.type==="run"){
+    const b = bookAtX(R.books.filter(b=>b.gid===liftedGroup.gid),x);
+    if(b) return {kind:"above",targetBookId:b.id,index:insertionIndexGroups(R,x)};
+  }
+  if(liftedGroup && liftedGroup.type==="stack"){
+    const g = findGroup(liftedGroup.gid,d.base);
+    const top = g && g.books[g.books.length-1];
+    if(top) return {kind:"above",targetBookId:top,index:insertionIndexGroups(R,x)};
+  }
+  // A short sideways nudge into the plant/gap at the row's end is still the
+  // row; a long pull past it becomes its own group (the old answer).
+  return homeRunPlan(d,x,runSlack(d)) || {kind:"newRun",index:insertionIndexGroups(R,x)};
+}
+/* The group whose horizontal span contains x (nearest if between two), so a
+   lifted finger that is above the shelf still names a destination. */
+function groupUnderX(R,x){
+  let best = null, bd = Infinity;
+  for(const g of R.groups){
+    if(g.type==="gap" || g.type==="object") continue;
+    const dd = x < g.left ? g.left-x : x > g.right ? x-g.right : 0;
+    if(dd < bd){ bd = dd; best = g; }
+  }
+  return best;
+}
+function computeGroupPlan(d,x,y){
+  const R = d.hitRects;
+  if(!isObjectDrag(d)){
+    return {kind:"reorder",index:insertionIndexGroups(R,x)};
+  }
+  // Two ways to choose the depth slot: point at the floating "Where does it
+  // go?" control, or point low/high inside a stack. The control's own rect
+  // (and a small halo above it) keeps the chosen group alive while the finger
+  // travels to it; a different group under the finger always takes over, so
+  // the target can never go stale.
+  const inGuide = !!(d.guideRect && pointIn(d.guideRect,x,y));
+  const inApproach = !!(d.guideApproach && pointIn(d.guideApproach,x,y));
+  const under = groupAt(R,x,y);
+  // The corridor between the shelf and the depth control exists only so the
+  // finger can leave the group without losing it. It must never beat a group
+  // that is genuinely under the finger: the corridor is a wide bounding box
+  // (guide ∪ target), so it used to pin whatever group the drag first crossed
+  // — dragging the frame to the plant across the run attached to the run.
+  // Rule: on the control itself, the remembered group wins; anywhere else, a
+  // real group under the finger takes over.
+  let tg = under;
+  if(inGuide && d.guideTarget){
+    tg = R.groups.find(g=>g.gid===d.guideTarget) || under;
+  } else if(inApproach && !under && d.guideTarget){
+    tg = R.groups.find(g=>g.gid===d.guideTarget) || null;
+  }
+  if(tg && tg.type!=="gap"){
+    const target = findGroup(tg.gid,d.base);
+    if(target){
+      let slot;
+      if(inGuide){
+        const picked = slotFromGuide(d,x);
+        // A disabled zone (e.g. On top over a run) does not steal the choice.
+        slot = slotEnabled(tg.type,picked) ? picked
+          : (d.plan && d.plan.kind==="attach" && d.plan.targetGid===tg.gid ? d.plan.slot : defaultSlot(tg,y));
+      } else if(inApproach && d.plan && d.plan.kind==="attach" && d.plan.targetGid===tg.gid){
+        slot = d.plan.slot;
+      } else {
+        slot = defaultSlot(tg,y);
+      }
+      slot = legalSlot(tg.type,slot);
+      const obj = d.dragObj || d.item.obj || d.item.object;
+      const w = objectWidth(obj);
+      const gw = groupWidth(target);
+      const cx = (x - tg.left)/d.scale - w/2;
+      const px = Math.round(clamp(cx,-w*0.35,Math.max(-w*0.35,gw-w*0.65)));
+      return {kind:"attach",targetGid:target.id,slot,x:px,targetType:tg.type,index:insertionIndexGroups(R,x)};
+    }
+  }
+  return {kind:"board",index:insertionIndexGroups(R,x)};
+}
+function computePlan(d,x,y){
+  if(!d || !d.baseRects) return null;
+  // A rail-tab drag is expressed in rail terms: every tab is one equal slot,
+  // so "drag the tab past the neighbour's tab" means swap with that
+  // neighbour. Mapping it through shelf widths would make a short tab drag
+  // land back inside a wide group's own footprint. Indices from the rail are
+  // already in the item-removed model, so no hit-layout conversion.
+  if(d.viaGrip){
+    // The hovered tab's index is the final resting index (remove-then-insert
+    // semantics), so no item-removed adjustment is needed.
+    return {kind:"reorder",index:railInsertIndex(d.clientX)};
+  }
+  let plan = d.kind==="book" ? computeBookPlan(d,x,y) : computeGroupPlan(d,x,y);
+  // Insert indices are measured in the hit layout, which may still contain
+  // the dragged group (book drags) or already hide it (group drags). Convert
+  // them to indices in d.base.groups before anything splices with them.
+  if(plan && plan.index!=null && plan.kind!=="bookReorder"){
+    plan = {...plan, index: baseIndexForHit(d,plan.index)};
+  }
+  // End-to-end book rotation: keep the vacated slot so the row does not slide.
+  if(plan && d.kind==="book") plan = vacatedGapPlan(d,plan);
+  return plan;
+}
+function baseIndexForHit(d,idx){
+  const hitIds = d.hitRects.groups.map(g=>g.gid);
+  const baseIds = new Set(d.base.groups.map(g=>g.id));
+  let n = 0;
+  for(const id of hitIds.slice(0,clamp(idx,0,hitIds.length))) if(baseIds.has(id)) n++;
+  return n;
+}
+function planKey(p){
+  if(!p) return "none";
+  if(p.kind==="attach") return `a:${p.targetGid}:${p.slot}`;
+  if(p.kind==="above") return `u:${p.targetBookId}`;
+  if(p.kind==="stackReorder") return `sr:${p.gid}:${p.index}`;
+  if(p.kind==="bookReorder") return `br:${p.targetGid}:${p.index}`;
+  if(p.kind==="newRun") return `nr:${p.index}`;
+  return `${p.kind}:${p.index}`;
+}
+
+/* End-to-end rotations of a run. Both used to slide the whole run one way —
+   the "everything moves" surprise — because the source slot closed and the
+   row re-packed. Two mechanisms fix the two directions without inventing room:
+
+   first → end: reserve the vacated slot as a real gap (book width + its 1px
+     separator) immediately before the run. The gap holds the run's start, so
+     every remaining book keeps its screen x and the dragged book lands past
+     the end. Scoped to this one rotation: a middle insertion already has
+     neighbours moving in opposite directions, so it closes normally and gaps
+     never accumulate from ordinary drags. If the slack would overflow 560 or
+     would merge past the 80px gap cap, fall back to a normal close.
+
+   last → front: there is no room to the left of the run (the plant and its
+     gaps fill it), and the shelf has no 30px to add, so a true insert-before
+     is geometrically impossible. Instead SWAP the two end books: the dragged
+     last book takes the first slot and the old first book takes the last
+     slot. Same width in, same width out, so b2..n-1 keep their exact x and
+     the total is unchanged — the row stays contiguous and legal. It also
+     matches what the hand did: "take this end book, put it over there, the
+     other end book ends up where it was". */
+function vacatedGapPlan(d,plan){
+  if(!plan || plan.kind!=="bookReorder") return plan;
+  if(d.kind!=="book" || d.sourceType!=="run") return plan;
+  if(plan.targetGid!==d.sourceGroupId) return plan;
+  const run = d.base && d.base.groups.find(g=>g.id===d.sourceGroupId);
+  if(!run || run.type!=="run" || !run.books.length) return plan;
+  const n = run.books.length;                        // dragged book already removed
+  const s = d.itemBookIndex;                         // its original index in the run
+  const w = BOOKS[d.bookId] ? BOOKS[d.bookId].w : 28;
+  if(n < 1) return plan;                             // radio: a lone book has nowhere to go
+
+  // last → front (or past the front): swap the two ends.
+  if(s===n && plan.index<=0){
+    return {...plan, swapEnds:true};
+  }
+
+  // first → end (or past the end): reserve the vacated slot.
+  if(s===0 && plan.index>=n){
+    // d.base has the dragged book already removed, so committing the drop costs
+    // base + gap + (w + 1) and the reservation can only be as wide as what is
+    // left. Reserving w+1 "for the separator" instead of w was a one-pixel
+    // error that pushed a fitting scene over 560 (521 + 20 + 20 = 561) and
+    // silently dropped back to the row slide — the exact bug this prevents —
+    // on the fullest shelves, which is when it matters most.
+    const base = Math.round(totalWidth(d.base));
+    const maxGap = 560 - base - (w + 1);
+    // A gap right before the run merges with it in tidy(); past the 80px cap
+    // the merge would be clamped and fail to cancel the slide exactly.
+    const gi = d.base.groups.indexOf(run);
+    const prev = gi > 0 ? d.base.groups[gi-1] : null;
+    const gapCapOk = !(prev && prev.type==="gap" && prev.width + w > 80);
+    if(maxGap >= w && gapCapOk) return {...plan, gap:{width:w}};
+    // No slack to hold the row open, and unlike the mirror case a swap cannot
+    // help: sending the first book to the end necessarily pulls every book
+    // forward by its width. The honest answers are "refuse" or "let the row
+    // slide"; a sliding shelf under the hand is exactly the bug reported, so
+    // refuse with the reason instead.
+    return {...plan, refuse:true, refuseReason:`no room to move it — needs ${w}px free, ${Math.max(0, maxGap)}px spare`};
+  }
+  return plan;
+}
+
+function applyPlan(st,plan,item){
+  if(!plan || !item) return null;
+  let mark = null;
+  if(plan.kind==="reorder"){
+    const idx = clamp(plan.index,0,st.groups.length);
+    const g = cloneGroup(item);
+    st.groups.splice(idx,0,g);
+    mark = {type:"group",gid:g.id};
+  } else if(plan.kind==="board"){
+    const idx = clamp(plan.index,0,st.groups.length);
+    const g = {id:uid(),type:"object",object:cloneObj(item.obj || item.object),top:null,front:null,back:null};
+    st.groups.splice(idx,0,g);
+    mark = {type:"group",gid:g.id};
+  } else if(plan.kind==="attach"){
+    const target = findGroup(plan.targetGid,st);
+    if(target){
+      putAttachment(st,target,plan.slot,cloneObj(item.obj || item.object),plan.x);
+      mark = {type:"attach",gid:target.id,slot:plan.slot};
+    } else {
+      const idx = clamp(plan.index||0,0,st.groups.length);
+      const g = {id:uid(),type:"object",object:cloneObj(item.obj || item.object),top:null,front:null,back:null};
+      st.groups.splice(idx,0,g);
+      mark = {type:"group",gid:g.id};
+    }
+  } else if(plan.kind==="stackReorder"){
+    // Put the lifted band back at the requested seam.  `index` is already an
+    // index among the other books (the dragged one was spliced out in
+    // buildBase).  The pile's width/height follow the order automatically
+    // because stackWidth/stackHeight are derived from the books.
+    const g = findGroup(plan.gid,st);
+    if(g && g.type==="stack"){
+      g.books.splice(clamp(plan.index,0,g.books.length),0,item.bookId);
+      mark = {type:"book",bookId:item.bookId};
+    } else {
+      const idx = clamp(plan.index||0,0,st.groups.length);
+      st.groups.splice(idx,0,{id:uid(),type:"run",books:[item.bookId],top:null,front:null,back:null});
+      mark = {type:"book",bookId:item.bookId};
+    }
+  } else if(plan.kind==="bookReorder"){
+    const target = findGroup(plan.targetGid,st);
+    if(target && target.type==="run"){
+      if(plan.swapEnds){
+        // Swap the two end books, adding no width: put the dragged book in the
+        // run's first slot and the book it displaced into the last slot
+        // ([b1..b6] -> [b6,b2..b5,b1]). Same widths in and out, so the middle
+        // books keep their exact screen x and the row stays contiguous. This is
+        // the zero-slack answer for last -> front, where the hand did put the
+        // book at the front.
+        const displaced = target.books.shift();
+        target.books.splice(0,0,item.bookId);
+        if(displaced!=null) target.books.push(displaced);
+        mark = {type:"book",bookId:item.bookId};
+        tidy(st);
+        return mark;
+      }
+      // Reserve the vacated slot before the run so the books that stayed keep
+      // their screen x (see vacatedGapPlan). tidy() merges it with a neighbour
+      // gap; the run's absolute start still lands one book-width to the right.
+      if(plan.gap){
+        const gi = st.groups.indexOf(target);
+        if(gi>=0) st.groups.splice(gi,0,{id:uid(),type:"gap",width:plan.gap.width});
+      }
+      target.books.splice(clamp(plan.index,0,target.books.length),0,item.bookId);
+      mark = {type:"book",bookId:item.bookId};
+    } else {
+      const idx = clamp(plan.index,0,st.groups.length);
+      st.groups.splice(idx,0,{id:uid(),type:"run",books:[item.bookId],top:null,front:null,back:null});
+      mark = {type:"book",bookId:item.bookId};
+    }
+  } else if(plan.kind==="above"){
+    if(!stackBookAbove(st,plan.targetBookId,item.bookId)){
+      const idx = clamp(plan.index||0,0,st.groups.length);
+      st.groups.splice(idx,0,{id:uid(),type:"run",books:[item.bookId],top:null,front:null,back:null});
+    }
+    mark = {type:"book",bookId:item.bookId};
+  } else if(plan.kind==="newRun"){
+    const idx = clamp(plan.index,0,st.groups.length);
+    st.groups.splice(idx,0,{id:uid(),type:"run",books:[item.bookId],top:null,front:null,back:null});
+    mark = {type:"book",bookId:item.bookId};
+  }
+  tidy(st);
+  return mark;
+}
+
+function markPreview(mark,plan){
+  const shelfEl = $("#shelf");
+  if(mark){
+    let el = null;
+    if(mark.type==="group") el = shelfEl.querySelector(`.group[data-gid="${mark.gid}"]`);
+    else if(mark.type==="book") el = shelfEl.querySelector(`[data-book-id="${mark.bookId}"]`);
+    else if(mark.type==="attach") el = shelfEl.querySelector(`.group[data-gid="${mark.gid}"] [data-${mark.slot}]`);
+    if(el) el.classList.add("preview-move");
+  }
+  if(plan && plan.kind==="attach"){
+    // Mark the slot the object will actually live in, not the whole group.
+    // Outlining the entire group drew a box around every book on the shelf,
+    // which read as a stray dashed rectangle rather than "it goes here".
+    const target = shelfEl.querySelector(`.group[data-gid="${plan.targetGid}"]`);
+    if(target){
+      const slot = plan.slot==="top" ? null : target.querySelector(`[data-${plan.slot}]`);
+      (slot || target).classList.add("attach-target");
+    }
+  }
+  if(plan && plan.kind==="above"){
+    const t = shelfEl.querySelector(`[data-book-id="${plan.targetBookId}"]`);
+    if(t) t.classList.add("preview-above");
+  }
+}
+
+function markLifted(d){
+  const shelfEl = $("#shelf");
+  let el = null;
+  if(d.kind==="book") el = shelfEl.querySelector(`[data-book-id="${d.bookId}"]`);
+  else if(d.kind==="group") el = shelfEl.querySelector(`.group[data-gid="${d.gid}"]`);
+  else el = shelfEl.querySelector(`.group[data-gid="${d.gid}"] [data-${d.kind}]`);
+  if(el) el.classList.add("preview-lifted");
+}
+
+function markRefusedTarget(d,plan){
+  if(!plan) return;
+  const shelfEl = $("#shelf");
+  if(plan.kind==="above"){
+    const t = shelfEl.querySelector(`[data-book-id="${plan.targetBookId}"]`);
+    if(t) t.classList.add("preview-above");
+  } else if(plan.kind==="attach"){
+    const t = shelfEl.querySelector(`.group[data-gid="${plan.targetGid}"]`);
+    if(t) t.classList.add("attach-target");
+  }
+}
+
+function renderPreview(d,plan){
+  const candidate = cloneState(d.base);
+  const mark = applyPlan(candidate,plan,cloneItem(d.item));
+  const total = totalWidth(candidate);
+  d.previewTotal = Math.round(total);
+  d.previewKey = planKey(plan);
+  // A plan may refuse for a reason the width check cannot see (see
+  // vacatedGapPlan: not enough slack to hold the row still).
+  if(plan && plan.refuse){
+    d.refused = true;
+    d.refusal = plan.refuseReason || "no room";
+    drawShelf(d.original.groups);
+    markLifted(d);
+    markRefusedTarget(d,plan);
+    drawShelfCaret(d,plan,true);
+    updateChrome(d.original,true);
+    d.preview = d.original;
+  } else if(total > 560){
+    // The drop would run past the shelf. Show the untouched scene (with the
+    // lifted item held out of sight) and refuse; never clip a group.
+    d.refused = true;
+    d.refusal = refusalReason(total);
+    drawShelf(d.original.groups);
+    markLifted(d);
+    markRefusedTarget(d,plan);
+    drawShelfCaret(d,plan,true);
+    updateChrome(d.original,true);
+    d.preview = d.original;
+  } else {
+    d.refused = false;
+    d.refusal = null;
+    drawShelf(d.original.groups);
+    markLifted(d);
+    markPreview(mark,plan);
+    drawShelfCaret(d,plan,false);
+    updateChrome(candidate,false);
+    d.preview = candidate;
+  }
+  perf.renders++;
+}
+
+function refusalReason(total){
+  const over = Math.round(total - 560);
+  return `needs ${Math.round(total)} / room 560 — over by ${over}`;
+}
+
+/* The on-shelf insertion line. The row never reflows during a drag; this
+   caret is the single answer to "where will it go", and it is red when the
+   drop cannot fit. Position is in scene px, converted from the measured
+   rects so case scaling is handled for free. */
+function shelfCaretX(d,plan){
+  const R = d.origRects;
+  if(!R) return null;
+  const shelfLeft = R.shelf.left;
+  const scale = R.scale || d.scale || 1;
+  const toSceneX = (viewX)=> (viewX - shelfLeft)/scale;
+  const groups = R.groups;
+  const gidLeft = (gid)=>{
+    const g = groups.find(x=>x.gid===gid);
+    return g ? toSceneX(g.left) : null;
+  };
+  if(plan.kind==="bookReorder"){
+    const g = groups.find(x=>x.gid===plan.targetGid);
+    if(!g) return null;
+    let books = R.books.filter(b=>b.gid===plan.targetGid);
+    let idx = clamp(plan.index,0,books.length);
+    if(d.kind==="book" && plan.targetGid===d.sourceGroupId && d.itemBookIndex!=null && plan.index>d.itemBookIndex){
+      idx = clamp(plan.index+1,0,books.length);
+    }
+    if(idx<=0) return toSceneX(g.left);
+    if(idx>=books.length) return toSceneX(g.right);
+    return toSceneX(books[idx].left);
+  }
+  if(plan.kind==="reorder" || plan.kind==="board" || plan.kind==="newRun"){
+    // Rail drags preview on the rail tab, not on the shelf.
+    if(d.viaGrip) return null;
+    const base = d.base.groups;
+    if(plan.index < base.length){
+      const targetId = base[plan.index].id;
+      const x = gidLeft(targetId);
+      if(x!=null) return x;
+    }
+    const last = groups[groups.length-1];
+    return last ? toSceneX(last.right) : 0;
+  }
+  if(plan.kind==="above"){
+    const b = R.books.find(x=>x.id===plan.targetBookId);
+    return b ? toSceneX(b.left) : null;
+  }
+  return null;
+}
+
+function drawShelfCaret(d,plan,refused){
+  const shelfEl = $("#shelf");
+  let caret = shelfEl.querySelector(".shelf-caret");
+  const x = shelfCaretX(d,plan);
+  if(x==null){
+    if(caret) caret.remove();
+    return;
+  }
+  if(!caret){
+    caret = document.createElement("div");
+    caret.className = "shelf-caret";
+    shelfEl.appendChild(caret);
+  }
+  caret.classList.toggle("refused", !!refused);
+  caret.style.left = Math.round(clamp(x,0,560)) + "px";
+  caret.style.height = "264px";
+}
+
+/* --------------------------------------------------------------- drag */
+let drag = null;
+const perf = {feedback:0,renders:0,maxFeedbackMs:0};
+window.__dragPerf = perf;
+window.__shelfDebug = () => drag && drag.hitRects ? {
+  plan: drag.plan ? {...drag.plan} : null,
+  refused: !!drag.refused,
+  previewTotal: drag.previewTotal == null ? null : drag.previewTotal,
+  baseSeq: drag.base.groups.map(g=>{
+    if(g.type==="run" || g.type==="stack") return g.type + ":" + g.books.join(">");
+    if(g.type==="object") return "object:" + g.object.kind;
+    return typeof g.width==="number" ? "gap:" + g.width : "gap";
+  }),
+  groups: drag.hitRects.groups.map(g=>({gid:g.gid,type:g.type,left:g.left,right:g.right,top:g.top,bottom:g.bottom,cx:g.cx,cy:g.cy,width:g.width,height:g.height})),
+  books: drag.hitRects.books.map(b=>({id:b.id,gid:b.gid,zone:b.zone,left:b.left,right:b.right,top:b.top,bottom:b.bottom,cx:b.cx,cy:b.cy,width:b.width,height:b.height,index:b.index}))
+} : null;
+
+function groupLabel(g){
+  if(!g) return "Move";
+  return g.type==="stack" ? "Move stack" : g.type==="run" ? "Move run" : g.type==="gap" ? "Move gap" : "Move object";
+}
+function dragLabel(d){
+  if(d.kind==="book") return "Move book";
+  if(d.kind==="front" || d.kind==="top" || d.kind==="back") return "Move object";
+  return groupLabel(findGroup(d.gid));
+}
+
+function onPointerDown(e){
+  if(e.button!=null && e.button!==0) return;
+  if(drag) return; // one drag at a time; ignore a second finger entirely
+  const t = e.target;
+  const railCell = t.closest(".rail-cell");
+  if(railCell){
+    const groupEl = $(`#shelf .group[data-gid="${railCell.dataset.gid}"]`);
+    if(groupEl){
+      startDrag(e,{kind:"group",gid:groupEl.dataset.gid,el:groupEl,sourceEl:groupEl,
+        isObject:groupEl.classList.contains("object"),viaGrip:true,railCell});
+      return;
+    }
+  }
+  const front = t.closest("[data-front]");
+  if(front){
+    const groupEl = front.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"front",gid:groupEl.dataset.gid,el:front,sourceEl:front}); return; }
+  }
+  const top = t.closest("[data-top]");
+  if(top){
+    const groupEl = top.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"top",gid:groupEl.dataset.gid,el:top,sourceEl:top}); return; }
+  }
+  const back = t.closest("[data-back]");
+  if(back){
+    const groupEl = back.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"back",gid:groupEl.dataset.gid,el:back,sourceEl:back}); return; }
+  }
+  const band = t.closest('[data-zone="stack"]');
+  if(band){
+    const groupEl = band.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"book",bookId:band.dataset.bookId,sourceType:"stack",sourceGid:groupEl.dataset.gid,el:band,sourceEl:band}); return; }
+  }
+  const book = t.closest('[data-zone="run"]');
+  if(book){
+    const groupEl = book.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"book",bookId:book.dataset.bookId,sourceType:"run",sourceGid:groupEl.dataset.gid,el:book,sourceEl:book}); return; }
+  }
+  const object = t.closest('[data-zone="object"]');
+  if(object){
+    const groupEl = object.closest(".group");
+    if(groupEl){ startDrag(e,{kind:"group",gid:groupEl.dataset.gid,el:object,sourceEl:groupEl,isObject:true}); return; }
+  }
+}
+
+function startDrag(e,d){
+  e.preventDefault();
+  d.pointerId = e.pointerId;
+  d.startX = e.clientX; d.startY = e.clientY;
+  d.x = e.clientX; d.y = e.clientY;
+  d.peakY = e.clientY;   // the highest the finger has been since the press
+  d.active = false;
+  const src = (d.kind==="group" && d.isObject && d.sourceEl)
+    ? (d.sourceEl.querySelector('[data-zone="object"]') || d.sourceEl)
+    : (d.sourceEl || d.el);
+  d.sourceRect = rectOf(src);
+  // Keep the grabbed point under the finger for the whole drag. Without this
+  // the ghost is pinned by its own centre and the object visibly jumps
+  // sideways the moment you touch it.
+  d.grabDX = e.clientX - d.sourceRect.left;
+  d.grabDY = e.clientY - d.sourceRect.top;
+  d.ghostEl = (d.kind==="group" && !d.isObject) ? null : src.cloneNode(true);
+  d.shelfRect = $("#shelf").getBoundingClientRect();
+  d.cavityRect = $("#cavity").getBoundingClientRect();
+  d.scale = d.shelfRect.width ? d.shelfRect.width/560 : 1;
+  drag = d;
+  // Capture on the stable container, not the item: activateDrag re-renders
+  // the shelf, and implicit capture on a removed node would be "lost" mid-
+  // drag (which we treat as a cancel).
+  d.captureEl = e.currentTarget && e.currentTarget.setPointerCapture ? e.currentTarget : $("#shelf");
+  try { d.captureEl.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  window.addEventListener("pointermove",onPointerMove);
+  window.addEventListener("pointerup",onPointerUp);
+  window.addEventListener("pointercancel",onPointerCancel);
+  window.addEventListener("lostpointercapture",onPointerCancel);
+  window.addEventListener("blur",onPointerCancel);
+}
+
+/* Abandon the gesture: restore the untouched scene, no drop, no toast.
+   pointercancel is the browser taking the gesture (scroll takeover, system
+   edge gesture, an incoming call) — it must never commit a drop. */
+function onPointerCancel(e){
+  if(!drag) return;
+  if(e && e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
+  endDrag({cancel:true});
+}
+
+function endDrag({cancel=false}={}){
+  if(!drag) return;
+  const d = drag;
+  drag = null;
+  window.removeEventListener("pointermove",onPointerMove);
+  window.removeEventListener("pointerup",onPointerUp);
+  window.removeEventListener("pointercancel",onPointerCancel);
+  window.removeEventListener("lostpointercapture",onPointerCancel);
+  window.removeEventListener("blur",onPointerCancel);
+  if(feedbackFrame){ cancelAnimationFrame(feedbackFrame); feedbackFrame = 0; }
+  if(d.ghost) d.ghost.remove();
+  document.body.classList.remove("is-dragging","dragging-book");
+  hideFeedback();
+  hideRailCaret();
+  if(!d.active) return;
+  if(cancel){
+    render();
+  } else if(d.item && d.plan && !d.refused){
+    applyPlan(d.base,d.plan,d.item);
+    state = d.base;
+    render();
+  } else {
+    render();
+    if(d.refused) showToast(d.refusal || "No room — move a book first");
+  }
+}
+
+function makeGhost(d){
+  const g = document.createElement("div");
+  g.className = "drag-ghost";
+  if(d.kind==="group" && !d.isObject){
+    g.innerHTML = `<div class="ghost-pill">${dragLabel(d)}</div>`;
+  } else {
+    g.style.width = d.sourceRect.width + "px";
+    g.style.height = d.sourceRect.height + "px";
+    if(d.ghostEl){
+      const c = d.ghostEl;
+      // The clone carries the LIVE element's own inline position (the candle's
+      // `left:49px`, the skull's `bottom:95px` + `left:50%`). Left alone, the
+      // art paints outside the ghost box — a sliver of candle 49px right of the
+      // finger, a skull 41px right and 95px up. Neutralise the clone's
+      // placement so it fills the ghost exactly, which is the box the grab
+      // offset was measured against.
+      c.style.left = "0";
+      c.style.top = "0";
+      c.style.right = "auto";
+      c.style.bottom = "auto";
+      c.style.width = "100%";
+      c.style.height = "100%";
+      c.style.margin = "0";
+      c.style.transform = "none";
+      g.appendChild(c);
+    }
+  }
+  // Place by the grab offset so the point you touched stays under your finger.
+  g.style.left = (d.x - (d.grabDX || 0)) + "px";
+  g.style.top = (d.y - (d.grabDY || 0)) + "px";
+  document.body.appendChild(g);
+  return g;
+}
+
+function buildBase(d){
+  d.original = cloneState(state);
+  // Hit-test and preview against the layout the user grabbed. The shelf must
+  // not reflow under the finger: that is what made the drop indicator point
+  // at the wrong slot. The candidate state is computed silently and printed
+  // in the dev panel, so the promise check still sees it.
+  drawShelf(d.original.groups);
+  d.origRects = measureBase();
+  d.hitRects = d.origRects;
+  const st = cloneState(state);
+  d.base = st;
+  d.item = null;
+  d.itemIndex = 0;
+  if(d.kind==="group"){
+    const i = st.groups.findIndex(g=>g.id===d.gid);
+    if(i>=0){
+      d.item = st.groups.splice(i,1)[0];
+      d.itemIndex = i;
+      d.dragObj = d.item.object || null;
+    }
+  } else if(d.kind==="front" || d.kind==="top" || d.kind==="back"){
+    const g = findGroup(d.gid,st);
+    if(g && g[d.kind]){
+      d.item = {obj:cloneObj(g[d.kind].obj),x:g[d.kind].x};
+      d.dragObj = d.item.obj;
+      g[d.kind] = null;
+      d.itemIndex = st.groups.indexOf(g);
+    }
+  } else if(d.kind==="book"){
+    const loc = findBookInState(st,d.bookId);
+    if(loc){
+      d.item = {bookId:d.bookId};
+      d.itemIndex = loc.groupIndex;
+      d.itemBookIndex = loc.index;
+      d.sourceGroupId = loc.group.id;
+      d.sourceType = loc.type;
+      loc.group.books.splice(loc.index,1);
+    }
+  }
+  tidy(st);
+  // The hit layout leaves the dragged thing in place (lifted, dimmed), so a
+  // group must be taken out of the hit set or it would target itself.
+  if(d.kind==="group"){
+    d.hitRects = {
+      ...d.origRects,
+      groups: d.origRects.groups.filter(g=>g.gid!==d.gid).map((g,i)=>({...g,index:i})),
+      books: d.origRects.books.filter(b=>b.gid!==d.gid),
+    };
+  } else if(d.kind==="book"){
+    d.hitRects = {
+      ...d.origRects,
+      books: reindexBooks(d.origRects.books.filter(b=>b.id!==d.bookId)),
+    };
+  }
+  drawShelf(st.groups);
+  d.baseRects = measureBase();
+}
+
+function reindexBooks(books){
+  const seen = {};
+  return books.map(b=>{
+    seen[b.gid] = (seen[b.gid] || 0);
+    return {...b, index: seen[b.gid]++};
+  });
+}
+
+function activateDrag(){
+  if(!drag || drag.active) return;
+  drag.active = true;
+  document.body.classList.add("is-dragging");
+  if(drag.kind==="book") document.body.classList.add("dragging-book");
+  perf.feedback = 0; perf.renders = 0; perf.maxFeedbackMs = 0;
+  drag.ghost = makeGhost(drag);
+  buildBase(drag);
+  if(!drag.item) return;
+  const plan = computePlan(drag,drag.x,drag.y);
+  if(plan){
+    renderPreview(drag,plan);
+    drag.plan = plan;
+    updateDepthGuide(drag,plan);
+    updateAboveBadge(drag,plan);
+    updateHint(drag,plan,drag.x,drag.y);
+  }
+}
+
+/* A press is not a drag. The scene is authored in 560px units and the case is
+   CSS-scaled on a phone (~0.64), so a threshold in look-screen px is a
+   different physical distance at every zoom. 14 scene px is about 9 screen px
+   at phone scale — platform touch-slop territory — and measured above the
+   ~11 scene px a 3x4 press-and-jitter reaches, so a press never commits. */
+const ACTIVATE_SCENE_PX = 14;
+
+/* A front/back attachment only slides along its group, i.e. its stored state
+   is a horizontal x; a vertical finger roll must not re-place it. The reported
+   "candle slides on touch" gesture was 3px right / 14px up — mostly vertical,
+   yet it moved x from +84 to +89. For these two slots the meaningful travel is
+   horizontal, so gate activation on |dx| alone. */
+function dragTravel(d){
+  const dx = d.x - d.startX, dy = d.y - d.startY;
+  if(d.kind==="front" || d.kind==="back") return Math.abs(dx);
+  return Math.hypot(dx,dy);
+}
+
+function onPointerMove(e){
+  if(!drag) return;
+  if(e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if(drag.peakY == null || e.clientY < drag.peakY) drag.peakY = e.clientY;
+  drag.clientX = e.clientX;
+  if(!drag.active){
+    if(dragTravel(drag) < ACTIVATE_SCENE_PX * (drag.scale || 1)) return;
+    activateDrag();
+  }
+  if(drag.ghost){
+    drag.ghost.style.left = (drag.x - (drag.grabDX || 0)) + "px";
+    drag.ghost.style.top = (drag.y - (drag.grabDY || 0)) + "px";
+  }
+  scheduleFeedback();
+}
+
+let feedbackFrame = 0;
+function scheduleFeedback(){
+  if(feedbackFrame) return;
+  feedbackFrame = requestAnimationFrame(()=>{
+    feedbackFrame = 0;
+    if(drag) feedback(drag.x,drag.y);
+  });
+}
+
+function onPointerUp(e){
+  if(!drag) return;
+  if(e && e.pointerId!=null && drag.pointerId!=null && e.pointerId!==drag.pointerId) return;
+  if(e && e.clientX!=null){ drag.x = e.clientX; drag.y = e.clientY; }
+  // Resolve once more at the exact release point so the last drawn preview
+  // and the committed drop cannot disagree.
+  if(drag.active && drag.item && drag.baseRects) feedback(drag.x,drag.y);
+  endDrag();
+}
+
+/* --------------------------------------------------------------- feedback */
+function feedback(x,y){
+  const d = drag;
+  if(!d || !d.item || !d.baseRects) return;
+  const t0 = performance.now();
+  const plan = computePlan(d,x,y);
+  if(!plan) return;
+  const key = planKey(plan);
+  if(key !== d.previewKey){
+    renderPreview(d,plan);
+  } else if(!d.refused && plan.kind==="attach" && d.plan && d.plan.kind==="attach" && plan.x !== d.plan.x){
+    // Same target and depth, only the horizontal inset moved. Nudge the
+    // already-rendered ghost instead of re-rendering the shelf.
+    const ghost = $("#shelf").querySelector(`.preview-move[data-${plan.slot}]`);
+    if(ghost && plan.slot!=="top") ghost.style.left = plan.x + "px";
+  }
+  d.plan = plan;
+  d.guideTarget = plan.kind==="attach" ? plan.targetGid : null;
+  updateDepthGuide(d,plan);
+  updateAboveBadge(d,plan);
+  updateRailCaret(d,plan,x,y);
+  updateHint(d,plan,x,y);
+  const ms = performance.now() - t0;
+  perf.feedback++;
+  if(ms > perf.maxFeedbackMs) perf.maxFeedbackMs = ms;
+}
+
+/* The rail caret is the insertion preview: the candidate slot while
+   reordering, and the "will not fit" reason when the drop is refused.
+   It is the locateable answer to "where will this go?" during the drag. */
+function updateRailCaret(d,plan,x,y){
+  const rail = $("#sequenceRail");
+  if(!rail) return;
+  if(d.railCell) markRailDragged(d.gid);
+  const cells = [...rail.querySelectorAll(".rail-cell")];
+  if(!cells.length){ hideRailCaret(); return; }
+  if(d.refused){
+    // Point at where the item would have gone, red, with the arithmetic.
+    const i = refusalAnchorIndex(d,plan);
+    showRailCaret(d,clamp(i,0,cells.length),true,d.refusal || "no room");
+    return;
+  }
+  // Only a group move has an insertion slot to preview on the rail.
+  if(plan.kind!=="reorder"){ hideRailCaret(); return; }
+  showRailCaret(d,reorderCaretIndex(d,plan,cells.length),false,null);
+  if(d.railCell) markRailDragged(d.gid);
+}
+
+/* Insert indices are in the base state (the dragged group removed). Convert
+   to a caret position in the full original rail. */
+function reorderCaretIndex(d,plan,n){
+  if(d.viaGrip) return clamp(plan.index,0,n);
+  const i = clamp(plan.index,0,Math.max(0,n-1));
+  const o = d.itemIndex == null ? -1 : d.itemIndex;
+  return o>=0 && i>o ? i+1 : i;
+}
+
+/* Where a refused drop tried to land, as a rail position. */
+function refusalAnchorIndex(d,plan){
+  const idxOf = (gid)=>state.groups.findIndex(g=>g.id===gid);
+  if(plan && plan.targetGid!=null){
+    const i = idxOf(plan.targetGid);
+    if(i>=0) return i+1;
+  }
+  if(plan && plan.targetBookId!=null){
+    const gi = state.groups.findIndex(g=>
+      (g.books||[]).includes(plan.targetBookId));
+    if(gi>=0) return gi+1;
+  }
+  if(plan && plan.index!=null && d.kind==="group" && d.itemIndex!=null){
+    return reorderCaretIndex(d,{index:plan.index},state.groups.length);
+  }
+  return state.groups.length;
+}
+
+function ensureDepthGuide(){
+  let g = document.getElementById("depthGuide");
+  if(!g){
+    g = document.createElement("div");
+    g.id = "depthGuide";
+    g.className = "depth-guide";
+    document.body.appendChild(g);
+  }
+  return g;
+}
+function guideHTML(){
+  return `<div class="dg-row">
+    <span class="dg-zone" data-slot="back">Behind</span>
+    <span class="dg-zone" data-slot="front">In front</span>
+    <span class="dg-zone" data-slot="top">On top</span>
+  </div>`;
+}
+function updateDepthGuide(d,plan){
+  const g = ensureDepthGuide();
+  if(d.refused || !plan || plan.kind!=="attach"){
+    g.classList.remove("show");
+    d.guideRect = null; d.guideSegs = null; d.guideKey = null; d.guideApproach = null;
+    return;
+  }
+  const tg = d.hitRects.groups.find(x=>x.gid===plan.targetGid);
+  if(!tg){
+    g.classList.remove("show");
+    d.guideRect = null; d.guideSegs = null; d.guideKey = null; d.guideApproach = null;
+    return;
+  }
+  if(d.guideKey !== plan.targetGid){
+    g.innerHTML = guideHTML();
+    g.classList.add("show");
+    const w = Math.min(246, Math.max(220, window.innerWidth - 16));
+    g.style.width = w + "px";
+    const caseRect = $("#caseFit").getBoundingClientRect();
+    const railRect = $("#sequenceRail").getBoundingClientRect();
+    const gh = g.getBoundingClientRect().height || 68;
+    const vh = window.innerHeight;
+    const targetCx = clamp(tg.cx, 8 + w/2, window.innerWidth - 8 - w/2);
+    const left = clamp(targetCx - w/2, 8, Math.max(8, window.innerWidth - w - 8));
+    // Prefer the strip between the case and the rail (nothing important
+    // there); fall back to just above the case, then to the viewport.
+    let top = caseRect.bottom + 8;
+    if(top + gh > Math.min(railRect.top - 6, vh - 8)) top = caseRect.top - gh - 8;
+    top = clamp(top, 8, Math.max(8, vh - gh - 8));
+    g.style.left = left + "px";
+    g.style.top = top + "px";
+    d.guideRect = rectOf(g);
+    d.guideSegs = [...g.querySelectorAll(".dg-zone")].map(el=>({slot:el.dataset.slot,rect:rectOf(el)}));
+    // Keep-alive corridor: the bounding box of the control and the target
+    // group (plus a small margin). Inside it the chosen group stays the
+    // target so the finger can travel from the shelf to the control.
+    d.guideApproach = {
+      left: Math.min(d.guideRect.left, tg.left) - 10,
+      right: Math.max(d.guideRect.right, tg.right) + 10,
+      top: Math.min(d.guideRect.top, tg.top) - 8,
+      bottom: Math.max(d.guideRect.bottom, tg.bottom)
+    };
+    d.guideKey = plan.targetGid;
+  } else {
+    g.classList.add("show");
+  }
+  g.querySelectorAll(".dg-zone").forEach(el=>{
+    const slot = el.dataset.slot;
+    el.classList.toggle("on", slot===plan.slot);
+    el.classList.toggle("off", !slotEnabled(plan.targetType,slot));
+  });
+}
+
+function ensureAboveBadge(){
+  let b = document.getElementById("aboveBadge");
+  if(!b){
+    b = document.createElement("div");
+    b.id = "aboveBadge";
+    b.className = "above-badge";
+    document.body.appendChild(b);
+  }
+  return b;
+}
+function updateAboveBadge(d,plan){
+  const b = ensureAboveBadge();
+  if(d.refused || !plan || (plan.kind!=="above" && plan.kind!=="stackReorder")){
+    b.classList.remove("show");
+    return;
+  }
+  if(plan.kind==="stackReorder"){
+    // A horizontal seam line across the source stack at the exact gap the
+    // release will open — the vertical answer to the band preview.
+    const hostEl = $("#shelf .group[data-gid=\"" + d.sourceGid + "\"]");
+    const y = stackReorderSeamY(d, plan.seamTopFirst);
+    if(y==null || !hostEl){ b.classList.remove("show"); return; }
+    b.textContent = plan.home ? "Same level" : "Level " + (plan.index + 1);
+    b.classList.add("show");
+    const w = 150;
+    b.style.left = clamp(rectOf(hostEl).cx - w/2, 8, Math.max(8, window.innerWidth - w - 8)) + "px";
+    b.style.top = clamp(y - 22, 8, Math.max(8, window.innerHeight - 40)) + "px";
+    return;
+  }
+  const base = d.hitRects.books.find(x=>x.id===plan.targetBookId);
+  const el = $("#shelf .preview-above");
+  if(!base && !el){ b.classList.remove("show"); return; }
+  const stack = el ? el.closest(".stack") : null;
+  const r = stack ? rectOf(stack) : (el ? rectOf(el) : base);
+  b.textContent = "Above · forms a stack";
+  b.classList.add("show");
+  const w = 150;
+  b.style.left = clamp(r.cx - w/2, 8, Math.max(8, window.innerWidth - w - 8)) + "px";
+  b.style.top = clamp(r.top - 22, 8, Math.max(8, window.innerHeight - 40)) + "px";
+}
+
+function hintText(plan){
+  if(!plan) return "";
+  if(plan.kind==="reorder") return "Move · drop between groups";
+  if(plan.kind==="board") return "Place on the board";
+  if(plan.kind==="attach"){
+    if(plan.slot==="top") return "On top of the stack";
+    if(plan.slot==="back") return "Behind the group";
+    return "In front of the group";
+  }
+  if(plan.kind==="stackReorder") return plan.home ? "Same place · drops back unchanged" : "Reorder · drop to change level";
+  if(plan.kind==="bookReorder") return "Between books";
+  if(plan.kind==="above") return "";
+  if(plan.kind==="newRun") return "Place in the row";
+  return "";
+}
+function setHint(text,x,y){
+  const h = $("#dragHint");
+  if(!text){ h.style.display = "none"; return; }
+  h.textContent = text;
+  h.style.left = x + "px";
+  h.style.top = y + "px";
+  h.style.display = "block";
+}
+function updateHint(d,plan,x,y){
+  if(d && d.refused){
+    setHint(d.refusal || "No room — move a book first",x,y);
+    return;
+  }
+  // While the depth control is up it already names the choice ("In front"
+  // highlighted), so repeating it as a floating label was the same words twice
+  // on screen at once. Show the label only when there is no control.
+  if(plan && plan.kind==="attach" && !d?.refused && d?.guideRect){
+    setHint("",x,y);
+    return;
+  }
+  setHint(hintText(plan),x,y);
+}
+function hideFeedback(){
+  setHint("");
+  const g = document.getElementById("depthGuide");
+  if(g) g.classList.remove("show");
+  const b = document.getElementById("aboveBadge");
+  if(b) b.classList.remove("show");
+  if(drag){
+    drag.guideRect = null; drag.guideSegs = null; drag.guideKey = null; drag.guideApproach = null;
+  }
+}
+
+/* --------------------------------------------------------------- actions */
+function showToast(msg){
+  let el = document.getElementById("toast");
+  if(!el){
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(()=>el.classList.remove("show"),1700);
+}
+
+function addObject(kind,opts={}){
+  const obj = kind==="frame"
+    ? {kind,finish:opts.finish||"black",size:opts.size||"medium",print:opts.print||"cat"}
+    : {kind};
+  const w = objectWidth(obj);
+  const used = Math.round(totalWidth());
+  if(used + w > 560){
+    showToast(`${kind} needs ${w}px — ${Math.max(0,560-used)}px free`);
+    return;
+  }
+  let idx = state.groups.length;
+  while(idx>0 && state.groups[idx-1].type==="gap") idx--;
+  state.groups.splice(idx,0,{id:uid(),type:"object",object:obj});
+  render();
+  showToast(`${kind} added`);
+}
+
+function fitCase(){
+  const fit = $("#caseFit");
+  if(!fit) return;
+  const scene = fit.parentElement;
+  const avail = Math.max(0, scene.clientWidth - 20);
+  const s = Math.min(1, avail/576);
+  fit.style.transform = s < 0.999 ? `scale(${s})` : "";
+  // The transform already shrinks the case visually, so the layout box must
+  // stay at its unscaled height and be pulled back by the difference. Setting
+  // height to 328*s here scaled the box twice (328*s*s), leaving the case's
+  // layout rect ~75px shorter than what it painted: the depth guide was then
+  // positioned at caseRect.bottom and floated over the shelf, hijacking the
+  // object drop target.
+  const unscaled = 328;
+  fit.style.height = unscaled + "px";
+  fit.style.marginBottom = (-(unscaled * (1 - s))) + "px";
+}
+
+function init(){
+  document.querySelectorAll("[data-add]").forEach(btn=>{
+    const kind = btn.dataset.add;
+    const label = kind[0].toUpperCase() + kind.slice(1);
+    btn.innerHTML = trayIcon(kind) + `<span>${label}</span>`;
+    btn.addEventListener("click",()=>addObject(kind));
+  });
+  $("#addFrame").addEventListener("click",()=>{
+    addObject("frame",{
+      finish:$("#frameFinish").value,
+      size:$("#frameSize").value,
+      print:$("#framePrint").value
+    });
+  });
+  $("#resetBtn").addEventListener("click",()=>{
+    state = {groups:initialState()};
+    render();
+    showToast("shelf reset");
+  });
+  $("#devBtn").addEventListener("click",()=>{
+    const d = $("#dev");
+    d.open = !d.open;
+    if(d.open) d.scrollIntoView({block:"nearest",behavior:"smooth"});
+  });
+  $("#shelf").addEventListener("pointerdown",onPointerDown);
+  $("#sequenceRail").addEventListener("pointerdown",onPointerDown);
+  // A long press on a spine is the start of a drag, not a text gesture. Android
+  // otherwise raises the system Copy / Select all menu over the case (the
+  // user's screenshot); Chromium on desktop also starts a selection drag on
+  // the title spans. Cancel both on the scene only — the dev panel and the
+  // <select> controls keep their normal behaviour.
+  const guardSelect = (e)=>{
+    if(e.target.closest && e.target.closest("#dev, select, input, textarea, a[href]")) return;
+    e.preventDefault();
+  };
+  const sceneRoots = ["#shelf","#sequenceRail"];
+  for(const sel of sceneRoots){
+    const root = $(sel);
+    if(!root) continue;
+    root.addEventListener("selectstart",guardSelect);
+    root.addEventListener("contextmenu",guardSelect);
+    root.addEventListener("dragstart",guardSelect);
+  }
+  $("#dev").addEventListener("toggle",updateDevScroll);
+  $("#devOut").addEventListener("scroll",updateDevScroll);
+  window.addEventListener("resize",fitCase);
+  render();
+  fitCase();
+}
+
+init();
+</script>
+</body>
+</html>

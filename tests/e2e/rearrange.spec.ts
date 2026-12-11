@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-import type { Book, Label, MockConfig, Shelf } from "../../src/platform";
+import type { Book, Label, MockConfig } from "../../src/platform";
+import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
+import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockLabel(id: number, name: string, colour: string): Label {
   return { id, name, colour, createdAt: 1_700_000_000 + id };
@@ -34,10 +36,6 @@ function mockBook(
   };
 }
 
-function mockShelf(id: number, ordinal: number, capacity: number): Shelf {
-  return { id, ordinal, capacity };
-}
-
 async function seed(
   page: Parameters<typeof test>[0]["page"],
   config: MockConfig,
@@ -55,7 +53,7 @@ function spine(page: Parameters<typeof test>[0]["page"], title: string) {
   return page.locator(`[data-testid="spine"]`, { hasText: title }).first();
 }
 
-async function longPress(
+async function liftSpine(
   page: Parameters<typeof test>[0]["page"],
   target: ReturnType<typeof spine>,
 ) {
@@ -65,18 +63,20 @@ async function longPress(
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  // A direct drag lifts at once; there is no hold gesture any more.
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.locator(".spine.is-dragging-source")).toHaveCount(1);
   return start;
 }
 
-test("long-press dragging within a shelf reorders and persists in the wall", async ({
+test("dragging within a shelf reorders and persists in the wall", async ({
   page,
 }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -91,17 +91,17 @@ test("long-press dragging within a shelf reorders and persists in the wall", asy
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
 
   const gammaBox = await spine(page, "Gamma").boundingBox();
   expect(gammaBox).not.toBeNull();
   if (!gammaBox) return;
-  await page.mouse.move(start.x, gammaBox.y + gammaBox.height / 2, {
+  await page.mouse.move(start.x, gammaBox.y + gammaBox.height * 0.8, {
     steps: 6,
   });
   await page.mouse.move(
     gammaBox.x + gammaBox.width + 4,
-    gammaBox.y + gammaBox.height / 2,
+    gammaBox.y + gammaBox.height * 0.8,
     { steps: 4 },
   );
   await page.mouse.up();
@@ -116,7 +116,7 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -152,15 +152,16 @@ test("a partly filled shelf packs books from the left", async ({ page }) => {
   expect(layout.spines).toHaveLength(5);
   // The first book sits against the left of the shelf, not its centre.
   expect(layout.spines[0].left).toBeLessThanOrEqual(1);
-  // Spines are separated by the normal gap, not stretched over the board.
-  // A leaning book also reserves the wedge its head needs on the lean side,
-  // so an adjacent gap may be that reserve instead of the ordinary 1px.
+  // Spines are separated by the hand-placed seam, not stretched over the
+  // board. A leaning book also reserves the wedge its head needs on the lean
+  // side, so an adjacent gap may be that reserve instead of the ordinary
+  // seam (SPINE_GAP_PX = 11).
   for (let index = 1; index < layout.spines.length; index += 1) {
     const previous = layout.spines[index - 1];
     const current = layout.spines[index];
     const gap = current.left - (previous.left + previous.width);
     const leanSpace = Math.max(previous.marginRight, current.marginLeft);
-    expect(gap).toBeLessThanOrEqual(4 + leanSpace + 0.01);
+    expect(gap).toBeLessThanOrEqual(SPINE_GAP_PX + leanSpace + 0.01);
   }
   const last = layout.spines[layout.spines.length - 1];
   const emptyRight = layout.stripWidth - (last.left + last.width);
@@ -178,7 +179,7 @@ test("dragging a book into the middle inserts it before the next book", async ({
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -190,31 +191,49 @@ test("dragging a book into the middle inserts it before the next book", async ({
 
   const spines = page.getByTestId("spine");
   await expect(spines).toHaveCount(5);
-  const start = await longPress(page, spine(page, "Alpha"));
+  // Every neighbour's layout box before the drag: the invariant is that
+  // none of them moves until the release commits the reorder.
+  const before = await spines.evaluateAll((elements) =>
+    elements.map((element) => ({
+      id: element.dataset.bookId,
+      left: (element as HTMLElement).offsetLeft,
+      width: (element as HTMLElement).offsetWidth,
+      marginLeft: getComputedStyle(element).marginLeft,
+      marginRight: getComputedStyle(element).marginRight,
+    })),
+  );
+  const start = await liftSpine(page, spine(page, "Alpha"));
 
   const gammaBox = await spine(page, "Gamma").boundingBox();
   const deltaBox = await spine(page, "Delta").boundingBox();
   expect(gammaBox).not.toBeNull();
   expect(deltaBox).not.toBeNull();
   if (!gammaBox || !deltaBox) return;
-  const y = gammaBox.y + gammaBox.height / 2;
+  // Stay in the target's lower half: a direct drag that ends on an upper half
+  // means "lay it on", which is a pile, not a reorder.
+  const y = gammaBox.y + gammaBox.height * 0.8;
   // Past Gamma's centre and before Delta's, so Alpha belongs third.
   await page.mouse.move(start.x, y, { steps: 4 });
   await page.mouse.move(deltaBox.x + 2, y, { steps: 8 });
-  const expected = ["Beta", "Gamma", "Alpha", "Delta", "Epsilon"];
-  await expect(spines).toHaveText(expected);
 
-  // Follow the gap the preview opened: the dragged source still occupies its
-  // new slot invisibly. Moving onto it must not flip the insertion point.
-  const gap = await page
-    .locator('[data-testid="spine"][data-dragging="true"]')
-    .boundingBox();
-  expect(gap).not.toBeNull();
-  if (!gap) return;
-  await page.mouse.move(gap.x + gap.width / 2, y, { steps: 4 });
-  await expect(spines).toHaveText(expected);
+  // Mid-drag: DOM order and every layout box are exactly as they were; the
+  // insertion seam is only a marker on the strip (index 2, before Delta).
+  const strip = page.locator('section[data-shelf-id="1"] .spines');
+  await expect(strip).toHaveAttribute("data-insertion-index", "2");
+  expect(
+    await spines.evaluateAll((elements) =>
+      elements.map((element) => ({
+        id: element.dataset.bookId,
+        left: (element as HTMLElement).offsetLeft,
+        width: (element as HTMLElement).offsetWidth,
+        marginLeft: getComputedStyle(element).marginLeft,
+        marginRight: getComputedStyle(element).marginRight,
+      })),
+    ),
+  ).toEqual(before);
+
   await page.mouse.up();
-
+  const expected = ["Beta", "Gamma", "Alpha", "Delta", "Epsilon"];
   await expect(spines).toHaveText(expected);
   await expect(page.getByTestId("book-detail")).toHaveCount(0);
 });
@@ -226,7 +245,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
     state: "ready",
     folderName: "PocketLibrary",
     moveDelayMs: 1200,
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -240,7 +259,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
   await expect(spines).toHaveCount(5);
 
   // First move: Alpha to the end. The command deliberately takes 1.2s.
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const epsilonBox = await spine(page, "Epsilon").boundingBox();
   expect(epsilonBox).not.toBeNull();
   if (!epsilonBox) return;
@@ -260,7 +279,7 @@ test("several quick drags keep moving books while earlier moves finish", async (
 
   // Start the next drag before the first command resolves, as a hurried user
   // moving a pile of books would. Gamma goes before Beta.
-  const second = await longPress(page, spine(page, "Gamma"));
+  const second = await liftSpine(page, spine(page, "Gamma"));
   const betaBox = await spine(page, "Beta").boundingBox();
   expect(betaBox).not.toBeNull();
   if (!betaBox) return;
@@ -283,9 +302,9 @@ test("cross-shelf drag with edge auto-scroll lands on the next shelf", async ({
     state: "ready",
     folderName: "PocketLibrary",
     shelves: [
-      mockShelf(1, 0, 4),
-      mockShelf(2, 1, 4),
-      mockShelf(3, 2, 4),
+      mockShelf(1, 0),
+      mockShelf(2, 1),
+      mockShelf(3, 2),
     ],
     books: [
       mockBook(1, "Alpha", 1, 0),
@@ -296,7 +315,7 @@ test("cross-shelf drag with edge auto-scroll lands on the next shelf", async ({
     ],
   });
 
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
@@ -335,7 +354,7 @@ test("an active filter dims books but never blocks or moves a drag", async ({
     state: "ready",
     folderName: "PocketLibrary",
     labels: [gothic, winter],
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [
       mockBook(1, "Alpha", 1, 0, [gothic]),
       mockBook(2, "Beta", 1, 1, [gothic]),
@@ -364,13 +383,15 @@ test("an active filter dims books but never blocks or moves a drag", async ({
     ),
   ).toEqual(before);
 
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   const betaBox = await spine(page, "Beta").boundingBox();
   expect(betaBox).not.toBeNull();
   if (!betaBox) return;
+  // Drop low (below the stack zone's upper two-thirds): this is a
+  // reorder past Beta, never a lay-on-top stack.
   await page.mouse.move(
     betaBox.x + betaBox.width + 4,
-    betaBox.y + betaBox.height / 2,
+    betaBox.y + betaBox.height * 0.8,
     { steps: 6 },
   );
   await page.mouse.up();
@@ -393,7 +414,7 @@ test("a short tap still opens the book detail", async ({ page }) => {
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [mockBook(1, "Alpha", 1, 0)],
   });
 
@@ -402,7 +423,7 @@ test("a short tap still opens the book detail", async ({ page }) => {
   await expect(page.getByTestId("detail-title")).toHaveText("Alpha");
 });
 
-test("the drag hint appears once and stays dismissed", async ({ page }) => {
+test("no drag or stack hint is shown on the wall", async ({ page }) => {
   await page.addInitScript((nextConfig) => {
     (
       window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
@@ -410,18 +431,18 @@ test("the drag hint appears once and stays dismissed", async ({ page }) => {
   }, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6)],
+    shelves: [mockShelf(1, 0)],
     books: [mockBook(1, "Alpha", 1, 0)],
   } satisfies MockConfig);
   await page.goto("/");
 
-  const hint = page.getByTestId("drag-hint");
-  await expect(hint).toBeVisible();
-  await hint.click();
-  await expect(hint).toHaveCount(0);
-
+  // The tutorial helpers are gone for good: no first-run drag lesson and no
+  // persistent stack pill, on first load or after a reload.
+  await expect(page.getByTestId("drag-hint")).toHaveCount(0);
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId("drag-hint")).toHaveCount(0);
+  await expect(page.getByTestId("stack-hint")).toHaveCount(0);
 });
 
 test("dropping outside a shelf returns the book to its original slot", async ({
@@ -430,7 +451,7 @@ test("dropping outside a shelf returns the book to its original slot", async ({
   await seed(page, {
     state: "ready",
     folderName: "PocketLibrary",
-    shelves: [mockShelf(1, 0, 6), mockShelf(2, 1, 6)],
+    shelves: [mockShelf(1, 0), mockShelf(2, 1)],
     books: [
       mockBook(1, "Alpha", 1, 0),
       mockBook(2, "Beta", 1, 1),
@@ -440,7 +461,7 @@ test("dropping outside a shelf returns the book to its original slot", async ({
 
   await expect(page.getByTestId("spine")).toHaveCount(3);
   const before = await page.getByTestId("spine").allTextContents();
-  const start = await longPress(page, spine(page, "Alpha"));
+  const start = await liftSpine(page, spine(page, "Alpha"));
   await page.mouse.move(start.x, 6, { steps: 6 });
   await page.mouse.up();
   await page.waitForTimeout(260);

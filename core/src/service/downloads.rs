@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::mp3_set::single_shape;
 use super::pairing::{PairCandidate, folder_of, pick_pair_target, unpaired_text_books};
 use super::placement::{NewBook, allocate_slot, insert_book, load_shelf_slots};
-use super::{Service, shelf_capacity, unix_timestamp};
+use super::{Service, unix_timestamp};
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
 use crate::models::{
@@ -15,6 +15,7 @@ use crate::models::{
     StoredNarrationChapter,
 };
 use crate::source::ScannedBook;
+use crate::spine_width::spine_width_px;
 use crate::{cover, identity, metadata};
 
 const DOWNLOAD_COLUMNS: &str =
@@ -373,8 +374,12 @@ impl Service {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let mut shelves = load_shelf_slots(&tx)?;
-        let capacity = shelf_capacity(&tx)?;
-        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, capacity)?;
+        let width_px = spine_width_px(
+            &content_hash,
+            parsed.title.as_deref().unwrap_or(""),
+            &parsed.authors,
+        );
+        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, width_px)?;
         insert_book(
             &tx,
             NewBook {
@@ -519,8 +524,8 @@ impl Service {
         }
 
         let mut shelves = load_shelf_slots(&tx)?;
-        let capacity = shelf_capacity(&tx)?;
-        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, capacity)?;
+        let width_px = spine_width_px(&content_hash, title, authors);
+        let (shelf_id, slot_index, shelf_ordinal, _) = allocate_slot(&tx, &mut shelves, width_px)?;
         let parsed = metadata::ParsedMetadata {
             title: Some(title.to_owned())
                 .filter(|title| !title.trim().is_empty())

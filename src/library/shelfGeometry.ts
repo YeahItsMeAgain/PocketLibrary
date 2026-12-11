@@ -6,7 +6,27 @@ export interface ShelfGeometry {
   top: number;
   right: number;
   bottom: number;
+  /**
+   * The drawn board's width, in css px (the flex row's own box). A stored
+   * shelf width can be wider than the case, so room checks clamp to this.
+   */
+  boardWidth: number;
   slots: Array<{ bookId: number; center: number }>;
+  /** Every row item, standing spine or pile, in row order. */
+  items: Array<{
+    kind: "spine" | "stack";
+    bookId: number;
+    stackId: number | null;
+    left: number;
+    right: number;
+    /** The item's painted top, in client coordinates. */
+    top: number;
+    /**
+     * The item's painted bottom, in client coordinates. The drop rule reads
+     * the release zone reads off it (`targetAcceptsRelease`).
+     */
+    bottom: number;
+  }>;
 }
 
 /**
@@ -70,12 +90,25 @@ export function measureShelfGeometry(
       bookId: Number(element.dataset.bookId),
       center: stripRect.left + element.offsetLeft + element.offsetWidth / 2,
     }));
+    // A pile is a row item too: it is addressed by its base book and occupies
+    // its footprint, so a lifted book dropped on it joins the pile.
+    const items: ShelfGeometry["items"] = rowsOf(strip ?? section, stripRect);
     next.set(shelf.id, {
       left: rect.left,
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
+      boardWidth: stripRect.width,
       slots,
+      items: items.map((entry) => ({
+        kind: entry.kind,
+        bookId: entry.bookId,
+        stackId: entry.stackId,
+        left: entry.left,
+        right: entry.right,
+        top: entry.top,
+        bottom: stripRect.bottom,
+      })),
     });
   }
   try {
@@ -87,4 +120,40 @@ export function measureShelfGeometry(
     // Performance measurement is diagnostic only.
   }
   return next;
+}
+
+/** The row's items, spines and piles, in the order the flex row lays them. */
+export function rowsOf(
+  strip: HTMLElement,
+  stripRect: { left: number; top: number; width: number; height: number; bottom: number },
+): ShelfGeometry["items"] {
+  const rows: ShelfGeometry["items"] = [];
+  for (const child of Array.from(strip.children)) {
+    const element = child as HTMLElement;
+    if (element.matches(".v4-stack-item")) {
+      const stackId = Number(element.dataset.bookId);
+      rows.push({
+        kind: "stack",
+        bookId: stackId,
+        stackId,
+        left: stripRect.left + element.offsetLeft,
+        right: stripRect.left + element.offsetLeft + element.offsetWidth,
+        top: stripRect.bottom - element.offsetHeight,
+        bottom: stripRect.bottom,
+      });
+      continue;
+    }
+    if (element.matches(".spine[data-book-id]")) {
+      rows.push({
+        kind: "spine",
+        bookId: Number(element.dataset.bookId),
+        stackId: null,
+        left: stripRect.left + element.offsetLeft,
+        right: stripRect.left + element.offsetLeft + element.offsetWidth,
+        top: stripRect.bottom - element.offsetHeight,
+        bottom: stripRect.bottom,
+      });
+    }
+  }
+  return rows.sort((left, right) => left.left - right.left);
 }

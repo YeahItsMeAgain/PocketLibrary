@@ -12,6 +12,9 @@ pub mod align_text;
 mod api;
 mod audio_chapters;
 mod backup;
+mod backup_objects;
+mod backup_shelves;
+mod backup_stacks;
 mod cover;
 pub mod diagnostics;
 mod download;
@@ -23,10 +26,13 @@ mod metadata;
 mod migrations;
 mod models;
 mod service;
+pub mod shelf_room;
 mod source;
 pub mod spine_cache;
 pub mod spine_queue;
 pub mod spine_strip;
+pub mod spine_width;
+pub mod stack_pose;
 pub mod updates;
 
 pub use acquisition::{
@@ -64,16 +70,18 @@ pub use models::{
     DeviceCoverPreview, Download, DownloadPhase, DownloadRequest, DownloadState,
     EnrichmentAttribution, EnrichmentCandidate, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, Label, LabelUsage, Landing, LibraryState, LibraryStatus,
-    MAX_BOOK_TITLE_LENGTH, Narration, NarrationCandidate, NarrationChapter, NarrationFile,
-    NarrationIssue, NarrationIssueReason, NarrationShape, PairNarrationOutcome, Placement,
-    ReadingState, ReadingStatus, ScanIssue, ScanIssueReason, ScanReport, Shelf, SpineStyle,
-    TextCandidate,
+    MAX_BOOK_LEAN_DEGREES, MAX_BOOK_TITLE_LENGTH, MAX_FOOT_OFFSET_PX, Narration,
+    NarrationCandidate, NarrationChapter, NarrationFile, NarrationIssue, NarrationIssueReason,
+    NarrationShape, PairNarrationOutcome, Placement, ReadingState, ReadingStatus, Room, ScanIssue,
+    ScanIssueReason, ScanReport, Shelf, ShelfObject, ShelfObjectDepth, ShelfObjectKind,
+    ShelfObjectSize, ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant, ShelfStack, SpineStyle,
+    StackBand, TextCandidate, object_size_px,
 };
 pub use service::DEFAULT_DOWNLOAD_NAMING;
 pub use source::{FileSource, QuickBytes, SourceEntry, SourceKind};
 
 /// The schema version this build knows how to create and read.
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 20;
 
 /// User-facing application name.
 pub const APP_NAME: &str = "PocketLibrary";

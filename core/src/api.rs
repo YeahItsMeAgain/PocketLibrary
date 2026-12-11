@@ -24,7 +24,8 @@ use crate::models::{
     Annotation, AnnotationKind, AppInfo, Book, BookDetail, BookEdit, Bookmark, CoverChoices,
     CoverLookupOutcome, CoverOption, DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode,
     EnrichmentOutcome, EnrichmentSettings, Label, LabelUsage, LibraryStatus, Narration,
-    ReadingState, ReadingStatus, ScanReport, Shelf, SpineStyle,
+    ReadingState, ReadingStatus, Room, ScanReport, Shelf, ShelfObject, ShelfObjectDepth,
+    ShelfObjectKind, ShelfObjectStyle, ShelfStack, SpineStyle, StackBand,
 };
 use crate::service::Service;
 use crate::source::FileSource;
@@ -673,15 +674,179 @@ impl Api {
         self.service.scan(source).map_err(ApiError::from)
     }
 
-    /// The configured shelf capacity.
-    pub fn shelf_capacity(&self) -> ApiResult<i64> {
-        self.service.shelf_capacity().map_err(ApiError::from)
+    /// Add a shelf at the end of the wall.
+    pub fn create_shelf(&self, width_px: i64) -> ApiResult<Shelf> {
+        self.service.create_shelf(width_px).map_err(ApiError::from)
     }
 
-    /// Persist and apply a new shelf capacity.
-    pub fn set_shelf_capacity(&self, capacity: i64) -> ApiResult<i64> {
+    /// Insert a shelf at one ordinal, shifting later shelves up. This restores
+    /// a deleted shelf exactly where it stood.
+    pub fn create_shelf_at(&self, width_px: i64, ordinal: i64) -> ApiResult<Shelf> {
         self.service
-            .set_shelf_capacity(capacity)
+            .create_shelf_at(width_px, ordinal)
+            .map_err(ApiError::from)
+    }
+
+    /// Resize one shelf. A width smaller than its contents is refused.
+    pub fn set_shelf_width(&self, shelf_id: i64, width_px: i64) -> ApiResult<i64> {
+        self.service
+            .set_shelf_width(shelf_id, width_px)
+            .map_err(ApiError::from)
+    }
+
+    /// Delete one empty shelf and close the gap in the wall's ordinals.
+    ///
+    /// The last shelf is refused, as is any shelf still holding a book, a
+    /// pile or an object; the refusal carries the counts.
+    pub fn delete_shelf(&self, shelf_id: i64) -> ApiResult<()> {
+        self.service.delete_shelf(shelf_id).map_err(ApiError::from)
+    }
+
+    /// How much of one shelf its books and board objects have spent.
+    pub fn shelf_room(&self, shelf_id: i64) -> ApiResult<Room> {
+        self.service.shelf_room(shelf_id).map_err(ApiError::from)
+    }
+
+    /// Every object standing on any shelf.
+    pub fn list_shelf_objects(&self) -> ApiResult<Vec<ShelfObject>> {
+        self.service.list_shelf_objects().map_err(ApiError::from)
+    }
+
+    /// Stand a new object on a shelf at one depth. `book_id` is the book a
+    /// `behind`/`front` object overlaps; a `board` object has none.
+    pub fn place_shelf_object(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+    ) -> ApiResult<ShelfObject> {
+        self.place_shelf_object_after(shelf_id, kind, depth, book_id, x, None)
+    }
+
+    /// Place an object, naming the book a **board** object stands after.
+    pub fn place_shelf_object_after(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .place_shelf_object_after(shelf_id, kind, depth, book_id, x, after_book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Place a styled object (a cat print variant, or a framed photo with its
+    /// picture and dressing from the Edit picture page).
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_shelf_object_styled(
+        &self,
+        shelf_id: i64,
+        kind: ShelfObjectKind,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: i64,
+        after_book_id: Option<i64>,
+        style: ShelfObjectStyle,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .place_shelf_object_styled(shelf_id, kind, depth, book_id, x, after_book_id, style)
+            .map_err(ApiError::from)
+    }
+
+    /// Re-dress a framed photo from its Edit picture page.
+    pub fn update_shelf_object_picture(
+        &self,
+        object_id: i64,
+        style: ShelfObjectStyle,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .update_shelf_object_picture(object_id, style)
+            .map_err(ApiError::from)
+    }
+
+    /// Move an object to another depth or another book at the same depth.
+    pub fn move_shelf_object(
+        &self,
+        object_id: i64,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
+        self.move_shelf_object_after(object_id, depth, book_id, x, None)
+    }
+
+    /// Move an object, optionally naming the book a board object follows.
+    pub fn move_shelf_object_after(
+        &self,
+        object_id: i64,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Take one object off the shelf.
+    pub fn remove_shelf_object(&self, object_id: i64) -> ApiResult<()> {
+        self.service
+            .remove_shelf_object(object_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Every stack on every shelf, bands bottom-first.
+    pub fn list_stacks(&self) -> ApiResult<Vec<ShelfStack>> {
+        self.service.list_stacks().map_err(ApiError::from)
+    }
+
+    /// Lay `book_ids` flat as one pile, bottom-first.
+    pub fn form_stack(&self, book_ids: &[i64]) -> ApiResult<ShelfStack> {
+        self.service.form_stack(book_ids).map_err(ApiError::from)
+    }
+
+    /// Lay a standing book onto an existing pile at `position`.
+    pub fn add_to_stack(
+        &self,
+        book_id: i64,
+        stack_id: i64,
+        position: i64,
+    ) -> ApiResult<ShelfStack> {
+        self.service
+            .add_to_stack(book_id, stack_id, position)
+            .map_err(ApiError::from)
+    }
+
+    /// Move one band to a new bottom-first position in its pile.
+    pub fn move_stack_band(&self, book_id: i64, position: i64) -> ApiResult<ShelfStack> {
+        self.service
+            .move_stack_band(book_id, position)
+            .map_err(ApiError::from)
+    }
+
+    /// Set one band's turn and stagger.
+    pub fn pose_stack_band(
+        &self,
+        book_id: i64,
+        yaw_deg: f64,
+        dx_px: f64,
+        dz_px: f64,
+    ) -> ApiResult<StackBand> {
+        self.service
+            .pose_stack_band(book_id, yaw_deg, dx_px, dz_px)
+            .map_err(ApiError::from)
+    }
+
+    /// Stand one band back up; a lone remaining band is stood up too.
+    pub fn lift_stack_band(&self, book_id: i64) -> ApiResult<()> {
+        self.service
+            .lift_stack_band(book_id)
             .map_err(ApiError::from)
     }
 
@@ -725,6 +890,38 @@ impl Api {
     pub fn set_spine_style(&self, book_id: i64, style: SpineStyle) -> ApiResult<()> {
         self.service
             .set_spine_style(book_id, style)
+            .map_err(ApiError::from)
+    }
+
+    /// The reader-set lean for one book, in signed degrees; `0` is upright.
+    pub fn book_lean(&self, book_id: i64) -> ApiResult<f64> {
+        self.service.book_lean(book_id).map_err(ApiError::from)
+    }
+
+    /// Persist a reader-set lean, or clear it with `0`.
+    ///
+    /// A signed angle within ±10° is stored; anything beyond is refused so the
+    /// shelf never renders a smaller angle than the reader asked for.
+    pub fn set_book_lean(&self, book_id: i64, lean_deg: f64) -> ApiResult<()> {
+        self.service
+            .set_book_lean(book_id, lean_deg)
+            .map_err(ApiError::from)
+    }
+
+    /// The reader-set foot offset for one book, in scene px; `0` is flush.
+    pub fn book_foot_offset(&self, book_id: i64) -> ApiResult<f64> {
+        self.service
+            .book_foot_offset(book_id)
+            .map_err(ApiError::from)
+    }
+
+    /// Persist a reader-set foot offset, or clear it with `0`.
+    ///
+    /// A value within ±600 px is stored; anything beyond is refused so the
+    /// shelf never renders a foot closer to its slot than the reader left it.
+    pub fn set_book_foot_offset(&self, book_id: i64, foot_offset: f64) -> ApiResult<()> {
+        self.service
+            .set_book_foot_offset(book_id, foot_offset)
             .map_err(ApiError::from)
     }
 

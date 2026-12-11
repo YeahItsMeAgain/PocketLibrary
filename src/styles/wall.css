@@ -316,7 +316,10 @@
   display: flex;
   align-items: flex-end;
   justify-content: flex-start;
-  gap: 1px;
+  /* The hand-placed seam: the prototype's Flush preset (16 scene px on a 560
+     scene-px case) at the phone's ~0.6607 scale ≈ 11 css px. The row-spend
+     mirror is SPINE_GAP_PX in src/library/shelfRoom.ts. */
+  gap: 11px;
 }
 
 .v4-lip {
@@ -381,28 +384,96 @@
     0 6px 12px rgba(0, 0, 0, 0.55);
 }
 
-.v4-plate,
-.v4-full {
+/* The removal trash rides on the board's right lip in Edit mode, on empty
+   shelves only (entering Edit is the wall's global pill, and plain Edit on a
+   held shelf wears nothing). The button is the 44px hit area, straddling the
+   lip rather than sitting in the 18px board; the plum badge inside is the
+   visible control, brass-rimmed like the old plate's Remove pill. */
+.v4-remove-trash {
   position: absolute;
-  top: 3px;
-  z-index: 3;
-  padding: 1px 7px;
-  border: 1px solid rgba(201, 168, 106, 0.55);
-  background: linear-gradient(180deg, #1e1326, #0f0914);
+  top: -26px;
+  right: 2px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v4-remove-trash-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 5px;
+  border: 1px solid rgba(236, 214, 166, 0.85);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #2e1c38, #1a1022);
   box-shadow:
     inset 0 1px 0 rgba(230, 207, 160, 0.18),
     0 1px 2px rgba(0, 0, 0, 0.6);
+  color: #f6e4b8;
+}
+
+.v4-remove-trash:active .v4-remove-trash-badge {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+.v4-remove-trash:focus-visible .v4-remove-trash-badge {
+  outline: 2px solid #f2dda0;
+  outline-offset: 2px;
+}
+
+/* The in-flow "+ Add shelf" button under the wall's last case, in Edit only.
+   It spans the case's own width (the wall-inner padding is its margin, the
+   same the cases sit in) and always stands after the final case. */
+.add-shelf-row {
+  margin: 16px 0 0;
+}
+
+.add-shelf-button {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24142d, #140b1b);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 214, 166, 0.14),
+    0 2px 5px rgba(0, 0, 0, 0.45);
   color: #e2caa0;
-  font-size: 6.2px;
-  letter-spacing: 0.2em;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.v4-plate {
-  left: 13px;
+.add-shelf-button:active:not(:disabled) {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
 }
 
-.v4-full {
-  right: 13px;
-  color: #efd9a6;
+.add-shelf-button:disabled {
+  opacity: 0.45;
+}
+
+.add-shelf-button:focus-visible {
+  outline: 2px solid #f2dda0;
+  outline-offset: 2px;
 }

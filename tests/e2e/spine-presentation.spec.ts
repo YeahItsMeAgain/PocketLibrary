@@ -97,7 +97,7 @@ async function boot(
         state: "ready",
         folderName: "PocketLibrary",
         books: seedBooks,
-        shelves: [{ id: 1, ordinal: 0, capacity: 12 }],
+        shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
         spine: {
           backfillPending: false,
           queueStartPaused: true,
@@ -334,14 +334,57 @@ for (const width of [390, 360, 320]) {
 }
 
 async function longPress(page: Page, spine: Locator) {
-  const box = await spine.boundingBox();
-  if (!box) throw new Error("spine has no box");
-  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  // Let the previous drop's FLIP settle settle first: pressing mid-flight
+  // measures (and hits) wherever the animation currently paints.
+  await page.evaluate(async () => {
+    const pending = document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.playState === "running" &&
+          (
+            animation.effect?.target as Element | undefined
+          )?.closest?.('[data-testid="spine"]'),
+      );
+    await Promise.race([
+      Promise.allSettled(pending.map((animation) => animation.finished)),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  });
+  // Press a point this spine actually paints at, not a box centre: a
+  // leaning book's bounding-box (and even layout) centre can fall under
+  // the neighbour it leans on, which lifts the wrong ghost. Search the
+  // painted bounding box for the first point whose topmost spine is
+  // this one.
+  const painted = await spine.boundingBox();
+  if (!painted) throw new Error("spine has no box");
+  const bookId = await spine.getAttribute("data-book-id");
+  const start = await page.evaluate(
+    ({ x, y, width, height, id }) => {
+      for (const fy of [0.5, 0.65, 0.35, 0.8, 0.2]) {
+        for (const fx of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          const px = x + width * fx;
+          const py = y + height * fy;
+          const hit = document
+            .elementFromPoint(px, py)
+            ?.closest<HTMLElement>('[data-testid="spine"]');
+          if (hit?.dataset.bookId === id) return { x: px, y: py };
+        }
+      }
+      return { x: x + width / 2, y: y + height / 2 };
+    },
+    { ...painted, id: bookId },
+  );
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.waitForTimeout(460);
+  // The lift is the direct drag now: a short sideways move, not a hold.
+  await page.mouse.move(start.x + 10, start.y, { steps: 2 });
+  await page.waitForTimeout(20);
   await expect(page.getByTestId("spine-drag-ghost")).toBeVisible();
-  await page.mouse.move(start.x + 44, start.y + 26, { steps: 5 });
+  // Park low, below every neighbour's drop zone: a stationary hold over a
+  // target now dwells into a stack on release, which would eat the next
+  // book's spine before its own ghost comparison runs.
+  await page.mouse.move(start.x + 44, start.y + 90, { steps: 5 });
   await page.waitForTimeout(120);
   return start;
 }
@@ -466,7 +509,11 @@ test("the drag ghost keeps the shelf's spine presentation", async ({
     expect(after.style).toBe(expected);
     expect(after.status).toBe(before.status);
     expect(after.ink).toBe(before.ink);
-    expect(after.font).toBe(before.font);
+    // The ghost is a clone at fractional size; its fit rounding may land a
+    // few hundredths of a pixel off the source's font size.
+    const fontPx = (value: string | null) =>
+      value ? Number.parseFloat(value) : 0;
+    expect(Math.abs(fontPx(after.font) - fontPx(before.font))).toBeLessThan(0.1);
     // Sub-pixel fit rounding may shift the tracking by a hundredth of a pixel.
     const spacing = (value: string | null) =>
       value && value !== "normal" ? Number.parseFloat(value) : 0;

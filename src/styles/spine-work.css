@@ -3,7 +3,8 @@
 .spine-activity {
   position: fixed;
   left: 50%;
-  bottom: 74px;
+  /* Clear of the Edit dock / pill: derived from the dock geometry vars. */
+  bottom: calc(var(--edit-dock-bottom, 56px) + var(--edit-dock-h, 60px) + 8px);
   z-index: 690;
   display: flex;
   align-items: center;

@@ -8,7 +8,7 @@ use std::path::Path;
 use common::{FakeDir, database, database_at, minimal_mp3, mp3_duration_ms};
 use pocketlibrary_core::{
     Api, BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BookFormat, DownloadRequest, ImportMode,
-    NarrationShape, ReadingStatus, SpineStyle,
+    NarrationShape, ReadingStatus, ShelfObjectDepth, ShelfObjectKind, SpineStyle,
 };
 use serde_json::Value;
 use zip::write::SimpleFileOptions;
@@ -168,6 +168,16 @@ fn export_writes_a_versioned_manifest_and_no_book_files() {
         "device-local book paths must not travel in a backup"
     );
     assert_eq!(manifest["labels"].as_array().expect("labels").len(), 1);
+    let manifest_shelves = manifest["shelves"].as_array().expect("shelves");
+    assert_eq!(manifest_shelves.len(), 1);
+    assert!(
+        manifest_shelves[0].get("widthPx").is_some(),
+        "the manifest carries a width, not a slot count"
+    );
+    assert!(
+        manifest_shelves[0].get("capacity").is_none(),
+        "capacity is never written to a new archive"
+    );
     assert_eq!(
         manifest["readingStates"].as_array().expect("states").len(),
         1
@@ -192,7 +202,8 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
     let source = source(&["alpha", "beta"]);
     let before = source.bytes("alpha.epub");
     api.scan(&source).expect("scan books");
-    api.set_shelf_capacity(9).expect("set capacity");
+    let shelf = api.list_shelves().expect("shelves")[0].clone();
+    api.set_shelf_width(shelf.id, 700).expect("widen the shelf");
 
     let alpha = book(&api, "alpha");
     let label = api.create_label("Gothic", OXBLOOD).expect("create label");
@@ -226,7 +237,20 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
             .collect::<Vec<_>>(),
         vec!["alpha", "beta"]
     );
-    assert_eq!(restored.shelf_capacity().expect("capacity restored"), 9);
+    assert_eq!(
+        restored.list_shelves().expect("shelves restored")[0].width_px,
+        700,
+        "the shelf's width survives a replace restore"
+    );
+    let restored_shelf = restored.list_shelves().expect("shelves")[0].clone();
+    assert!(
+        restored
+            .shelf_room(restored_shelf.id)
+            .expect("room")
+            .used_px
+            > 0,
+        "the restored shelf holds the restored books"
+    );
     let restored_alpha = book(&restored, "alpha");
     assert_eq!(
         restored_alpha.content_hash, alpha_hash,
@@ -395,7 +419,10 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     let alpha_a = book(&api_a, "alpha");
     let label = api_a.create_label("Gothic", OXBLOOD).expect("create label");
     api_a.attach_label(alpha_a.id, label.id).expect("attach");
-    api_a.set_shelf_capacity(9).expect("source capacity");
+    let shelf_a = api_a.list_shelves().expect("shelves")[0].clone();
+    api_a
+        .set_shelf_width(shelf_a.id, 700)
+        .expect("source shelf width");
     let bytes = api_a.export_backup().expect("export");
 
     let (_dir_b, _path_b, api_b) = database_at();
@@ -407,7 +434,6 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     api_b
         .attach_label(alpha_b.id, extra.id)
         .expect("local link");
-    api_b.set_shelf_capacity(2).expect("destination capacity");
     api_b
         .set_library_folder("content://tree/local", "Local Books")
         .expect("local folder grant");
@@ -433,7 +459,11 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
         .map(|label| label.name)
         .collect::<Vec<_>>();
     assert_eq!(label_names, vec!["Gothic"], "local labels are replaced");
-    assert_eq!(api_b.shelf_capacity().expect("capacity"), 9);
+    assert_eq!(
+        api_b.list_shelves().expect("shelves after replace")[0].width_px,
+        700,
+        "the archive's shelf width wins"
+    );
     assert_eq!(
         api_b.library_folder().expect("folder grant"),
         Some("content://tree/local".to_owned()),
@@ -444,6 +474,40 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
         gamma_before,
         "the removed catalogue row does not delete the file"
     );
+}
+
+#[test]
+fn an_archive_written_before_widths_still_imports() {
+    // A pre-v9 archive carries `capacity` and no `widthPx`. It must still
+    // restore every book; the shelf is grown to fit them rather than dropping
+    // any.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let bytes = api.export_backup().expect("export");
+    let legacy = rewrite_manifest(&bytes, |manifest| {
+        for shelf in manifest["shelves"].as_array_mut().expect("shelves") {
+            shelf.as_object_mut().expect("shelf").remove("widthPx");
+            shelf["capacity"] = Value::from(1);
+        }
+    });
+
+    let (_restored_dir, _restored_path, restored) = database_at();
+    let report = restored
+        .import_backup(&legacy, ImportMode::Replace)
+        .expect("legacy archive imports");
+    assert_eq!(report.new, 2);
+    assert_eq!(
+        restored.list_books().expect("books").len(),
+        2,
+        "both books survive"
+    );
+    let shelf = restored.list_shelves().expect("shelves")[0].clone();
+    assert!(
+        restored.shelf_room(shelf.id).expect("room").used_px > 0,
+        "the shelf was grown to hold the restored books"
+    );
+    // The old capacity of 1 never becomes a width of 1 px.
+    assert!(shelf.width_px >= 1);
 }
 
 #[test]
@@ -524,6 +588,136 @@ fn spine_style_round_trips_through_export_and_replace_import() {
         .expect("replace import");
     assert_eq!(book(&restored, "alpha").spine_style, SpineStyle::Cloth);
     assert_eq!(book(&restored, "beta").spine_style, SpineStyle::Art);
+}
+
+#[test]
+fn a_reader_set_lean_round_trips_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    api.set_book_lean(alpha.id, -7.5).expect("pose alpha");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let leans = manifest["books"]
+        .as_array()
+        .expect("books")
+        .iter()
+        .map(|book| (book["title"].as_str().expect("title"), &book["leanDeg"]))
+        .collect::<Vec<_>>();
+    assert!(
+        leans
+            .iter()
+            .any(|(title, lean)| *title == "alpha" && **lean == serde_json::json!(-7.5)),
+        "the signed lean is exported: {leans:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(book(&restored, "alpha").lean_deg, -7.5);
+    assert_eq!(book(&restored, "beta").lean_deg, 0.0);
+}
+
+#[test]
+fn shelf_objects_round_trip_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    let shelf = api.list_shelves().expect("shelves")[0].id;
+    api.set_shelf_width(shelf, 500).expect("widen");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Skull,
+        ShelfObjectDepth::Board,
+        None,
+        0,
+    )
+    .expect("board skull");
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Candle,
+        ShelfObjectDepth::Front,
+        Some(alpha.id),
+        18,
+    )
+    .expect("front candle");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let objects = manifest["objects"].as_array().expect("objects exported");
+    assert_eq!(objects.len(), 2, "both objects travel: {objects:?}");
+    assert!(
+        objects.iter().any(|object| {
+            object["kind"] == serde_json::json!("skull")
+                && object["depth"] == serde_json::json!("board")
+                && object["book"].is_null()
+        }),
+        "the board object is exported without an anchor: {objects:?}"
+    );
+    assert!(
+        objects.iter().any(|object| {
+            object["kind"] == serde_json::json!("candle")
+                && object["depth"] == serde_json::json!("front")
+                && object["book"] == serde_json::json!(alpha.content_hash)
+                && object["x"] == serde_json::json!(18)
+        }),
+        "the front object is exported by book hash: {objects:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    let restored_objects = restored.list_shelf_objects().expect("objects");
+    assert_eq!(restored_objects.len(), 2);
+    let restored_candle = restored_objects
+        .iter()
+        .find(|object| object.kind == ShelfObjectKind::Candle)
+        .expect("candle restored");
+    assert_eq!(restored_candle.depth, ShelfObjectDepth::Front);
+    assert_eq!(
+        restored_candle.book_id,
+        Some(book(&restored, "alpha").id),
+        "the anchor is re-linked by content hash, not by the archive's row id"
+    );
+    assert_eq!(restored_candle.x, 18);
+}
+
+#[test]
+fn a_reader_set_foot_offset_round_trips_through_export_and_replace_import() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    api.set_book_foot_offset(alpha.id, 18.25)
+        .expect("place the foot");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest = manifest(&bytes);
+    let offsets = manifest["books"]
+        .as_array()
+        .expect("books")
+        .iter()
+        .map(|book| (book["title"].as_str().expect("title"), &book["footOffset"]))
+        .collect::<Vec<_>>();
+    assert!(
+        offsets
+            .iter()
+            .any(|(title, offset)| *title == "alpha" && **offset == serde_json::json!(18.25)),
+        "the signed foot offset is exported: {offsets:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(book(&restored, "alpha").foot_offset, 18.25);
+    assert_eq!(
+        book(&restored, "beta").foot_offset,
+        0.0,
+        "an untouched book restores flush"
+    );
 }
 
 #[test]
@@ -663,6 +857,68 @@ fn narrations_and_positions_round_trip_and_re_pair_on_a_fresh_install() {
 }
 
 #[test]
+fn a_stack_round_trips_through_an_archive_in_its_stored_order() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let alpha = book(&api, "alpha").id;
+    let beta = book(&api, "beta").id;
+    let gamma = book(&api, "gamma").id;
+    let gamma_hash = book(&api, "gamma").content_hash;
+    api.form_stack(&[gamma, alpha, beta]).expect("pile");
+    api.pose_stack_band(alpha, -9.0, 5.0, -3.0)
+        .expect("pose a band");
+
+    let bytes = api.export_backup().expect("export");
+    let manifest_json = manifest(&bytes);
+    let stacks = manifest_json["stacks"]
+        .as_array()
+        .expect("stacks in manifest");
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(
+        stacks[0]["base"].as_str(),
+        Some(gamma_hash.as_str()),
+        "the base travels by content hash"
+    );
+    assert_eq!(
+        stacks[0]["bands"].as_array().expect("bands").len(),
+        3,
+        "every band travels"
+    );
+
+    let (_restored_dir, _restored_path, restored) = database_at();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("restore");
+    let stacks = restored.list_stacks().expect("stacks");
+    assert_eq!(stacks.len(), 1);
+    let books = restored.list_books().expect("books");
+    let order: Vec<String> = stacks[0]
+        .bands
+        .iter()
+        .map(|band| {
+            books
+                .iter()
+                .find(|book| book.id == band.book_id)
+                .expect("band book")
+                .title
+                .clone()
+        })
+        .collect();
+    assert_eq!(order, vec!["gamma", "alpha", "beta"], "order is preserved");
+    let posed = stacks[0]
+        .bands
+        .iter()
+        .find(|band| band.position == 1)
+        .expect("the posed band");
+    assert_eq!(
+        (posed.yaw_deg, posed.dx_px, posed.dz_px),
+        (-9.0, 5.0, -3.0),
+        "a band's own turn and stagger travel too"
+    );
+}
+
+#[test]
 fn merge_fills_a_narration_and_position_on_a_matched_book() {
     let (_dir_a, api_a) = database();
     let source = FakeDir::new()
@@ -757,5 +1013,68 @@ fn a_newer_archive_is_refused_with_the_existing_message() {
     assert_eq!(
         error.message,
         "This backup was made by a different version of PocketLibrary."
+    );
+}
+
+#[test]
+fn an_archive_whose_stack_names_a_missing_book_is_rejected() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta"])).expect("scan");
+    let alpha = book(&api, "alpha").id;
+    let beta = book(&api, "beta").id;
+    api.form_stack(&[alpha, beta]).expect("pile");
+    let bytes = api.export_backup().expect("export");
+
+    let broken = rewrite_manifest(&bytes, |manifest| {
+        let stacks = manifest["stacks"].as_array_mut().expect("stacks");
+        stacks[0]["bands"][1]["book"] = Value::from("hash-does-not-exist");
+    });
+    let (_restored_dir, _restored_path, restored) = database_at();
+    let error = restored
+        .import_backup(&broken, ImportMode::Replace)
+        .expect_err("a stack band must name a book");
+    assert_eq!(error.code, "archive_corrupt");
+}
+
+#[test]
+fn a_deleted_shelf_is_absent_from_the_export_and_the_restore() {
+    let (_dir, api) = database();
+    let middle = api.create_shelf(500).expect("middle shelf");
+    api.create_shelf(600).expect("last shelf");
+    api.delete_shelf(middle.id)
+        .expect("delete the empty middle shelf");
+
+    let bytes = api.export_backup().expect("export after the delete");
+    let manifest = manifest(&bytes);
+    let shelves = manifest["shelves"].as_array().expect("shelves exported");
+    assert_eq!(
+        shelves
+            .iter()
+            .map(|shelf| shelf["ordinal"].as_i64().expect("ordinal"))
+            .collect::<Vec<_>>(),
+        vec![0, 1],
+        "the deleted shelf is gone and the gap is closed: {shelves:?}"
+    );
+    assert_eq!(
+        shelves
+            .iter()
+            .map(|shelf| shelf["widthPx"].as_i64().expect("width"))
+            .collect::<Vec<_>>(),
+        vec![640, 600],
+        "the remaining shelves keep their widths: {shelves:?}"
+    );
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(
+        restored
+            .list_shelves()
+            .expect("shelves")
+            .into_iter()
+            .map(|shelf| shelf.ordinal)
+            .collect::<Vec<_>>(),
+        vec![0, 1]
     );
 }

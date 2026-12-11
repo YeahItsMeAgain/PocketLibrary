@@ -48,7 +48,7 @@ fn fresh_database_has_one_empty_shelf_and_no_books() {
     let shelves = api.list_shelves().expect("list shelves");
     assert_eq!(shelves.len(), 1);
     assert_eq!(shelves[0].ordinal, 0);
-    assert_eq!(shelves[0].capacity, 12);
+    assert_eq!(shelves[0].width_px, 640);
     assert_eq!(api.list_books().expect("list books"), Vec::new());
 }
 
@@ -93,6 +93,8 @@ fn serialised_books_do_not_leak_filesystem_paths() {
         slot_index: Some(0),
         reading_status: ReadingStatus::Unread,
         last_opened_at: None,
+        lean_deg: 0.0,
+        foot_offset: 0.0,
         labels: Vec::new(),
     };
 

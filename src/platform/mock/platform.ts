@@ -10,6 +10,38 @@ import { editMockBook } from "../mockEdit";
 import { mockResultCover } from "../mockCover";
 import { DEFAULT_DOWNLOAD_NAMING, LABEL_PALETTE } from "../types";
 import { previewMock } from "./preview";
+import type { Shelf, ShelfObject } from "../types";
+import {
+  DEFAULT_SHELF_WIDTH_PX,
+  downloadBookWidth,
+  findShelfWithRoom,
+  noRoomError,
+  shelfRoomOf,
+  shelfWidthError,
+  tooNarrowError,
+} from "./shelves";
+import { shelfDeleteRefusal, shelvesAfterDelete } from "./shelfDelete";
+import { shelvesAfterInsert, shelfForInsert } from "./shelfInsert";
+import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
+import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
+import {
+  addToStack,
+  formStack,
+  liftStackBand,
+  listStacks,
+  moveStackBand,
+  poseStackBand,
+  stackBeforeDelete,
+  type StackContext,
+} from "./stacks";
+import {
+  listShelfObjects,
+  moveShelfObject,
+  placeShelfObject,
+  removeShelfObject, updateShelfObjectPicture,
+  type ShelfObjectContext,
+} from "./objects";
+import { MOCK_SHELF_OBJECTS_KEY, MOCK_STACKS_KEY, seedStacks } from "./fixtures";
 import type {
   Annotation,
   Book,
@@ -28,6 +60,7 @@ import type {
   PairNarrationOutcome,
   Platform,
   ReadingStatus,
+  ShelfStack,
   ScanReport,
   SpineArtifact,
   SpineCachedStrip,
@@ -44,11 +77,13 @@ import {
   MOCK_ALT_COVER,
   MOCK_ANNOTATIONS_KEY,
   MOCK_APP_INFO,
+  MOCK_BOOK_LEANS_KEY,
   MOCK_BOOKMARKS_KEY,
   MOCK_COVER,
   MOCK_DIAGNOSTICS_KEY,
   MOCK_DOWNLOAD_NAMING_KEY,
   MOCK_ENRICHMENT_KEY,
+  MOCK_FOOT_OFFSETS_KEY,
   MOCK_READING_KEY,
   MOCK_SAMPLE_EPUB,
   MOCK_SAMPLE_PDF,
@@ -64,6 +99,7 @@ import {
   readStored,
   seedBooks,
   seedLabels,
+  seedShelfObjects,
   summarizeMockLog,
   validDownloadNaming,
   writeStored,
@@ -88,7 +124,20 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   let books = seedBooks(config.books);
   let labels = seedLabels(config, books);
   let shelves = initialShelves(config, books);
-  let capacity = config.shelfCapacity ?? 12;
+  /** Reader-placed shelf objects; absence is an undressed shelf. */
+  let shelfObjects: ShelfObject[] = (() => {
+    const stored = readStored<ShelfObject[] | null>(MOCK_SHELF_OBJECTS_KEY, null);
+    return Array.isArray(stored) && stored.length > 0
+      ? stored
+      : seedShelfObjects(config);
+  })();
+  let nextShelfObjectId =
+    Math.max(0, ...shelfObjects.map((object) => object.id)) + 1;
+  /** Reader-made piles; absence is a shelf of standing books. */
+  let stacks: ShelfStack[] = (() => {
+    const stored = readStored<ShelfStack[] | null>(MOCK_STACKS_KEY, null);
+    return Array.isArray(stored) && stored.length > 0 ? stored : seedStacks(config);
+  })();
   let downloadNaming = readStored(
     MOCK_DOWNLOAD_NAMING_KEY,
     config.downloadNaming ?? DEFAULT_DOWNLOAD_NAMING,
@@ -190,8 +239,15 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     const style = normaliseSpineStyle(
       spineStyles.get(book.id) ?? book.spineStyle ?? "art",
     );
+    const leanDeg = bookLeans.get(book.id) ?? book.leanDeg ?? 0;
+    const footOffset =
+      bookFootOffsets.get(book.id) ?? book.footOffset ?? 0;
     const styled =
-      book.spineStyle === style ? book : { ...book, spineStyle: style };
+      book.spineStyle === style &&
+      book.leanDeg === leanDeg &&
+      book.footOffset === footOffset
+        ? book
+        : { ...book, spineStyle: style, leanDeg, footOffset };
     const artifact = spineArtifacts.get(styled.id);
     if (!artifact || artifact.verdict === "fallback") return styled;
     return styled.spineDataUrl === artifact.spineDataUrl
@@ -270,6 +326,24 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       ...readStored<Record<number, SpineStyle>>(MOCK_SPINE_STYLES_KEY, {}),
     }).map(([id, style]) => [Number(id), normaliseSpineStyle(style)]),
   );
+  /** Reader-set leans, signed degrees; absence is upright. */
+  const latestLean = (bookId: number, fallback = 0): number =>
+    bookLeans.get(bookId) ?? fallback;
+  const bookLeans = new Map<number, number>(
+    Object.entries({
+      ...(spineConfig.leans ?? {}),
+      ...readStored<Record<number, number>>(MOCK_BOOK_LEANS_KEY, {}),
+    }).map(([id, lean]) => [Number(id), Number(lean)]),
+  );
+  /** Reader-set foot offsets, scene px; absence is flush. */
+  const latestFootOffset = (bookId: number, fallback = 0): number =>
+    bookFootOffsets.get(bookId) ?? fallback;
+  const bookFootOffsets = new Map<number, number>(
+    Object.entries({
+      ...(spineConfig.footOffsets ?? {}),
+      ...readStored<Record<number, number>>(MOCK_FOOT_OFFSETS_KEY, {}),
+    }).map(([id, offset]) => [Number(id), Number(offset)]),
+  );
   const queueStep = spineConfig.queueStepMs ?? 45;
   let queueTimer: number | null = null;
   let pausedStage: { bookId: number; index: number } | null = null;
@@ -288,12 +362,16 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       __POCKETLIBRARY_SPINE_EVENTS__?: typeof queueEvents;
       __POCKETLIBRARY_SPINE_ARTIFACT_IDS__?: number[];
       __POCKETLIBRARY_SPINE_STYLES__?: Record<number, SpineStyle>;
+      __POCKETLIBRARY_BOOK_LEANS__?: Record<number, number>;
+      __POCKETLIBRARY_FOOT_OFFSETS__?: Record<number, number>;
     };
     scope.__POCKETLIBRARY_SPINE_QUEUED__ = queuedCalls;
     scope.__POCKETLIBRARY_SPINE_PAUSE_CALLS__ = pauseCalls;
     scope.__POCKETLIBRARY_SPINE_EVENTS__ = queueEvents;
     scope.__POCKETLIBRARY_SPINE_ARTIFACT_IDS__ = [...spineArtifacts.keys()];
     scope.__POCKETLIBRARY_SPINE_STYLES__ = Object.fromEntries(spineStyles);
+    scope.__POCKETLIBRARY_BOOK_LEANS__ = Object.fromEntries(bookLeans);
+    scope.__POCKETLIBRARY_FOOT_OFFSETS__ = Object.fromEntries(bookFootOffsets);
   };
   // Publish the persisted styles immediately so a style restored from storage
   // is observable before the first write.
@@ -670,15 +748,10 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
   }
 
   function addDownloadedBook(download: Download): number {
-    let shelf = shelves.find(
-      (candidate) => books.filter((book) => book.shelfId === candidate.id).length < candidate.capacity,
-    );
+    const bookWidth = downloadBookWidth(download);
+    let shelf = findShelfWithRoom(shelves, books, bookWidth);
     if (!shelf) {
-      shelf = {
-        id: nextShelfId++,
-        ordinal: shelves.length,
-        capacity,
-      };
+      shelf = appendShelf(DEFAULT_SHELF_WIDTH_PX);
       shelves = [...shelves, shelf];
     }
     const used = new Set(
@@ -890,6 +963,45 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     return books.filter((book) => book.shelfId === shelfId);
   }
 
+  function objectsOnShelf(shelfId: number): ShelfObject[] {
+    return shelfObjects.filter((object) => object.shelfId === shelfId);
+  }
+
+  /** Persist the reader's objects so they survive a reload, as the DB does. */
+  function persistShelfObjects() {
+    writeStored(MOCK_SHELF_OBJECTS_KEY, shelfObjects);
+  }
+
+  /** The library state and id source the object commands work through. */
+  const objectContext: ShelfObjectContext = {
+    books: () => books,
+    shelves: () => shelves,
+    objects: () => shelfObjects,
+    stacks: () => stacks,
+    setObjects: (next) => {
+      shelfObjects = next;
+      persistShelfObjects();
+    },
+    nextId: () => nextShelfObjectId++,
+  };
+
+  /** The library state the stack commands work through. */
+  const stackContext: StackContext = {
+    books: () => books,
+    shelves: () => shelves,
+    objects: () => shelfObjects,
+    stacks: () => stacks,
+    setStacks: (next) => {
+      stacks = next;
+      writeStored(MOCK_STACKS_KEY, stacks);
+    },
+  };
+
+  /** A shelf appended at the wall's end, which is where a new one goes. */
+  function appendShelf(widthPx: number): Shelf {
+    return { id: nextShelfId++, ordinal: shelves.length, widthPx };
+  }
+
   function rescan(): ScanReport {
     const report: ScanReport = {
       total: books.length,
@@ -907,14 +1019,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         report.relinked += 1;
         continue;
       }
-      let shelf = shelves.find(
-        (candidate) =>
-          booksOnShelf(candidate.id).length < candidate.capacity,
-      );
+      const width = bookWidthPx(add);
+      let shelf = findShelfWithRoom(shelves, books, width);
       let appendedShelf = false;
       if (!shelf) {
-        const ordinal = shelves.length;
-        shelf = { id: nextShelfId++, ordinal, capacity };
+        shelf = appendShelf(DEFAULT_SHELF_WIDTH_PX);
         shelves = [...shelves, shelf];
         appendedShelf = true;
       }
@@ -1086,6 +1195,8 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         spineStyle: normaliseSpineStyle(
           spineStyles.get(id) ?? book.spineStyle ?? "art",
         ),
+        leanDeg: latestLean(id),
+        footOffset: latestFootOffset(id),
         coverDataUrl: coverDataByBook.get(id) ?? MOCK_COVER,
         enrichment: { ...state, hasGap: hasGap(book, state) },
       };
@@ -1176,20 +1287,25 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
           message: "That Book has no narration to unpair.",
         };
       }
-      let shelf = shelves.find(
-        (candidate) =>
-          booksOnShelf(candidate.id).length < candidate.capacity,
-      );
+      const width = bookWidthPx(target);
+      let shelf = findShelfWithRoom(shelves, books, width);
+      let slotIndex: number;
       if (!shelf) {
         const ordinal = shelves.length;
-        shelf = { id: nextShelfId++, ordinal, capacity };
+        shelf = {
+          id: nextShelfId++,
+          ordinal,
+          widthPx: Math.max(DEFAULT_SHELF_WIDTH_PX, width),
+        };
         shelves = [...shelves, shelf];
+        slotIndex = 0;
+      } else {
+        const used = new Set(
+          booksOnShelf(shelf.id).map((book) => book.slotIndex ?? 0),
+        );
+        slotIndex = 0;
+        while (used.has(slotIndex)) slotIndex += 1;
       }
-      const used = new Set(
-        booksOnShelf(shelf.id).map((book) => book.slotIndex ?? 0),
-      );
-      let slotIndex = 0;
-      while (used.has(slotIndex)) slotIndex += 1;
       const audioId = nextBookId++;
       const audio: Book = {
         ...target,
@@ -1485,14 +1601,57 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     },
     rescanLibrary: async () => rescan(),
     tidyLibraryQuietly: async () => {},
-    getShelfCapacity: async () => capacity,
-    setShelfCapacity: async (next) => {
-      if (!Number.isInteger(next) || next < 1) {
-        throw { code: "invalid_capacity", message: "Shelf capacity must be at least one book." };
+    createShelf: async (widthPx) => {
+      const invalid = shelfWidthError(widthPx);
+      if (invalid) throw invalid;
+      const shelf = appendShelf(widthPx);
+      shelves = [...shelves, shelf];
+      return { ...shelf };
+    },
+    createShelfAt: async (widthPx, ordinal) => {
+      const shelf = shelfForInsert(shelves, widthPx, ordinal, nextShelfId);
+      nextShelfId += 1;
+      shelves = shelvesAfterInsert(shelves, shelf);
+      return { ...shelf };
+    },
+    setShelfWidth: async (shelfId, widthPx) => {
+      const invalid = shelfWidthError(widthPx);
+      if (invalid) throw invalid;
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+
       }
-      capacity = next;
-      shelves = shelves.map((shelf) => ({ ...shelf, capacity: next }));
-      return capacity;
+      const used = shelfUsedPx(booksOnShelf(shelfId));
+      if (widthPx < used) throw tooNarrowError(used, widthPx);
+      shelves = shelves.map((candidate) =>
+        candidate.id === shelfId ? { ...candidate, widthPx } : candidate,
+      );
+      return widthPx;
+    },
+    deleteShelf: async (shelfId) => {
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+      }
+      const row = booksOnShelf(shelfId);
+      const piles = stacks.filter((stack) => stack.shelfId === shelfId);
+      const objects = objectsOnShelf(shelfId);
+      const refusal = shelfDeleteRefusal(
+        shelves.length,
+        row.length,
+        piles.length,
+        objects.length,
+      );
+      if (refusal) throw refusal;
+      shelves = shelvesAfterDelete(shelves, shelfId);
+    },
+    shelfRoom: async (shelfId) => {
+      const shelf = shelves.find((candidate) => candidate.id === shelfId);
+      if (!shelf) {
+        throw { code: "shelf_not_found", message: "That shelf could not be found." };
+      }
+      return shelfRoomOf(shelf, booksOnShelf(shelfId), objectsOnShelf(shelfId));
     },
     getDownloadNaming: async () => downloadNaming,
     setDownloadNaming: async (pattern) => {
@@ -1523,18 +1682,43 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
       const sameShelf = book.shelfId === shelfId;
-      const targetCount = books.filter(
+      const targetBooks = books.filter(
         (candidate) => candidate.shelfId === shelfId && candidate.id !== bookId,
-      ).length;
+      );
       if (
         !Number.isInteger(slotIndex) ||
         slotIndex < 0 ||
-        slotIndex > targetCount
+        slotIndex > targetBooks.length
       ) {
         throw { code: "invalid_target", message: "That book cannot be placed there." };
       }
-      if (!sameShelf && targetCount >= shelf.capacity) {
-        throw { code: "shelf_full", message: "That shelf is already full." };
+      if (!sameShelf) {
+        // An anchored object describes this book on its current shelf;
+        // carrying the book away would strand it or silently move it.
+        // Refuse, naming the object — mirrors core `move_book`.
+        const anchored = shelfObjects.find(
+          (object) => object.bookId === bookId && object.depth !== "board",
+        );
+        if (anchored) {
+          throw {
+            code: "anchored_object",
+            message: `The ${anchored.kind} stands against that book on this shelf — move it in Edit first.`,
+          };
+        }
+        // The target's row includes its board objects: they are as real as a
+        // spine, so a book cannot be dropped on top of them.
+        const boardObjects = objectsOnShelf(shelfId).filter(
+          (object) => object.depth === "board",
+        );
+        const used = shelfItemsUsedPx(
+          targetBooks.map(bookWidthPx),
+          boardObjects,
+        );
+        const items = targetBooks.length + boardObjects.length;
+        const width = bookWidthPx(book);
+        if (!fits(shelf.widthPx, items, used, width)) {
+          throw noRoomError(items, width, shelf.widthPx, used);
+        }
       }
       books = applyMove(books, shelves, bookId, shelfId, slotIndex);
     },
@@ -1544,7 +1728,50 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       }
       books = applyDelete(books, shelves, bookId);
       books = books.filter((book) => book.id !== bookId);
+      // An object anchored to a deleted book goes with it, as the database's
+      // ON DELETE CASCADE does; a board object stays.
+      shelfObjects = shelfObjects.filter(
+        (object) =>
+          (object.bookId === null || object.bookId !== bookId) &&
+          // An object resting on a pile whose base is deleted has nothing to
+          // stand on; it leaves with the pile's base.
+          true,
+      );
+      // A deletion can lower a pile or dissolve it; an object on top of a pile
+      // that no longer exists goes too.
+      stacks = stackBeforeDelete(stacks, bookId);
+      shelfObjects = shelfObjects.filter(
+        (object) =>
+          object.depth !== "top" ||
+          stacks.some((stack) => stack.stackId === object.bookId),
+      );
+      // A pose follows its book: no orphan lean or foot offset outlives the
+      // binding.
+      if (bookLeans.delete(bookId) || bookFootOffsets.delete(bookId)) {
+        writeStored(MOCK_BOOK_LEANS_KEY, Object.fromEntries(bookLeans));
+        writeStored(
+          MOCK_FOOT_OFFSETS_KEY,
+          Object.fromEntries(bookFootOffsets),
+        );
+        exposeMockSpine();
+      }
     },
+    listShelfObjects: async () => listShelfObjects(objectContext),
+    placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId, style) => placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId, style),
+    updateShelfObjectPicture: async (objectId, style) => updateShelfObjectPicture(objectContext, objectId, style),
+    moveShelfObject: async (objectId, depth, anchorBookId, x, afterBookId) =>
+      moveShelfObject(objectContext, objectId, depth, anchorBookId, x, afterBookId),
+    removeShelfObject: async (objectId) =>
+      removeShelfObject(objectContext, objectId),
+    listStacks: async () => listStacks(stackContext),
+    formStack: async (bookIds) => formStack(stackContext, bookIds),
+    addToStack: async (bookId, stackId, position) =>
+      addToStack(stackContext, bookId, stackId, position),
+    moveStackBand: async (bookId, position) =>
+      moveStackBand(stackContext, bookId, position),
+    poseStackBand: async (bookId, yawDeg, dxPx, dzPx) =>
+      poseStackBand(stackContext, bookId, yawDeg, dxPx, dzPx),
+    liftStackBand: async (bookId) => liftStackBand(stackContext, bookId),
     listLabels: async () => labelUsage(),
     createLabel: async (name, colour) => {
       const trimmed = name.trim();
@@ -2082,13 +2309,64 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
       }
       exposeMockSpine();
     },
-    onSpineQueue: async (handler) => {
-      queueListeners.add(handler);
-      return () => queueListeners.delete(handler);
+    getBookLean: async (bookId) => latestLean(bookId),
+    setBookLean: async (bookId, leanDeg) => {
+      if (!Number.isFinite(leanDeg) || Math.abs(leanDeg) > 10) {
+        throw {
+          code: "invalid_lean",
+          message: "A book can lean at most 10 degrees from upright.",
+        };
+      }
+      if (!books.some((candidate) => candidate.id === bookId)) {
+        throw {
+          code: "book_not_found",
+          message: "That book could not be found.",
+        };
+      }
+      if (leanDeg === 0) bookLeans.delete(bookId);
+      else bookLeans.set(bookId, leanDeg);
+      writeStored(MOCK_BOOK_LEANS_KEY, Object.fromEntries(bookLeans));
+      const book = books.find((candidate) => candidate.id === bookId);
+      if (book) {
+        book.leanDeg = leanDeg === 0 ? 0 : leanDeg;
+        books = [...books];
+      }
+      exposeMockSpine();
+    },
+    getBookFootOffset: async (bookId) => latestFootOffset(bookId),
+    setBookFootOffset: async (bookId, footOffset) => {
+      if (!Number.isFinite(footOffset) || Math.abs(footOffset) > 600) {
+        throw {
+          code: "invalid_foot_offset",
+          message: "A book's foot can slide at most 600 pixels from its slot.",
+        };
+      }
+      if (!books.some((candidate) => candidate.id === bookId)) {
+        throw {
+          code: "book_not_found",
+          message: "That book could not be found.",
+        };
+      }
+      if (footOffset === 0) bookFootOffsets.delete(bookId);
+      else bookFootOffsets.set(bookId, footOffset);
+      writeStored(
+        MOCK_FOOT_OFFSETS_KEY,
+        Object.fromEntries(bookFootOffsets),
+      );
+      const book = books.find((candidate) => candidate.id === bookId);
+      if (book) {
+        book.footOffset = footOffset === 0 ? 0 : footOffset;
+        books = [...books];
+      }
+      exposeMockSpine();
     },
     onSpineProgress: async (handler) => {
       progressListeners.add(handler);
       return () => progressListeners.delete(handler);
+    },
+    onSpineQueue: async (handler) => {
+      queueListeners.add(handler);
+      return () => queueListeners.delete(handler);
     },
     // Live source discovery: the mock answers from one static snapshot, so the
     // Settings section renders without touching the network.

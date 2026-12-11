@@ -1,0 +1,996 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Misalign — a hand-placed shelf row</title>
+<style>
+/* ---------------------------------------------------------------- room */
+:root{
+  --brass:#c9a86a; --brass-bright:#ecd6a6; --brass-dim:#8f7446;
+  --cream:#d9cbb2; --ink:#33261a; --paper:#f4e9cf;
+  --display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,"Hoefler Text",Georgia,"Noto Serif",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --room:#0e0810;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
+html{background:var(--room);overflow-x:hidden}
+body{
+  position:relative; min-height:100vh; padding-bottom:60px;
+  overflow-x:hidden; color:var(--cream); background:var(--room);
+  font-family:var(--display); -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility; -webkit-user-select:none; user-select:none;
+  -webkit-touch-callout:none;
+}
+body::before{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(ellipse 78% 54% at 50% 8%, rgba(126,82,124,.20), transparent 62%),
+    radial-gradient(ellipse 56% 40% at 50% 44%, rgba(201,168,106,.07), transparent 72%),
+    linear-gradient(180deg,#140c18 0%,#0d0711 62%,#08040a 100%);
+}
+body::after{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(ellipse 90% 80% at 50% 40%, transparent 42%, rgba(0,0,0,.52) 100%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 7px);
+}
+.page{position:relative;z-index:1}
+button,select{font:inherit}
+button{color:inherit}
+
+/* --------------------------------------------------------------- header */
+.masthead{
+  max-width:900px; margin:0 auto; padding:26px 30px 0;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:24px;
+}
+.eyebrow{
+  color:var(--brass-dim); font-family:var(--sans); font-size:8.5px;
+  letter-spacing:.26em; text-transform:uppercase; margin-bottom:5px;
+}
+h1{
+  margin:0; color:#e7d8bb; font-size:29px; font-weight:500;
+  letter-spacing:.015em; line-height:1.05;
+}
+h1 em{font-style:normal;color:var(--brass)}
+.model-note{
+  max-width:460px; margin:7px 0 0; color:#9d8f7b; font-size:12.5px;
+  line-height:1.42; letter-spacing:.005em;
+}
+.head-actions{display:flex; gap:8px; align-items:center; padding-top:3px}
+.btn{
+  border:1px solid rgba(201,168,106,.34); border-radius:2px;
+  background:linear-gradient(180deg,rgba(46,30,52,.75),rgba(20,12,26,.75));
+  color:#d8c39a; font-family:var(--sans); font-size:9px; letter-spacing:.14em;
+  text-transform:uppercase; padding:7px 11px; cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.09);
+}
+.btn:hover{border-color:rgba(236,214,166,.62);color:#f1dfb8}
+.btn:active{transform:translateY(1px)}
+
+/* ---------------------------------------------------------------- tray */
+.tray{
+  max-width:840px; margin:17px auto 0; padding:8px 11px 9px;
+  border:1px solid rgba(201,168,106,.17); border-radius:3px;
+  background:linear-gradient(180deg,rgba(33,21,39,.62),rgba(15,9,20,.62));
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.05),0 8px 22px rgba(0,0,0,.22);
+}
+.tray-top{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 6px}
+.tray-kicker{
+  color:#8f7c62;font-family:var(--sans);font-size:8px;letter-spacing:.22em;
+  text-transform:uppercase;
+}
+.room-meter{
+  color:#8f7c62;font-family:var(--sans);font-size:8.5px;letter-spacing:.08em;
+  font-variant-numeric:tabular-nums;
+}
+.room-meter.over{color:#c86b68}
+.tray-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.chip{
+  display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 9px;
+  border:1px solid rgba(201,168,106,.25);border-radius:2px;
+  background:linear-gradient(180deg,rgba(53,35,60,.72),rgba(23,14,29,.72));
+  color:#cbb891;font-family:var(--sans);font-size:9px;letter-spacing:.06em;
+  cursor:pointer;white-space:nowrap;text-transform:uppercase;
+}
+.chip:hover{border-color:rgba(236,214,166,.55);color:#f0dfb8;background:linear-gradient(180deg,rgba(67,45,74,.8),rgba(28,17,35,.8))}
+.chip[aria-pressed="true"]{
+  border-color:rgba(236,214,166,.62);color:#1d1320;
+  background:linear-gradient(180deg,#dcc28c,#b69554);
+}
+.chip[aria-pressed="true"]:hover{color:#160e19;background:linear-gradient(180deg,#f0dca8,#c6a663)}
+.chip .px{margin-left:auto;color:inherit;font-size:8px;opacity:.65;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+
+/* --------------------------------------------------------------- scene */
+.scene{display:flex;flex-direction:column;align-items:center;margin:25px 0 0;position:relative;padding:0 10px}
+.case-fit{position:relative;flex:0 0 auto;width:560px;height:473px;transform-origin:50% 0}
+.case{position:relative;width:560px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.55))}
+.crown{
+  position:relative;height:27px;margin:0 3px;border-radius:3px 3px 0 0;
+  background:
+    linear-gradient(180deg,rgba(230,207,160,.24),transparent 22%),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.22) 0 1px,transparent 1px 9px),
+    linear-gradient(180deg,#3a2540 0%,#271731 38%,#190f20 66%,#100812 100%);
+  box-shadow:inset 0 1px 0 rgba(240,220,180,.24),inset 0 -4px 6px rgba(0,0,0,.62),0 4px 8px rgba(0,0,0,.6);
+}
+.crown::before{
+  content:"";position:absolute;top:7px;right:0;left:0;height:4px;
+  background:linear-gradient(180deg,rgba(230,207,160,.32),rgba(0,0,0,.45) 48%,rgba(230,207,160,.1));
+  box-shadow:0 1px 0 rgba(0,0,0,.5);
+}
+.crown::after{
+  content:"";position:absolute;right:10px;bottom:4px;left:10px;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(230,207,160,.32) 18%,rgba(230,207,160,.08) 50%,rgba(230,207,160,.3) 82%,transparent);
+}
+.crest{
+  position:absolute;top:8px;left:50%;width:62px;height:17px;transform:translateX(-50%);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='18' viewBox='0 0 64 18' fill='none'%3E%3Cpath d='M2 15h18M44 15h18' stroke='%23c9a86a' opacity='.5'/%3E%3Cpath d='M32 2c-3 4-6.5 6-11 6 4 1.8 6.8 4.6 8.2 8 1.1-2.4 2-2.8 2.8-4.2.8 1.4 1.7 1.8 2.8 4.2C36.2 12.6 39 9.8 43 8c-4.5 0-8-2-11-6z' fill='%23c9a86a' opacity='.9'/%3E%3Ccircle cx='32' cy='16' r='1.1' fill='%23c9a86a'/%3E%3C/svg%3E") center/62px 17px no-repeat;
+}
+.cavity{
+  position:relative;height:264px;margin:0 1px;overflow:hidden;
+  background:
+    radial-gradient(120% 70% at 50% -10%,rgba(120,76,120,.3),transparent 62%),
+    repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),rgba(201,168,106,.075) calc(25% - 1px) 25%),
+    repeating-linear-gradient(0deg,transparent 0 calc(50% - 1px),rgba(201,168,106,.045) calc(50% - 1px) 50%),
+    linear-gradient(180deg,#1a1020 0%,#120a16 64%,#0b060e 100%);
+  box-shadow:inset 0 24px 36px rgba(0,0,0,.88),inset 0 0 0 1px rgba(201,168,106,.14),inset 16px 0 26px -18px #000,inset -16px 0 26px -18px #000;
+}
+.cavity.lower{
+  height:118px;
+  box-shadow:inset 0 18px 30px rgba(0,0,0,.8),inset 0 0 0 1px rgba(201,168,106,.12),inset 16px 0 26px -18px #000,inset -16px 0 26px -18px #000;
+}
+.cavity::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(90deg,rgba(255,215,160,.025) 0 1px,transparent 1px 5px,rgba(0,0,0,.1) 5px 6px,transparent 6px 19px),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 4px);
+  opacity:.5;
+}
+.back{position:absolute;inset:9px 26px 0;z-index:0;border:1px solid rgba(201,168,106,.12);pointer-events:none;box-shadow:inset 0 0 34px rgba(0,0,0,.7),inset 0 2px 0 rgba(201,168,106,.05)}
+.pil{position:absolute;top:0;bottom:0;z-index:3;width:13px;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.7),rgba(232,214,176,.1) 30%,rgba(0,0,0,.22) 55%,rgba(232,214,176,.08) 74%,rgba(0,0,0,.75)),repeating-linear-gradient(90deg,#33203a 0 2px,#1d1224 2px 4px,#402b46 4px 5px);box-shadow:inset 0 0 0 1px rgba(0,0,0,.45),0 0 10px rgba(0,0,0,.6)}
+.pil::before{content:"";position:absolute;top:0;right:0;left:0;height:9px;background:linear-gradient(180deg,#4a3152,#251730);box-shadow:inset 0 1px 0 rgba(230,207,160,.3),0 1px 3px rgba(0,0,0,.6)}
+.pil-l{left:0}.pil-r{right:0}
+.lamp{
+  position:absolute;top:-34px;left:50%;z-index:2;width:86%;height:176px;pointer-events:none;
+  transform:translateX(-50%);
+  background:radial-gradient(ellipse at 50% 18%,rgba(216,186,130,.22),rgba(140,100,150,.06) 44%,transparent 72%);
+}
+.shelf{position:absolute;inset:0;z-index:6}
+.shelf.lower{display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px;gap:20px}
+.lip{position:relative;height:9px;margin:0 -1px;background:linear-gradient(180deg,rgba(230,207,160,.3),transparent 26%),linear-gradient(180deg,#4a3052 0%,#2f1d39 48%,#1b1022 100%);box-shadow:inset 0 1px 0 rgba(240,220,180,.26),0 2px 3px rgba(0,0,0,.6)}
+.lip::after{content:"";position:absolute;top:3px;right:8px;left:8px;height:1px;background:linear-gradient(90deg,transparent,rgba(230,207,160,.45),transparent)}
+.board{position:relative;height:18px;margin:0 1px;background:linear-gradient(180deg,rgba(230,207,160,.18),transparent 20%),linear-gradient(180deg,#3d2846 0%,#2a1832 46%,#180d20 100%);box-shadow:inset 0 1px 0 rgba(240,222,184,.22),0 14px 22px rgba(0,0,0,.72),0 3px 0 #0b060e}
+.board::before{content:"";position:absolute;top:0;right:0;left:0;height:1px;background:linear-gradient(90deg,transparent,rgba(230,207,160,.45) 16%,rgba(230,207,160,.16) 50%,rgba(230,207,160,.42) 84%,transparent)}
+.plinth{height:10px;margin:0 7px;border-radius:0 0 2px 2px;background:linear-gradient(180deg,#1c1024,#0b060e 70%,#060309);box-shadow:inset 0 1px 0 rgba(230,207,160,.1),0 6px 12px rgba(0,0,0,.55)}
+.plate{position:absolute;top:3px;left:13px;z-index:5;padding:1px 7px;border:1px solid rgba(201,168,106,.55);background:linear-gradient(180deg,#1e1326,#0f0914);box-shadow:inset 0 1px 0 rgba(230,207,160,.18),0 1px 2px rgba(0,0,0,.6);color:#e2caa0;font-family:var(--sans);font-size:6.2px;letter-spacing:.2em;text-transform:uppercase}
+.case::before,.case::after{content:"";position:absolute;bottom:3px;z-index:0;width:30px;height:30px;opacity:.75;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 34 34' fill='none'%3E%3Cpath d='M3 3c0 16 7 25 27 28' stroke='%239a8058' stroke-width='1.2'/%3E%3Cpath d='M8 4c.5 12 5.5 19 20 22' stroke='%239a8058' stroke-width='1' opacity='.55'/%3E%3Cpath d='M13 5c.6 8 3.6 13 12 15' stroke='%239a8058' stroke-width='1' opacity='.4'/%3E%3Ccircle cx='5' cy='5' r='2' fill='%239a8058' opacity='.7'/%3E%3C/svg%3E") center/30px 30px no-repeat}
+.case::before{left:-8px}.case::after{right:-8px;transform:scaleX(-1)}
+
+/* --------------------------------------------------------------- books */
+#shelf{transition:opacity .16s ease}
+.book{
+  position:absolute;bottom:0;z-index:1;border-radius:2px 2px 1px 1px;
+  background:
+    linear-gradient(90deg,rgba(0,0,0,.62) 0%,rgba(0,0,0,.16) 9%,rgba(255,255,255,.14) 27%,rgba(255,255,255,.02) 45%,rgba(0,0,0,.14) 72%,rgba(0,0,0,.58) 96%,rgba(0,0,0,.75) 100%),
+    linear-gradient(180deg,var(--c1) 0%,var(--c2) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,235,190,.22),inset 0 -1px 0 rgba(0,0,0,.6),0 7px 9px -3px rgba(0,0,0,.55);
+  color:var(--ink,#f4e6c4);cursor:grab;touch-action:none;overflow:hidden;
+}
+.book::after{
+  content:"";position:absolute;inset:0;z-index:3;pointer-events:none;opacity:.82;
+  background:
+    linear-gradient(180deg,transparent 0 11px,rgba(216,185,118,.82) 11px 11.8px,transparent 11.8px calc(100% - 16px),rgba(216,185,118,.68) calc(100% - 16px) calc(100% - 15.2px),transparent calc(100% - 15.2px)),
+    linear-gradient(180deg,rgba(255,255,255,.05),transparent 8%,transparent 88%,rgba(0,0,0,.38));
+}
+.book .wear{
+  position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.7;
+  background:
+    linear-gradient(0deg,rgba(12,7,4,.65),rgba(12,7,4,.22) 8%,transparent 22%),
+    linear-gradient(180deg,rgba(210,198,172,.2),transparent 7%),
+    radial-gradient(2px 1.4px at 22% 56%,rgba(122,82,38,.5),transparent 75%),
+    radial-gradient(1.5px 1.1px at 74% 34%,rgba(122,82,38,.4),transparent 75%);
+}
+.book-text{
+  position:absolute;top:28px;right:1px;bottom:24px;left:1px;z-index:4;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:5px;overflow:hidden;pointer-events:none;
+}
+.book .t{
+  flex:1 1 auto;min-height:0;max-height:100%;overflow:hidden;
+  writing-mode:vertical-rl;text-orientation:mixed;text-align:center;
+  color:var(--ink,#f4e6c4);font-size:10px;font-weight:600;line-height:.96;
+  letter-spacing:.012em;white-space:normal;overflow-wrap:anywhere;
+  text-shadow:0 1px 1px rgba(0,0,0,.9),0 0 4px rgba(0,0,0,.45);
+}
+.book .a{
+  flex:0 0 auto;max-height:52px;overflow:hidden;
+  writing-mode:vertical-rl;text-orientation:mixed;text-align:center;
+  color:var(--ink-dim,#dccba4);font-size:6.1px;font-weight:500;
+  letter-spacing:.08em;text-transform:uppercase;line-height:1.04;
+  text-shadow:0 1px 1px rgba(0,0,0,.85);
+}
+.book .ribbon{position:absolute;top:0;right:3px;z-index:6;width:8px;height:26px;pointer-events:none}
+.book .ribbon.reading{
+  background:linear-gradient(90deg,#4c0a0f 0%,#8e1b22 30%,#c3353d 50%,#8e1b22 72%,#4c0a0f 100%);
+  box-shadow:1px 1px 2px rgba(0,0,0,.55);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);
+}
+.book .ribbon.finished{
+  background:linear-gradient(90deg,#8a6a2e 0%,#b08d4a 14%,#d2ac62 34%,#f0dcae 48%,#d2ac62 64%,#b08d4a 84%,#8a6a2e 100%);
+  box-shadow:inset 0 0 0 1px #3a280f,inset 0 1px 0 rgba(255,246,218,.5),inset 0 -1px 0 rgba(56,38,12,.55);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%);
+}
+.book .chip{
+  position:absolute;right:3px;bottom:31px;left:3px;z-index:5;height:9px;
+  overflow:hidden;border:1px solid rgba(18,8,20,.6);border-radius:1px;
+  background:var(--lc,#6f2a31);box-shadow:inset 0 1px 0 rgba(255,240,214,.16),0 0 0 1px rgba(201,168,106,.32),0 1px 2px rgba(0,0,0,.55);
+  color:#f8edd6;font-family:var(--sans);font-size:5px;font-weight:700;
+  letter-spacing:.02em;line-height:7px;text-align:center;text-transform:uppercase;
+  white-space:nowrap;pointer-events:none;
+}
+/* The bottom 18% of a spine is its foot: the drag zone that places the book
+   sideways without changing the row order. It is visible on hover so the
+   mechanic is discoverable, and it tilts with the book because it is a child. */
+.book .foot-band{
+  position:absolute;left:0;right:0;bottom:0;height:18%;z-index:7;pointer-events:none;
+  opacity:0;transition:opacity .12s ease;
+  background:linear-gradient(0deg,rgba(236,214,166,.20),rgba(236,214,166,.03) 70%,transparent);
+  border-bottom:1px solid rgba(236,214,166,.28);
+}
+.book:hover .foot-band{opacity:.55}
+.book.dragging-foot .foot-band{opacity:1}
+.book .foot-tick{
+  position:absolute;bottom:0;z-index:8;width:1px;height:8px;margin-left:-.5px;pointer-events:none;
+  background:rgba(236,214,166,0);transition:background .12s ease,box-shadow .12s ease;
+}
+.book:hover .foot-tick{background:rgba(236,214,166,.55)}
+.book.dragging-foot .foot-tick{background:#f4dfb2;box-shadow:0 0 7px rgba(236,214,166,.9)}
+body.is-placing .book{cursor:ew-resize}
+body.is-placing .book .foot-band{opacity:.9}
+
+/* The wedge a lean reserves: the extra base strip is this book's own margin,
+   painted as a dotted rule on the shelf, never borrowed from a neighbour. */
+.reserve{
+  position:absolute;bottom:0;height:7px;z-index:0;pointer-events:none;
+  border-top:1.5px dotted rgba(236,214,166,.72);
+  background:linear-gradient(0deg,rgba(201,168,106,.17),rgba(201,168,106,.03) 70%,transparent);
+}
+.reserve.refused{border-top-color:rgba(217,107,102,.75);background:linear-gradient(0deg,rgba(217,107,102,.16),transparent)}
+
+/* --------------------------------------------------------------- stacks */
+.stack{position:relative;z-index:1;flex:0 0 auto;display:flex;flex-direction:column;justify-content:flex-end;filter:drop-shadow(0 6px 7px rgba(0,0,0,.5))}
+.stack-cover{
+  position:relative;height:5px;margin:0;border-radius:1px 1px 0 0;
+  background:
+    linear-gradient(180deg,rgba(240,224,188,.22),transparent 55%),
+    linear-gradient(90deg,rgba(0,0,0,.5),transparent 14%,transparent 86%,rgba(0,0,0,.5)),
+    linear-gradient(180deg,var(--c1,#3a2a2c),var(--c2,#1a1214));
+  box-shadow:inset 0 1px 0 rgba(240,220,180,.28),0 -1px 0 rgba(0,0,0,.5);
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
+}
+.stack-cover::after{
+  content:"";position:absolute;top:1px;right:7px;left:7px;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(201,168,106,.55),transparent);
+}
+.stack-bands{display:flex;flex-direction:column-reverse}
+.band{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:0;height:30px;flex:0 0 30px;overflow:hidden;border-radius:1px;
+  background:
+    linear-gradient(180deg,rgba(0,0,0,.62) 0%,rgba(255,255,255,.16) 16%,rgba(255,255,255,.03) 46%,rgba(0,0,0,.18) 74%,rgba(0,0,0,.66) 100%),
+    linear-gradient(90deg,var(--c2,#2b0e12),var(--c1,#5b2026) 18%,var(--c1,#5b2026) 82%,var(--c2,#2b0e12));
+  box-shadow:0 -2px 3px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.06),inset 0 1px 0 rgba(255,235,190,.14);
+  color:var(--ink,#f4e6c4);cursor:default;touch-action:none;
+  transform:rotate(var(--rot,0deg));
+  transform-origin:50% 100%;
+}
+.band::before{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.7;
+  background:linear-gradient(90deg,transparent 0 6px,rgba(216,185,118,.6) 6px 6.8px,transparent 6.8px calc(100% - 6.8px),rgba(216,185,118,.55) calc(100% - 6.8px) calc(100% - 6px),transparent calc(100% - 6px));
+}
+.band .bt{
+  position:relative;z-index:2;max-width:calc(100% - 12px);overflow:hidden;
+  color:var(--ink,#f4e6c4);font-size:9.5px;font-weight:600;line-height:1.02;
+  letter-spacing:0;text-align:center;text-overflow:ellipsis;white-space:nowrap;
+  text-shadow:0 1px 1px rgba(0,0,0,.9);
+}
+.band .ba{
+  position:relative;z-index:2;max-width:calc(100% - 12px);overflow:hidden;
+  color:var(--ink-dim,#dccba4);font-family:var(--sans);font-size:5.4px;
+  letter-spacing:.06em;line-height:1.15;text-align:center;text-transform:uppercase;
+  text-overflow:ellipsis;white-space:nowrap;
+}
+.band .bwear{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.55;background:linear-gradient(0deg,rgba(10,6,3,.5),transparent 26%,transparent 78%,rgba(210,198,172,.1))}
+
+.scene-help{
+  max-width:600px;margin:14px auto 0;padding:0 18px;color:#8f7c62;
+  font-family:var(--sans);font-size:9.5px;line-height:1.55;letter-spacing:.02em;
+  text-align:center;
+}
+.scene-help b{color:#cbb891;font-weight:500}
+
+/* --------------------------------------------------------------- dev */
+.dev{
+  position:relative;max-width:780px;margin:20px auto 0;border:1px solid rgba(201,168,106,.18);
+  border-radius:3px;background:linear-gradient(180deg,rgba(26,16,32,.72),rgba(12,7,16,.78));
+  box-shadow:inset 0 1px 0 rgba(236,214,166,.05);
+}
+.dev summary{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;list-style:none}
+.dev summary::-webkit-details-marker{display:none}
+.dev[open] summary{border-bottom:1px solid rgba(201,168,106,.13)}
+.dev-title{color:#c9a86a;font-family:var(--sans);font-size:8px;letter-spacing:.24em;text-transform:uppercase}
+.dev-meta{margin-left:auto;color:#83725c;font-family:var(--sans);font-size:8.5px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.dev pre{
+  max-height:280px;margin:0;padding:9px 12px 11px;overflow:auto;
+  color:#a99a84;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:9.5px;line-height:1.5;white-space:pre-wrap;letter-spacing:.01em;
+  scrollbar-width:thin;scrollbar-color:#8f7446 #1a1021;
+}
+.dev pre b{color:#d8c39a;font-weight:500}
+
+/* --------------------------------------------------------------- toast */
+.toast{
+  position:fixed;left:50%;bottom:34px;z-index:10001;pointer-events:none;
+  padding:7px 12px;border:1px solid rgba(201,168,106,.42);border-radius:2px;
+  background:linear-gradient(180deg,rgba(44,27,52,.97),rgba(16,9,21,.97));
+  color:#e2caa0;font-family:var(--sans);font-size:9px;letter-spacing:.12em;
+  text-transform:uppercase;white-space:nowrap;opacity:0;
+  transform:translateX(-50%) translateY(4px);transition:opacity .18s,transform .18s;
+  box-shadow:0 8px 18px rgba(0,0,0,.5);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (prefers-reduced-motion: reduce){
+  #shelf{transition:none!important}
+  .toast{transition:none!important}
+  .book .foot-band,.book .foot-tick{transition:none!important}
+}
+
+@media (max-width:640px){
+  .masthead{padding:20px 16px 0;flex-direction:column;gap:12px}
+  .tray{margin:14px 16px 0;max-width:none}
+  .scene{padding:0 10px}
+  .dev{margin:20px 16px 0;max-width:none}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <div class="eyebrow">Shelf study · B ordered, placed by hand</div>
+      <h1>Misalign <em>—</em> a hand-placed row</h1>
+      <p class="model-note">Variant B's ordered row, with C's directness: drag a spine's foot and it goes where you put it, without reordering. Ten spines over two lying piles. A lean's wedge is its own reserved margin, never taken from a neighbour — and on a packed shelf a middle book has only ~10&nbsp;px of seam to move in, which is the honest limit this page is here to show.</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn" id="stateBtn" type="button">State</button>
+    </div>
+  </header>
+
+  <section class="tray" aria-label="Arrangement">
+    <div class="tray-top">
+      <span class="tray-kicker">Arrangement</span>
+      <span class="room-meter" id="roomMeter">— / 520 px</span>
+    </div>
+    <div class="tray-row" id="trayRow">
+      <button class="chip" type="button" data-preset="flush">Flush</button>
+      <button class="chip" type="button" data-preset="scatter">Scatter</button>
+      <button class="chip" type="button" data-preset="hand">Hand-placed</button>
+      <button class="chip" type="button" data-preset="randomise">Randomise</button>
+      <button class="chip" type="button" data-preset="reset">Reset</button>
+    </div>
+  </section>
+
+  <main class="scene">
+    <div class="case-fit" id="caseFit">
+      <div class="case">
+        <div class="crown"><div class="crest"></div></div>
+        <div class="cavity" id="cavity">
+          <div class="back"></div>
+          <div class="lamp"></div>
+          <div class="pil pil-l"></div><div class="pil pil-r"></div>
+          <div class="shelf" id="shelf"></div>
+        </div>
+        <div class="lip" id="lipMain"></div>
+        <div class="board" id="boardMain"><span class="plate">Shelf I</span></div>
+        <div class="cavity lower" id="cavityLower">
+          <div class="back"></div>
+          <div class="pil pil-l"></div><div class="pil pil-r"></div>
+          <div class="shelf lower" id="lowerShelf"></div>
+        </div>
+        <div class="lip" id="lipLower"></div>
+        <div class="board lower"><span class="plate">Shelf II</span></div>
+        <div class="plinth"></div>
+      </div>
+    </div>
+    <p class="scene-help">
+      Drag a spine in its <b>bottom 18%</b> to place its foot left or right — the row
+      order never changes. A lean's foot-out is reserved around it (<b>dotted rule</b>);
+      if the shelf cannot hold the lean, the book stays upright.
+    </p>
+  </main>
+
+  <details class="dev" id="dev">
+    <summary>
+      <span class="dev-title">Row state</span>
+      <span class="dev-meta" id="devMeta">—</span>
+      <span class="dev-caret" aria-hidden="true">▾</span>
+    </summary>
+    <pre id="devOut"></pre>
+  </details>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   C — Misalign. The row is the shelf's; the foot is the reader's.
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const clamp = (n,a,b) => Math.max(a, Math.min(b, n));
+
+/* The case is 560 scene px wide; the cavity is 558 and the board 544. */
+const CASE_W = 560;
+const SHELF_W = 558;
+const GAP = 12;           // default empty shelf between two mounted spines
+/* Seam width is a preset property, not a global: Flush is snug, Hand-placed is
+   loose enough that a book can actually be slid within its seam by hand. */
+const PRESET_GAP = {flush:16, scatter:12, hand:23, randomise:12, reset:23};
+const MIN_SEP = 1;        // closest two painted boxes may come while dragged
+const PAD_EDGE = 14;      // painted boxes stay clear of the pilasters
+const ROOM_W = 552;       // room the shipped planner may fill
+const LOWER_H = 118;
+
+const BOOKS = {
+  b1:{title:"Rock Paper Scissors",author:"Alice Feeney",w:29,h:228,c1:"#5b2026",c2:"#2b0e12",ink:"#f1dfbb",inkDim:"#d8bf95",status:"reading"},
+  b2:{title:"The Whisper Man",author:"Alex North",w:28,h:218,c1:"#23364f",c2:"#101b2b",ink:"#e6dcc2",inkDim:"#c8bda1"},
+  b3:{title:"You Will Never Be Found",author:"Tove Alsterdal",w:30,h:232,c1:"#2d4131",c2:"#152319",ink:"#eadfc0",inkDim:"#c9bd9c",chip:"LIB",lc:"#6f2a31"},
+  b4:{title:"The Collector",author:"John Fowles",w:28,h:214,c1:"#37333b",c2:"#1a171e",ink:"#e9ddc0",inkDim:"#c9bda0",status:"finished"},
+  b5:{title:"Ready Player One",author:"Ernest Cline",w:31,h:222,c1:"#4c2842",c2:"#261326",ink:"#f0dfbd",inkDim:"#d5c19c"},
+  b6:{title:"I Am Pilgrim",author:"Terry Hayes",w:29,h:236,c1:"#4d3426",c2:"#28180f",ink:"#f0dfba",inkDim:"#d5bf96"},
+  b7:{title:"Needless Things",author:"Stephen King",w:28,h:226,c1:"#20333f",c2:"#0f1c25",ink:"#e9dec2",inkDim:"#c8bda2"},
+  b8:{title:"Hex",author:"Thomas Olde Heuvelt",w:34,h:216,c1:"#2c2b31",c2:"#141318",ink:"#e8dcc0",inkDim:"#c7bb9e"},
+  s1:{title:"The Family Upstairs",author:"Lisa Jewell",w:30,h:212,c1:"#4b2a2f",c2:"#251114",ink:"#f1dfbb",inkDim:"#d8bf95"},
+  s2:{title:"The Night House",author:"Jo Nesbø",w:32,h:210,c1:"#23364f",c2:"#101b2b",ink:"#e6dcc2",inkDim:"#c8bda1"},
+  s3:{title:"Killing Kate",author:"Alex Lake",w:28,h:210,c1:"#2d4131",c2:"#152319",ink:"#eadfc0",inkDim:"#c9bd9c"},
+  s4:{title:"Going Postal",author:"Terry Pratchett",w:34,h:214,c1:"#4d3426",c2:"#28180f",ink:"#f0dfba",inkDim:"#d5bf96"},
+  s5:{title:"The Shadow Friend",author:"Alex North",w:30,h:212,c1:"#37333b",c2:"#1a171e",ink:"#e9ddc0",inkDim:"#c9bda0"},
+  s6:{title:"Found",author:"Harlan Coben",w:28,h:210,c1:"#4c2842",c2:"#261326",ink:"#f0dfbd",inkDim:"#d5c19c"}
+};
+
+/* Height sequence chosen so the planner finds taller neighbours on BOTH
+   sides of the row: s4 tips right, s2 and s1 tip left, b8 tips left. */
+const ROW_KEYS = ["b7","s4","b3","s2","b5","b6","s1","b1","b8","s6"];
+
+const LOWER_PILES = [
+  {books:["b2","b4"]},
+  {books:["s3","s5"]}
+];
+
+/* ------------------------------------------------ shipped lean planner */
+/* Ported from src/library/spine/dressing.ts:planLeans. Same constants, same
+   walk, same one-lean-per-pair skip, same width refusal. `include` is the
+   only addition: Randomise uses it to take a random subset of legal leans. */
+const MIN_SUPPORT = 8;
+const FIT_MARGIN = 2;
+
+function leanDegrees(id){ return 4 + ((id * 7) % 5); }
+function leanFootOut(height, degrees){ return Math.ceil(Math.sin((degrees * Math.PI) / 180) * height); }
+
+function planLeans(boxes, availableWidth, gap, include, refused){
+  const plan = new Map();
+  if(!boxes.length || availableWidth <= 0) return plan;
+  let occupied = Math.max(0, boxes.length - 1) * gap +
+    boxes.reduce((sum, item) => sum + item.width, 0);
+  if(occupied > availableWidth) return plan;
+  let skipNext = false;
+  for(let index = 0; index < boxes.length; index += 1){
+    if(skipNext){ skipNext = false; continue; }
+    const item = boxes[index];
+    const left = index > 0 ? boxes[index - 1] : null;
+    const right = index < boxes.length - 1 ? boxes[index + 1] : null;
+    const canLeft = left !== null && left.height >= item.height + MIN_SUPPORT;
+    const canRight = right !== null && right.height >= item.height + MIN_SUPPORT;
+    if(!canLeft && !canRight) continue;
+    if(include && !include(item, index)) continue;
+    // Lean toward the taller neighbour; on a tie the row tips right.
+    const direction = canRight && (!canLeft || right.height >= left.height) ? 1 : -1;
+    const degrees = leanDegrees(item.id);
+    const footOut = leanFootOut(item.height, degrees);
+    if(occupied + footOut > availableWidth - FIT_MARGIN){
+      // The lean is legal by height but the row cannot afford its foot-out.
+      if(refused) refused.push(item.id);
+      continue;
+    }
+    plan.set(item.id, {direction, degrees, footOut});
+    occupied += footOut;
+    skipNext = true;
+  }
+  return plan;
+}
+
+/* --------------------------------------------------------------- state */
+const uid = (() => { let n = 0; return () => ++n; })();
+
+function freshBooks(){
+  return ROW_KEYS.map((key, i) => ({
+    key, id: i + 1, offset: 0, lean: null, padAfter: 0
+  }));
+}
+let state = {books: freshBooks(), preset: "hand", seed: 0, gap: PRESET_GAP.hand};
+const pending = new Map(); // ids of books whose lean was refused for room
+
+/* ------------------------------------------------------------- geometry */
+/* A leaning spine turns about the foot corner on the side it tips toward:
+   right leans about the bottom-right corner, left about the bottom-left.
+   Its painted box is therefore `w·cosθ + h·sinθ` wide and its lowest point
+   is exactly the pivot, i.e. the board line. The slot it occupies includes
+   `footOut = ceil(h·sinθ)` of its own reserved room, so the head never
+   paints over a neighbour and no width is ever narrowed. */
+function layout(books){
+  const GAP = state.gap || 12;
+  const gapOf = b => b.gapAfter == null ? GAP : b.gapAfter;
+  const items = books.map((b, i) => {
+    const m = BOOKS[b.key];
+    return {b, i, w:m.w, h:m.h, extra:b.lean ? b.lean.footOut : 0};
+  });
+  const base = items.reduce((s, it) => s + it.w + it.extra, 0);
+  const pads = items.reduce((s, it) => s + (it.b.padAfter || 0), 0);
+  const gaps = items.reduce((s, it, i) => i < items.length - 1 ? s + gapOf(it.b) : s, 0);
+  const total = base + pads + gaps;
+  let x = (SHELF_W - total) / 2;
+  if(x < 6) x = 6;
+  const out = [];
+  for(let i = 0; i < items.length; i++){
+    const it = items[i], m = BOOKS[it.b.key];
+    const slotStart = x;
+    const slotLen = it.w + it.extra;
+    let divLeft = slotStart + (it.b.lean && it.b.lean.direction < 0 ? it.extra : 0);
+    divLeft += it.b.offset;
+    let L, R;
+    if(!it.b.lean){ L = divLeft; R = divLeft + m.w; }
+    else {
+      const t = it.b.lean.degrees * Math.PI / 180;
+      if(it.b.lean.direction > 0){
+        const px = divLeft + m.w;
+        L = px - m.w * Math.cos(t);
+        R = px + m.h * Math.sin(t);
+      } else {
+        const px = divLeft;
+        L = px - m.h * Math.sin(t);
+        R = px + m.w * Math.cos(t);
+      }
+    }
+    out.push({
+      b: it.b, idx: i, w: m.w, h: m.h, extra: it.extra,
+      slotStart, slotLen, divLeft, paintedLeft: L, paintedRight: R, total
+    });
+    x = slotStart + slotLen + gapOf(it.b) + (it.b.padAfter || 0);
+  }
+  return out;
+}
+
+/* Clamp the authored offsets so no two adjacent painted boxes touch. Works on
+   base (zero-offset) geometry: a pair needs `o[i] - o[i+1] <= baseGap - sep`.
+   Pushing the pair apart is a nearest-neighbour relaxation; it converges. */
+function constrainOffsets(books){
+  const base = layout(books.map(b => ({...b, offset:0})));
+  const n = books.length;
+  const lo = base.map(it => PAD_EDGE - it.paintedLeft);
+  const hi = base.map(it => SHELF_W - PAD_EDGE - it.paintedRight);
+  let off = books.map((b, i) => clamp(b.offset, lo[i], hi[i]));
+  for(let pass = 0; pass < 24; pass++){
+    let changed = false;
+    for(let i = 0; i < n - 1; i++){
+      const room = base[i+1].paintedLeft - base[i].paintedRight - MIN_SEP;
+      const d = off[i] - off[i+1];
+      if(d > room){
+        const push = (d - room) / 2;
+        off[i] -= push; off[i+1] += push; changed = true;
+      }
+    }
+    for(let i = 0; i < n; i++) off[i] = clamp(off[i], lo[i], hi[i]);
+    if(!changed) break;
+  }
+  books.forEach((b, i) => { b.offset = Math.round(off[i] * 10) / 10; });
+}
+
+/* ----------------------------------------------------------- cosmetics */
+function stackHash(key){
+  let h = 2166136261;
+  for(let i = 0; i < key.length; i++){ h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 15; h = Math.imul(h, 2246822507);
+  h ^= h >>> 13; h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const stackBetween = (key, lo, hi) => lo + stackHash(key) * (hi - lo);
+const stackSgn = key => (stackHash(key) < 0.5 ? -1 : 1);
+
+function stackPile(g){
+  const ids = g.books || [];
+  const lens = ids.map(id => BOOKS[id] ? BOOKS[id].h : 220);
+  const natural = Math.round(clamp(lens.length ? Math.max(...lens) : 220, 200, 230));
+  if(!ids.length) return {width:natural, bands:[]};
+  const n = ids.length;
+  const raw = ids.map((id, i) => {
+    const b = BOOKS[id] || BOOKS.s1;
+    const isTop = i === n - 1;
+    const rot = Math.round((stackSgn(id+":dir") * (isTop ? stackBetween(id+":tilt",1.1,1.9) : stackBetween(id+":tilt",.5,1.25))) * 10) / 10;
+    const dx = stackSgn(id+":side") * (isTop ? stackBetween(id+":proud",4.5,7) : stackBetween(id+":proud",1.2,5));
+    const t = rot * Math.PI / 180, c = Math.cos(t), sn = Math.sin(t);
+    const minx = -(b.h / 2) * c + Math.min(0, b.w * sn);
+    const maxx = (b.h / 2) * c + Math.max(0, b.w * sn);
+    return {id, len:b.h, rot, dx, minx, maxx};
+  });
+  const m = Math.min(...raw.map(r => r.dx + r.minx));
+  const M = Math.max(...raw.map(r => r.dx + r.maxx));
+  const width = Math.ceil(Math.max(natural, -2 * m, 2 * M));
+  const bands = raw.map(r => ({
+    id:r.id, len:r.len, rot:r.rot,
+    left:clamp(Math.round((width - r.len) / 2 + r.dx), 0, width - r.len)
+  }));
+  return {width, bands};
+}
+function stackHeight(g){
+  return 5 + (g.books || []).reduce((s, id) => s + (BOOKS[id] ? BOOKS[id].w : 28), 0);
+}
+
+function bookHTML(b, it){
+  const m = BOOKS[b.key];
+  const rot = b.lean ? (b.lean.direction > 0 ? b.lean.degrees : -b.lean.degrees) : 0;
+  const origin = b.lean && b.lean.direction < 0 ? "0 100%" : "100% 100%";
+  const footX = b.lean && b.lean.direction < 0 ? 0 : b.lean ? 100 : 50;
+  const ribbon = m.status ? `<span class="ribbon ${m.status}"></span>` : "";
+  const chip = m.chip ? `<span class="chip" style="--lc:${m.lc||"#6f2a31"}">${m.chip}</span>` : "";
+  return `<div class="book" data-key="${b.key}" data-idx="${it.idx}" role="img"
+    aria-label="${m.title} — ${m.author}"
+    style="left:${it.divLeft.toFixed(2)}px;width:${m.w}px;height:${m.h}px;--c1:${m.c1};--c2:${m.c2};--ink:${m.ink};--ink-dim:${m.inkDim||"#dccba4"};transform-origin:${origin};transform:rotate(${rot}deg)"
+    title="${m.title} — ${m.author}">
+    <span class="foot-band"></span>
+    <span class="foot-tick" style="left:${footX}%"></span>
+    <span class="wear"></span>
+    <span class="book-text"><span class="t">${m.title}</span><span class="a">${m.author}</span></span>
+    ${ribbon}${chip}
+  </div>`;
+}
+
+function reserveHTML(it){
+  if(!it.b.lean) return "";
+  const left = it.b.lean.direction > 0 ? it.slotStart + it.w : it.slotStart;
+  const note = pending.get(it.b.id) ? " refused" : "";
+  return `<span class="reserve${note}" style="left:${left.toFixed(2)}px;width:${it.extra}px"
+    title="reserved foot-out ${it.extra}px"></span>`;
+}
+
+function bandHTML(id, look){
+  const b = BOOKS[id];
+  const l = look || {len:null, left:0, rot:0};
+  const geom = l.len == null ? "" : `width:${l.len}px;margin-left:${l.left}px;`;
+  return `<div class="band" data-book-id="${id}"
+    style="${geom}height:${b.w}px;flex:0 0 ${b.w}px;--c1:${b.c1};--c2:${b.c2};--ink:${b.ink};--ink-dim:${b.inkDim||"#dccba4"};--rot:${l.rot||0}deg"
+    title="${b.title} — ${b.author}">
+    <span class="bt">${b.title}</span><span class="ba">${b.author}</span><span class="bwear"></span>
+  </div>`;
+}
+
+function stackHTML(g){
+  const topId = g.books[g.books.length - 1];
+  const top = BOOKS[topId] || BOOKS.s1;
+  const pile = stackPile(g);
+  const cl = pile.bands[pile.bands.length - 1] || {rot:0, left:0, len:pile.width};
+  const cover = `width:${cl.len}px;margin-left:${cl.left}px;--c1:${top.c1};--c2:${top.c2};--rot:${cl.rot||0}deg`;
+  return `<div class="stack" data-stack style="width:${pile.width}px;height:${stackHeight(g)}px">
+    <div class="stack-cover" style="${cover}"></div>
+    <div class="stack-bands">${pile.bands.map(l => bandHTML(l.id, l)).join("")}</div>
+  </div>`;
+}
+
+/* ----------------------------------------------------------------- draw */
+function drawShelf(){
+  const items = layout(state.books);
+  const parts = [];
+  items.forEach(it => parts.push(reserveHTML(it)));
+  items.forEach(it => parts.push(bookHTML(it.b, it)));
+  $("#shelf").innerHTML = parts.join("");
+  $("#lowerShelf").innerHTML = LOWER_PILES.map(stackHTML).join("");
+}
+
+function rowUsed(){
+  const it = layout(state.books);
+  return it.length ? Math.round(it[it.length-1].slotStart + it[it.length-1].slotLen - it[0].slotStart) : 0;
+}
+
+function devText(){
+  const items = layout(state.books);
+  const lines = [];
+  const gapsUsed = state.books.slice(0, -1).map(b => b.gapAfter == null ? (state.gap || 12) : b.gapAfter);
+  const minGap = gapsUsed.length ? Math.min(...gapsUsed) : 0;
+  const maxGap = gapsUsed.length ? Math.max(...gapsUsed) : 0;
+  lines.push(`ROW  ${items.length} spines · ${rowUsed()} / ${ROOM_W} px · seams ${minGap}–${maxGap} px`);
+  lines.push("");
+  items.forEach((it, i) => {
+    const b = it.b, m = BOOKS[b.key];
+    const lean = b.lean
+      ? `${b.lean.degrees}° ${b.lean.direction > 0 ? "right" : "left"} · footOut ${b.lean.footOut}px`
+      : "upright";
+    const off = b.offset ? `${b.offset > 0 ? "+" : ""}${b.offset}px` : "0px";
+    lines.push(`${String(i+1).padStart(2," ")}. ${m.title.padEnd(23," ")} ${String(m.w).padStart(2)}×${m.h}  ${lean.padEnd(34," ")} foot ${off.padStart(7," ")}  seam +${b.gapAfter == null ? (state.gap || 12) : b.gapAfter}`);
+  });
+  const leans = items.filter(it => it.b.lean).length;
+  lines.push("");
+  lines.push(`${leans} leaning · ${items.filter(it => it.b.offset).length} offset`);
+  return lines.join("\n");
+}
+
+function updateChrome(){
+  const used = rowUsed();
+  const over = used > ROOM_W;
+  const meter = $("#roomMeter");
+  const leans = state.books.filter(b => b.lean).length;
+  meter.textContent = `${used} / ${ROOM_W} px · ${leans} lean${leans === 1 ? "" : "s"}`;
+  meter.classList.toggle("over", over);
+  $("#devMeta").textContent = `${state.preset}${state.preset === "randomise" ? " · seed " + state.seed : ""} · ${used} / ${ROOM_W} px`;
+  $("#devOut").textContent = devText();
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.preset === state.preset));
+  });
+}
+
+function render(){
+  drawShelf();
+  updateChrome();
+}
+
+/* Preset switches fade the row in without ever moving a book through another. */
+function settleFade(){
+  const shelf = $("#shelf");
+  shelf.style.opacity = ".55";
+  requestAnimationFrame(() => { shelf.style.opacity = "1"; });
+}
+
+/* -------------------------------------------------------------- presets */
+function attachPlan(plan){
+  state.books.forEach(b => { b.lean = plan.get(b.id) || null; });
+}
+
+function boxes(){
+  return state.books.map(b => ({
+    id:b.id, width:BOOKS[b.key].w, height:BOOKS[b.key].h
+  }));
+}
+
+function presetFlush(){
+  state.books = freshBooks();
+}
+
+function presetScatter(){
+  state.books = freshBooks();
+  const refused = [];
+  attachPlan(planLeans(boxes(), ROOM_W, state.gap, null, refused));
+  return refused;
+}
+
+function presetHand(){
+  state.books = freshBooks();
+  // Deliberately uneven, authored by hand: both the seams and the leans are
+  // uneven, so the row reads as placed rather than laid out. Two spines tip at
+  // 6°, one stands 4° askew in a wide seam, and some seams are left tight.
+  const offsets = {
+    b7:-2, s4:-4, b3:-6, s2:-2, b5:6, b6:2, s1:-3, b1:-6, b8:-3, s6:2
+  };
+  const gaps = {
+    b7:12, s4:28, b3:10, s2:30, b5:12, b6:10, s1:26, b1:10, b8:20
+  };
+  const leans = {
+    s4:{direction:1, degrees:6},          // 6° right, footOut 23
+    s1:{direction:-1, degrees:6},         // 6° left, footOut 23
+    b5:{direction:1, degrees:4}           // askew, standing in the widest seam
+  };
+  state.books.forEach(b => {
+    b.offset = offsets[b.key] || 0;
+    b.gapAfter = gaps[b.key];
+    if(leans[b.key]){
+      const l = leans[b.key];
+      b.lean = {...l, footOut:leanFootOut(BOOKS[b.key].h, l.degrees)};
+    }
+  });
+}
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function presetRandomise(seed){
+  state.books = freshBooks();
+  const rnd = mulberry32(seed >>> 0);
+  state.books.forEach(b => {
+    b.offset = Math.round((rnd() * 2 - 1) * 9 * 10) / 10;
+  });
+  const refused = [];
+  const plan = planLeans(boxes(), ROOM_W, state.gap, () => rnd() < 0.55, refused);
+  attachPlan(plan);
+  return refused;
+}
+
+const PRESETS = {
+  flush:  () => { presetFlush(); return []; },
+  scatter:() => presetScatter(),
+  hand:   () => { presetHand(); return []; },
+  randomise:(seed) => presetRandomise(seed == null ? (Math.random() * 1e9) >>> 0 : seed),
+  reset:  () => { presetHand(); return []; }
+};
+
+function applyPreset(name, seed){
+  if(!PRESETS[name]) return null;
+  if(name === "randomise") state.seed = seed == null ? (Math.random() * 1e9) >>> 0 : seed;
+  state.gap = PRESET_GAP[name] ?? GAP;
+  const refused = PRESETS[name](state.seed) || [];
+  state.preset = name;
+  constrainOffsets(state.books);
+  pending.clear();
+  refused.forEach(id => pending.set(id, true));
+  render();
+  settleFade();
+  return {name, seed: state.seed, refused};
+}
+
+/* ----------------------------------------------------------------- drag */
+let drag = null;
+
+function caseScale(){
+  const w = $(".case").getBoundingClientRect().width;
+  return w > 0 ? w / CASE_W : 1;
+}
+
+function offsetRange(idx){
+  const L = layout(state.books);
+  const it = L[idx];
+  const prev = idx > 0 ? L[idx-1] : null;
+  const next = idx < L.length-1 ? L[idx+1] : null;
+  // Absolute offset bounds implied by fixed neighbour boxes.
+  const lo = (prev ? prev.paintedRight + MIN_SEP : PAD_EDGE) - (it.paintedLeft - it.b.offset);
+  const hi = (next ? next.paintedLeft - MIN_SEP : SHELF_W - PAD_EDGE) - (it.paintedRight - it.b.offset);
+  return {lo, hi};
+}
+
+function showToast(msg){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(showToast.t);
+  showToast.t = setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+function onPointerDown(e){
+  if(e.button != null && e.button !== 0 && e.pointerType === "mouse") return;
+  const el = e.target.closest && e.target.closest(".book");
+  if(!el) return;
+  const idx = Number(el.dataset.idx);
+  const b = state.books[idx];
+  const r = el.getBoundingClientRect();
+  // Depth from the painted bottom in screen space. The AABB is the rotated
+  // box, so this works for a leaning spine too.
+  const fromBottom = r.height > 0 ? (r.bottom - e.clientY) / r.height : 1;
+  const foot = fromBottom >= 0 && fromBottom <= 0.18;
+  const range = offsetRange(idx);
+  drag = {
+    idx, b, el, pointerId:e.pointerId, foot,
+    startX:e.clientX, startOffset:b.offset, startLeft:parseFloat(el.style.left) || 0,
+    range, moved:false
+  };
+  el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  el.classList.add(foot ? "dragging-foot" : "dragging-body");
+  document.body.classList.toggle("is-placing", foot);
+  e.preventDefault();
+}
+
+function onPointerMove(e){
+  if(!drag) return;
+  const dx = (e.clientX - drag.startX) / caseScale();
+  if(Math.abs(dx) > 1) drag.moved = true;
+  if(!drag.foot) return;
+  const next = clamp(drag.startOffset + dx, drag.range.lo, drag.range.hi);
+  drag.b.offset = Math.round(next * 10) / 10;
+  drag.el.style.left = (drag.startLeft + (drag.b.offset - drag.startOffset)).toFixed(2) + "px";
+  updateChrome();
+}
+
+function onPointerUp(e){
+  if(!drag) return;
+  const d = drag;
+  drag = null;
+  d.el.classList.remove("dragging-foot", "dragging-body");
+  document.body.classList.remove("is-placing");
+  try { d.el.releasePointerCapture && d.el.releasePointerCapture(d.pointerId); } catch(_){}
+  if(d.foot){
+    // Snap the render to the model (also repaints the readout).
+    render();
+  } else if(d.moved){
+    showToast("drag the bottom 18% to place the foot");
+  }
+}
+
+/* --------------------------------------------------------------- fitCase */
+function fitCase(){
+  const fit = $("#caseFit");
+  if(!fit) return;
+  const scene = fit.parentElement;
+  const avail = Math.max(0, scene.clientWidth - 20);
+  const s = Math.min(1, avail / CASE_W);
+  fit.style.transform = s < 0.999 ? `scale(${s})` : "";
+  const unscaled = 473;
+  fit.style.height = unscaled + "px";
+  fit.style.marginBottom = (-(unscaled * (1 - s))) + "px";
+}
+
+/* ----------------------------------------------------------------- init */
+function init(){
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const name = btn.dataset.preset;
+      applyPreset(name, name === "randomise" ? (Math.random() * 1e9) >>> 0 : undefined);
+    });
+  });
+  $("#stateBtn").addEventListener("click", () => {
+    const d = $("#dev");
+    d.open = !d.open;
+    if(d.open) d.scrollIntoView({block:"nearest", behavior:"smooth"});
+  });
+  $("#shelf").addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
+  window.addEventListener("resize", fitCase);
+  const guard = e => {
+    if(e.target.closest && e.target.closest("#shelf")) e.preventDefault();
+  };
+  for(const ev of ["contextmenu","selectstart","dragstart"]){
+    $("#shelf").addEventListener(ev, guard);
+    $("#lowerShelf").addEventListener(ev, guard);
+  }
+  applyPreset("hand");
+  state.preset = "hand";
+  render();
+  fitCase();
+}
+
+/* Test hook: the verifier reads painted geometry and applies seeds here. */
+window.MISALIGN = {
+  CASE_W, SHELF_W, GAP, ROOM_W,
+  get state(){ return state; },
+  layout: () => layout(state.books),
+  apply: (name, seed) => applyPreset(name, seed),
+  leanDegrees, leanFootOut, planLeans,
+  corners: () => {
+    const items = layout(state.books);
+    const scale = caseScale();
+    const shelf = $("#shelf").getBoundingClientRect();
+    return items.map(it => {
+      const dir = it.b.lean ? it.b.lean.direction : 0;
+      const signed = dir === 0 ? 0 : dir * it.b.lean.degrees * Math.PI / 180;
+      const pivotX = dir > 0 ? it.divLeft + it.w : it.divLeft;
+      const corners = [[0,0],[it.w,0],[it.w,it.h],[0,it.h]];
+      const pts = corners.map(([cx, cy]) => {
+        // Local coordinates measured from the bottom pivot corner.
+        const x = dir > 0 ? cx - it.w : cx;
+        const y = cy - it.h;
+        const rx = x * Math.cos(signed) - y * Math.sin(signed);
+        const ry = x * Math.sin(signed) + y * Math.cos(signed);
+        return { x: shelf.left + (pivotX + rx) * scale, y: shelf.bottom + ry * scale };
+      });
+      return {key:it.b.key, corners:pts};
+    });
+  }
+};
+
+init();
+</script>
+</body>
+</html>

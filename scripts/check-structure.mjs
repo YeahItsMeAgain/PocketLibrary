@@ -67,14 +67,89 @@ const SKIP_FILE = /(?:^|[._-])(?:test|spec)\.[^.]+$|\.d\.ts$/;
 const GROWTH_SLACK = 25;
 const ALLOWLIST = [
   {
+    path: "src/App.tsx",
+    // 2026-12-07: the shelf-scenes room moved the Settings shelf list from a
+    // capacity number to shelves with rooms, and the shell grew the refresh
+    // plumbing that keeps the wall and the settings view in step.
+    baseline: 1007,
+    reason: "The shell owns view switching, status, downloads and the shelf-room refresh in one component.",
+    followUp: "Extract the shelf-room state and its refresh into a hook beside the wall.",
+  },
+  {
+    path: "src/library/LibraryWall.tsx",
+    // 2026-12-07: stacks joined the wall: stack state, refresh and the
+    // drag hook's stack wiring are one more concern beside the windowing.
+    // 2026-12-08: the add tray's success note/flash, the crisp depth/stack
+    // hint, the lean-mode bar and the live lean HUD are the same composition.
+    baseline: 1164,
+    reason: "The wall owns windowing, drag wiring, stacks and shelf composition in one component.",
+    followUp: "Extract the windowing arithmetic into src/library/wallWindow.ts.",
+  },
+  {
+    path: "src/library/useShelfDrag.ts",
+    // 2026-12-07: the pile gesture (form / add / reorder / lift-out) and the
+    // band ghost joined the foot and reorder gestures in one hook.
+    // 2026-12-08: the direct lift (no hold), the drawn-board refusal for a
+    // pile the stored plan would accept, and lean mode's live pose drag
+    // (spines by direct row re-plan, bands by a preview the pile paints).
+    // 2026-12-09: stacking joined Edit mode and the plain wall's rising
+    // lift: the lean press now tracks a stack candidate (outline, pill and
+    // mid-drag room refusal), a lean release commits through the ordinary
+    // stack planner, and a cross-shelf move of an anchored book refuses.
+    // 2026-12-10: the press-hold timer lifts a held touch/pen press on a
+    // standing book (scroll lock before travel) so vertical cross-shelf
+    // drags survive pan-y; mouse presses and bands keep travel-lift.
+    baseline: 1828,
+    reason: "Every spine gesture shares one pointer lifecycle; splitting mid-gesture would fork the cleanup rules.",
+    followUp: "Move the stack drop planner's UI calls into a thin adapter the hook consumes.",
+  },
+  {
+    path: "core/src/api.rs",
+    // 2026-12-07: the shelf command surface joined: room, objects, stacks and
+    // per-band pose each added their block beside the existing groups.
+    // 2026-12-08: delete_shelf joined the same group; api/shelf.rs remains the
+    // follow-up.
+    // 2026-12-09: styled placement and the framed-photo update joined the
+    // shelf group; api/shelf.rs is now the overdue split.
+    baseline: 1158,
+    reason: "One command dispatcher over one Service; grouping by feature is the existing seam.",
+    followUp: "Split the shelf group into api/shelf.rs when the next feature lands.",
+  },
+  {
+    path: "src/platform/types.ts",
+    // The platform seam's type file. Every feature that crosses the Tauri
+    // boundary adds its own interfaces and commands here, so the count only
+    // grows; the shapes themselves are mirrored in Rust and held by
+    // `scripts/check-contract.mjs`, which is the check that matters.
+    // 2026-12-07: the shelf-scenes batch added Shelf.widthPx, Room, ShelfObject,
+    // ShelfStack and StackBand plus the eight commands that carry them.
+    // 2026-12-09: six marketplace kinds, the cat-print variants and the
+    // framed-photo dressing (schema 20) joined the same seam.
+    baseline: 1198,
+    reason:
+      "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
+    followUp:
+      "Generate the TypeScript interfaces from the Rust models (a small serde-to-TS emitter) so the file shrinks to the command table and the mirror cannot drift.",
+  },
+  {
     path: "src/platform/mock/platform.ts",
     // Fixtures moved out to src/platform/mock/fixtures.ts on 2026-11-28, which
     // took the module from 2,665 to 1,899 lines. Narration pairing added its
     // candidates, merge and unpair bodies on 2026-11-29, the alignment command
-    // group now spreads its own module into the same object, and the text
+    // group now spreads its own module into the same object, the text
     // candidates command for connecting a text Book to an audio one joined on
-    // 2026-11-30, and the background tidy request followed the same day.
-    baseline: 2083,
+    // 2026-11-30, the background tidy request followed the same day, and the
+    // per-book lean commands and the stored foot offset joined on 2026-12-06.
+    // 2026-12-07: shelf capacity became room (ticket 06); the three shelf
+    // command bodies stayed in the closure and their room helpers moved to
+    // src/platform/mock/shelves.ts. Shelf objects (ticket 02) moved their
+    // command bodies to src/platform/mock/objects.ts, but the closure still
+    // seeds and persists the list and drops objects with a deleted book.
+    // Stacks (ticket 03) moved their command bodies to
+    // src/platform/mock/stacks.ts; the closure still seeds and persists the
+    // pile list, drops piles with a deleted base and offers `on-top`.
+    // 2026-12-09: moveBook's anchored-object refusal joined the closure.
+    baseline: 2386,
     reason:
       "Mock command bodies share one closure of library, download, spine, update and diagnostics state, so they cannot be split without threading a context.",
     followUp:
@@ -93,7 +168,12 @@ const ALLOWLIST = [
     // 2026-11-29: narration, candidates, pair and unpair commands joined the
     // existing command surface; alignment status/stop/start commands and the
     // alignment worker setup followed.
-    baseline: 1973,
+    // 2026-12-06: the per-book lean and foot-offset commands, then the four
+    // shelf-object commands, then the five stack commands, joined the handler
+    // list. Each is a one-line call into `Api`.
+    // 2026-12-09: the styled-placement and picture-update commands joined
+    // them, still one-line calls into `Api`.
+    baseline: 2166,
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
@@ -145,15 +225,22 @@ const ALLOWLIST = [
     path: "core/src/models.rs",
     // 2026-11-30: the download request carries the source's jacket URL, and
     // CoverSource gained the AudiobookBay acquisition provenance.
-    baseline: 1040,
+    // 2026-12-07: the shelf-scenes wire models joined: Room, ShelfObject,
+    // ShelfStack, StackBand and the object-size table.
+    baseline: 1115,
     reason:
       "Wire models for books, narration, playback and downloads are declared together.",
     followUp: "Move the audio and download payloads into their own model modules.",
   },
   {
     path: "core/src/backup.rs",
-    // 2026-11-29: archive format additions (multi-file audiobook payloads).
-    baseline: 1548,
+    // 2026-11-29: archive format additions (multi-file audiobook payloads);
+    // 2026-12-06: `book_pose` joins the manifest and both import paths; shelf
+    // objects moved their archive code to core/src/backup_objects.rs, so the
+    // manifest stays here but the persistence does not. 2026-12-07: stacks
+    // joined the manifest the same way (backup_stacks.rs), and the pose
+    // helpers absorbed the foot offset beside the lean.
+    baseline: 1607,
     reason:
       "Backup format, import/export merge rules and their tests share one file.",
     followUp: "Separate the archive codec from the merge policy module.",
@@ -173,6 +260,18 @@ const ALLOWLIST = [
     reason:
       "Second review item: catalog queries and row mapping are in one service module (under the 800 budget today).",
     followUp: "Split read queries from write/queue mutations before it crosses 800.",
+  },
+  {
+    path: "core/src/migrations.rs",
+    // 2026-12-06: the v12 foot_pose migration and its test pushed the module
+    // past 1,000 lines. The historical SQL constants are the bulk of it and
+    // never change once shipped; moving them out is the next split, but the
+    // shelf tickets all edit this file at once, so it waits for the merge.
+    baseline: 1070,
+    reason:
+      "One step function plus every historical SQL batch and their migration tests share a module; the SQL is immovable history, not logic.",
+    followUp:
+      "Move the per-version SQL constants to core/src/migrations_sql.rs and read them from there, before the next schema change.",
   },
   {
     path: "src/App.css",

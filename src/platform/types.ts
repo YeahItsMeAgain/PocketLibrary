@@ -127,8 +127,20 @@ export interface Book {
   /** When the reader/listener last opened it; the shelf's current-book marker. */
   lastOpenedAt?: number | null;
   labels: Label[];
+  /**
+   * The reader-set lean of this binding, in signed degrees; absent or `0` is
+   * upright. Positive tips right. Stored in the `book_pose` side table and
+   * applied by the row planner, never a column on the book.
+   */
+  leanDeg?: number;
   /** Persisted renderer style; absent means the default, Art. */
   spineStyle?: SpineStyle;
+  /**
+   * Signed foot offset in scene px, positive right. Its absence means 0.
+   * Stored in the `book_pose` side table beside the lean and applied by the
+   * shelf after the row plan, never a column on the book.
+   */
+  footOffset?: number;
   /**
    * Cached 52 x 236 strip delivered with the list payload, when one exists.
    * The shelf paints this immediately; live queue state can replace it.
@@ -512,7 +524,124 @@ export interface ScanIssue {
 export interface Shelf {
   id: number;
   ordinal: number;
-  capacity: number;
+  /** The board's width budget in CSS pixels; a shelf is full when it is spent. */
+  widthPx: number;
+}
+
+/**
+ * Where an object stands: `behind` or `front` of one book, `board` as a row
+ * item, or `top` of a pile it names. `top` seats the object on the pile's
+ * *painted* top face, not the base book's declared box.
+ */
+export type ShelfObjectDepth = "behind" | "board" | "front" | "top";
+
+/** The little objects the reader may stand on a shelf. */
+export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car"
+  | "lantern" | "hourglass" | "alarmclock" | "globe" | "owl" | "photo";
+
+/** Which cat print a `frame` stands. */
+export type ShelfPrintVariant = "current" | "profile" | "sleep";
+
+/** The moulding a `photo` kind is framed in. */
+export type ShelfPhotoFinish = "black" | "gilt" | "walnut" | "silver";
+
+/** A styled kind's dressing, as sent to place/update (a frame reads
+ * `printVariant`; a photo reads the rest). */
+export interface ShelfObjectStyleInput {
+  printVariant?: ShelfPrintVariant;
+  finish?: ShelfPhotoFinish;
+  mat?: boolean;
+  cropZoom?: number;
+  panX?: number;
+  panY?: number;
+  imageDataUrl?: string | null;
+}
+
+/** A framed photo's complete dressing, as the Edit picture page edits it. */
+export interface ShelfPictureStyle {
+  finish: ShelfPhotoFinish;
+  mat: boolean;
+  cropZoom: number;
+  panX: number;
+  panY: number;
+  imageDataUrl: string | null;
+}
+
+/**
+ * Mirrors `pocketlibrary_core::ShelfObject`.
+ *
+ * A `board` object spends row width; a `behind` or `front` one spends none and
+ * overlaps `anchorBookId`. `x` is the horizontal offset of the object's left
+ * edge from that book's left edge, in CSS pixels; on the board it is the free
+ * offset from its seam seat (its flex slot), so the painted box is seat + `x`.
+ */
+export interface ShelfObject {
+  id: number;
+  shelfId: number;
+  kind: ShelfObjectKind;
+  depth: ShelfObjectDepth;
+  /**
+   * The book this object describes; `null` only for a board object.
+   *
+   * On the wire this is `bookId`, because it mirrors
+   * `pocketlibrary_core::ShelfObject::book_id` through serde's camelCase. The
+   * platform seam's *methods* call the same value `anchorBookId`, which reads
+   * better at the call site; that is a parameter name, not this field.
+   */
+  bookId: number | null;
+  /**
+   * A board object's row position: it stands immediately after this book.
+   * `null` means after the whole row. Anchored depths (`behind`/`front`/`top`)
+   * always carry `null` here; their `bookId` is the anchor.
+   */
+  afterBookId?: number | null;
+  /** Left-edge offset from the anchor's left edge, in CSS pixels. */
+  x: number;
+  /** Cat print / photo dressing (schema 20); concrete on stored rows. */
+  printVariant?: ShelfPrintVariant;
+  finish?: ShelfPhotoFinish;
+  mat?: boolean;
+  cropZoom?: number;
+  panX?: number;
+  panY?: number;
+  imageDataUrl?: string | null;
+}
+
+/** One band of a pile: a book lying flat, bottom-first. */
+export interface StackBand {
+  bookId: number;
+  /** Bottom-first: `0` rests on the shelf. */
+  position: number;
+  /** Turn in the shelf plane, signed degrees. */
+  yawDeg: number;
+  /** Sideways slide inside the pile, CSS pixels. */
+  dxPx: number;
+  /** Toward or away from the room, CSS pixels. */
+  dzPx: number;
+}
+
+/**
+ * Mirrors `pocketlibrary_core::ShelfStack`.
+ *
+ * A pile takes the row's width as one item; `stackId` is the bottom book's id,
+ * so a pile is addressed by the book the reader put down.
+ */
+export interface ShelfStack {
+  stackId: number;
+  shelfId: number;
+  /** Bands in `position` order, bottom first. */
+  bands: StackBand[];
+}
+
+/** Mirrors `pocketlibrary_core::Room`. */
+export interface Room {
+  shelfId: number;
+  /** The board's budget. */
+  widthPx: number;
+  /** What the books currently on it spend, gaps included. */
+  usedPx: number;
+  /** What is left of the budget, never negative. */
+  freePx: number;
 }
 
 /** Mirrors `pocketlibrary_core::Placement`. */
@@ -882,8 +1011,82 @@ export interface Platform {
   rescanLibrary(): Promise<ScanReport>;
   /** Ask the shell to file the library while the app is in the background. */
   tidyLibraryQuietly(): Promise<void>;
-  getShelfCapacity(): Promise<number>;
-  setShelfCapacity(capacity: number): Promise<number>;
+  createShelf(widthPx: number): Promise<Shelf>;
+  /**
+   * Insert a shelf at one ordinal, shifting later shelves up.
+   *
+   * The exact inverse of `deleteShelf` for Undo: the restored shelf keeps its
+   * old place and width instead of being appended at the end.
+   */
+  createShelfAt(widthPx: number, ordinal: number): Promise<Shelf>;
+  setShelfWidth(shelfId: number, widthPx: number): Promise<number>;
+  /**
+   * Delete one empty shelf and close the ordinal gap it leaves.
+   *
+   * The last remaining shelf is refused (`last_shelf`). A shelf holding any
+   * book, pile or object is refused (`shelf_not_empty`) with the counts in the
+   * message; nothing is evicted as a side effect.
+   */
+  deleteShelf(shelfId: number): Promise<void>;
+  shelfRoom(shelfId: number): Promise<Room>;
+  /** Every object standing on any shelf, in creation order. */
+  listShelfObjects(): Promise<ShelfObject[]>;
+  /**
+   * Stand an object on a shelf at one depth.
+   *
+   * A `board` object must fit the shelf's width budget; a `behind` or `front`
+   * object needs the book it is anchored to. Either refusal carries the px
+   * that were short, and never silently becomes another depth.
+   */
+  placeShelfObject(
+    shelfId: number,
+    kind: ShelfObjectKind,
+    depth: ShelfObjectDepth,
+    anchorBookId: number | null,
+    x?: number,
+    afterBookId?: number | null,
+    style?: ShelfObjectStyleInput,
+  ): Promise<ShelfObject>;
+  /** Re-dress a framed photo from its Edit picture page. */
+  updateShelfObjectPicture(
+    objectId: number,
+    style: ShelfObjectStyleInput,
+  ): Promise<ShelfObject>;
+  /**
+   * Move an object to another depth, or to another book at the same depth.
+   * One object per anchor per depth: attaching over an occupied depth bumps
+   * that object onto the board, and the board must have room for it.
+   */
+  moveShelfObject(
+    objectId: number,
+    depth: ShelfObjectDepth,
+    anchorBookId: number | null,
+    x?: number,
+    afterBookId?: number | null,
+  ): Promise<ShelfObject>;
+  /** Take one object off the shelf. */
+  removeShelfObject(objectId: number): Promise<void>;
+  /** Every pile on every shelf, bands bottom-first. */
+  listStacks(): Promise<ShelfStack[]>;
+  /**
+   * Lay `bookIds` flat as one pile, bottom-first. All the books must stand on
+   * the same shelf and none may already be in a pile. A pile that would not fit
+   * the shelf's width is refused with the px it needs and the px that are free.
+   */
+  formStack(bookIds: number[]): Promise<ShelfStack>;
+  /** Lay one standing book onto an existing pile, bottom-first at `position`. */
+  addToStack(bookId: number, stackId: number, position: number): Promise<ShelfStack>;
+  /** Move one band to a new bottom-first position in its pile. */
+  moveStackBand(bookId: number, position: number): Promise<ShelfStack>;
+  /** Set one band's turn and stagger, within the camera's range. */
+  poseStackBand(
+    bookId: number,
+    yawDeg: number,
+    dxPx: number,
+    dzPx: number,
+  ): Promise<StackBand>;
+  /** Stand one band back up; a pile of one is dissolved too. */
+  liftStackBand(bookId: number): Promise<void>;
   getDownloadNaming(): Promise<string>;
   setDownloadNaming(pattern: string): Promise<string>;
   moveBook(bookId: number, shelfId: number, slotIndex: number): Promise<void>;
@@ -969,6 +1172,20 @@ export interface Platform {
   spinePause(paused: boolean): Promise<void>;
   /** Persist a book's renderer style. */
   spineSetStyle(bookId: number, style: SpineStyle): Promise<void>;
+  /** The reader-set lean of one book, signed degrees; `0` is upright. */
+  getBookLean(bookId: number): Promise<number>;
+  /**
+   * Persist a reader-set lean, or clear it with `0`. An angle beyond the fixed
+   * maximum is refused, never clamped.
+   */
+  setBookLean(bookId: number, leanDeg: number): Promise<void>;
+  /** The reader-set foot offset of one book, in scene px; `0` is flush. */
+  getBookFootOffset(bookId: number): Promise<number>;
+  /**
+   * Persist a reader-set foot offset, or clear it with `0`. A value beyond the
+   * fixed maximum is refused, never clamped.
+   */
+  setBookFootOffset(bookId: number, footOffset: number): Promise<void>;
   /** Subscribe to `spine://queue`; resolves to an unsubscribe function. */
   onSpineQueue(handler: SpineQueueListener): Promise<() => void>;
   /** Subscribe to `spine://progress`; resolves to an unsubscribe function. */

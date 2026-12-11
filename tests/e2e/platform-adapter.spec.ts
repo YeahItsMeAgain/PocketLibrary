@@ -17,7 +17,7 @@ test("the real Tauri adapter renders values from a mocked invoke", async ({
             case "list_books":
               return [];
             case "list_shelves":
-              return [{ id: 1, ordinal: 0, capacity: 12 }];
+              return [{ id: 1, ordinal: 0, widthPx: 640 }];
             case "library_status":
               return { state: "ready", folderName: "PocketLibrary" };
             case "rescan_library":
@@ -31,8 +31,8 @@ test("the real Tauri adapter renders values from a mocked invoke", async ({
                 narrationIssues: [],
                 placements: [],
               };
-            case "get_shelf_capacity":
-              return 12;
+            case "shelf_room":
+              return { shelfId: 1, widthPx: 640, usedPx: 0, freePx: 640 };
             case "label_usage":
               return [];
             default:

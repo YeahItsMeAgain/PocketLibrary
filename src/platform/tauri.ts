@@ -55,9 +55,13 @@ import type {
   ReadingState,
   ReadingStatus,
   ResultCover,
+  Room,
   ScanReport,
   SearchPage,
   Shelf,
+  ShelfObject,
+  ShelfStack,
+  StackBand,
   SpineArtifact,
   SpineCachedStrip,
   SpineDiagnostics,
@@ -183,9 +187,67 @@ export function createTauriPlatform(call: Invoke): Platform {
       call<LibraryStatus>("choose_library_folder"),
     rescanLibrary: () => call<ScanReport>("rescan_library"),
     tidyLibraryQuietly: () => call<void>("tidy_library_quietly"),
-    getShelfCapacity: () => call<number>("get_shelf_capacity"),
-    setShelfCapacity: (capacity) =>
-      call<number>("set_shelf_capacity", { capacity }),
+    createShelf: (widthPx) => call<Shelf>("create_shelf", { widthPx }),
+    createShelfAt: (widthPx, ordinal) =>
+      call<Shelf>("create_shelf_at", { widthPx, ordinal }),
+    setShelfWidth: (shelfId, widthPx) =>
+      call<number>("set_shelf_width", { shelfId, widthPx }),
+    deleteShelf: (shelfId) => call<void>("delete_shelf", { shelfId }),
+    shelfRoom: (shelfId) => call<Room>("shelf_room", { shelfId }),
+    listShelfObjects: () => call<ShelfObject[]>("list_shelf_objects"),
+    placeShelfObject: (
+      shelfId,
+      kind,
+      depth,
+      anchorBookId,
+      x = 0,
+      afterBookId = null,
+      style,
+    ) =>
+      call<ShelfObject>("place_shelf_object", {
+        shelfId,
+        kind,
+        depth,
+        bookId: anchorBookId,
+        x,
+        afterBookId,
+        printVariant: style?.printVariant ?? null,
+        finish: style?.finish ?? null,
+        mat: style?.mat ?? null,
+        cropZoom: style?.cropZoom ?? null,
+        panX: style?.panX ?? null,
+        panY: style?.panY ?? null,
+        imageDataUrl: style?.imageDataUrl ?? null,
+      }),
+    updateShelfObjectPicture: (objectId, style) =>
+      call<ShelfObject>("update_shelf_object_picture", {
+        objectId,
+        finish: style.finish ?? null,
+        mat: style.mat ?? null,
+        cropZoom: style.cropZoom ?? null,
+        panX: style.panX ?? null,
+        panY: style.panY ?? null,
+        imageDataUrl: style.imageDataUrl ?? null,
+      }),
+    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
+      call<ShelfObject>("move_shelf_object", {
+        objectId,
+        depth,
+        bookId: anchorBookId,
+        x,
+        afterBookId,
+      }),
+    removeShelfObject: (objectId) =>
+      call<void>("remove_shelf_object", { objectId }),
+    listStacks: () => call<ShelfStack[]>("list_stacks"),
+    formStack: (bookIds) => call<ShelfStack>("form_stack", { bookIds }),
+    addToStack: (bookId, stackId, position) =>
+      call<ShelfStack>("add_to_stack", { bookId, stackId, position }),
+    moveStackBand: (bookId, position) =>
+      call<ShelfStack>("move_stack_band", { bookId, position }),
+    poseStackBand: (bookId, yawDeg, dxPx, dzPx) =>
+      call<StackBand>("pose_stack_band", { bookId, yawDeg, dxPx, dzPx }),
+    liftStackBand: (bookId) => call<void>("lift_stack_band", { bookId }),
     getDownloadNaming: () => call<string>("get_download_naming"),
     setDownloadNaming: (pattern) =>
       call<string>("set_download_naming", { pattern }),
@@ -288,6 +350,14 @@ export function createTauriPlatform(call: Invoke): Platform {
     spinePause: (paused) => call<void>("spine_pause", { paused }),
     spineSetStyle: (bookId, style) =>
       call<void>("spine_set_style", { bookId, style }),
+    getBookLean: (bookId) =>
+      call<number>("get_book_lean", { bookId }),
+    setBookLean: (bookId, leanDeg) =>
+      call<void>("set_book_lean", { bookId, leanDeg }),
+    getBookFootOffset: (bookId) =>
+      call<number>("get_book_foot_offset", { bookId }),
+    setBookFootOffset: (bookId, footOffset) =>
+      call<void>("set_book_foot_offset", { bookId, footOffset }),
     onSpineQueue: (handler) =>
       listen<SpineQueueState>(SPINE_QUEUE_EVENT, (event) =>
         handler(event.payload),

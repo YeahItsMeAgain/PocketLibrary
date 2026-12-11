@@ -33,12 +33,10 @@ interface SettingsViewProps {
   status: LibraryStatus;
   busy: boolean;
   notice: string | null;
-  shelfCapacity: number | null;
   update: UpdateCheckController;
   updateFocusRequest: number;
   onRescan: () => void;
   onChoose: () => void;
-  onSetCapacity: (capacity: number) => void;
   onLibraryChanged: () => void;
   onBack: () => void;
 }
@@ -47,27 +45,20 @@ export function SettingsView({
   status,
   busy,
   notice,
-  shelfCapacity,
   update,
   updateFocusRequest,
   onRescan,
   onChoose,
-  onSetCapacity,
   onLibraryChanged,
   onBack,
 }: SettingsViewProps) {
   const reachable = status.state === "ready";
-  const [draftCapacity, setDraftCapacity] = useState("");
   const [reader, setReader] = useState(() => loadReaderSettings());
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [namingDraft, setNamingDraft] = useState(DEFAULT_DOWNLOAD_NAMING);
   const [namingBusy, setNamingBusy] = useState(false);
   const [namingError, setNamingError] = useState<string | null>(null);
-  useEffect(() => {
-    if (shelfCapacity !== null) setDraftCapacity(String(shelfCapacity));
-  }, [shelfCapacity]);
-
   useEffect(() => {
     let alive = true;
     platform
@@ -129,9 +120,6 @@ export function SettingsView({
     [],
   );
 
-  const parsedCapacity = Number(draftCapacity);
-  const capacityValid =
-    Number.isInteger(parsedCapacity) && parsedCapacity >= 1;
   const [diagnostics, setDiagnostics] = useState<DiagnosticsSummary | null>(
     null,
   );
@@ -316,40 +304,6 @@ export function SettingsView({
               ))}
             </div>
           </fieldset>
-        </section>
-
-        <section className="settings-section" aria-labelledby="settings-shelf">
-          <h3 id="settings-shelf">Shelf</h3>
-          <form
-            className="capacity-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (capacityValid) onSetCapacity(parsedCapacity);
-            }}
-          >
-            <label htmlFor="shelf-capacity">Shelf capacity</label>
-            <div className="capacity-controls">
-              <input
-                id="shelf-capacity"
-                data-testid="shelf-capacity"
-                type="number"
-                min={1}
-                step={1}
-                inputMode="numeric"
-                value={draftCapacity}
-                onChange={(event) => setDraftCapacity(event.target.value)}
-                disabled={busy || shelfCapacity === null}
-              />
-              <button
-                type="submit"
-                className="secondary-action"
-                data-testid="save-shelf-capacity"
-                disabled={busy || !capacityValid || shelfCapacity === null}
-              >
-                Save
-              </button>
-            </div>
-          </form>
         </section>
 
         <section

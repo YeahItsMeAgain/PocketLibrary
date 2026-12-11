@@ -26,10 +26,37 @@ fn shelf_titles(books: &[Book], shelf_id: i64) -> Vec<String> {
         .collect()
 }
 
+/// Arrange already-scanned books into the shelves a test wants, then return
+/// the wall. A move test is about order and compaction, not room, so the
+/// shelves are widened for the arrangement; a test that wants a refusal
+/// tightens a shelf afterwards with `set_shelf_width`.
+fn lay_out(api: &Api, layout: &[&[&str]]) -> Vec<pocketlibrary_core::Shelf> {
+    let mut shelves = api.list_shelves().expect("shelves");
+    while shelves.len() < layout.len() {
+        api.create_shelf(2000).expect("create a wide shelf");
+        shelves = api.list_shelves().expect("shelves");
+    }
+    // Widen before moving, so no move is refused for room.
+    for (index, _) in layout.iter().enumerate() {
+        if shelves[index].width_px < 2000 {
+            api.set_shelf_width(shelves[index].id, 2000)
+                .expect("widen shelf");
+        }
+    }
+    let books = api.list_books().expect("books");
+    for (row, titles) in layout.iter().enumerate() {
+        for (slot, title) in titles.iter().enumerate() {
+            let id = book(&books, title).id;
+            api.move_book(id, shelves[row].id, slot as i64)
+                .expect("arrange book");
+        }
+    }
+    shelves
+}
+
 #[test]
 fn a_book_can_be_reordered_forward_and_back_within_its_shelf() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(4).expect("set capacity");
     api.scan(&source(3)).expect("scan three books");
     let shelf_id = api.list_shelves().expect("shelves")[0].id;
     let first = book(&api.list_books().expect("books"), "book-0").id;
@@ -62,9 +89,8 @@ fn a_book_can_be_reordered_forward_and_back_within_its_shelf() {
 #[test]
 fn moving_across_shelves_compacts_the_source_and_shifts_the_target() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(2).expect("set capacity");
-    api.scan(&source(3)).expect("scan across two shelves");
-    let shelves = api.list_shelves().expect("shelves");
+    api.scan(&source(3)).expect("scan three books");
+    let shelves = lay_out(&api, &[&["book-0", "book-1"], &["book-2"]]);
     let books = api.list_books().expect("books");
     let moved = book(&books, "book-0").id;
 
@@ -85,9 +111,14 @@ fn moving_across_shelves_compacts_the_source_and_shifts_the_target() {
 #[test]
 fn a_cross_shelf_move_can_land_between_books() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(4).expect("set capacity");
-    api.scan(&source(6)).expect("scan across two shelves");
-    let shelves = api.list_shelves().expect("shelves");
+    api.scan(&source(6)).expect("scan six books");
+    let shelves = lay_out(
+        &api,
+        &[
+            &["book-0", "book-1", "book-2", "book-3"],
+            &["book-4", "book-5"],
+        ],
+    );
     let books = api.list_books().expect("books");
     let moved = book(&books, "book-0").id;
 
@@ -116,9 +147,15 @@ fn a_cross_shelf_move_can_land_between_books() {
 #[test]
 fn a_full_target_shelf_rejects_a_cross_shelf_move() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(1).expect("set capacity");
-    api.scan(&source(2)).expect("fill two shelves");
-    let shelves = api.list_shelves().expect("shelves");
+    api.scan(&source(2)).expect("scan two books");
+    let shelves = lay_out(&api, &[&["book-0"], &["book-1"]]);
+    // Tighten both shelves to exactly what they hold, so neither can take the
+    // other's book.
+    for shelf in &shelves {
+        let used = api.shelf_room(shelf.id).expect("room").used_px;
+        api.set_shelf_width(shelf.id, used)
+            .expect("tighten to full");
+    }
     let before = api.list_books().expect("books");
     let moved = book(&before, "book-0").id;
 
@@ -126,6 +163,7 @@ fn a_full_target_shelf_rejects_a_cross_shelf_move() {
         .move_book(moved, shelves[1].id, 0)
         .expect_err("the target shelf is full");
     assert_eq!(error.code, "shelf_full");
+    assert!(error.message.contains("px"), "the refusal carries numbers");
     assert_eq!(api.list_books().expect("unchanged books"), before);
 }
 
@@ -170,9 +208,8 @@ fn invalid_targets_are_rejected_and_a_same_slot_move_is_a_no_op() {
 #[test]
 fn moving_a_book_preserves_status_labels_progress_and_locator() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(1).expect("set capacity");
-    api.scan(&source(2)).expect("scan across two shelves");
-    let shelves = api.list_shelves().expect("shelves");
+    api.scan(&source(2)).expect("scan two books");
+    let shelves = lay_out(&api, &[&["book-0"], &["book-1"]]);
     let books = api.list_books().expect("books");
     let moved = book(&books, "book-0").id;
 
@@ -187,8 +224,6 @@ fn moving_a_book_preserves_status_labels_progress_and_locator() {
     .expect("set reading state");
     let state_before = api.reading_state(moved).expect("state before");
 
-    // Make room on the lower shelf by growing capacity first.
-    api.set_shelf_capacity(2).expect("grow capacity");
     api.move_book(moved, shelves[1].id, 1).expect("move down");
 
     let books = api.list_books().expect("books");
@@ -206,9 +241,8 @@ fn moving_a_book_preserves_status_labels_progress_and_locator() {
 #[test]
 fn a_rearranged_shelf_survives_reopening_the_catalog() {
     let (dir, path, api) = database_at();
-    api.set_shelf_capacity(2).expect("set capacity");
-    api.scan(&source(3)).expect("scan across two shelves");
-    let shelves = api.list_shelves().expect("shelves");
+    api.scan(&source(3)).expect("scan three books");
+    let shelves = lay_out(&api, &[&["book-0", "book-1"], &["book-2"]]);
     let books = api.list_books().expect("books");
     let first = book(&books, "book-0").id;
     api.move_book(first, shelves[0].id, 1)
@@ -224,7 +258,6 @@ fn a_rearranged_shelf_survives_reopening_the_catalog() {
 #[test]
 fn deleting_a_book_compacts_its_shelf_and_forgets_its_metadata() {
     let (_dir, api) = database();
-    api.set_shelf_capacity(4).expect("set capacity");
     api.scan(&source(3)).expect("scan three books");
     let shelf_id = api.list_shelves().expect("shelves")[0].id;
     let books = api.list_books().expect("books");

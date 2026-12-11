@@ -21,10 +21,11 @@ use pocketlibrary_core::diagnostics::{
 use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
-    DeviceCoverPreview, Download, DownloadRequest, EnrichmentMode, EnrichmentOutcome,
+    DeviceCoverPreview, Download, DownloadRequest, DownloadSink, EnrichmentMode, EnrichmentOutcome,
     EnrichmentSettings, ImportMode, Label, LabelUsage, LibraryStatus, Narration,
-    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, ScanReport, Shelf,
-    TextCandidate,
+    NarrationCandidate, PairNarrationOutcome, ReadingState, ReadingStatus, Room, ScanReport, Shelf,
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, ShelfPhotoFinish,
+    ShelfPrintVariant, ShelfStack, StackBand, TextCandidate,
 };
 
 mod align_assets;
@@ -996,6 +997,35 @@ async fn spine_set_style(
     .await
 }
 
+/// Read the reader-set lean of one book, in signed degrees; `0` is upright.
+#[tauri::command]
+fn get_book_lean(api: tauri::State<'_, Api>, book_id: i64) -> Result<f64, ApiError> {
+    api.book_lean(book_id)
+}
+
+/// Persist a reader-set lean, or clear it with `0`. Beyond ±10° is refused.
+#[tauri::command]
+fn set_book_lean(api: tauri::State<'_, Api>, book_id: i64, lean_deg: f64) -> Result<(), ApiError> {
+    api.set_book_lean(book_id, lean_deg)
+}
+
+/// Read the reader-set foot offset of one book, in scene px; `0` is flush.
+#[tauri::command]
+fn get_book_foot_offset(api: tauri::State<'_, Api>, book_id: i64) -> Result<f64, ApiError> {
+    api.book_foot_offset(book_id)
+}
+
+/// Persist a reader-set foot offset, or clear it with `0`. Beyond ±600 px is
+/// refused.
+#[tauri::command]
+fn set_book_foot_offset(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    foot_offset: f64,
+) -> Result<(), ApiError> {
+    api.set_book_foot_offset(book_id, foot_offset)
+}
+
 /// Read a cached spine without running inference; `None` means no entry yet.
 #[tauri::command]
 async fn spine_artifact(
@@ -1560,13 +1590,171 @@ async fn delete_book(app: AppHandle, book_id: i64, delete_file: bool) -> Result<
 }
 
 #[tauri::command]
-fn get_shelf_capacity(api: tauri::State<'_, Api>) -> Result<i64, ApiError> {
-    api.shelf_capacity()
+fn create_shelf(api: tauri::State<'_, Api>, width_px: i64) -> Result<Shelf, ApiError> {
+    api.create_shelf(width_px)
+}
+
+/// Insert a shelf at one ordinal, shifting later shelves up: Delete's inverse.
+#[tauri::command]
+fn create_shelf_at(
+    api: tauri::State<'_, Api>,
+    width_px: i64,
+    ordinal: i64,
+) -> Result<Shelf, ApiError> {
+    api.create_shelf_at(width_px, ordinal)
 }
 
 #[tauri::command]
-fn set_shelf_capacity(api: tauri::State<'_, Api>, capacity: i64) -> Result<i64, ApiError> {
-    api.set_shelf_capacity(capacity)
+fn set_shelf_width(
+    api: tauri::State<'_, Api>,
+    shelf_id: i64,
+    width_px: i64,
+) -> Result<i64, ApiError> {
+    api.set_shelf_width(shelf_id, width_px)
+}
+
+/// Delete one empty shelf and close the gap it leaves in the wall.
+#[tauri::command]
+fn delete_shelf(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<(), ApiError> {
+    api.delete_shelf(shelf_id)
+}
+
+#[tauri::command]
+fn shelf_room(api: tauri::State<'_, Api>, shelf_id: i64) -> Result<Room, ApiError> {
+    api.shelf_room(shelf_id)
+}
+
+/// Every object standing on any shelf.
+#[tauri::command]
+fn list_shelf_objects(api: tauri::State<'_, Api>) -> Result<Vec<ShelfObject>, ApiError> {
+    api.list_shelf_objects()
+}
+
+/// Stand an object on a shelf at one depth. `book_id` is required for a
+/// `behind`/`front` object and refused for a `board` one. `after_book_id` is
+/// the board object's row position: it stands immediately after that book.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn place_shelf_object(
+    api: tauri::State<'_, Api>,
+    shelf_id: i64,
+    kind: ShelfObjectKind,
+    depth: ShelfObjectDepth,
+    book_id: Option<i64>,
+    x: i64,
+    after_book_id: Option<i64>,
+    print_variant: Option<ShelfPrintVariant>,
+    finish: Option<ShelfPhotoFinish>,
+    mat: Option<bool>,
+    crop_zoom: Option<i64>,
+    pan_x: Option<i64>,
+    pan_y: Option<i64>,
+    image_data_url: Option<String>,
+) -> Result<ShelfObject, ApiError> {
+    let style = ShelfObjectStyle {
+        print_variant: print_variant.unwrap_or_default(),
+        finish: finish.unwrap_or_default(),
+        mat: mat.unwrap_or(true),
+        crop_zoom: crop_zoom.unwrap_or(100),
+        pan_x: pan_x.unwrap_or(50),
+        pan_y: pan_y.unwrap_or(50),
+        image_data_url,
+    };
+    api.place_shelf_object_styled(shelf_id, kind, depth, book_id, x, after_book_id, style)
+}
+
+/// Re-dress a framed photo from its Edit picture page.
+#[tauri::command]
+fn update_shelf_object_picture(
+    api: tauri::State<'_, Api>,
+    object_id: i64,
+    finish: Option<ShelfPhotoFinish>,
+    mat: Option<bool>,
+    crop_zoom: Option<i64>,
+    pan_x: Option<i64>,
+    pan_y: Option<i64>,
+    image_data_url: Option<String>,
+) -> Result<ShelfObject, ApiError> {
+    let style = ShelfObjectStyle {
+        print_variant: ShelfPrintVariant::Current,
+        finish: finish.unwrap_or_default(),
+        mat: mat.unwrap_or(true),
+        crop_zoom: crop_zoom.unwrap_or(100),
+        pan_x: pan_x.unwrap_or(50),
+        pan_y: pan_y.unwrap_or(50),
+        image_data_url,
+    };
+    api.update_shelf_object_picture(object_id, style)
+}
+
+/// Move an object to another depth, or another book at the same depth.
+#[tauri::command]
+fn move_shelf_object(
+    api: tauri::State<'_, Api>,
+    object_id: i64,
+    depth: ShelfObjectDepth,
+    book_id: Option<i64>,
+    x: Option<i64>,
+    after_book_id: Option<i64>,
+) -> Result<ShelfObject, ApiError> {
+    api.move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
+}
+
+/// Take one object off the shelf.
+#[tauri::command]
+fn remove_shelf_object(api: tauri::State<'_, Api>, object_id: i64) -> Result<(), ApiError> {
+    api.remove_shelf_object(object_id)
+}
+
+/// Every stack on every shelf, bands bottom-first.
+#[tauri::command]
+fn list_stacks(api: tauri::State<'_, Api>) -> Result<Vec<ShelfStack>, ApiError> {
+    api.list_stacks()
+}
+
+/// Lay `book_ids` flat as one pile, bottom-first.
+#[tauri::command]
+fn form_stack(api: tauri::State<'_, Api>, book_ids: Vec<i64>) -> Result<ShelfStack, ApiError> {
+    api.form_stack(&book_ids)
+}
+
+/// Lay a standing book onto an existing pile.
+#[tauri::command]
+fn add_to_stack(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    stack_id: i64,
+    position: i64,
+) -> Result<ShelfStack, ApiError> {
+    api.add_to_stack(book_id, stack_id, position)
+}
+
+/// Move one band to a new bottom-first position in its pile.
+#[tauri::command]
+fn move_stack_band(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    position: i64,
+) -> Result<ShelfStack, ApiError> {
+    api.move_stack_band(book_id, position)
+}
+
+/// Set one band's turn and stagger.
+#[tauri::command]
+fn pose_stack_band(
+    api: tauri::State<'_, Api>,
+    book_id: i64,
+    yaw_deg: f64,
+    dx_px: f64,
+    dz_px: f64,
+) -> Result<StackBand, ApiError> {
+    api.pose_stack_band(book_id, yaw_deg, dx_px, dz_px)
+}
+
+/// Stand one band back up.
+#[tauri::command]
+fn lift_stack_band(api: tauri::State<'_, Api>, book_id: i64) -> Result<(), ApiError> {
+    api.lift_stack_band(book_id)
 }
 
 #[tauri::command]
@@ -1737,6 +1925,10 @@ pub fn run() {
             diagnostics::install_global(Arc::clone(&diagnostics));
             diagnostics::install_panic_hook(Arc::clone(&diagnostics));
             spine_assets::install_panic_hook(data_dir.clone());
+            // Mirror the previous session's panic logs out before any IPC can
+            // panic: the crash on this device dies during page boot, so the
+            // in-app export is unreachable.
+            spine_assets::mirror_logs_to_external(app.handle(), &data_dir);
             app.manage(Arc::clone(&diagnostics));
             let unexpected = diagnostics.start_session()?;
             let api = Api::open(data_dir.join("library.db"))?;
@@ -1865,8 +2057,26 @@ pub fn run() {
             library_tidy::tidy_library_quietly,
             move_book,
             delete_book,
-            get_shelf_capacity,
-            set_shelf_capacity,
+            create_shelf,
+            create_shelf_at,
+            set_shelf_width,
+            delete_shelf,
+            shelf_room,
+            list_shelf_objects,
+            place_shelf_object,
+            update_shelf_object_picture,
+            move_shelf_object,
+            remove_shelf_object,
+            list_stacks,
+            form_stack,
+            add_to_stack,
+            move_stack_band,
+            pose_stack_band,
+            lift_stack_band,
+            get_book_lean,
+            set_book_lean,
+            get_book_foot_offset,
+            set_book_foot_offset,
             get_download_naming,
             set_download_naming,
             label_usage,

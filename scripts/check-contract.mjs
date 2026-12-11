@@ -427,6 +427,63 @@ sameFields(
   coreQueueFile,
   rustStruct(coreQueue, "QueueState", coreQueueFile),
 );
+/*
+ * The shelf wire shapes. These are the ones a reader's data actually flows
+ * through, and they were mirrored by hand: `ShelfObject.anchorBookId` in
+ * TypeScript against `book_id` in Rust sailed through every test because the
+ * mock returned the TypeScript spelling, so only a device would have failed.
+ * A field-by-field contract check is what makes that impossible to repeat.
+ */
+sameFields(
+  "Shelf contract",
+  "Shelf",
+  typesFile,
+  tsInterface(types, "Shelf", typesFile),
+  "Shelf",
+  "core/src/models.rs",
+  rustStruct(read("core/src/models.rs"), "Shelf", "core/src/models.rs"),
+);
+sameFields(
+  "Room contract",
+  "Room",
+  typesFile,
+  tsInterface(types, "Room", typesFile),
+  "Room",
+  "core/src/models.rs",
+  rustStruct(read("core/src/models.rs"), "Room", "core/src/models.rs"),
+);
+sameFields(
+  "ShelfObject contract",
+  "ShelfObject",
+  typesFile,
+  tsInterface(types, "ShelfObject", typesFile),
+  "ShelfObject",
+  "core/src/models/shelf_object.rs",
+  rustStruct(
+    read("core/src/models/shelf_object.rs"),
+    "ShelfObject",
+    "core/src/models/shelf_object.rs",
+  ),
+);
+sameFields(
+  "StackBand contract",
+  "StackBand",
+  typesFile,
+  tsInterface(types, "StackBand", typesFile),
+  "StackBand",
+  "core/src/models/stack.rs",
+  rustStruct(read("core/src/models/stack.rs"), "StackBand", "core/src/models/stack.rs"),
+);
+sameFields(
+  "ShelfStack contract",
+  "ShelfStack",
+  typesFile,
+  tsInterface(types, "ShelfStack", typesFile),
+  "ShelfStack",
+  "core/src/models/stack.rs",
+  rustStruct(read("core/src/models/stack.rs"), "ShelfStack", "core/src/models/stack.rs"),
+);
+
 sameFields(
   "SpineProgress contract",
   "SpineProgress",

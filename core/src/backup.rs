@@ -19,12 +19,16 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::backup_objects::ManifestShelfObject;
+use crate::backup_shelves::{ensure_shelves_fit, load_spaces, place_book};
+use crate::backup_stacks::ManifestStack;
 use crate::cover;
 use crate::error::{Error, Result};
 use crate::models::{
     BookFormat, CoverSource, DownloadState, NarrationShape, ReadingStatus, SpineStyle,
     StoredNarrationChapter,
 };
+use crate::shelf_room::DEFAULT_SHELF_WIDTH_PX;
 
 /// Marker stored in `manifest.json` so another zip cannot be mistaken for one.
 pub const BACKUP_KIND: &str = "pocketlibrary-backup";
@@ -40,7 +44,6 @@ pub const BACKUP_EXTENSION: &str = "pocketlibrary";
 
 const MANIFEST_NAME: &str = "manifest.json";
 const COVERS_DIR: &str = "covers";
-const DEFAULT_SHELF_CAPACITY: i64 = 12;
 
 /// Device-local settings that must never travel between devices: the SAF
 /// grant, and an unfinished tidy plan whose paths belong to this device.
@@ -105,13 +108,40 @@ struct BackupManifest {
     /// readable.
     #[serde(default)]
     narrations: Vec<ManifestNarration>,
+    /// Shelf objects, keyed by shelf ordinal and the book they overlap. Older
+    /// archives simply omit the field and restore an undressed shelf.
+    #[serde(default)]
+    objects: Vec<ManifestShelfObject>,
+    /// Stacks, each addressed by its base book's content hash. Older archives
+    /// simply omit the field and restore a shelf of standing books.
+    #[serde(default)]
+    stacks: Vec<ManifestStack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestShelf {
     ordinal: i64,
-    capacity: i64,
+    /// The board's width budget. Archives written before v9 carry `capacity`
+    /// (a slot count) instead; those restore at the default width, repaired to
+    /// fit by [`ensure_shelves_fit`].
+    #[serde(default)]
+    width_px: Option<i64>,
+    /// Legacy slot count from a pre-v9 archive. Accepted so an older archive
+    /// still imports; the value is ignored because a slot count is not a
+    /// width, and the books themselves decide each shelf's width.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    capacity: Option<i64>,
+}
+
+impl ManifestShelf {
+    /// The width this shelf should be created at.
+    fn width(&self) -> i64 {
+        self.width_px
+            .filter(|width| *width > 0)
+            .unwrap_or(DEFAULT_SHELF_WIDTH_PX)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,6 +161,14 @@ struct ManifestBook {
     /// NULL means the Art default; older archives simply omit the field.
     #[serde(default)]
     spine_style: Option<SpineStyle>,
+    /// The reader-set lean, signed degrees; absent in an older archive or an
+    /// unposed book. Rides with the binding, so it is exported per book.
+    #[serde(default)]
+    lean_deg: Option<f64>,
+    /// The reader-set foot offset, scene px; absent in an older archive or a
+    /// flush book. Rides with the same binding pose as the lean.
+    #[serde(default)]
+    foot_offset: Option<f64>,
     /// Zip entry name under `covers/`, absent when no cover was cached.
     cover_file: Option<String>,
     cover_source: Option<CoverSource>,
@@ -367,11 +405,12 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
     let mut shelves = Vec::new();
     {
         let mut statement =
-            conn.prepare("SELECT ordinal, capacity FROM shelves ORDER BY ordinal")?;
+            conn.prepare("SELECT ordinal, width_px FROM shelves ORDER BY ordinal")?;
         let rows = statement.query_map([], |row| {
             Ok(ManifestShelf {
                 ordinal: row.get(0)?,
-                capacity: row.get(1)?,
+                width_px: row.get(1)?,
+                capacity: None,
             })
         })?;
         for row in rows {
@@ -401,8 +440,11 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
             "SELECT b.content_hash, b.format, b.title, b.authors, b.series,
                     b.language, b.description, b.publisher, b.published_date, b.identifier,
                     b.page_count, b.cover_path, b.cover_source, b.added_at, s.ordinal,
-                    b.slot_index, b.file_cover_path, b.file_cover_source, b.spine_style
-             FROM books b LEFT JOIN shelves s ON s.id = b.shelf_id
+                    b.slot_index, b.file_cover_path, b.file_cover_source, b.spine_style,
+                    p.lean_deg, p.foot_offset
+             FROM books b
+             LEFT JOIN shelves s ON s.id = b.shelf_id
+             LEFT JOIN book_pose p ON p.book_id = b.id
              ORDER BY b.shelf_id IS NULL, b.shelf_id, b.slot_index, b.id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -430,6 +472,8 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
                 identifier: row.get(9)?,
                 page_count: row.get(10)?,
                 spine_style: row.get(18)?,
+                lean_deg: row.get(19)?,
+                foot_offset: row.get(20)?,
                 cover_source: row.get(12)?,
                 file_cover_file,
                 file_cover_source: row.get(17)?,
@@ -632,6 +676,8 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
             narrations.push(row?);
         }
     }
+    let objects = super::backup_objects::build(conn)?;
+    let stacks = super::backup_stacks::build(conn)?;
 
     Ok(BackupManifest {
         kind: BACKUP_KIND.to_owned(),
@@ -646,6 +692,8 @@ fn build_manifest(conn: &Connection) -> Result<BackupManifest> {
         settings,
         downloads,
         narrations,
+        objects,
+        stacks,
     })
 }
 
@@ -709,8 +757,8 @@ fn read_archive(bytes: &[u8]) -> Result<(BackupManifest, HashMap<String, Vec<u8>
 fn validate(manifest: &BackupManifest) -> Result<()> {
     let mut ordinals = HashSet::new();
     for shelf in &manifest.shelves {
-        if shelf.ordinal < 0 || shelf.capacity <= 0 {
-            return Err(corrupt("a shelf has an invalid ordinal or capacity"));
+        if shelf.ordinal < 0 || shelf.width() <= 0 {
+            return Err(corrupt("a shelf has an invalid ordinal or width"));
         }
         if !ordinals.insert(shelf.ordinal) {
             return Err(corrupt("two shelves share an ordinal"));
@@ -753,6 +801,18 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
             return Err(corrupt(
                 "a book-label link points at a missing book or label",
             ));
+        }
+    }
+    for book in &manifest.books {
+        if let Some(lean) = book.lean_deg
+            && (!lean.is_finite() || lean.abs() > crate::models::MAX_BOOK_LEAN_DEGREES)
+        {
+            return Err(corrupt("a book lean is outside the fixed range"));
+        }
+        if let Some(offset) = book.foot_offset
+            && (!offset.is_finite() || offset.abs() > crate::models::MAX_FOOT_OFFSET_PX)
+        {
+            return Err(corrupt("a book foot offset is outside the fixed range"));
         }
     }
     for state in &manifest.reading_states {
@@ -810,6 +870,8 @@ fn validate(manifest: &BackupManifest) -> Result<()> {
             }
         }
     }
+    super::backup_objects::validate(&manifest.objects, &ordinals, &hashes)?;
+    super::backup_stacks::validate(&manifest.stacks, &ordinals, &hashes)?;
 
     Ok(())
 }
@@ -834,7 +896,7 @@ fn merge(
     };
 
     // Add shelves the archive has and this library does not. Existing shelves
-    // keep their capacity.
+    // keep their width.
     for shelf in &manifest.shelves {
         let exists: Option<i64> = tx
             .query_row(
@@ -845,8 +907,8 @@ fn merge(
             .optional()?;
         if exists.is_none() {
             tx.execute(
-                "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-                params![shelf.ordinal, shelf.capacity],
+                "INSERT INTO shelves (ordinal, width_px) VALUES (?1, ?2)",
+                params![shelf.ordinal, shelf.width()],
             )?;
         }
     }
@@ -873,7 +935,6 @@ fn merge(
         label_ids.insert(label.name.to_ascii_lowercase(), id);
     }
 
-    let default_capacity = read_shelf_capacity(tx)?;
     let mut spaces = load_spaces(tx)?;
     let mut book_ids: HashMap<String, i64> = HashMap::new();
 
@@ -896,6 +957,9 @@ fn merge(
                     params![book.spine_style, id],
                 )?;
             }
+            // A pose is additive on merge: a local pose the reader already set
+            // wins, and an unposed book adopts the archive's lean and foot.
+            merge_pose(tx, id, book)?;
             install_provenance(tx, id, book)?;
             continue;
         }
@@ -904,9 +968,11 @@ fn merge(
         let (shelf_id, slot_index) = place_book(
             tx,
             &mut spaces,
-            default_capacity,
             book.shelf_ordinal,
             book.slot_index,
+            &book.content_hash,
+            &book.title,
+            &book.authors,
         )?;
         let cover_path = install_cover(cover_dir, &book.content_hash, book, covers);
         let file_cover_path = install_file_cover(cover_dir, &book.content_hash, book, covers)
@@ -921,6 +987,7 @@ fn merge(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
+        install_pose(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1010,6 +1077,10 @@ fn merge(
         }
     }
 
+    super::backup_objects::install(tx, &manifest.objects, true)?;
+    super::backup_stacks::install(tx, &manifest.stacks, true)?;
+    ensure_shelves_fit(tx)?;
+
     Ok(report)
 }
 
@@ -1036,7 +1107,10 @@ fn replace(
     tx.execute("DELETE FROM reading_state", [])?;
     tx.execute("DELETE FROM book_labels", [])?;
     tx.execute("DELETE FROM downloads", [])?;
+    tx.execute("DELETE FROM book_pose", [])?;
     tx.execute("DELETE FROM narrations", [])?;
+    tx.execute("DELETE FROM stack_member", [])?;
+    tx.execute("DELETE FROM shelf_object", [])?;
     tx.execute("DELETE FROM books", [])?;
     tx.execute("DELETE FROM labels", [])?;
     tx.execute("DELETE FROM shelves", [])?;
@@ -1049,15 +1123,15 @@ fn replace(
 
     if manifest.shelves.is_empty() {
         tx.execute(
-            "INSERT INTO shelves (ordinal, capacity) VALUES (0, ?1)",
-            [DEFAULT_SHELF_CAPACITY],
+            "INSERT INTO shelves (ordinal, width_px) VALUES (0, ?1)",
+            [DEFAULT_SHELF_WIDTH_PX],
         )?;
     }
     let mut shelf_ids: HashMap<i64, i64> = HashMap::new();
     for shelf in &manifest.shelves {
         tx.execute(
-            "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-            params![shelf.ordinal, shelf.capacity],
+            "INSERT INTO shelves (ordinal, width_px) VALUES (?1, ?2)",
+            params![shelf.ordinal, shelf.width()],
         )?;
         shelf_ids.insert(shelf.ordinal, tx.last_insert_rowid());
     }
@@ -1090,6 +1164,7 @@ fn replace(
         )?;
         let id = tx.last_insert_rowid();
         install_provenance(tx, id, book)?;
+        install_pose(tx, id, book)?;
         book_ids.insert(book.content_hash.clone(), id);
     }
 
@@ -1158,6 +1233,9 @@ fn replace(
         insert_download(tx, download, book_id)?;
     }
 
+    super::backup_objects::install(tx, &manifest.objects, false)?;
+    super::backup_stacks::install(tx, &manifest.stacks, false)?;
+
     Ok(BackupReport {
         mode: ImportMode::Replace,
         matched,
@@ -1175,103 +1253,6 @@ fn find_book(conn: &Connection, hash: &str) -> Result<Option<i64>> {
             |row| row.get(0),
         )
         .optional()?)
-}
-
-fn read_shelf_capacity(conn: &Connection) -> Result<i64> {
-    let value: Option<String> = conn
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'shelf_capacity'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(value
-        .and_then(|value| value.parse().ok())
-        .filter(|capacity| *capacity > 0)
-        .unwrap_or(DEFAULT_SHELF_CAPACITY))
-}
-
-struct ShelfSpace {
-    id: i64,
-    ordinal: i64,
-    capacity: i64,
-    used: HashSet<i64>,
-}
-
-fn load_spaces(conn: &Connection) -> Result<Vec<ShelfSpace>> {
-    let mut spaces = Vec::new();
-    {
-        let mut statement =
-            conn.prepare("SELECT id, ordinal, capacity FROM shelves ORDER BY ordinal")?;
-        let rows = statement.query_map([], |row| {
-            Ok(ShelfSpace {
-                id: row.get(0)?,
-                ordinal: row.get(1)?,
-                capacity: row.get(2)?,
-                used: HashSet::new(),
-            })
-        })?;
-        for row in rows {
-            spaces.push(row?);
-        }
-    }
-    let mut statement =
-        conn.prepare("SELECT shelf_id, slot_index FROM books WHERE shelf_id IS NOT NULL")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
-    for row in rows {
-        let (shelf_id, slot) = row?;
-        if let Some(space) = spaces.iter_mut().find(|space| space.id == shelf_id) {
-            space.used.insert(slot);
-        }
-    }
-    Ok(spaces)
-}
-
-fn place_book(
-    conn: &Connection,
-    spaces: &mut Vec<ShelfSpace>,
-    default_capacity: i64,
-    preferred_ordinal: Option<i64>,
-    preferred_slot: Option<i64>,
-) -> Result<(i64, i64)> {
-    if let (Some(ordinal), Some(slot)) = (preferred_ordinal, preferred_slot)
-        && slot >= 0
-        && let Some(space) = spaces.iter_mut().find(|space| space.ordinal == ordinal)
-        && slot < space.capacity
-        && !space.used.contains(&slot)
-    {
-        space.used.insert(slot);
-        return Ok((space.id, slot));
-    }
-
-    for space in spaces.iter_mut() {
-        if (space.used.len() as i64) < space.capacity {
-            let mut slot = 0;
-            while space.used.contains(&slot) {
-                slot += 1;
-            }
-            space.used.insert(slot);
-            return Ok((space.id, slot));
-        }
-    }
-
-    let ordinal: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(ordinal), -1) + 1 FROM shelves",
-        [],
-        |row| row.get(0),
-    )?;
-    conn.execute(
-        "INSERT INTO shelves (ordinal, capacity) VALUES (?1, ?2)",
-        params![ordinal, default_capacity],
-    )?;
-    let id = conn.last_insert_rowid();
-    spaces.push(ShelfSpace {
-        id,
-        ordinal,
-        capacity: default_capacity,
-        used: HashSet::from([0]),
-    });
-    Ok((id, 0))
 }
 
 fn book_has_narration(conn: &Connection, book_id: i64) -> Result<bool> {
@@ -1307,6 +1288,71 @@ fn insert_narration(conn: &Connection, book_id: i64, narration: &ManifestNarrati
             i64::from(narration.auto_pair as u8),
             narration.quick_key,
             chapters,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Restore one book's stored pose: its lean and its foot offset.
+///
+/// A missing, zero or out-of-range value writes nothing: absence means `0`, and
+/// the row clamps on render anyway. Both values land in one `book_pose` row so
+/// the binding keeps the two poses the archive shipped.
+fn install_pose(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
+    let lean = book.lean_deg.filter(|lean| {
+        lean.is_finite() && *lean != 0.0 && lean.abs() <= crate::models::MAX_BOOK_LEAN_DEGREES
+    });
+    let foot = book.foot_offset.filter(|offset| {
+        offset.is_finite() && *offset != 0.0 && offset.abs() <= crate::models::MAX_FOOT_OFFSET_PX
+    });
+    if lean.is_none() && foot.is_none() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO book_pose (book_id, lean_deg, foot_offset, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(book_id) DO UPDATE SET
+             lean_deg = CASE WHEN ?2 <> 0 THEN ?2 ELSE book_pose.lean_deg END,
+             foot_offset = CASE WHEN ?3 <> 0 THEN ?3 ELSE book_pose.foot_offset END,
+             updated_at = ?4",
+        params![
+            book_id,
+            lean.unwrap_or(0.0),
+            foot.unwrap_or(0.0),
+            unix_timestamp()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Merge one archive book's pose into an existing library row.
+///
+/// A pose the reader already set locally wins field by field, so importing an
+/// archive never overwrites a hand-placed lean or foot; a value the archive
+/// has and the local book lacks is adopted.
+fn merge_pose(conn: &Connection, book_id: i64, book: &ManifestBook) -> Result<()> {
+    let lean = book.lean_deg.filter(|lean| {
+        lean.is_finite() && *lean != 0.0 && lean.abs() <= crate::models::MAX_BOOK_LEAN_DEGREES
+    });
+    let foot = book.foot_offset.filter(|offset| {
+        offset.is_finite() && *offset != 0.0 && offset.abs() <= crate::models::MAX_FOOT_OFFSET_PX
+    });
+    if lean.is_none() && foot.is_none() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO book_pose (book_id, lean_deg, foot_offset, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(book_id) DO UPDATE SET
+             lean_deg = CASE WHEN book_pose.lean_deg = 0 THEN excluded.lean_deg
+                             ELSE book_pose.lean_deg END,
+             foot_offset = CASE WHEN book_pose.foot_offset = 0 THEN excluded.foot_offset
+                                ELSE book_pose.foot_offset END",
+        params![
+            book_id,
+            lean.unwrap_or(0.0),
+            foot.unwrap_or(0.0),
+            unix_timestamp()
         ],
     )?;
     Ok(())

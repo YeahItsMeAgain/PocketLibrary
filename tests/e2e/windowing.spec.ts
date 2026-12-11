@@ -1,10 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import type { Book, MockConfig, Shelf } from "../../src/platform";
-
-function mockShelf(id: number, ordinal: number, capacity: number): Shelf {
-  return { id, ordinal, capacity };
-}
+import type { Book, MockConfig } from "../../src/platform";
+import { shelf as mockShelf } from "./shelf-helpers";
 
 function mockBook(
   id: number,
@@ -35,7 +32,7 @@ function mockBook(
 
 function longWall(shelfCount: number): MockConfig {
   const shelves = Array.from({ length: shelfCount }, (_, index) =>
-    mockShelf(index + 1, index, 6),
+    mockShelf(index + 1, index),
   );
   const books = shelves.flatMap((shelf) => [
     mockBook(shelf.id * 100 + 1, `Volume ${shelf.ordinal + 1}A`, shelf.id, 0),

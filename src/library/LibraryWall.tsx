@@ -19,6 +19,8 @@ import {
   type LabelUsage,
   type ReadingStatus,
   type Shelf,
+  type ShelfObject,
+  type ShelfStack,
 } from "../platform";
 import { ReportAction } from "../Diagnostics";
 import { Masthead } from "../shell/Masthead";
@@ -31,17 +33,34 @@ import {
   ShelfCase,
   SpineFace,
   paintsArt,
-  spineReserveVars,
-  spineFurnitureClass,
-  spineFurnitureVars,
   spinePaletteVars,
   spineStyleName,
 } from "./Shelf";
-import { shelfMark } from "./spine";
+import {
+  spineReserveVars,
+  spineFurnitureClass,
+  spineFurnitureVars,
+} from "./spineVars";
+import { DecorateSheet } from "./DecorateSheet";
+import { DecoratePlacement } from "./DecoratePlacement";
+import { EditPicturePage } from "./EditPicturePage";
+import {
+  DEFAULT_PICTURE_STYLE,
+  pictureStyleOf,
+} from "./shelfPicture";
+import { BandGhost } from "./StackLayer";
+import { ShelfObjectSprite } from "./shelfObjectArt";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
+import { WallDocks } from "./WallDocks";
+import { useDecorate } from "./useDecorate";
+import { useEditMode } from "./useEditMode";
+import { useShelfNotices } from "./useShelfNotices";
+import { useShelfWallUndo } from "./useShelfWallUndo";
+import { AddShelfButton } from "./AddShelfButton";
+import { usePictureEditor } from "./usePictureEditor";
+import { objectsUndo } from "./shelfUndo";
 import {
-  HINT_KEY,
   prefersReducedMotion,
   useShelfDrag,
 } from "./useShelfDrag";
@@ -95,7 +114,9 @@ interface LibraryWallProps {
   focusBookId: number | null;
   notice: string | null;
   noticeFailed: boolean;
+  busy: boolean;
   onAddBooks: () => void;
+  onAddShelf: (widthPx: number) => Promise<string | null>;
   onFindBook: () => void;
   /// The Book whose Flip is open, or null. The player's bar steps aside for a
   /// Flip that shows a different Book than the one it is playing.
@@ -107,12 +128,22 @@ export function LibraryWall({
   focusBookId,
   notice,
   noticeFailed,
+  busy,
   onAddBooks,
+  onAddShelf,
   onFindBook,
   onOpenBookChange,
 }: LibraryWallProps) {
   const [shelves, setShelves] = useState<Shelf[] | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
+  const [shelfObjects, setShelfObjects] = useState<ShelfObject[]>([]);
+  const editModeRef = useRef(false);
+  const [bandPreview, setBandPreview] = useState<{
+    bookId: number;
+    yawDeg: number;
+    dxPx: number;
+  } | null>(null);
+  const [stacks, setStacks] = useState<ShelfStack[]>([]);
   const [labels, setLabels] = useState<LabelUsage[]>([]);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -140,13 +171,6 @@ export function LibraryWall({
   const [range, setRange] = useState<ShelfRange>({ start: 0, end: 0 });
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const [showHint, setShowHint] = useState(() => {
-    try {
-      return window.localStorage.getItem(HINT_KEY) !== "1";
-    } catch {
-      return true;
-    }
-  });
   const closeDetail = useCallback(() => setOpenBookId(null), []);
   const openLabelManager = useCallback(() => setShowLabelManager(true), []);
   const wallRef = useRef<HTMLElement>(null);
@@ -154,6 +178,8 @@ export function LibraryWall({
   const windowTopRef = useRef<number | null>(null);
   const scrollFrameRef = useRef(0);
   const booksRef = useRef<Book[]>(books);
+  const stacksRef = useRef<ShelfStack[]>(stacks);
+  const objectsRef = useRef<ShelfObject[]>(shelfObjects);
   const filterRef = useRef<{
     selected: number[];
     status: ReadingStatus | null;
@@ -161,20 +187,79 @@ export function LibraryWall({
   const filterFrameRef = useRef(0);
   const focusedBookRef = useRef<number | null>(null);
   booksRef.current = books;
+  stacksRef.current = stacks;
+  objectsRef.current = shelfObjects;
 
-  const dismissHint = useCallback(() => {
-    setShowHint(false);
+  /**
+   * Re-read every pile after a stack mutation. Forming, adding, lifting and
+   * reordering all change the row, which a cached `stacks` array would hide:
+   * the books that stopped standing would still be drawn as spines.
+   */
+  const refreshStacks = useCallback(async () => {
     try {
-      window.localStorage.setItem(HINT_KEY, "1");
+      setStacks(await platform.listStacks());
     } catch {
-      // A private WebView may refuse storage; the hint simply returns.
+      // Keep the piles already on screen; the next reload retries.
     }
   }, []);
+
+  const {
+    objectNotice,
+    addedObjectId,
+    sayObject,
+    ignoreObjectNotice,
+    flashAdded,
+  } = useShelfNotices();
+
+  /** Re-read the whole wall after Undo wrote something. */
+  const refreshUndoWall = useCallback(async () => {
+    const [nextBooks, nextStacks, nextObjects] = await Promise.all([
+      platform.listBooks(),
+      platform.listStacks(),
+      platform.listShelfObjects(),
+    ]);
+    setBooks(
+      nextBooks.map((book) => ({
+        ...book,
+        spineStyle: book.spineStyle ?? "art",
+      })),
+    );
+    setStacks(nextStacks);
+    setShelfObjects(nextObjects);
+  }, []);
+
+  /** Re-read the wall's furniture after Undo restored or removed a case. */
+  const refreshShelves = useCallback(async () => {
+    const next = await platform.listShelves();
+    setShelves(next);
+    return next;
+  }, []);
+
+  const {
+    recordUndo,
+    undo: undoLast,
+    applying: undoing,
+    undoToast,
+    deleteShelf: handleDeleteShelf,
+    objectCommitted: handleObjectCommitted,
+    addShelf,
+  } = useShelfWallUndo({
+    onAddShelf,
+    refreshWall: refreshUndoWall,
+    refreshShelves,
+    say: sayObject,
+  });
+
+  const [pinnedObjectBar, setPinnedObjectBar] = useState(false);
+  const [objectLifted, setObjectLifted] = useState(false);
 
   const {
     displayBooks,
     lift,
     moveNotice,
+    footNotice,
+    footActive,
+    editHud,
     startPress,
     suppressClickRef,
     ghostRef,
@@ -183,10 +268,20 @@ export function LibraryWall({
     shelves,
     books,
     booksRef,
+    stacks,
+    stacksRef,
+    objectsRef,
+    editModeRef,
+    onBandPreview: setBandPreview,
     wallRef,
     setBooks,
-    dismissHint,
+    refreshStacks,
+    onUndo: recordUndo,
   });
+
+  const { editMode, exitEditMode, toggleEditMode, openOrChooseBook } =
+    useEditMode({ suppressClickRef, setOpenBookId });
+  editModeRef.current = editMode;
 
   const displayBookIds = useMemo(
     () => displayBooks.map((book) => book.id).join(","),
@@ -312,6 +407,7 @@ export function LibraryWall({
       readingStatus?: ReadingStatus;
       labels?: Label[];
       spineStyle?: Book["spineStyle"];
+      leanDeg?: number;
     }) => {
       setBooks((current) =>
         current.map((book) =>
@@ -327,6 +423,8 @@ export function LibraryWall({
                 readingStatus: patch.readingStatus ?? book.readingStatus,
                 labels: patch.labels ?? book.labels,
                 spineStyle: patch.spineStyle ?? book.spineStyle,
+                leanDeg:
+                  patch.leanDeg !== undefined ? patch.leanDeg : book.leanDeg,
               }
             : book,
         ),
@@ -362,8 +460,13 @@ export function LibraryWall({
     setFailed(false);
     // The wall only waits for shelves and the book index. Label usage can
     // arrive a frame later; it only decorates the filter strip.
-    Promise.all([platform.listShelves(), platform.listBooks()])
-      .then(([nextShelves, nextBooks]) => {
+    Promise.all([
+      platform.listShelves(),
+      platform.listBooks(),
+      platform.listShelfObjects().catch(() => [] as ShelfObject[]),
+      platform.listStacks().catch(() => [] as ShelfStack[]),
+    ])
+      .then(([nextShelves, nextBooks, nextObjects, nextStacks]) => {
         if (!alive) return;
         setRange({
           start: 0,
@@ -379,6 +482,8 @@ export function LibraryWall({
             spineStyle: book.spineStyle ?? "art",
           })),
         );
+        setShelfObjects(nextObjects);
+        setStacks(nextStacks);
         window.requestAnimationFrame(() => {
           if (alive) void refreshLabels();
         });
@@ -513,12 +618,6 @@ export function LibraryWall({
     };
   }, [books, focusBookId, shelves]);
 
-  useEffect(() => {
-    if (!showHint) return;
-    const timer = window.setTimeout(dismissHint, 9000);
-    return () => window.clearTimeout(timer);
-  }, [showHint, dismissHint]);
-
   const applyFilterToDom = useCallback(
     (selected: number[], status: ReadingStatus | null) => {
       const wall = wallRef.current;
@@ -599,6 +698,73 @@ export function LibraryWall({
     return grouped;
   }, [displayBooks]);
 
+  const objectsByShelf = useMemo(() => {
+    const grouped = new Map<number, ShelfObject[]>();
+    for (const object of shelfObjects) {
+      const shelfObjectsOn = grouped.get(object.shelfId);
+      if (shelfObjectsOn) shelfObjectsOn.push(object);
+      else grouped.set(object.shelfId, [object]);
+    }
+    return grouped;
+  }, [shelfObjects]);
+
+  const stacksByShelf = useMemo(() => {
+    const grouped = new Map<number, ShelfStack[]>();
+    for (const stack of stacks) {
+      const onShelf = grouped.get(stack.shelfId);
+      if (onShelf) onShelf.push(stack);
+      else grouped.set(stack.shelfId, [stack]);
+    }
+    return grouped;
+  }, [stacks]);
+
+  const updateObject = useCallback(
+    (change: { object: ShelfObject | null; removedId?: number }) => {
+      setShelfObjects((current) => {
+        if (change.object === null) {
+          return current.filter((object) => object.id !== change.removedId);
+        }
+        const next = change.object;
+        // An attaching object can bump an occupant onto the board, so the
+        // committed result is the server's, not the one the gesture guessed.
+        return current.map((object) => (object.id === next.id ? next : object));
+      });
+    },
+    [],
+  );
+
+  const {
+    decorateOpen,
+    placingKind,
+    placingSelection,
+    addedCount,
+    openDecorate,
+    closeDecorate,
+    pickDecorateKind,
+    cancelPlacement,
+    placeDecorateObject,
+    leaveEditMode,
+  } = useDecorate({
+    editMode,
+    exitEditMode,
+    setShelfObjects,
+    flashAdded,
+    sayObject,
+    onPlaced: (before, after) =>
+      recordUndo(objectsUndo(before, after, "Placed a decoration")),
+  });
+
+  const { pictureEditor, setPictureEditor, savePicture } = usePictureEditor({
+    setShelfObjects,
+    recordUndo,
+    sayObject,
+    onDraft: (style) => pickDecorateKind("photo", { picture: style }),
+  });
+  const openMakePicture = useCallback(() => {
+    closeDecorate();
+    setPictureEditor({ draft: true });
+  }, [closeDecorate, setPictureEditor]);
+
   const pinnedShelfId = lift?.book.shelfId ?? null;
   const pinnedIndex =
     pinnedShelfId === null || !shelves
@@ -637,17 +803,28 @@ export function LibraryWall({
     return <LibrarySkeleton />;
   }
 
+  // The catalogue is wall-wide, so its badge says which kinds already stand
+  // somewhere rather than counting one case. The placement layer resolves its
+  // own target shelf from the reader's tap.
+  const kindsOnWall = new Set(shelfObjects.map((object) => object.kind));
+  // A leaning band paints in the case that owns it, not on every case.
+  const bandPreviewShelfId =
+    bandPreview === null
+      ? null
+      : (books.find((book) => book.id === bandPreview.bookId)?.shelfId ?? null);
+
   return (
     <main
       ref={wallRef}
       id="library-main"
-      className="library-wall"
+      className={`library-wall${editMode ? " is-edit-mode" : ""}`}
       data-testid="library-wall"
       data-rendered-shelves={slots.length}
       onContextMenu={(event) => {
         if (gestureRef.current?.lifted) event.preventDefault();
       }}
     >
+      <ShelfObjectSprite />
       <Masthead volumeCount={books.length} caseCount={shelves.length} />
       <div className="wall-inner">
         <FilterStrip
@@ -690,34 +867,45 @@ export function LibraryWall({
                 <ShelfCase
                   shelf={shelf}
                   books={booksByShelf.get(shelf.id) ?? []}
+                  objects={objectsByShelf.get(shelf.id) ?? []}
+                  stacks={stacksByShelf.get(shelf.id) ?? []}
                   draggedBookId={lift?.book.id ?? null}
                   currentBookId={currentBookId}
                   generatedSpines={generatedSpines}
                   spineJobs={spineJobs}
-                  onOpen={(book) => {
-                    if (performance.now() < suppressClickRef.current) return;
-                    setOpenBookId(book.id);
-                  }}
+                  editMode={editMode}
+                  bandPreview={
+                    bandPreviewShelfId === shelf.id ? bandPreview : null
+                  }
+                  isOnlyShelf={shelves.length === 1} onRemoveShelf={handleDeleteShelf}
+                  onOpen={openOrChooseBook}
                   onPress={startPress}
+                  onBandPress={(bookId, _stackId, event) => {
+                    const book = books.find(
+                      (candidate) => candidate.id === bookId,
+                    );
+                    if (book) startPress(book, event);
+                  }}
+                  onObjectChanged={updateObject}
+                  onObjectNotice={ignoreObjectNotice}
+                  onObjectCommitted={handleObjectCommitted}
+                  onEditPicture={(object) =>
+                    setPictureEditor({ object })
+                  }
+                  justAddedObjectId={addedObjectId} onDepthBarPinned={setPinnedObjectBar} onObjectLifted={setObjectLifted}
                 />
               </div>
             );
           })}
         </div>
+        {editMode ? (
+          <AddShelfButton busy={busy} onAddShelf={addShelf} />
+        ) : null}
       </div>
       {openBookId !== null ? (
         <Suspense fallback={null}>
           <DetailPanelHost
             bookId={openBookId}
-            shelfLabel={
-              shelfMark(
-                shelves.find(
-                  (shelf) =>
-                    shelf.id ===
-                    books.find((book) => book.id === openBookId)?.shelfId,
-                )?.ordinal ?? 0,
-              )
-            }
             onClose={closeDetail}
             onRead={(book) => {
               setReaderBook(book);
@@ -778,6 +966,15 @@ export function LibraryWall({
           ) : null}
         </>
       ) : null}
+      {footNotice ? (
+        <p
+          className="scan-notice library-notice"
+          role="status"
+          data-testid="foot-notice"
+        >
+          {footNotice}
+        </p>
+      ) : null}
       {moveNotice ? (
         <p
           className="scan-notice library-notice"
@@ -787,59 +984,148 @@ export function LibraryWall({
           {moveNotice}
         </p>
       ) : null}
-      {showHint && books.length > 0 ? (
-        <button
-          type="button"
-          className="drag-hint"
-          data-testid="drag-hint"
-          onClick={dismissHint}
+      {objectNotice ? (
+        // Decorate's own receipt or refusal. It takes the old add tray's place
+        // as a fixed line, so it never pushes the cases around.
+        <p
+          className={`decorate-notice${editMode ? " is-in-edit" : ""}${
+            editMode && undoToast ? " is-above-toast" : ""
+          }`}
+          role="status"
+          data-testid="decorate-notice"
         >
-          Press and hold a book to move it
-        </button>
+          {objectNotice}
+        </p>
+      ) : null}
+      <WallDocks
+        editMode={editMode}
+        suspended={
+          lift !== null || placingKind !== null || decorateOpen || pictureEditor !== null || pinnedObjectBar || editHud !== null || footActive || objectLifted
+        }
+        decorateOpen={decorateOpen}
+        placing={placingKind !== null}
+        pictureEditorOpen={pictureEditor !== null}
+        lifting={lift !== null}
+        addedCount={addedCount}
+        undoToast={undoToast}
+        undoing={undoing}
+        overlayOpen={openBookId !== null || readerBook !== null || showLabelManager} pinnedDepthBar={pinnedObjectBar}
+        onDecorate={openDecorate}
+        onExit={leaveEditMode}
+        onEdit={toggleEditMode} onUndo={() => void undoLast()}
+      />
+      {placingKind !== null ? (
+        <DecoratePlacement
+          kind={placingKind}
+          printVariant={placingSelection?.printVariant}
+          picture={placingSelection?.picture}
+          shelves={shelves}
+          objects={shelfObjects}
+          stacks={stacks}
+          onPlace={placeDecorateObject}
+          onCancel={cancelPlacement}
+        />
+      ) : null}
+      {decorateOpen ? (
+        <DecorateSheet
+          kindsOnWall={kindsOnWall}
+          onPick={pickDecorateKind}
+          onClose={closeDecorate}
+          onMakePicture={openMakePicture}
+        />
+      ) : null}
+      {pictureEditor ? (
+        <EditPicturePage
+          initial={
+            "object" in pictureEditor
+              ? pictureStyleOf(pictureEditor.object)
+              : DEFAULT_PICTURE_STYLE
+          }
+          title={"object" in pictureEditor ? "Edit picture" : "Your picture"}
+          onDone={(style) => void savePicture(style)}
+          onCancel={() => {
+            // Cancelling a fresh framing returns to the catalogue it came
+            // from; cancelling an existing picture just leaves the page.
+            const draft =
+              pictureEditor !== null && "draft" in pictureEditor;
+            setPictureEditor(null);
+            if (draft) openDecorate();
+          }}
+        />
+      ) : null}
+      {editHud ? (
+        <p
+          className={`edit-hud${editHud.refused ? " is-refusal" : ""}`}
+          data-testid="edit-hud"
+          role="status"
+          style={{ left: editHud.x, top: editHud.y }}
+        >
+          {editHud.text}
+        </p>
       ) : null}
       {lift ? (
         <div className="book-drag-layer" aria-hidden="true">
-          <div
-            ref={ghostRef}
-            className={`spine book drag-ghost${
-              lift.returning ? " is-returning" : ""
-            }${
-              paintsArt(spineStyleName(lift.book)) &&
-              (generatedSpines[lift.book.id] || lift.book.spineDataUrl)
-                ? " has-generated"
-                : ""
-            }${spineFurnitureClass(lift.book)}`}
-            data-testid="spine-drag-ghost"
-            data-book-id={lift.book.id}
-            data-style={spineStyleName(lift.book)}
-            data-status={lift.book.readingStatus}
-            dir={
-              textDirection(lift.book.title) === "rtl" ? "rtl" : undefined
-            }
-            style={
-              {
-                ...spinePaletteVars(lift.book),
-                ...spineReserveVars(lift.book),
-                ...spineFurnitureVars(lift.book),
-                left: lift.left,
-                top: lift.top,
-                width: lift.width,
-                height: lift.height,
-                "--w": `${lift.width}px`,
-                "--h": `${lift.height}px`,
-                "--lean": "0deg",
-                transform: lift.returning
-                  ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
-                  : undefined,
-              } as CSSProperties
-            }
-          >
-            <SpineFace
-              book={lift.book}
-              spineStyle={spineStyleName(lift.book)}
-              generatedSpine={generatedSpines[lift.book.id]}
-            />
-          </div>
+          {lift.band ? (
+            <div
+              ref={ghostRef}
+              className="stack-band-drag-ghost"
+              data-testid="stack-band-drag-ghost"
+              data-book-id={lift.book.id}
+              style={
+                {
+                  left: lift.left,
+                  top: lift.top,
+                  transform: lift.returning
+                    ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
+                    : undefined,
+                } as CSSProperties
+              }
+            >
+              <BandGhost book={lift.book} band={lift.band} strip={generatedSpines[lift.book.id] || lift.book.spineDataUrl || null} />
+            </div>
+          ) : (
+            <div
+              ref={ghostRef}
+              className={`spine book drag-ghost${
+                lift.returning ? " is-returning" : ""
+              }${
+                paintsArt(spineStyleName(lift.book)) &&
+                (generatedSpines[lift.book.id] || lift.book.spineDataUrl)
+                  ? " has-generated"
+                  : ""
+              }${spineFurnitureClass(lift.book)}`}
+              data-testid="spine-drag-ghost"
+              data-book-id={lift.book.id}
+              data-style={spineStyleName(lift.book)}
+              data-status={lift.book.readingStatus}
+              dir={
+                textDirection(lift.book.title) === "rtl" ? "rtl" : undefined
+              }
+              style={
+                {
+                  ...spinePaletteVars(lift.book),
+                  ...spineReserveVars(lift.book),
+                  ...spineFurnitureVars(lift.book),
+                  left: lift.left,
+                  top: lift.top,
+                  width: lift.width,
+                  height: lift.height,
+                  "--w": `${lift.width}px`,
+                  "--h": `${lift.height}px`,
+                  "--lean": "0deg",
+                  transform: lift.returning
+                    ? `translate3d(${lift.dx}px, ${lift.dy}px, 0) scale(1)`
+                    : undefined,
+                } as CSSProperties
+              }
+            >
+              <SpineFace
+                book={lift.book}
+                spineStyle={spineStyleName(lift.book)}
+                generatedSpine={generatedSpines[lift.book.id]}
+              />
+            </div>
+          )}
         </div>
       ) : null}
       {books.length === 0 ? (

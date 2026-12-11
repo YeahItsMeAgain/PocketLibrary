@@ -9,6 +9,19 @@ use serde::{Deserialize, Serialize};
 mod narration_issue;
 pub use narration_issue::{NarrationIssue, NarrationIssueReason};
 
+/// Shelf objects: the little things standing on a shelf board.
+#[path = "models/shelf_object.rs"]
+mod shelf_object;
+pub use self::shelf_object::{
+    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectSize, ShelfObjectStyle,
+    ShelfPhotoFinish, ShelfPrintVariant, object_size_px,
+};
+
+/// Stacks: books lying flat, ordered bottom first.
+#[path = "models/stack.rs"]
+mod stack;
+pub use self::stack::{ShelfStack, StackBand};
+
 /// Identity and schema information about the running app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -460,12 +473,40 @@ pub struct Book {
     /// When a reader or listener last opened this Book; the shelf's one marker.
     #[serde(default)]
     pub last_opened_at: Option<i64>,
+    /// The reader-set lean of this binding, signed degrees; `0` is upright and
+    /// is the default for every unposed book. Positive tips right, matching the
+    /// shipped row planner. Stored in `book_pose`, never on `books`.
+    #[serde(default)]
+    pub lean_deg: f64,
+    /// The reader-set foot offset of this binding, scene px; `0` is flush and
+    /// is the default for every unposed book. Positive slides right, matching
+    /// the shipped foot drag. Stored in `book_pose` beside the lean.
+    #[serde(default)]
+    pub foot_offset: f64,
     /// Labels worn by this book, in creation order.
     pub labels: Vec<Label>,
 }
 
 /// The longest title the Edit layer accepts, in characters.
 pub const MAX_BOOK_TITLE_LENGTH: usize = 500;
+
+/// The fixed maximum a reader may lean a book from upright, in degrees.
+///
+/// At 8° a real spine already reserves a whole spine of room, so ±10° is the
+/// honest edge of a hand-placed book. The database CHECK, the service and the
+/// shelf clamp all use this number, so a request beyond it is refused, never
+/// silently shrunk.
+pub const MAX_BOOK_LEAN_DEGREES: f64 = 10.0;
+
+/// The fixed maximum a reader may slide a book's foot from its slot, in scene
+/// px.
+///
+/// The drag itself clamps to the real seam between painted neighbours, which
+/// on the shipped row is about a pixel; this number is only the store's
+/// sanity bound, and keeps a corrupt write from sliding a book off any shelf
+/// that could ever exist. The database CHECK, the service and the mock all use
+/// it, so a request beyond it is refused, never silently shrunk.
+pub const MAX_FOOT_OFFSET_PX: f64 = 600.0;
 
 /// Optional core-field changes submitted by the Edit layer.
 ///
@@ -557,12 +598,28 @@ pub struct ScanIssue {
 }
 
 /// A fixed shelf (furniture, not a query).
+///
+/// A shelf holds a width, not a number of books: `width_px` is the board's
+/// budget and a shelf is full when its spines spend all of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shelf {
     pub id: i64,
     pub ordinal: i64,
-    pub capacity: i64,
+    pub width_px: i64,
+}
+
+/// How much of one shelf its books have already spent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Room {
+    pub shelf_id: i64,
+    /// The board's budget.
+    pub width_px: i64,
+    /// What the books currently on it spend, gaps included.
+    pub used_px: i64,
+    /// What is left of the budget, never negative.
+    pub free_px: i64,
 }
 
 /// Where one newly imported book landed, so append behavior can be observed.

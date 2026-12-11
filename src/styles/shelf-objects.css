@@ -1,0 +1,1134 @@
+/* Shelf objects: the little things standing on a case.
+   A board object is a row item, so it is a flex child of .v4-books and spends
+   width the way a spine does. An anchored object lives in .v4-objects, placed
+   from its book's laid-out left edge, and takes no width at all. */
+
+.shelf-object-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------- board objects */
+.v4-books > .v4-board-object {
+  display: flex;
+  align-items: flex-end;
+  flex: 0 0 auto;
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+
+.v4-books.is-empty {
+  /* Nothing to lean against and nothing to lead; the row still owns the base. */
+  align-items: flex-end;
+}
+
+/* ---------------------------------------------------------- anchored layer */
+.v4-objects {
+  /* The same box as .v4-books: inset 7px left/right, and the same full height,
+     so an anchored object's `bottom: 0` is the strip's floor and it stands
+     beside its book rather than sinking below it. */
+  position: absolute;
+  top: 0;
+  right: 7px;
+  bottom: 0;
+  left: 7px;
+  /* No z-index on the layer: it must not create a stacking context, or every
+     object would paint above the books and a `behind` object would sit in
+     front. Each object carries its own z-index inside the cavity's context:
+     behind 1 (below .v4-books at 2), front 12, the fan and preview above both. */
+  z-index: auto;
+  pointer-events: none;
+}
+
+/* The case's clip already trims anything that leaves it, so the layer needs no
+   overflow of its own and no scale: the art is authored at its CSS size. */
+
+.shelf-object {
+  position: relative;
+  display: block;
+  /* The layer is a passthrough for the books behind it; each object opts in,
+     so the invisible band between objects never steals a press. */
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  /* In Edit a press on the piece is a drag, never a wall scroll: the hit
+     layer above covers the box, and the piece itself must agree, so a
+     grab that lands on the art just outside a stale hit box still cannot
+     be claimed by the wall (which would strand the pickup snapshot).
+     Outside Edit the piece is inert (`pointer-events: none`), so a touch
+     here passes to the spine behind it, pan-y and all. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  /* The lift is a drop-shadow, never an outline: an outline is a rectangle and
+     a rectangle around a candle reads as a selection box. drop-shadow follows
+     the art's own alpha, so a dark object gets a halo in its own shape. */
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.55));
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
+
+.shelf-object svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.shelf-object.behind {
+  position: absolute;
+  bottom: 0;
+  z-index: 1;
+  /* A behind object reads as further away: dimmer and less lifted. */
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)) brightness(0.82)
+    saturate(0.9);
+  opacity: 0.95;
+}
+
+.shelf-object.front {
+  position: absolute;
+  bottom: 0;
+  z-index: 12;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.6));
+}
+
+.shelf-object.board {
+  /* A board object is a flex item, so its declared width is the room it takes;
+     the min/max pin it against a flex row that would otherwise shrink it, just
+     as a spine must never be made narrower to fit. */
+  flex: 0 0 var(--object-w);
+  width: var(--object-w);
+  min-width: var(--object-w);
+  align-self: flex-end;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.55));
+}
+
+.shelf-object[data-depth="front"]:active,
+.shelf-object[data-depth="behind"]:active,
+.shelf-object[data-depth="board"]:active {
+  cursor: grabbing;
+}
+
+.shelf-object.is-lifted {
+  opacity: 0.18;
+}
+
+/* Outside Edit mode an object is scenery: it takes no press, so the book
+   or case behind it receives the gesture exactly as if it were unpainted. */
+.shelf-object.is-inert {
+  pointer-events: none;
+  cursor: default;
+}
+
+/* A newly added object lands visibly: one warm rise-and-settle, the
+   prototype's `.just-moved`, so the reader sees which object the menu made
+   instead of finding it later by scanning the row. */
+.shelf-object.is-just-added {
+  animation: object-arrive 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes object-arrive {
+  0% {
+    opacity: 0.2;
+    transform: translateY(-9px);
+    filter: drop-shadow(0 0 12px rgba(255, 214, 150, 0.85));
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(1px);
+    filter: drop-shadow(0 0 8px rgba(255, 214, 150, 0.5));
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* The candle carries its own light behind the art. It never takes pointer
+   events: a wash that extends the hit target invisibly is the prototype's
+   documented trap. */
+.shelf-object .object-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  z-index: -1;
+  width: 90px;
+  height: 110px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(255, 176, 84, 0.22),
+    rgba(255, 148, 58, 0.07) 44%,
+    transparent 72%
+  );
+}
+
+.shelf-object .shelf-object-flame {
+  transform-box: view-box;
+  /* The pivot is the flame's base on the wick (y 22.9 of the 32 × 100 viewBox
+     the art is drawn in), so the flame bends at the wick, not at the foot. */
+  transform-origin: 50% 22.9%;
+  animation: shelf-object-flicker 2.8s ease-in-out infinite;
+}
+
+/* Only the flame moves; the wax, wick and pillar stay put, so the candle never
+   looks like it is made of jelly. Compositor-only: transform and opacity. */
+@keyframes shelf-object-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  28% {
+    transform: scale(0.94, 1.04) rotate(-1.2deg);
+    opacity: 0.94;
+  }
+  56% {
+    transform: scale(1.05, 0.97) rotate(1deg);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(0.97, 1.02) rotate(-0.6deg);
+    opacity: 0.96;
+  }
+}
+
+/* The lantern's flame flickers exactly like the candle's: the same keyframes,
+   pivoted at its own wick (28, 58 of the 56 x 110 viewBox = 50% / 52.7%), so
+   the flame bends at the wick while the wick, candle and cage stay put. The
+   amber panes breathe a touch in the same rhythm. */
+.shelf-object .lantern-flame {
+  transform-box: view-box;
+  transform-origin: 50% 52.7%;
+  animation: shelf-object-flicker 2.8s ease-in-out infinite;
+}
+
+.shelf-object .lantern-glowpane {
+  animation: lantern-breathe 2.8s ease-in-out infinite;
+}
+
+@keyframes lantern-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  28% {
+    opacity: 0.47;
+  }
+  56% {
+    opacity: 0.62;
+  }
+  78% {
+    opacity: 0.5;
+  }
+}
+
+/* A framed photo (the `photo` kind): the cat frame's box, dressed from the
+   Edit picture page. Finishes are flat planes with one edge light, like every
+   other object here; the mat is padding in cream paper. */
+.object-photo-frame {
+  --photo-frame-bg: #171318;
+  --photo-frame-edge: #4b3d3e;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  border-radius: 2px;
+  background: var(--photo-frame-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--photo-frame-edge),
+    inset 0 1px 0 rgba(255, 244, 214, 0.18);
+  pointer-events: none;
+}
+
+.object-photo-frame[data-finish="gilt"] {
+  --photo-frame-bg: linear-gradient(
+    160deg,
+    #6e562f,
+    #c9a86a 45%,
+    #8f7446 75%,
+    #5c4527
+  );
+  --photo-frame-edge: #ecd6a6;
+}
+
+.object-photo-frame[data-finish="walnut"] {
+  --photo-frame-bg: linear-gradient(160deg, #38241a, #5c3d2a 55%, #2e1c12);
+  --photo-frame-edge: #8a6248;
+}
+
+.object-photo-frame[data-finish="silver"] {
+  --photo-frame-bg: linear-gradient(160deg, #55565c, #a9adb5 50%, #6d6d74);
+  --photo-frame-edge: #d7dae0;
+}
+
+.object-photo-mat {
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  background: #e8dcc2;
+}
+
+.object-photo-frame[data-mat="off"] .object-photo-mat {
+  padding: 0;
+}
+
+.object-photo-image {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #ded0b2;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+/* One glass plane, hard-edged: a diagonal sheen that never stands in for a
+   reflection gradient over the whole picture. */
+.object-photo-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.05) 28%,
+    transparent 45%
+  );
+}
+
+/* The landing preview: the object where the drop will put it, at the real
+   size, so what the reader sees while choosing is what they get. It never
+   takes pointer events; the fan sits above it. */
+.object-preview {
+  position: absolute;
+  z-index: 13;
+  pointer-events: none;
+  opacity: 0.9;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
+}
+
+.object-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.object-preview.behind {
+  z-index: 1;
+  opacity: 0.7;
+  filter: brightness(0.82) saturate(0.9);
+}
+
+/* ---------------------------------------------------------------- depth bar */
+/* free.html's "Send it…" bar: fixed *under* the case, exactly where the
+   prototype put it, so the object's own art can never cover the control. The
+   in-case fan it replaces was blocked by the object it was describing at phone
+   size. Lanes are 44 px tall so they are still finger-sized. */
+.object-depth-bar {
+  position: fixed;
+  /* A pinned depth bar owns the dock while it is open: above the Edit
+     strip (493), below the Decorate sheet and the Edit picture page. */
+  z-index: 515;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(40, 25, 46, 0.98), rgba(14, 8, 18, 0.98));
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(236, 214, 166, 0.12);
+  animation: depth-bar-in 0.16s ease-out;
+}
+
+@keyframes depth-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.object-depth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.object-depth-label {
+  flex: 1;
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.object-depth-close {
+  display: inline-flex;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(201, 168, 106, 0.3);
+  border-radius: 2px;
+  color: #cbb891;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.object-depth-selected {
+  flex: 0 1 auto;
+  max-width: 55%;
+  overflow: hidden;
+  color: #e2caa0;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.object-depth-lanes {
+  display: flex;
+  gap: 5px;
+  align-items: stretch;
+}
+
+.object-depth-lane {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 3px;
+  border: 1px solid rgba(201, 168, 106, 0.3);
+  border-radius: 2px;
+  color: #cbb891;
+  background: rgba(22, 13, 28, 0.9);
+  font-family: var(--mono);
+  text-align: center;
+  transition:
+    color 0.12s,
+    background 0.12s,
+    border-color 0.12s;
+}
+
+.object-depth-name {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.object-depth-sub {
+  color: #8a7a5e;
+  font-size: 7px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+
+.object-depth-lane.is-chosen {
+  border-color: #ecd6a6;
+  color: #1c1220;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  box-shadow:
+    0 0 10px rgba(236, 214, 166, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.object-depth-lane.is-chosen .object-depth-sub {
+  color: #4a3717;
+}
+
+.object-depth-lane.is-takeoff {
+  border-color: rgba(196, 96, 82, 0.45);
+  color: #e2b0a4;
+}
+
+.object-depth-lane.is-takeoff .object-depth-sub {
+  color: #a37a70;
+}
+
+.object-depth-lane.is-takeoff:active {
+  border-color: rgba(226, 138, 120, 0.9);
+  color: #2a1010;
+  background: linear-gradient(180deg, #e8a08d, #b96a58);
+}
+
+.object-edit-picture-btn {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-radius: 8px;
+  background: rgba(87, 64, 42, 0.85);
+  color: #ffe9bb;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.object-depth-note {
+  margin: 0 2px;
+  color: #d9c7a5;
+  font-size: 8px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ notices */
+.shelf-object-notice {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  left: 8px;
+  z-index: 20;
+  margin: 0;
+  padding: 3px 7px;
+  border: 1px solid rgba(201, 168, 106, 0.4);
+  border-radius: 2px;
+  background: rgba(14, 8, 18, 0.94);
+  color: #e2caa0;
+  font-size: 8px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------- decorate sheet */
+/* The catalogue is a bottom sheet over the wall, not a storefront. It is
+   full-width at phone size; the header (with Done) stays put and only the
+   body scrolls, so the exit is always one finger away. */
+.decorate-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 750;
+  background: rgba(6, 3, 9, 0.6);
+  animation: decorate-scrim-in 0.18s ease-out;
+}
+
+.decorate-sheet {
+  position: fixed;
+  top: max(52px, calc(env(safe-area-inset-top) + 40px));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 760;
+  display: flex;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  flex-direction: column;
+  border: 1px solid rgba(201, 168, 106, 0.55);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background:
+    radial-gradient(90% 42% at 50% 0%, rgba(104, 58, 116, 0.3), transparent 66%),
+    linear-gradient(180deg, #24142d 0%, #140b1b 54%, #0e0713 100%);
+  box-shadow:
+    0 -18px 44px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(236, 214, 166, 0.16);
+  color: #d9cbb2;
+  outline: none;
+  animation: decorate-sheet-in 0.22s var(--ease-out);
+}
+
+body.decorate-open {
+  overflow: hidden;
+}
+
+@keyframes decorate-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes decorate-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+.decorate-sheet-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid rgba(201, 168, 106, 0.22);
+}
+
+.decorate-sheet-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.decorate-kicker {
+  margin: 0 0 5px;
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.decorate-sheet-title h2 {
+  margin: 0;
+  color: #efd9a6;
+  font-family: var(--display);
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+}
+
+.decorate-done {
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-width: 68px;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 1px solid rgba(236, 214, 166, 0.8);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 5px rgba(0, 0, 0, 0.45);
+  color: #1c1220;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.decorate-done:active {
+  background: linear-gradient(180deg, #f7e9bf, #d8b979);
+}
+
+.decorate-chips {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px 4px;
+}
+
+.decorate-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(201, 168, 106, 0.34);
+  border-radius: 2px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.decorate-chip.is-active {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+.decorate-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 18px calc(24px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.decorate-intro {
+  margin: 2px 0 14px;
+  color: #b9a583;
+  font-family: var(--body);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.decorate-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.decorate-card {
+  display: flex;
+  min-height: 176px;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(201, 168, 106, 0.34);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(38, 24, 46, 0.92), rgba(15, 9, 20, 0.96));
+  box-shadow: inset 0 1px 0 rgba(236, 214, 166, 0.08);
+  color: #d9cbb2;
+  text-align: left;
+}
+
+.decorate-card:active {
+  border-color: rgba(236, 214, 166, 0.85);
+}
+
+.decorate-card-art {
+  position: relative;
+  display: flex;
+  height: 118px;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 14px 16px 18px;
+  background: radial-gradient(
+    ellipse at 50% 32%,
+    rgba(201, 168, 106, 0.18),
+    transparent 70%
+  );
+}
+
+/* The lit ledge: a brass seam under the art, never an object box. */
+.decorate-card-art::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  bottom: 13px;
+  left: 14px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(201, 168, 106, 0.7) 18%,
+    rgba(201, 168, 106, 0.7) 82%,
+    transparent
+  );
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.decorate-card-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.5));
+}
+
+.decorate-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(201, 168, 106, 0.2);
+  background: rgba(12, 7, 17, 0.45);
+}
+
+.decorate-card-name {
+  color: #efd9a6;
+  font-family: var(--display);
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+.decorate-card-line {
+  color: #a89270;
+  font-family: var(--body);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.decorate-end {
+  margin: 18px 0 0;
+  padding: 11px 0 0;
+  border-top: 1px solid rgba(201, 168, 106, 0.22);
+  color: #a89270;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* The card is now a wrapper: its main button carries the old card tap, and
+   the print picker / Make-it-yours controls sit under it without nesting
+   buttons inside buttons. */
+.decorate-card-main {
+  display: flex;
+  width: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.decorate-card-art .object-photo-frame {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 70 / 85;
+}
+
+.decorate-print-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+
+.decorate-print-btn {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid rgba(201, 168, 106, 0.34);
+  border-radius: 999px;
+  background: rgba(22, 13, 28, 0.9);
+  color: #cbb891;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.decorate-print-btn[aria-pressed="true"] {
+  border-color: #ecd6a6;
+  background: linear-gradient(180deg, #efdca9, #c9a86a);
+  color: #1c1220;
+}
+
+.decorate-make-yours {
+  margin: 0 12px 12px;
+  min-height: 40px;
+  border: 1px solid rgba(201, 168, 106, 0.6);
+  border-radius: 8px;
+  background: rgba(87, 64, 42, 0.85);
+  color: #ffe9bb;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------- placement layer */
+/* With a piece in hand the wall itself is the target. A tap resolves the case
+   underneath, then the book, seam or row end inside it; the preview is drawn
+   in viewport coordinates so it can follow the finger to another case. The
+   layer is above the Edit hit boxes so an existing object cannot steal it. */
+.decorate-placement-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(10, 5, 14, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(236, 214, 166, 0.42);
+  cursor: crosshair;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.decorate-preview {
+  z-index: 41;
+  opacity: 0.95;
+}
+
+.decorate-place-cancel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 2px;
+  background: rgba(14, 8, 18, 0.92);
+  color: #e2b0a4;
+  font-family: var(--sans);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The wall's receipt or refusal for the piece just placed. It takes the old
+   add tray's place as a fixed line, so no case geometry moves. */
+.decorate-notice {
+  position: fixed;
+  right: 18px;
+  bottom: max(104px, calc(env(safe-area-inset-bottom, 0px) + 100px));
+  left: 18px;
+  z-index: 600;
+  width: fit-content;
+  max-width: calc(100vw - 36px);
+  margin: 0 auto;
+  padding: 8px 14px;
+  border: 1px solid rgba(201, 168, 106, 0.5);
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(32, 20, 38, 0.97), rgba(12, 7, 16, 0.98));
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(230, 207, 160, 0.16);
+  color: #e2caa0;
+  font-family: var(--body);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* In Edit the receipt docks above the Edit bar by the same formula as the
+   Undo toast; with the toast also up, it rides 48px higher still, so the
+   two never paint over each other. */
+.decorate-notice.is-in-edit {
+  bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 12px);
+}
+
+.decorate-notice.is-above-toast {
+  bottom: calc(var(--edit-dock-bottom) + var(--edit-dock-h) + 60px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-object .shelf-object-flame,
+  .shelf-object .lantern-flame,
+  .shelf-object .lantern-glowpane,
+  .shelf-object.is-just-added,
+  .object-depth-bar,
+  .decorate-scrim,
+  .decorate-sheet {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------- Edit picture page */
+/* A full takeover for one framed photo, in the Decorate sheet's voice: dark
+   case, brass accents, pinned head with Cancel/Done. Nothing here writes
+   until Done hands the dressing back to the wall. */
+.edit-picture-page {
+  position: fixed;
+  inset: 0;
+  /* A full takeover: above the Edit strip (493), the depth bars, the
+     Decorate sheet (760) and the player MiniBar (705), so no dock surface
+     can interrupt the page. */
+  z-index: 800;
+  overflow-y: auto;
+  background: #141017;
+  color: var(--cream, #d9cbb2);
+}
+
+.edit-picture-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #1d1620;
+  border-bottom: 1px solid #3d2e3a;
+}
+
+.edit-picture-head h2 {
+  margin: 0;
+  font-size: 17px;
+  color: #f0e4c8;
+}
+
+.edit-picture-done {
+  background: #57402a;
+  border-color: #c9a86a;
+  color: #ffe9bb;
+}
+
+.edit-picture-scroll {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18px 16px 44px;
+}
+
+.edit-picture-stage {
+  padding: 22px 18px 14px;
+  border: 1px solid #000;
+  border-radius: 8px;
+  background: linear-gradient(#2b222b, #1d1620 72%, #17111a);
+  box-shadow: inset 0 0 0 1px #372a36;
+}
+
+.edit-picture-preview {
+  width: min(280px, 72vw);
+  aspect-ratio: 70 / 85;
+  margin: 0 auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.edit-picture-preview:active {
+  cursor: grabbing;
+}
+
+.edit-picture-board {
+  height: 12px;
+  margin-top: 14px;
+  border-top: 1px solid #6b585a;
+  background: linear-gradient(#4a3740, #2c1f28);
+}
+
+.edit-picture-controls {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #3d2e3a;
+  border-radius: 10px;
+  background: #201822;
+}
+
+.edit-picture-controls h3 {
+  margin: 14px 0 8px;
+  font-size: 14px;
+  color: #f0e4c8;
+}
+
+.edit-picture-controls h3:first-child {
+  margin-top: 0;
+}
+
+.edit-picture-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.edit-picture-btn,
+.edit-picture-chip {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #57455e;
+  border-radius: 8px;
+  background: #33253a;
+  color: #d9cbb2;
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.edit-picture-btn[aria-pressed="true"],
+.edit-picture-chip[aria-pressed="true"] {
+  background: #4a3448;
+  border-color: #c9a86a;
+  color: #ffe9bb;
+}
+
+.edit-picture-swatch {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.edit-picture-swatch[aria-pressed="true"] {
+  border-color: #ffe9bb;
+}
+
+.edit-picture-swatch.sw-black {
+  background: #171318;
+}
+
+.edit-picture-swatch.sw-gilt {
+  background: linear-gradient(135deg, #8f7446, #c9a86a 55%, #6e562f);
+}
+
+.edit-picture-swatch.sw-walnut {
+  background: linear-gradient(135deg, #4a2f22, #6b4630 60%, #38241a);
+}
+
+.edit-picture-swatch.sw-silver {
+  background: linear-gradient(135deg, #6d6d74, #b9bcc2 55%, #55565c);
+}
+
+.edit-picture-label {
+  display: block;
+  margin: 14px 0 4px;
+  color: #cbb997;
+  font-size: 13px;
+}
+
+.edit-picture-controls input[type="range"] {
+  width: 100%;
+}
+
+.edit-picture-error {
+  margin: 8px 0 0;
+  color: #e8a08d;
+  font-size: 13px;
+}
+
+/* --------------------------------------------------------- Edit mode hits */
+/* Edit mode raises one transparent box per object above the books. A behind
+   object is painted under the spines, so without this layer it has no pixel
+   the reader can touch; the box is where it really is, only dashed. */
+.v4-object-hits {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.object-hit {
+  position: absolute;
+  pointer-events: auto;
+  border: 1px dashed rgba(236, 214, 166, 0.5);
+  border-radius: 2px;
+  background: rgba(236, 214, 166, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.object-hit.is-lifted {
+  opacity: 0;
+}
+
+/* In Edit every case wears a brass top-edge glow, so the whole wall reads
+   as the thing being arranged. */
+.v4-shelf.is-edit-mode .v4-case {
+  box-shadow:
+    0 -2px 0 rgba(236, 214, 166, 0.55),
+    0 -8px 22px rgba(236, 214, 166, 0.16),
+    0 0 0 1px rgba(236, 214, 166, 0.28),
+    0 16px 34px rgba(0, 0, 0, 0.6);
+}
