@@ -236,13 +236,14 @@ export function createTauriPlatform(call: Invoke): Platform {
         panY: style.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style.imageDataUrl ?? null,
       }),
-    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
+    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null, shelfId = null) =>
       call<ShelfObject>("move_shelf_object", {
         objectId,
         depth,
         bookId: anchorBookId,
         x,
         afterBookId,
+        shelfId,
       }),
     removeShelfObject: (objectId) =>
       call<void>("remove_shelf_object", { objectId }),

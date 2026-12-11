@@ -3754,3 +3754,326 @@ test("owner's clock carried up to front and hard right reaches the frame edge (3
   expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
+
+/** Two shelves; a candle stands in front of Volume 2 on the first. */
+function candleOnFirstOfTwo(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+      mockBook(6, "Volume 6", 2, 2),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "candle", depth: "front", bookId: 2, x: 4 },
+    ],
+  };
+}
+
+test("a front candle dragged onto the next shelf stands there in front of the book under the finger", async ({
+  page,
+}) => {
+  await seed(page, candleOnFirstOfTwo());
+  await enterEdit(page);
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height / 2,
+  };
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(book5).not.toBeNull();
+  if (!book5) return;
+  const target = { x: book5.x + book5.width / 2, y: book5.y + book5.height / 2 };
+
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  // Hovering the second shelf targets it: the preview stands in that case,
+  // in front, over the book under the finger.
+  const preview = page.getByTestId("object-preview");
+  await expect(preview).toHaveAttribute("data-depth", "front");
+  const previewSection = await preview.evaluate((element) =>
+    element.closest("section[data-shelf-id]")?.getAttribute("data-shelf-id"),
+  );
+  expect(previewSection).toBe("2");
+  const previewBox = await preview.boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(previewBox.x + previewBox.width / 2).toBeGreaterThan(book5.x);
+  expect(previewBox.x + previewBox.width / 2).toBeLessThan(book5.x + book5.width);
+  await touch("touchEnd");
+
+  // It rests on shelf 2, anchored to Volume 5, and is gone from shelf 1.
+  const landed = page
+    .locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    )
+    .first();
+  await expect(landed).toHaveAttribute("data-depth", "front");
+  await expect(landed).toHaveAttribute("data-anchor-book", "5");
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(2);
+  expect(objects[0].bookId).toBe(5);
+  const landedBox = await landed.boundingBox();
+  expect(landedBox).not.toBeNull();
+  if (!landedBox) return;
+  expect(Math.abs(landedBox.x - previewBox.x)).toBeLessThanOrEqual(2);
+
+  // It persists across a reload, still on the second shelf.
+  await page.reload();
+  await page.waitForTimeout(400);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(0);
+});
+
+test("a board clock dragged down to the next shelf's floor stands on that board", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "alarmclock", depth: "board", bookId: null, x: 0 },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const strip2 = await page
+    .locator('section[data-shelf-id="2"] .v4-books')
+    .boundingBox();
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(clockBox && strip2 && book5).not.toBeNull();
+  if (!clockBox || !strip2 || !book5) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  // Past the last book on shelf 2 and settled at its floor: the board lane.
+  const target = {
+    x: book5.x + book5.width + 50,
+    y: strip2.y + strip2.height - clockBox.height / 2 + 30,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  const preview = page.getByTestId("object-preview");
+  await expect(preview).toHaveAttribute("data-depth", "board");
+  await expect(preview).toHaveAttribute("data-target-shelf", "2");
+  const previewBox = await preview.boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  await touch("touchEnd");
+
+  const landed = page
+    .locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    )
+    .first();
+  await expect(landed).toHaveAttribute("data-depth", "board");
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(0);
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(2);
+  expect(objects[0].depth).toBe("board");
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  const landedBox = await landed.boundingBox();
+  expect(landedBox).not.toBeNull();
+  if (!landedBox) return;
+  await expectSettledBoardDisjoint(page, landedBox, 2, "alarmclock");
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(0);
+});
+
+test("a board clock dropped on a full next shelf refuses there and stays home", async ({
+  page,
+}) => {
+  // Shelf 2's budget is exactly its three spines: no room for the clock.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 3 * spineWidth + 2 * SPINE_GAP_PX },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+      mockBook(6, "Volume 6", 2, 2),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "alarmclock", depth: "board", bookId: null, x: 0 },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const strip2 = await page
+    .locator('section[data-shelf-id="2"] .v4-books')
+    .boundingBox();
+  expect(clockBox && strip2).not.toBeNull();
+  if (!clockBox || !strip2) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const target = {
+    x: grab.x,
+    y: strip2.y + strip2.height - clockBox.height / 2 + 30,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-target-shelf",
+    "2",
+  );
+  await touch("touchEnd");
+
+  // Refused with the target shelf's numbers; nothing moved half-way.
+  await expect(page.getByTestId("object-notice")).toBeVisible();
+  await expect(page.getByTestId("object-notice")).toContainText("free");
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(1);
+  expect(objects[0].depth).toBe("board");
+});
+
+test("Escape cancels a cross-shelf drag and leaves the object untouched", async ({
+  page,
+}) => {
+  await seed(page, candleOnFirstOfTwo());
+  await enterEdit(page);
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height / 2,
+  };
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(book5).not.toBeNull();
+  if (!book5) return;
+  const target = { x: book5.x + book5.width / 2, y: book5.y + book5.height / 2 };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  for (let step = 1; step <= 24; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / 24,
+      y: grab.y + ((target.y - grab.y) * step) / 24,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-target-shelf",
+    "2",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("object-preview")).toHaveCount(0);
+  await touch("touchEnd");
+  await page.waitForTimeout(200);
+
+  await expect(candle).toHaveAttribute("data-depth", "front");
+  await expect(candle).toHaveAttribute("data-anchor-book", "2");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toEqual([
+    expect.objectContaining({ id: 1, shelfId: 1, kind: "candle", depth: "front", bookId: 2 }),
+  ]);
+});

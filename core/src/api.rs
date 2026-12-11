@@ -794,6 +794,23 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// Move an object to another shelf (`None` keeps its shelf), at a depth
+    /// named against the target shelf, atomically with the shelf change.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_shelf_object_to_shelf(
+        &self,
+        object_id: i64,
+        shelf_id: Option<i64>,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> ApiResult<ShelfObject> {
+        self.service
+            .move_shelf_object_to_shelf(object_id, shelf_id, depth, book_id, x, after_book_id)
+            .map_err(ApiError::from)
+    }
+
     /// Take one object off the shelf.
     pub fn remove_shelf_object(&self, object_id: i64) -> ApiResult<()> {
         self.service
