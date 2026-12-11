@@ -41,6 +41,7 @@ mod download_service;
 mod download_sink;
 #[cfg(target_os = "android")]
 mod library_tidy;
+mod pack_service;
 mod packs;
 mod priority;
 #[cfg(target_os = "android")]
@@ -1982,6 +1983,7 @@ pub fn run() {
             );
             app.manage(api);
             app.manage(spine_service::SpineService::new(data_dir.clone()));
+            app.manage(pack_service::PackSupervisor::new(data_dir.clone()));
             app.manage(align_service::AlignService::new(data_dir.clone()));
             app.manage(align_queue::AlignQueue::new(
                 data_dir.clone(),
@@ -2019,6 +2021,7 @@ pub fn run() {
             .plugin(updates::android_plugin())
             .plugin(audio::android_plugin())
             .plugin(download_service::android_plugin())
+            .plugin(pack_service::android_plugin())
             .plugin(align_foreground::android_plugin());
     }
 
@@ -2059,6 +2062,10 @@ pub fn run() {
             download_service::update_progress,
             download_service::finish_download,
             download_service::stop_download,
+            pack_service::pack_status,
+            pack_service::pack_download,
+            pack_service::pack_pause,
+            pack_service::pack_cancel,
             list_books,
             list_shelves,
             get_book_detail,
@@ -2170,7 +2177,9 @@ pub fn run() {
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = &event
-                && (download_service::transfer_active(app) || align_foreground::active())
+                && (download_service::transfer_active(app)
+                    || pack_service::transfer_active(app)
+                    || align_foreground::active())
             {
                 download_service::mark_window_detached();
                 api.prevent_exit();

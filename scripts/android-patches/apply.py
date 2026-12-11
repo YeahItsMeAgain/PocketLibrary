@@ -209,6 +209,26 @@ ALIGN_SERVICE = """        <!-- Alignment is computation, not a transfer or play
 # the check cannot pass with a service that has lost its justification.
 SPECIAL_USE_PROPERTY = "android.app.PROPERTY_SPECIAL_USE_FOREGROUND_SERVICE"
 
+# Model-pack downloads keep the screen-off foreground service the download
+# service already declared: FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC,
+# POST_NOTIFICATIONS and WAKE_LOCK (all checked above by full name), so the
+# pack service needs no new service permission, only the network-state one
+# its ConnectivityManager callback requires. ACCESS_NETWORK_STATE is a
+# normal permission: no runtime prompt, and registration without it would
+# throw SecurityException on the callback path.
+PACK_PERMISSION = (
+    'android:name="android.permission.ACCESS_NETWORK_STATE"',
+    '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n',
+)
+
+PACK_SERVICE = """        <!-- Model-pack downloads are transfers (the download-service shape). -->
+        <service
+            android:name="app.pocketlibrary.PackService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
+"""
+
 MEDIA3_DEPENDENCIES = """    implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
 """
@@ -380,6 +400,15 @@ def patch_manifest() -> None:
             1,
         )
 
+    pack_marker, pack_permission = PACK_PERMISSION
+    if pack_marker not in text:
+        text = text.replace(
+            '    <uses-permission android:name="android.permission.INTERNET" />\n',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n'
+            + pack_permission,
+            1,
+        )
+
     if 'android:screenOrientation="portrait"' not in text:
         anchor = "        <activity\n"
         if anchor not in text:
@@ -418,11 +447,19 @@ def patch_manifest() -> None:
                 "error: the alignment service could not be repaired in AndroidManifest.xml"
             )
 
+    if "app.pocketlibrary.PackService" not in text:
+        if ALIGN_SERVICE in text:
+            text = text.replace(ALIGN_SERVICE, ALIGN_SERVICE + PACK_SERVICE, 1)
+        elif DOWNLOAD_SERVICE in text:
+            text = text.replace(DOWNLOAD_SERVICE, DOWNLOAD_SERVICE + PACK_SERVICE, 1)
+        else:
+            text = insert_before(text, "    </application>", PACK_SERVICE)
+
     write_text(
         MANIFEST,
         text,
-        "install permission, FileProvider, playback, download and alignment "
-        "services, portrait-only activity",
+        "install permission, network state, FileProvider, playback, download, "
+        "alignment and pack services, portrait-only activity",
     )
 
 
