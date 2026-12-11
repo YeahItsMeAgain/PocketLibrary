@@ -165,6 +165,10 @@ _Avoid_: sync, import
 The version identifier of the spine model set (currently `spine-v1`). It is part of a spine cache key, so a new bundle id invalidates earlier artifacts.
 _Avoid_: version, model name
 
+**Pack**:
+The downloadable, content-addressed archive of one model bundle, fetched once from the project's own releases and verified against its pinned hash before it becomes the installed bundle. A pack is not the bundle on disk: the bundle is the installed, verified set the pack unpacks to.
+_Avoid_: bundle, download file
+
 **Stage**:
 One coarse step of spine generation for a single book: `art` (cover art), `text` (typographic spine) or `check` (QA verdict).
 _Avoid_: step, phase, status
