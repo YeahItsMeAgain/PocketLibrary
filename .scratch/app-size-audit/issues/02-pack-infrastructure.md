@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Phase 1 removes the fallback this module replaces)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Fetcher resumes by Range from `.part` (hash-keyed staging names), tolerates Range-ignoring servers by restarting, reports progress, supports cancel; storage guard refuses before `.part` grows, reserving installed + incoming bytes (~2× rule)
 - [ ] Hash mismatch deletes `.part`, retries once, then surfaces a retryable error; corrupted source is an error, never adopted
@@ -12,3 +12,7 @@
 - [ ] GC obeys R1–R5 and never traverses the spine-art cache or model directories; one download at a time per pack root
 - [ ] Runtime-location split out and callable from the align resolver without any spine status call; tests cover resume, retry-once, guard, atomicity, GC, and sweep at the existing resolver/install seams
 - [ ] `./scripts/check.sh` passes
+
+## Comments
+
+Integrator closure (02): Merged via a77faaa (+ packs/ split fix aeaf899). 34 harness tests; Structure stage green after split.

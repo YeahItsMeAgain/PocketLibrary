@@ -4,8 +4,12 @@
 
 **Blocked by:** 03, 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] New ADR records self-hosted immutable content-addressed packs + upgrade-survival storage rules; superseded vendoring passages marked superseded, not rewritten
 - [ ] Spine ADR delivery note, build docs, and device checklist describe the shipped behavior; no doc claims the old staging/assertions
 - [ ] `./scripts/check.sh` docs stage passes
+
+## Comments
+
+Integrator closure (07): Merged via a18395f. ADR 0016 added; 0009 superseded-in-part note; 0005 delivery note updated. NOTE: 0016 assumes dictionary ADR 0015 lands from its parallel branch.

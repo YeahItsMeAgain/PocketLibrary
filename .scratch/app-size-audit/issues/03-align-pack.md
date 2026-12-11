@@ -4,9 +4,13 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Resolver order: verified cache → pack download (no APK-asset step, no third-party upstream URL anywhere)
 - [ ] Installed files reproduce today's pinned model exactly; corruption semantics ("error, never adopted") and retry-once preserved
 - [ ] Android build no longer stages align assets; APK contains no align assets; release tooling publishes the pack immutably and refuses clobber
 - [ ] Adapted align/pack unit tests pass; `./scripts/check.sh` passes
+
+## Comments
+
+Integrator closure (03): Merged via ba09ce2 (+ align_assets/ split fix). Pack align-wav2vec2-base960h-int8-en-v1-2c8fab2a905306b6.zst, 60,952,420 B; release-check alignment section PASS.

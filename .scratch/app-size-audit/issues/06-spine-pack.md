@@ -4,9 +4,13 @@
 
 **Blocked by:** 02, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Absent-cache resolution goes through the pack module (download → verify → decompress → atomic install); read-only `cache_ready` for status; installed layout matches what the engine expects
 - [ ] Stale-error slot cannot hide a freshly installed pack: explicit test proves generation proceeds after install without relaunch, including the background-completion/process-killed path (filesystem re-derivation)
 - [ ] Align works with the spine pack absent (runtime decoupling proof); Android build drops model-asset assertions, keeps the native runtime check; release-check model hash checks move off APK entries
 - [ ] `./scripts/check.sh` passes with adapted spine asset tests
+
+## Comments
+
+Integrator closure (06): Merged via 2829243 (+ mock pin fix b359bfd, spine_assets/ split c31aad9, spine_service tests extraction eb61a65). Pack spine-v1-20db4697ba29124a.zst, 36,161,135 B; stale-slot + read-only-status tests green (53 harness tests).

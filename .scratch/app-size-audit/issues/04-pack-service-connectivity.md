@@ -4,9 +4,13 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Service starts only from a visible user tap; progress notification reflects pack state; Pause/Cancel actions reach the Rust supervisor via the JNI bridge; notification permission denied still runs the service
 - [ ] Metered connections never auto-start/resume; unmetered regained resumes user-started downloads; network loss pauses with `.part` retained for Range resume
 - [ ] Pack commands registered in the shell invoke handler; supervisor follows the existing download-service re-arm pattern
 - [ ] Manifest registration goes through the Android patch applier (survives re-application); `./scripts/check.sh` passes
+
+## Comments
+
+Integrator closure (04): Merged via 98f8efc. 17/17 supervisor state tests; Kotlin compiled in the ticket-08 APK build. Wire contract consumed by ticket 05.

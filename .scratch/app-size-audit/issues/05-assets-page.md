@@ -4,8 +4,12 @@
 
 **Blocked by:** 02, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Route gate shows the page exactly when library is ready and a pinned pack is missing; upgrade over a pack-installed install shows no page and makes no network calls
 - [ ] Per-pack exact sizes, tap-first metered copy with sized override, skip path; started downloads keep running (service ticket) and progress/completion/failure are visible on return via page and Settings
 - [ ] Wire types + mock updated together; e2e covers gating, sizes, metered copy, and skip; `./scripts/check.sh` passes
+
+## Comments
+
+Integrator closure (05): Merged via 5725c5c. 9/9 assets e2e, unit 303/303, contract+structure pass for web files (types.ts at 1222/1223 lines — note for future platform additions).
