@@ -143,7 +143,8 @@ function AppShell() {
   });
   const [updateFocusRequest, setUpdateFocusRequest] = useState(0);
   // While the Assets gate covers the library, the global activity chips
-  // stand down (no "preparing spines" over the loading page).
+  // and the app-update banner stand down (nothing sits on top of the
+  // full-screen loading page — no clipped banner, no stray chips).
   const [assetsGateActive, setAssetsGateActive] = useState(false);
   // Ticket 06: when every pack lands, re-query spine status (the shell
   // kicks the spine queue from that command), so queued spines generate
@@ -783,7 +784,8 @@ function AppShell() {
   const updateBanner =
     update.info &&
     offeredVersion !== null &&
-    offeredVersion !== dismissedUpdateVersion
+    offeredVersion !== dismissedUpdateVersion &&
+    !assetsGateActive
       ? update.info
       : null;
   return (
@@ -834,7 +836,10 @@ function AppShell() {
 
       <Suspense fallback={<ViewSkeleton />}>{renderMain()}</Suspense>
 
-      {view === "library" && !drawerOpen && status?.state === "ready" ? (
+      {view === "library" &&
+      !drawerOpen &&
+      status?.state === "ready" &&
+      !assetsGateActive ? (
         <DownloadsChip
           downloads={downloads}
           onOpen={() => setView("downloads")}
@@ -869,7 +874,7 @@ function AppShell() {
         <span className="pull-slot" aria-hidden="true" />
       </button>
 
-      {showDrawerHint && !drawerOpen ? (
+      {showDrawerHint && !drawerOpen && !assetsGateActive ? (
         <p className="drawer-hint show" role="status">
           <span className="up" aria-hidden="true">↑</span> Swipe up to open the drawer
         </p>

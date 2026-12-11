@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { MockPacksConfig } from "../../src/platform";
+import type { MockPacksConfig, MockUpdateConfig } from "../../src/platform";
 
 const SPINE_ID = "spine-v1";
 const ALIGN_ID = "align-wav2vec2-base960h-int8-en-v1";
@@ -11,7 +11,11 @@ type PackCall = {
   allowMetered?: boolean;
 };
 
-async function boot(page: Page, packs: MockPacksConfig) {
+async function boot(
+  page: Page,
+  packs: MockPacksConfig,
+  updates?: MockUpdateConfig,
+) {
   await page.addInitScript((config) => {
     (
       window as unknown as { __POCKETLIBRARY_MOCK__: unknown }
@@ -20,9 +24,10 @@ async function boot(page: Page, packs: MockPacksConfig) {
       folderName: "PocketLibrary",
       books: [],
       shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
-      packs: config,
+      packs: config.packs,
+      ...(config.updates ? { updates: config.updates } : {}),
     };
-  }, packs);
+  }, { packs, updates });
   await page.goto("/");
 }
 
@@ -56,14 +61,21 @@ test("missing packs show only the game-style loading bar and auto-start, with no
   await expect(page.getByTestId("assets-page")).toBeVisible();
   await expect(page.getByTestId("library-wall")).toHaveCount(0);
 
-  // One overall bar and the exact total wire size — never per-pack rows
-  // with their own download buttons on the gate page.
-  await expect(page.getByTestId("assets-page")).toContainText("97.1 MB");
+  // One overall loading stage — never per-pack rows with their own
+  // download buttons on the gate page, and no manual start button on
+  // an unmetered connection (the packs auto-start; the only action
+  // while bytes move is Pause). The single status line always matches
+  // reality, so it never reads "Downloading" over a waiting state.
   await expect(page.getByTestId("pack-spine")).toHaveCount(0);
   await expect(page.getByTestId("pack-align")).toHaveCount(0);
   await expect(page.getByTestId("assets-continue")).toHaveCount(0);
+  await expect(page.getByTestId("assets-primary-action")).toHaveCount(0);
+  await expect(page.getByTestId("assets-status")).toContainText(
+    /Preparing your library|Downloading/,
+  );
   const bar = page.getByTestId("assets-progress");
   await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("aria-valuetext", /^\d+%$/);
   await expect
     .poll(async () => Number(await bar.getAttribute("aria-valuemax")))
     .toBeGreaterThan(0);
@@ -137,6 +149,9 @@ test("on a metered connection the auto-start spends no bytes and the sized singl
 
   const primary = page.getByTestId("assets-primary-action");
   await expect(primary).toContainText("Download anyway · 97.1 MB");
+  // The override is a quiet secondary action, never the giant gold
+  // primary button: waiting is the default state, not a call to spend.
+  await expect(primary).toHaveClass(/secondary-action/);
   await primary.click();
   expect(await packCalls(page)).toContainEqual({
     method: "packDownload",
@@ -163,11 +178,49 @@ test("a seeded waiting pack shows the sized single override", async ({
   );
 });
 
+test("the app-update banner stays off the gate and returns once the shelf opens", async ({
+  page,
+}) => {
+  await boot(
+    page,
+    {
+      stepMs: 40,
+      spine: { state: "paused" },
+      align: { state: "ready" },
+    },
+    {
+      scenario: "available",
+      currentVersion: "0.1.7",
+      latestVersion: "0.2.0",
+      notes: "A larger edition.",
+      pubDate: "2026-11-25T10:00:00Z",
+      size: 800_000,
+      stepMs: 40,
+    },
+  );
+  await expect(page.getByTestId("assets-page")).toBeVisible();
+  await expect(page.getByTestId("assets-status")).toContainText("Paused");
+
+  // The update check resolves immediately in the mock, so a banner
+  // suppressed only by the gate must still be absent once it has had
+  // every chance to appear over the loading page.
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId("update-banner")).toHaveCount(0);
+
+  await page.getByTestId("assets-primary-action").click();
+  await expect(page.getByTestId("library-wall")).toBeVisible();
+  await expect(page.getByTestId("update-banner")).toBeVisible();
+});
+
 test("auto-started downloads progress under the overall bar, pause and resume, then completion opens the shelf", async ({
   page,
 }) => {
+  // stepMs 250 keeps the spine transfer in flight long enough for the
+  // pause tap to land on spine (at 120 the transfer could finish and
+  // the tap would pause align instead — a timing flake, not a product
+  // difference), while resume still completes well inside the expects.
   await boot(page, {
-    stepMs: 120,
+    stepMs: 250,
     spine: { state: "missing" },
     align: { state: "missing" },
   });

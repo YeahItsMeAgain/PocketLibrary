@@ -66,10 +66,20 @@ class PackFinishArgs {
  * regained resumes a pack the person tapped, metered or lost pauses it
  * (its `.part` is kept by the Rust fetcher). Registration happens once
  * per process (on the application context, so an activity recreation
- * neither leaks nor double-registers); the callback fires immediately
- * with the current network, so the supervisor's boot-time `Unknown`
- * resolves on first resume. `ACCESS_NETWORK_STATE` (a normal permission,
- * declared by the patch applier) is what registration requires.
+ * neither leaks nor double-registers).
+ *
+ * Registration alone is not trusted to deliver the first classification:
+ * on device the initial `onAvailable` can arrive before capabilities
+ * exist (`getNetworkCapabilities` returns null), no later
+ * `onCapabilitiesChanged` is guaranteed when nothing changes, and this
+ * plugin may not even be constructed until the first service command.
+ * So every registration/resume/start also *snapshots* the active
+ * network synchronously (`activeNetwork` + its capabilities), and Rust
+ * pulls a `refreshConnectivity` snapshot whenever its state is still
+ * Unknown — the gate polls `pack_status` every 450 ms, so a missed
+ * first fire retries within a tick instead of parking forever.
+ * `ACCESS_NETWORK_STATE` (a normal permission, declared by the patch
+ * applier) is what registration requires.
  */
 @TauriPlugin
 class PackPlugin(activity: Activity) : Plugin(activity) {
@@ -99,40 +109,66 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
     }
 
     override fun onLost(network: Network) {
-      reportState(online = false, metered = false)
+      // The default network went away, but another may already be the
+      // default (a Wi-Fi/cellular handover): snapshot whatever is active
+      // now instead of reporting offline unconditionally.
+      reportActiveNetwork()
     }
 
     private fun reportCapabilities(network: Network) {
-      val manager = host.applicationContext.getSystemService(
-        Context.CONNECTIVITY_SERVICE,
-      ) as ConnectivityManager
-      reportCapabilities(manager.getNetworkCapabilities(network))
+      val capabilities = connectivityManager().getNetworkCapabilities(network)
+      if (capabilities == null) {
+        // `onAvailable` beat the capabilities into existence. Fall back
+        // to the active-network snapshot; if that is also capability-
+        // less, nothing is reported (the supervisor stays Unknown) and
+        // the next callback or Rust refresh pull retries — guessing
+        // here could either block a download on Wi-Fi or spend mobile
+        // data on a guess.
+        reportActiveNetwork()
+      } else {
+        reportCapabilities(capabilities)
+      }
     }
 
-    private fun reportCapabilities(capabilities: NetworkCapabilities?) {
-      // No capabilities yet: `onCapabilitiesChanged` follows immediately
-      // with them, and guessing metered/unmetered here could either block
-      // a download on Wi-Fi or spend mobile data on a guess.
-      if (capabilities == null) return
-      val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-      val metered =
-        online && !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-      reportState(online, metered)
-    }
+  }
 
-    private fun reportState(online: Boolean, metered: Boolean) {
-      val key = "$online/$metered"
-      if (key == lastConnectivity) return
-      lastConnectivity = key
-      PackBridge.notifyConnectivity(online, metered)
+  private fun reportCapabilities(capabilities: NetworkCapabilities?) {
+    if (capabilities == null) {
+      Log.d(TAG, "network capabilities not available yet; snapshot will retry")
+      return
     }
+    val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    val metered =
+      online && !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    // Transports in the log line are the device evidence if a network
+    // is ever classified unexpectedly (e.g. Wi-Fi without NOT_METERED
+    // really is a metered hotspot; cellular as the default network
+    // really is mobile data).
+    val detail =
+      "wifi=${capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)}" +
+        " cellular=${capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)}" +
+        " ethernet=${capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)}" +
+        " vpn=${capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)}" +
+        " validated=${capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}" +
+        " notMetered=${capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)}"
+    reportState(online, metered, detail)
+  }
+
+  private fun reportState(online: Boolean, metered: Boolean, detail: String? = null) {
+    val key = "$online/$metered"
+    if (key == lastConnectivity) return
+    lastConnectivity = key
+    Log.i(TAG, "connectivity online=$online metered=$metered $detail")
+    PackBridge.notifyConnectivity(online, metered)
   }
 
   // Register at construction, not only on resume/first start: the
   // mandatory first-launch Assets gate auto-starts downloads based on the
   // supervisor's connectivity classification, so the callback must be live
-  // before any pack command is sent. Registration fires immediately with
-  // the current network, resolving the supervisor's boot-time Unknown.
+  // before any pack command is sent. Registration alone does not resolve
+  // the supervisor's boot-time Unknown (its first fire can carry no
+  // capabilities, and this plugin may be constructed lazily), so
+  // registration is paired with a synchronous active-network snapshot.
   init {
     ensureConnectivityCallback()
   }
@@ -142,24 +178,65 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
     ensureConnectivityCallback()
   }
 
+  private fun connectivityManager(): ConnectivityManager =
+    host.applicationContext.getSystemService(
+      Context.CONNECTIVITY_SERVICE,
+    ) as ConnectivityManager
+
   /**
-   * Register the default-network callback once per process. A refused
-   * registration (no `ACCESS_NETWORK_STATE`) only costs the metered
-   * policy its live signal: the supervisor then waits for an explicit
-   * tap (with its override) instead of auto-resuming, which is the safe
-   * direction, so the failure is logged, not fatal.
+   * Snapshot the active network's classification right now, without
+   * waiting for a callback. Reports go through the same dedup as
+   * callback reports, so polling this is cheap: only a real change
+   * crosses JNI. No active network is a genuine offline report; an
+   * active network whose capabilities are not available yet reports
+   * nothing (Rust stays Unknown and the next snapshot retries).
+   */
+  private fun reportActiveNetwork() {
+    try {
+      val manager = connectivityManager()
+      val network = manager.activeNetwork
+      if (network == null) {
+        reportState(online = false, metered = false, detail = "no active network")
+      } else {
+        reportCapabilities(manager.getNetworkCapabilities(network))
+      }
+    } catch (error: Exception) {
+      Log.w(TAG, "the active network could not be snapshotted", error)
+    }
+  }
+
+  /**
+   * Register the default-network callback once per process, and snapshot
+   * the active network on every call (init, resume, first start, Rust
+   * refresh pull). A refused registration (no `ACCESS_NETWORK_STATE`)
+   * only costs the metered policy its live signal: the supervisor then
+   * waits for an explicit tap (with its override) instead of
+   * auto-resuming, which is the safe direction, so the failure is
+   * logged, not fatal — the snapshots still classify the connection at
+   * each pull even without the callback.
    */
   private fun ensureConnectivityCallback() {
-    if (!connectivityRegistered.compareAndSet(false, true)) return
-    try {
-      val manager = host.applicationContext.getSystemService(
-        Context.CONNECTIVITY_SERVICE,
-      ) as ConnectivityManager
-      manager.registerDefaultNetworkCallback(networkCallback)
-    } catch (error: Exception) {
-      connectivityRegistered.set(false)
-      Log.w(TAG, "the network callback could not be registered", error)
+    if (connectivityRegistered.compareAndSet(false, true)) {
+      try {
+        connectivityManager().registerDefaultNetworkCallback(networkCallback)
+      } catch (error: Exception) {
+        connectivityRegistered.set(false)
+        Log.w(TAG, "the network callback could not be registered", error)
+      }
     }
+    reportActiveNetwork()
+  }
+
+  /**
+   * Rust's pull when its supervisor is still Unknown: forces this plugin
+   * (and therefore registration + snapshot) into existence and retries
+   * the classification synchronously. The gate's 450 ms `pack_status`
+   * poll drives it until the classification lands.
+   */
+  @Command
+  fun refreshConnectivity(invoke: Invoke) {
+    ensureConnectivityCallback()
+    invoke.resolve(JSObject())
   }
 
   @Command

@@ -1,20 +1,36 @@
 /**
  * The Assets screen (ticket 05): the mandatory first-launch gate for
- * missing packs, game-style — one overall loading bar and at most one
- * plain action. It stays up until every pinned pack is ready; there are
- * no per-pack rows or download options here (Settings keeps those).
- *
- * Missing packs auto-start from AssetsGate; this page only ever offers
- * the single sensible action for the current aggregate state (Pause while
- * moving, Resume, Try again, or the metered sized override). Per-pack
- * detail lives in Settings.
+ * missing packs, game-style — a full-screen loading moment in the
+ * library's own gold-on-dark language: the masthead title block, one
+ * big percent figure over one overall progress bar, one plain status
+ * line that always matches reality, and at most one quiet action when
+ * a state truly needs one (Pause while moving, Resume, Try again, or
+ * the metered sized override). It stays up until every pinned pack is
+ * ready; there are no per-pack rows or download options here (Settings
+ * keeps those), and no manual start button on an ordinary connection —
+ * the gate auto-started the packs and the supervisor owns the rest.
  */
 import type { PackStatus } from "../platform";
+import { CrestMark } from "../shell/Masthead";
 import type { PackActions } from "./PacksPanel";
 import { formatPackSize, overallAssetsPercent } from "./packCopy";
 
 interface AssetsPageProps extends PackActions {
   packs: PackStatus[];
+}
+
+/** The masthead title block shared with the gate's opening moment. */
+export function AssetsStageTitle() {
+  return (
+    <>
+      <p className="assets-kicker">Bibliotheca Domestica</p>
+      <CrestMark className="assets-crest" />
+      <h1 className="assets-title">Pocket Library</h1>
+      <div className="assets-rule" aria-hidden="true">
+        <span>❦</span>
+      </div>
+    </>
+  );
 }
 
 export function AssetsPage({
@@ -41,27 +57,41 @@ export function AssetsPage({
   const waitingNetwork = packs.filter(
     (pack) => pack.state === "waitingForNetwork",
   );
-  const missing = packs.filter((pack) => pack.state === "missing");
   const busy = busyId !== null;
   const wireBytes = (rows: PackStatus[]) =>
     rows.reduce((sum, pack) => sum + pack.downloadBytes, 0);
 
-  let statusLine = "Getting your library ready…";
-  let primary: { label: string; testId: string; run: () => void } | null =
-    null;
+  // One status line, and it is the only status text on the page: the
+  // big figure and the bar's own value carry the percent, so nothing
+  // here can say "Downloading · 0%" while the pack is really waiting.
+  // `waitingForWifi` splits on the wire flags: a classified metered
+  // connection is online+metered (say so, offer the sized override);
+  // the boot-time Unknown is offline+metered on the wire (say we are
+  // preparing — the classification pull resolves it within a tick).
+  let statusLine = "Preparing your library…";
+  let statusFailed = false;
+  let primary: {
+    label: string;
+    testId: string;
+    className: string;
+    run: () => void;
+  } | null = null;
   if (active.length > 0) {
     statusLine =
       "Downloading… you can leave the app; it carries on in the background.";
     primary = {
       label: "Pause",
       testId: "assets-pause",
+      className: "secondary-action assets-action",
       run: () => active.forEach((pack) => onPause(pack)),
     };
   } else if (failed.length > 0) {
     statusLine = failed[0].error ?? "Something stopped. Try again.";
+    statusFailed = true;
     primary = {
       label: "Try again",
       testId: "assets-primary-action",
+      className: "primary-action assets-action",
       run: () => failed.forEach((pack) => onDownload(pack, false)),
     };
   } else if (paused.length > 0) {
@@ -69,43 +99,31 @@ export function AssetsPage({
     primary = {
       label: "Resume",
       testId: "assets-primary-action",
+      className: "primary-action assets-action",
       run: () => paused.forEach((pack) => onDownload(pack, false)),
     };
   } else if (waitingWifi.length > 0) {
-    statusLine = "Waiting for Wi-Fi — or download now on this connection.";
+    if (waitingWifi.some((pack) => pack.online)) {
+      statusLine = "Waiting for Wi-Fi — or download now on this connection.";
+    }
     primary = {
       label: `Download anyway · ${formatPackSize(wireBytes(waitingWifi))}`,
       testId: "assets-primary-action",
+      className: "secondary-action assets-action",
       run: () => waitingWifi.forEach((pack) => onDownload(pack, true)),
     };
   } else if (waitingNetwork.length > 0) {
     statusLine = "Waiting for a connection…";
-  } else if (missing.length > 0) {
-    primary = {
-      label: `Download · ${formatPackSize(wireBytes(missing))}`,
-      testId: "assets-primary-action",
-      run: () => missing.forEach((pack) => onDownload(pack, false)),
-    };
   }
 
   return (
-    <main id="library-main" className="placeholder" data-testid="assets-page">
-      <section className="placeholder-card">
-        <p className="kicker">Assets</p>
-        <h2>Downloading your library assets</h2>
-        <div className="rule" aria-hidden="true">
-          <span>❧</span>
-        </div>
-        <p>
-          PocketLibrary is fetching its spine-art and narration models —
-          about{" "}
-          {formatPackSize(
-            packs.reduce((sum, pack) => sum + pack.downloadBytes, 0),
-          )}{" "}
-          in total, once only. They are kept across upgrades, and your
-          shelves open as soon as they arrive.
+    <main id="library-main" className="assets-stage" data-testid="assets-page">
+      <div className="assets-stage-inner">
+        <AssetsStageTitle />
+        <p className="assets-percent" aria-hidden="true">
+          {percent}
+          <span>%</span>
         </p>
-
         <div
           className="assets-progress"
           role="progressbar"
@@ -120,10 +138,11 @@ export function AssetsPage({
             style={{ width: `${percent}%` }}
           />
         </div>
-        <p className="assets-progress-label" role="status">
-          Downloading assets · {percent}%
-        </p>
-        <p className="settings-note" data-testid="assets-status">
+        <p
+          className={`assets-status${statusFailed ? " assets-status-failed" : ""}`}
+          role="status"
+          data-testid="assets-status"
+        >
           {statusLine}
         </p>
 
@@ -131,7 +150,7 @@ export function AssetsPage({
           <div className="assets-actions">
             <button
               type="button"
-              className="primary-action"
+              className={primary.className}
               data-testid={primary.testId}
               disabled={busy}
               onClick={primary.run}
@@ -140,7 +159,7 @@ export function AssetsPage({
             </button>
           </div>
         ) : null}
-      </section>
+      </div>
     </main>
   );
 }

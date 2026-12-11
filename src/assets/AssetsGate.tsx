@@ -14,7 +14,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { AssetsPage } from "./AssetsPage";
+import { AssetsPage, AssetsStageTitle } from "./AssetsPage";
 import { usePackStatuses } from "./PacksPanel";
 
 interface AssetsGateProps {
@@ -26,7 +26,8 @@ interface AssetsGateProps {
   onAllReady?: () => void;
   /**
    * Fired when the gate starts/stops covering the library, so the shell
-   * can stand its global activity chips down behind the mandatory page.
+   * can stand its global activity chips and the app-update banner down
+   * behind the mandatory page.
    */
   onGateActiveChange?: (active: boolean) => void;
   children: ReactNode;
@@ -91,16 +92,21 @@ export function AssetsGate({
   if (allReady) return <>{children}</>;
 
   if (packs === null) {
+    // The opening moment of the same loading stage, before the pack
+    // totals are known: title block and one honest status line only.
     return (
       <main
         id="library-main"
-        className="placeholder"
+        className="assets-stage"
         data-testid="assets-loading"
         aria-busy="true"
       >
-        <section className="placeholder-card">
-          <p>Reading your downloads…</p>
-        </section>
+        <div className="assets-stage-inner">
+          <AssetsStageTitle />
+          <p className="assets-status" role="status">
+            Reading your downloads…
+          </p>
+        </div>
       </main>
     );
   }

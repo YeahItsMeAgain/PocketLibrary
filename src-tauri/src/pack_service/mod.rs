@@ -82,9 +82,9 @@ fn catalog() -> Vec<CatalogEntry> {
     ]
 }
 
-/// Android boots unclassified until the network callback reports (it fires
-/// immediately on registration); desktop has no callback and boots
-/// unmetered, because tap-first metering is an Android data-cost concern.
+/// Android boots unclassified until the network callback reports or a
+/// `refreshConnectivity` snapshot pulls it; desktop boots unmetered,
+/// because tap-first metering is an Android data-cost concern.
 fn initial_connectivity() -> Connectivity {
     #[cfg(target_os = "android")]
     {
@@ -178,6 +178,10 @@ fn status_one(app: &AppHandle, bundle_id: &str) -> Result<PackStatus, ApiError> 
 /// upgrade over installed packs costs zero network and shows `ready`.
 #[tauri::command]
 pub async fn pack_status(app: AppHandle) -> Result<Vec<PackStatus>, ApiError> {
+    // While unclassified, pull a fresh snapshot first: the page polls
+    // this every 450 ms, so each poll retries a callback that may
+    // never have fired instead of parking the gate forever.
+    refresh_connectivity_if_unknown(&app).await;
     crate::blocking(move || statuses(&app)).await
 }
 
@@ -201,6 +205,9 @@ pub async fn pack_download(
             .start(&bundle_id, allow_metered)
             .map_err(|error| crate::api_error("pack_unknown", error))?;
     }
+    // Resolve an unclassified connection before coordinating, so the
+    // first tick spends on the real classification, not boot Unknown.
+    refresh_connectivity_if_unknown(&app).await;
     coordinate(&app);
     // Announce immediately, from the tap's own foreground context: the
     // platform only lets a foreground service start around a visible
@@ -358,6 +365,8 @@ pub(crate) fn transfer_active(_app: &AppHandle) -> bool {
 }
 
 /// The service's command names as the Kotlin `PackPlugin` declares them.
+#[cfg(target_os = "android")]
+const REFRESH: &str = "refreshConnectivity";
 #[cfg(target_os = "android")]
 const START: &str = "startPack";
 #[cfg(target_os = "android")]
@@ -608,6 +617,27 @@ async fn send(
 ) -> Result<(), ApiError> {
     Ok(())
 }
+
+/// Pull a fresh connectivity snapshot from Kotlin while the supervisor
+/// has never been classified. The snapshot reports back through JNI
+/// `on_connectivity` before the command resolves; the supervisor lock
+/// is never held across the await, so it cannot deadlock. Kotlin
+/// dedups unchanged classifications. Best effort: a refused pull
+/// leaves Unknown and the next status poll retries.
+#[cfg(target_os = "android")]
+async fn refresh_connectivity_if_unknown(app: &AppHandle) {
+    let unknown = app
+        .try_state::<PackSupervisor>()
+        .is_some_and(|sup| sup.lock().connectivity() == Connectivity::Unknown);
+    if unknown {
+        let _ = send(app, REFRESH, serde_json::json!({})).await;
+    }
+}
+
+/// Desktop has no network callback and boots Unmetered: there is no
+/// Unknown state to pull out of.
+#[cfg(not(target_os = "android"))]
+async fn refresh_connectivity_if_unknown(_app: &AppHandle) {}
 
 /// What the person, or Android, chose in the shade.
 #[cfg(any(target_os = "android", test))]
