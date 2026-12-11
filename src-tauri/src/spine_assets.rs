@@ -225,37 +225,6 @@ fn cache_valid(root: &Path, entries: &[(&str, u64, &str)]) -> bool {
     })
 }
 
-/// Atomically move `staged` to `target`, keeping the old directory until the
-/// rename has succeeded.
-fn install_dir(staged: &Path, target: &Path, tag: &str) -> Result<(), String> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", target.display()))?;
-    fs::create_dir_all(parent).map_err(|err| format!("create {}: {err}", parent.display()))?;
-
-    if target.exists() {
-        let backup = parent.join(format!(".{tag}.old-{}", std::process::id()));
-        if backup.exists() {
-            fs::remove_dir_all(&backup)
-                .map_err(|err| format!("remove stale {}: {err}", backup.display()))?;
-        }
-        fs::rename(target, &backup)
-            .map_err(|err| format!("move old {} aside: {err}", target.display()))?;
-        match fs::rename(staged, target) {
-            Ok(()) => {
-                let _ = fs::remove_dir_all(&backup);
-                Ok(())
-            }
-            Err(err) => {
-                let _ = fs::rename(&backup, target);
-                Err(format!("install {}: {err}", target.display()))
-            }
-        }
-    } else {
-        fs::rename(staged, target).map_err(|err| format!("install {}: {err}", target.display()))
-    }
-}
-
 /// Extract a set of APK assets into `cache_dir`, verify each one, then install
 /// the directory atomically.
 #[cfg(target_os = "android")]
@@ -299,11 +268,6 @@ fn extract_assets(
         if !asset_copy::install_assets(&assets, &asset_copy::ApkAssets, &staged)? {
             return Err("the APK has no assets/spine/ bundle".to_owned());
         }
-        fs::write(
-            staged.join("verified.json"),
-            manifest_document(tag, entries),
-        )
-        .map_err(|err| format!("write verified.json: {err}"))?;
         Ok(())
     })();
 
@@ -312,7 +276,8 @@ fn extract_assets(
         return Err(err);
     }
 
-    install_dir(&staged, cache_dir, tag)
+    // Verify-in-staging → verified.json → rename, via the shared install.
+    asset_copy::install_verified_dir(&staged, cache_dir, tag, &manifest_document(tag, entries))
 }
 
 #[cfg(target_os = "android")]
@@ -320,6 +285,16 @@ fn android_ensure_models(app_data_dir: &Path) -> Result<SpineModelPaths, String>
     let models_root = app_data_dir.join("spine").join("models");
     let cache_dir = models_root.join(MODEL_DIR_NAME);
     let mut paths = paths_in(&cache_dir);
+
+    // Recover a half-renamed install from a process that died mid-rename,
+    // before deciding whether the cache is usable (best effort: a verified
+    // cache already in place is unaffected either way).
+    if let Err(error) = crate::packs::recover_old_backups(&models_root) {
+        log(
+            app_data_dir,
+            &format!("models: recovery sweep failed: {error}"),
+        );
+    }
 
     if cache_valid(&cache_dir, &SPINE_MODELS) {
         log(app_data_dir, "models: cache verified");
@@ -329,25 +304,77 @@ fn android_ensure_models(app_data_dir: &Path) -> Result<SpineModelPaths, String>
         log(app_data_dir, "models: bundle installed");
     }
 
+    // The verified bundle above is the replacement GC may supersede against.
+    let active_key = crate::packs::content_key(&manifest_document(MODEL_DIR_NAME, &SPINE_MODELS));
+    if let Err(error) = crate::packs::gc_pack_root(
+        &models_root,
+        &crate::packs::GcOptions {
+            pinned_bundle_id: MODEL_DIR_NAME,
+            active_pack_sha256: &active_key,
+            replacement_verified: true,
+        },
+    ) {
+        log(app_data_dir, &format!("models: gc failed: {error}"));
+    }
+
     // Android 10+ W^X: shared libraries must be loaded from the APK's native
     // library directory, not from app-private storage. jniLibs is the only
     // supported location; an absent runtime is a hard error, never a fallback
     // extraction of a duplicate asset into app-private storage.
-    let ort_dylib = match native_library_dir() {
-        Ok(dir) => require_native_ort(&dir)?,
-        Err(error) => {
-            return Err(format!(
-                "ONNX Runtime native library directory is missing: {error}; \
-                 spine art cannot be generated without libonnxruntime.so — \
-                 reinstall PocketLibrary, and if it persists export diagnostics"
-            ));
-        }
-    };
+    let ort_dylib = ensure_ort_dylib()?;
     log(app_data_dir, &format!("ort: using {}", ort_dylib.display()));
 
-    set_ort_dylib(&ort_dylib);
     paths.ort_dylib = ort_dylib;
     Ok(paths)
+}
+
+/// Locate the ONNX Runtime shared library and point `ORT_DYLIB_PATH` at it:
+/// Android's `nativeLibraryDir` lookup plus the environment only, with no
+/// spine status or model call involved. Alignment calls this independently
+/// of any spine resolution, so it never depends on the spine status call
+/// having run first. An absent runtime is a hard, intelligible error.
+///
+/// On host builds there is no jniLibs slot to consult: the conventional
+/// library name is returned without requiring a file, matching the host
+/// model path's existing behaviour.
+pub(crate) fn ensure_ort_dylib() -> Result<PathBuf, String> {
+    #[cfg(target_os = "android")]
+    {
+        // `ndk_context::android_context()` panics when the runtime never
+        // initialised it; callers outside spine's catch-unwind wrapper
+        // (alignment) must see an error, not a panic.
+        std::panic::catch_unwind(|| -> Result<PathBuf, String> {
+            let dir = native_library_dir().map_err(|error| {
+                format!(
+                    "ONNX Runtime native library directory is missing: {error}; \
+                     libonnxruntime.so is required to run models on this device — \
+                     reinstall PocketLibrary, and if it persists export diagnostics"
+                )
+            })?;
+            ensure_ort_dylib_in(&dir)
+        })
+        .unwrap_or_else(|payload| {
+            Err(format!(
+                "ONNX Runtime lookup panicked: {}",
+                panic_text(payload.as_ref())
+            ))
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(PathBuf::from(ORT_DYLIB.0))
+    }
+}
+
+/// The testable core of `ensure_ort_dylib`: require the pinned library
+/// inside the given native library directory and (on Android) set
+/// `ORT_DYLIB_PATH` to it.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn ensure_ort_dylib_in(native_library_dir: &Path) -> Result<PathBuf, String> {
+    let candidate = require_native_ort(native_library_dir)?;
+    #[cfg(target_os = "android")]
+    set_ort_dylib(&candidate);
+    Ok(candidate)
 }
 
 /// Resolve the ONNX Runtime library Android installed from `jniLibs` into
@@ -361,7 +388,7 @@ fn require_native_ort(native_library_dir: &Path) -> Result<PathBuf, String> {
     } else {
         Err(format!(
             "ONNX Runtime library {} is missing from the APK native library \
-             directory ({}); spine art cannot be generated without it — \
+             directory ({}); it is required to run models on this device — \
              reinstall PocketLibrary, and if it persists export diagnostics",
             ORT_DYLIB.0,
             candidate.display()
@@ -532,6 +559,32 @@ mod tests {
         assert_eq!(
             require_native_ort(temp.path()).expect("present runtime resolves"),
             present
+        );
+    }
+
+    #[test]
+    fn ort_location_resolves_without_any_spine_model_call() {
+        // The split-out runtime step alignment depends on: a directory
+        // lookup plus the pinned filename, no spine models involved.
+        let temp = tempfile::tempdir().expect("tempdir");
+        let error =
+            ensure_ort_dylib_in(temp.path()).expect_err("absent runtime must be a hard error");
+        assert!(error.contains("libonnxruntime.so"), "unexpected: {error}");
+        assert!(error.contains("missing"), "unexpected: {error}");
+        assert!(error.contains("native library"), "unexpected: {error}");
+
+        let present = temp.path().join("libonnxruntime.so");
+        fs::write(&present, b"elf").expect("write runtime");
+        assert_eq!(
+            ensure_ort_dylib_in(temp.path()).expect("present runtime resolves"),
+            present
+        );
+
+        // Host builds return the conventional name without a jniLibs slot.
+        #[cfg(not(target_os = "android"))]
+        assert_eq!(
+            ensure_ort_dylib().expect("host runtime name"),
+            PathBuf::from("libonnxruntime.so")
         );
     }
 

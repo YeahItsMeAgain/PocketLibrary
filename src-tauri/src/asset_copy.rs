@@ -117,6 +117,16 @@ fn copy_asset(asset: &Asset<'_>, source: &dyn AssetSource, staged: &Path) -> Res
     verify_file(&destination, asset.installed_bytes, asset.installed_sha256)
 }
 
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
 pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file = File::open(path)
         .map_err(|error| format!("open {} for hashing: {error}", path.display()))?;
@@ -138,6 +148,55 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
         let _ = write!(hex, "{byte:02x}");
     }
     Ok(hex)
+}
+
+/// Write `verified.json` into a verified staging directory, then install it
+/// atomically. The caller has already verified every staged file; this is the
+/// shared tail of the spine and alignment installs. If the write or the
+/// rename fails, the existing install at `target` is left untouched.
+pub(crate) fn install_verified_dir(
+    staged: &Path,
+    target: &Path,
+    tag: &str,
+    verified_document: &str,
+) -> Result<(), String> {
+    fs::write(staged.join("verified.json"), verified_document)
+        .map_err(|error| format!("write verified.json: {error}"))?;
+    install_dir(staged, target, tag)
+}
+
+/// Atomically move `staged` to `target`, keeping the old directory aside as
+/// `.<tag>.old-<pid>` until the rename has succeeded. On failure the old
+/// directory is renamed back, so a working install is never replaced by a
+/// half-finished one. A leftover backup from a process that died mid-rename
+/// is recovered by the pack sweep (`packs::recover_old_backups`), not here.
+pub(crate) fn install_dir(staged: &Path, target: &Path, tag: &str) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", target.display()))?;
+    fs::create_dir_all(parent).map_err(|error| format!("create {}: {error}", parent.display()))?;
+
+    if target.exists() {
+        let backup = parent.join(format!(".{tag}.old-{}", std::process::id()));
+        if backup.exists() {
+            fs::remove_dir_all(&backup)
+                .map_err(|error| format!("remove stale {}: {error}", backup.display()))?;
+        }
+        fs::rename(target, &backup)
+            .map_err(|error| format!("move old {} aside: {error}", target.display()))?;
+        match fs::rename(staged, target) {
+            Ok(()) => {
+                let _ = fs::remove_dir_all(&backup);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = fs::rename(&backup, target);
+                Err(format!("install {}: {error}", target.display()))
+            }
+        }
+    } else {
+        fs::rename(staged, target).map_err(|error| format!("install {}: {error}", target.display()))
+    }
 }
 
 /// Verify one file's byte size and SHA-256 before it is trusted.
@@ -400,6 +459,80 @@ mod tests {
         let error = install_assets(&assets, &sources, &temp.path().join("staged"))
             .expect_err("hash mismatch must fail");
         assert!(error.contains("size mismatch"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn install_verified_dir_replaces_the_old_install_only_on_success() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("models");
+        let target = root.join("bundle-v1");
+        fs::create_dir_all(&target).expect("old target");
+        fs::write(target.join("model.bin"), b"old").expect("old sentinel");
+        let staged = root.join(".bundle-v1-install");
+        fs::create_dir_all(&staged).expect("staged");
+        fs::write(staged.join("model.bin"), b"new").expect("new model");
+
+        install_verified_dir(&staged, &target, "bundle-v1", "{\"schema\":1}\n")
+            .expect("install verified staging");
+
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"new");
+        assert_eq!(
+            fs::read_to_string(target.join("verified.json")).unwrap(),
+            "{\"schema\":1}\n",
+            "verified.json is written in staging before the rename"
+        );
+        assert!(!staged.exists(), "staging was renamed, not copied");
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .expect("root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".old-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no .old backup is left behind after a successful install: {leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_install_leaves_the_existing_verified_install_untouched() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("models");
+        let target = root.join("bundle-v1");
+        fs::create_dir_all(&target).expect("old target");
+        fs::write(target.join("model.bin"), b"old").expect("old sentinel");
+        fs::write(target.join("verified.json"), "{\"schema\":1}\n").expect("old verified");
+
+        // The staged directory does not exist, so neither the verified.json
+        // write nor the rename can succeed.
+        let missing = root.join(".bundle-v1-install");
+        let error = install_verified_dir(&missing, &target, "bundle-v1", "{\"schema\":1}\n")
+            .expect_err("installing a missing staging directory must fail");
+        assert!(error.contains("verified.json"), "unexpected error: {error}");
+
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"old");
+        assert_eq!(
+            fs::read_to_string(target.join("verified.json")).unwrap(),
+            "{\"schema\":1}\n"
+        );
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .expect("root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".old-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no .old backup is left: {leftovers:?}"
+        );
+
+        // The rename step itself, given a missing staging directory after
+        // verified.json somehow exists, must also restore the old install.
+        let staged = root.join(".bundle-v1-install");
+        fs::create_dir_all(&staged).expect("staged");
+        fs::remove_dir_all(&staged).expect("remove staged again");
+        assert!(install_dir(&staged, &target, "bundle-v1").is_err());
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"old");
     }
 
     fn sha256_bytes(bytes: &[u8]) -> String {

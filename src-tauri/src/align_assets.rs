@@ -12,25 +12,28 @@
 //!
 //! Host development may point `ALIGN_MODELS_DIR` at an already downloaded
 //! directory; that path is used as-is and never requires a network.
+//!
+//! The shared download/install machinery (Range-resume fetcher, storage
+//! guard, hash-keyed staging, atomic install, GC, recovery sweep) lives in
+//! the `packs` module; this module keeps only the alignment bundle's own
+//! manifest and resolve order. Resolving here also initialises the ONNX
+//! Runtime location directly (`spine_assets::ensure_ort_dylib`), so
+//! alignment never depends on a spine status call having run first.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use serde::Serialize;
 
 use crate::asset_copy::{self, AssetSource};
+use crate::packs::{self, PackTransport};
 
 /// Must match the ADR 0009 bundle id. `-en` is load-bearing.
 pub const BUNDLE_ID: &str = "align-wav2vec2-base960h-int8-en-v1";
 
 const DEFAULT_BASE_URL: &str = "https://huggingface.co/Xenova/wav2vec2-base-960h/resolve/main/";
-/// Keep this much free after the bundle so the first audio decode is safe.
-const STORAGE_HEADROOM: u64 = 64 * 1024 * 1024;
 const VERIFIED_FILE: &str = "verified.json";
 
 /// Serialise bundle resolution so two callers cannot install into the same
@@ -145,10 +148,6 @@ pub fn bundle_dir(app_data_dir: &Path) -> PathBuf {
     models_root(app_data_dir).join(BUNDLE_ID)
 }
 
-fn download_staging_dir(app_data_dir: &Path) -> PathBuf {
-    models_root(app_data_dir).join(format!(".{BUNDLE_ID}.download"))
-}
-
 fn manifest_document(files: &[BundleFile]) -> String {
     let files: Vec<serde_json::Value> = files
         .iter()
@@ -223,51 +222,6 @@ pub fn model_status(app_data_dir: &Path) -> AlignModelStatus {
     }
 }
 
-/// Free bytes on the volume holding `path`, when the platform can answer.
-#[cfg(unix)]
-fn available_bytes(path: &Path) -> Option<u64> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt as _;
-
-    let mut probe = path.to_path_buf();
-    while !probe.exists() {
-        if !probe.pop() {
-            return None;
-        }
-    }
-    let c_path = CString::new(probe.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `statvfs` only writes into the provided struct and reads the
-    // NUL-terminated path; both are valid for the duration of the call.
-    unsafe {
-        let mut stats: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs(c_path.as_ptr(), &mut stats) != 0 {
-            return None;
-        }
-        Some((stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64))
-    }
-}
-
-#[cfg(not(unix))]
-fn available_bytes(_path: &Path) -> Option<u64> {
-    None
-}
-
-/// Refuse a download that would leave the device without room for one decode.
-pub fn storage_guard(app_data_dir: &Path, needed: u64) -> Result<(), String> {
-    let Some(available) = available_bytes(app_data_dir) else {
-        return Ok(());
-    };
-    let required = needed.saturating_add(STORAGE_HEADROOM);
-    if available < required {
-        return Err(format!(
-            "The alignment model needs {} MB free; only {} MB is available.",
-            required / (1024 * 1024),
-            available / (1024 * 1024)
-        ));
-    }
-    Ok(())
-}
-
 /// Install (or download) the bundle. Blocking; the worker calls it.
 pub fn ensure_bundle(
     app_data_dir: &Path,
@@ -283,10 +237,7 @@ pub fn ensure_bundle(
         &BUNDLE,
         asset_copy::apk_asset_source(),
         cancel,
-        || {
-            storage_guard(app_data_dir, total_bytes(&BUNDLE))?;
-            tauri::async_runtime::block_on(download_bundle(app_data_dir, cancel, progress))
-        },
+        || download_bundle(app_data_dir, cancel, progress),
     );
     if result.is_ok() {
         progress.store(total_bytes(&BUNDLE), Ordering::SeqCst);
@@ -304,7 +255,15 @@ fn ensure_bundle_with(
     cancel: &AtomicBool,
     download: impl FnOnce() -> Result<AlignModelPaths, String>,
 ) -> Result<AlignModelPaths, String> {
-    let cache = models_root(app_data_dir).join(BUNDLE_ID);
+    let root = models_root(app_data_dir);
+    // Recover a half-renamed install from a process that died mid-rename
+    // (best effort; verified caches are unaffected either way), then point
+    // the ONNX Runtime at its jniLibs slot — alignment initialises the
+    // runtime itself here, with no spine status call involved.
+    let _ = packs::recover_old_backups(&root);
+    crate::spine_assets::ensure_ort_dylib()?;
+
+    let cache = root.join(BUNDLE_ID);
     if bundle_ready_in(&cache, files) {
         return Ok(paths_in(&cache));
     }
@@ -315,13 +274,27 @@ fn ensure_bundle_with(
         if cancel.load(Ordering::SeqCst) {
             return Err("cancelled".to_owned());
         }
-        storage_guard(app_data_dir, install_bytes(files))?;
-        let staged = models_root(app_data_dir).join(format!(".{BUNDLE_ID}.install"));
+        // Installed bytes and incoming (packed) bytes coexist during the
+        // install, so the pack guard reserves both plus headroom.
+        packs::storage_guard(app_data_dir, total_bytes(files), packed_bytes(files))?;
+        let key = packs::content_key(&manifest_document(files));
+        let staged = packs::install_staging_dir(&root, BUNDLE_ID, &key);
         let _ = fs::remove_dir_all(&staged);
         if asset_copy::install_assets(&specs, assets, &staged)? {
-            fs::write(staged.join(VERIFIED_FILE), manifest_document(files))
-                .map_err(|error| format!("write verified.json: {error}"))?;
-            install_dir(&staged, &cache, BUNDLE_ID)?;
+            asset_copy::install_verified_dir(
+                &staged,
+                &cache,
+                BUNDLE_ID,
+                &manifest_document(files),
+            )?;
+            let _ = packs::gc_pack_root(
+                &root,
+                &packs::GcOptions {
+                    pinned_bundle_id: BUNDLE_ID,
+                    active_pack_sha256: &key,
+                    replacement_verified: true,
+                },
+            );
             return Ok(paths_in(&cache));
         }
     }
@@ -350,33 +323,54 @@ fn asset_specs(files: &[BundleFile]) -> Option<Vec<asset_copy::Asset<'_>>> {
         .collect()
 }
 
-/// Peak disk an APK install needs: each compressed frame is held beside the
-/// decompressed file until that file is verified.
-fn install_bytes(files: &[BundleFile]) -> u64 {
+/// Incoming packed bytes an APK install holds beside the decompressed
+/// files until each is verified (zero for uncompressed assets).
+fn packed_bytes(files: &[BundleFile]) -> u64 {
     files
         .iter()
-        .map(|file| file.bytes + file.packed.map(|packed| packed.0).unwrap_or(0))
+        .map(|file| file.packed.map(|packed| packed.0).unwrap_or(0))
         .sum()
 }
 
-async fn download_bundle(
+/// Download fallback entry point: one download at a time for this pack
+/// root, then the shared fetcher. Blocking; the worker calls it.
+fn download_bundle(
+    app_data_dir: &Path,
+    cancel: &AtomicBool,
+    progress: &AtomicU64,
+) -> Result<AlignModelPaths, String> {
+    let transport = packs::WreqTransport::new()?;
+    let lock = packs::download_lock(&models_root(app_data_dir));
+    let _download_guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    tauri::async_runtime::block_on(download_bundle_with(
+        &transport,
+        app_data_dir,
+        cancel,
+        progress,
+    ))
+}
+
+/// The download path, over an injected transport (the test seam mirrors
+/// `ensure_bundle_with`'s injected download closure, one level down).
+/// Files land in the hash-keyed download staging directory; each `.part`
+/// is hash-verified by the fetcher (delete-and-retry-once on mismatch)
+/// before it is renamed to its installed name in staging.
+async fn download_bundle_with<T: PackTransport + ?Sized>(
+    transport: &T,
     app_data_dir: &Path,
     cancel: &AtomicBool,
     progress: &AtomicU64,
 ) -> Result<AlignModelPaths, String> {
     let base =
         std::env::var("ALIGN_BUNDLE_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_owned());
-    let staging = download_staging_dir(app_data_dir);
-    fs::create_dir_all(&staging)
-        .map_err(|error| format!("create {}: {error}", staging.display()))?;
-
-    let client = wreq::Client::builder()
-        .http1_only()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .redirect(wreq::redirect::Policy::limited(8))
-        .build()
-        .map_err(|error| format!("build download client: {error}"))?;
+    let root = models_root(app_data_dir);
+    let key = packs::content_key(&manifest_document(&BUNDLE));
+    let staging = packs::download_staging_dir(&root, BUNDLE_ID, &key);
+    let installed = total_bytes(&BUNDLE);
+    // One upfront guard decision for the whole bundle, measured before any
+    // `.part` grows and reused per file, so a download already admitted is
+    // not refused midway by its own staging bytes.
+    let available = packs::available_bytes(app_data_dir);
 
     let mut total_done = 0u64;
     for file in &BUNDLE {
@@ -389,115 +383,45 @@ async fn download_bundle(
             progress.store(total_done, Ordering::SeqCst);
             continue;
         }
-        let part = staging.join(format!("{}.part", file.local));
-        download_file(
-            &client,
+        // The pack guard runs inside `download_part` before this file's
+        // `.part` grows, reserving installed + incoming bytes (~2x).
+        let part = packs::download_part(
+            transport,
+            file.remote,
             &format!("{base}{}", file.remote),
-            &part,
-            file,
+            &staging,
+            file.local,
+            file.bytes,
+            file.sha256,
+            installed,
+            installed,
+            available,
             cancel,
             progress,
             total_done,
         )
         .await?;
-        asset_copy::verify_file(&part, file.bytes, file.sha256)?;
         fs::rename(&part, &destination)
             .map_err(|error| format!("install {}: {error}", destination.display()))?;
         total_done = total_done.saturating_add(file.bytes);
         progress.store(total_done, Ordering::SeqCst);
     }
 
-    fs::write(staging.join(VERIFIED_FILE), manifest_document(&BUNDLE))
-        .map_err(|error| format!("write verified.json: {error}"))?;
-    install_dir(&staging, &bundle_dir(app_data_dir), BUNDLE_ID)?;
+    asset_copy::install_verified_dir(
+        &staging,
+        &bundle_dir(app_data_dir),
+        BUNDLE_ID,
+        &manifest_document(&BUNDLE),
+    )?;
+    let _ = packs::gc_pack_root(
+        &root,
+        &packs::GcOptions {
+            pinned_bundle_id: BUNDLE_ID,
+            active_pack_sha256: &key,
+            replacement_verified: true,
+        },
+    );
     Ok(paths_in(&bundle_dir(app_data_dir)))
-}
-
-async fn download_file(
-    client: &wreq::Client,
-    url: &str,
-    part: &Path,
-    file: &BundleFile,
-    cancel: &AtomicBool,
-    progress: &AtomicU64,
-    already_done: u64,
-) -> Result<(), String> {
-    let mut existing = fs::metadata(part).map(|meta| meta.len()).unwrap_or(0);
-    if existing >= file.bytes {
-        let _ = fs::remove_file(part);
-        existing = 0;
-    }
-    let mut request = client
-        .get(url)
-        .header(wreq::header::ACCEPT_ENCODING, "identity");
-    if existing > 0 {
-        request = request.header(wreq::header::RANGE, format!("bytes={existing}-"));
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("download {}: {error}", file.remote))?;
-    let status = response.status();
-    if !(status.is_success() || status.as_u16() == 206) {
-        return Err(format!("download {} answered {status}", file.remote));
-    }
-    if status.as_u16() != 206 && existing > 0 {
-        // The server ignored the range: restart honestly from zero.
-        existing = 0;
-        let _ = fs::remove_file(part);
-    }
-    let mut out = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(part)
-        .map_err(|error| format!("open {}: {error}", part.display()))?;
-    progress.store(already_done.saturating_add(existing), Ordering::SeqCst);
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".to_owned());
-        }
-        let chunk = chunk.map_err(|error| format!("download {}: {error}", file.remote))?;
-        out.write_all(&chunk)
-            .map_err(|error| format!("write {}: {error}", part.display()))?;
-        existing = existing.saturating_add(chunk.len() as u64);
-        progress.store(already_done.saturating_add(existing), Ordering::SeqCst);
-    }
-    out.flush()
-        .map_err(|error| format!("flush {}: {error}", part.display()))?;
-    if existing != file.bytes {
-        return Err(format!(
-            "{} ended at {existing} bytes, expected {}",
-            file.remote, file.bytes
-        ));
-    }
-    Ok(())
-}
-
-/// Install a verified staging directory with one rename.
-fn install_dir(staged: &Path, target: &Path, tag: &str) -> Result<(), String> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| format!("{} has no parent", target.display()))?;
-    fs::create_dir_all(parent).map_err(|error| format!("create {}: {error}", parent.display()))?;
-    if target.exists() {
-        let backup = parent.join(format!(".{tag}.old-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&backup);
-        fs::rename(target, &backup)
-            .map_err(|error| format!("move old {} aside: {error}", target.display()))?;
-        match fs::rename(staged, target) {
-            Ok(()) => {
-                let _ = fs::remove_dir_all(&backup);
-                Ok(())
-            }
-            Err(error) => {
-                let _ = fs::rename(&backup, target);
-                Err(format!("install {}: {error}", target.display()))
-            }
-        }
-    } else {
-        fs::rename(staged, target).map_err(|error| format!("install {}: {error}", target.display()))
-    }
 }
 
 #[cfg(test)]
@@ -596,7 +520,7 @@ mod tests {
     #[test]
     fn storage_guard_always_allows_a_small_bundle() {
         let temp = tempfile::tempdir().expect("tempdir");
-        assert!(storage_guard(temp.path(), 1).is_ok());
+        assert!(packs::storage_guard(temp.path(), 1, 1).is_ok());
     }
 
     #[test]
@@ -669,5 +593,44 @@ mod tests {
         .expect_err("a hash mismatch must fail");
         assert!(error.contains("sha256 mismatch"), "unexpected: {error}");
         assert!(!bundle_ready(temp.path()), "nothing unverified is adopted");
+    }
+
+    #[test]
+    fn a_failed_new_install_leaves_the_existing_verified_install_untouched() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let assets_dir = temp.path().join("assets");
+        write_assets(&assets_dir, MODEL_PACKED, VOCAB);
+        let assets = TestAssets {
+            root: assets_dir.clone(),
+        };
+        let files = test_bundle();
+        let cancel = AtomicBool::new(false);
+        ensure_bundle_with(temp.path(), &files, Some(&assets), &cancel, || {
+            panic!("a vendored bundle must not download")
+        })
+        .expect("initial install");
+        let cache = models_root(temp.path()).join(BUNDLE_ID);
+        assert!(bundle_ready_in(&cache, &files));
+
+        // A later bundle whose manifest differs, served a corrupted asset:
+        // verification fails in staging, so the working install must stay.
+        let tampered = zstd::encode_all(&b"a different model\n"[..], 19).expect("compress");
+        write_assets(&assets_dir, &tampered, VOCAB);
+        let tampered_assets = TestAssets { root: assets_dir };
+        let mut next = test_bundle();
+        next[1].sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        let error = ensure_bundle_with(temp.path(), &next, Some(&tampered_assets), &cancel, || {
+            panic!("a corrupted asset must not fall back to the network")
+        })
+        .expect_err("the corrupted replacement must fail");
+        assert!(error.contains("sha256 mismatch"), "unexpected: {error}");
+
+        assert!(
+            bundle_ready_in(&cache, &files),
+            "the existing verified install is untouched"
+        );
+        assert_eq!(fs::read(cache.join("model.onnx")).unwrap(), MODEL_RAW);
+        assert_eq!(fs::read(cache.join("vocab.json")).unwrap(), VOCAB);
     }
 }

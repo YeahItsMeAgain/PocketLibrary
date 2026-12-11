@@ -41,6 +41,7 @@ mod download_service;
 mod download_sink;
 #[cfg(target_os = "android")]
 mod library_tidy;
+mod packs;
 mod priority;
 #[cfg(target_os = "android")]
 mod saf;
