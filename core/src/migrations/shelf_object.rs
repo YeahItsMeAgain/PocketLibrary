@@ -103,8 +103,8 @@ CREATE TABLE IF NOT EXISTS shelf_object (
     CHECK ((depth = 'board') = (book_id IS NULL))
 );
 
-CREATE INDEX idx_shelf_object_shelf ON shelf_object (shelf_id, id);
-CREATE UNIQUE INDEX idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, depth)
+CREATE INDEX IF NOT EXISTS idx_shelf_object_shelf ON shelf_object (shelf_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, depth)
     WHERE book_id IS NOT NULL;
 "#;
 

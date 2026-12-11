@@ -62,6 +62,62 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_shelf_object_anchor
     ON shelf_object (shelf_id, book_id, depth) WHERE book_id IS NOT NULL;
 "#;
 
+/// Only the stack table half of [`MIGRATE_V12_TO_V13`], for databases whose
+/// object table already allows `top` (a rewound nineteen/twenty shape) or
+/// does not exist yet and is created by the shelf-object base batch first.
+/// Creating it on its own must never rebuild `shelf_object` underneath a
+/// database that already carries the later columns.
+pub(crate) const STACK_TABLE_MIGRATION: &str = r#"
+CREATE TABLE IF NOT EXISTS stack_member (
+    book_id   INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    stack_id  INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL CHECK (position >= 0),
+    yaw_deg   REAL NOT NULL DEFAULT 0 CHECK (yaw_deg >= -45 AND yaw_deg <= 45),
+    dx_px     REAL NOT NULL DEFAULT 0 CHECK (dx_px >= -80 AND dx_px <= 80),
+    dz_px     REAL NOT NULL DEFAULT 0 CHECK (dz_px >= -160 AND dz_px <= 160),
+    UNIQUE (stack_id, position)
+);
+
+CREATE INDEX IF NOT EXISTS idx_stack_member_stack ON stack_member (stack_id, position);
+"#;
+
+/// The `top` rebuild for a database that already carries `after_book_id`
+/// but whose depth CHECK predates `top`: the same widened shape as
+/// [`MIGRATE_V12_TO_V13`] plus the after anchor, preserved by name.
+pub(crate) const SHELF_OBJECT_TOP_WITH_AFTER_MIGRATION: &str = r#"
+DROP TABLE IF EXISTS shelf_object_new;
+
+CREATE TABLE shelf_object_new (
+    id           INTEGER PRIMARY KEY,
+    shelf_id     INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL
+                 CHECK (kind IN ('plant', 'candle', 'frame', 'skull', 'car')),
+    depth        TEXT NOT NULL
+                 CHECK (depth IN ('behind', 'board', 'front', 'top')),
+    book_id      INTEGER REFERENCES books(id) ON DELETE CASCADE,
+    x            INTEGER NOT NULL DEFAULT 0,
+    after_book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    created_at   INTEGER NOT NULL,
+    CHECK ((depth = 'board') = (book_id IS NULL))
+);
+
+INSERT INTO shelf_object_new
+    (id, shelf_id, kind, depth, book_id, x, after_book_id, created_at)
+    SELECT id, shelf_id, kind, depth, book_id, x, after_book_id, created_at
+    FROM shelf_object;
+
+DROP TABLE shelf_object;
+
+ALTER TABLE shelf_object_new RENAME TO shelf_object;
+
+CREATE INDEX IF NOT EXISTS idx_shelf_object_shelf ON shelf_object (shelf_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shelf_object_anchor
+    ON shelf_object (shelf_id, book_id, depth) WHERE book_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_shelf_object_after
+    ON shelf_object (shelf_id, after_book_id)
+    WHERE after_book_id IS NOT NULL;
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::super::migrate;

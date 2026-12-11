@@ -424,6 +424,500 @@ fn version_fourteen_carries_an_acquisition_jacket() {
     .expect_err("the CHECK still rejects an unknown provenance");
 }
 
+/// Build the database exactly as a released build left it at `target`
+/// (2..=15): the 0.3.x ladder, with no shelf tables. The shelf branch
+/// stapled `book_pose` creation under `version < 9` and `shelf_object`
+/// under `version < 11`, so a released database at 9..=15 carries neither
+/// table — the shape the 0.4.0 upgrade has to survive.
+fn released_upto(conn: &Connection, target: i64) {
+    conn.execute_batch(SCHEMA_V2).expect("version-two schema");
+    if target >= 3 {
+        conn.execute_batch(MIGRATE_V2_TO_V3).expect("v2 to v3");
+    }
+    if target >= 4 {
+        conn.execute_batch(MIGRATE_V3_TO_V4).expect("v3 to v4");
+    }
+    if target >= 5 {
+        conn.execute_batch(MIGRATE_V4_TO_V5).expect("v4 to v5");
+    }
+    if target >= 6 {
+        conn.execute_batch(MIGRATE_V5_TO_V6).expect("v5 to v6");
+    }
+    if target >= 7 {
+        conn.execute_batch(MIGRATE_V6_TO_V7).expect("v6 to v7");
+    }
+    if target >= 8 {
+        conn.execute_batch(MIGRATE_V7_TO_V8).expect("v7 to v8");
+    }
+    if target >= 9 {
+        conn.execute_batch(MIGRATE_V8_TO_V9).expect("v8 to v9");
+    }
+    if target >= 10 {
+        conn.execute_batch(MIGRATE_V9_TO_V10).expect("v9 to v10");
+    }
+    if target >= 11 {
+        conn.execute_batch(MIGRATE_V10_TO_V11).expect("v10 to v11");
+    }
+    if target >= 12 {
+        conn.execute_batch(MIGRATE_V11_TO_V12).expect("v11 to v12");
+    }
+    if target >= 13 {
+        conn.execute_batch(MIGRATE_V12_TO_V13).expect("v12 to v13");
+    }
+    if target >= 14 {
+        conn.execute_batch(MIGRATE_V13_TO_V14).expect("v13 to v14");
+    }
+    if target >= 15 {
+        conn.execute_batch(MIGRATE_V14_TO_V15).expect("v14 to v15");
+    }
+    conn.pragma_update(None, "user_version", target)
+        .expect("stamp the released version");
+}
+
+/// Seed a small library a real 0.3.x install would hold: two shelves in
+/// the `capacity` era, three shelved books, a label and reading progress.
+fn seed_released_library(conn: &Connection) {
+    conn.execute(
+        "INSERT INTO shelves (ordinal, capacity) VALUES (1, 20), (2, 5)",
+        [],
+    )
+    .expect("second shelf and an empty third shelf");
+    for (id, hash, title, authors, shelf, slot) in [
+        (1, "hash-alpha", "Alpha", r#"["Ann Author"]"#, 1, 0),
+        (
+            2,
+            "hash-beta",
+            "Beta",
+            r#"["Bob Writer","Bea Writer"]"#,
+            1,
+            1,
+        ),
+        (3, "hash-gamma", "Gamma", r#"[]"#, 2, 0),
+    ] {
+        conn.execute(
+            "INSERT INTO books (id, content_hash, path, format, title, authors,
+                                added_at, shelf_id, slot_index)
+             VALUES (?1, ?2, ?3, 'epub', ?4, ?5, 1, ?6, ?7)",
+            rusqlite::params![
+                id,
+                hash,
+                format!("{title}.epub"),
+                title,
+                authors,
+                shelf,
+                slot
+            ],
+        )
+        .expect("seed book");
+    }
+    conn.execute(
+        "INSERT INTO labels (id, name, colour, created_at)
+         VALUES (1, 'Read', '#6e2630', 1)",
+        [],
+    )
+    .expect("seed label");
+    conn.execute(
+        "INSERT INTO book_labels (book_id, label_id) VALUES (1, 1)",
+        [],
+    )
+    .expect("seed book label");
+    conn.execute(
+        "INSERT INTO reading_state (book_id, status, progress) VALUES (1, 'reading', 0.5)",
+        [],
+    )
+    .expect("seed reading state");
+}
+
+fn assert_released_library_preserved(conn: &Connection) {
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("read version");
+    assert_eq!(version, SCHEMA_VERSION);
+    let books: Vec<(String, String, i64, i64)> = conn
+        .prepare("SELECT title, authors, shelf_id, slot_index FROM books ORDER BY id")
+        .expect("prepare books")
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .expect("query books")
+        .collect::<rusqlite::Result<_>>()
+        .expect("read books");
+    assert_eq!(
+        books,
+        vec![
+            ("Alpha".into(), r#"["Ann Author"]"#.into(), 1, 0),
+            ("Beta".into(), r#"["Bob Writer","Bea Writer"]"#.into(), 1, 1),
+            ("Gamma".into(), r#"[]"#.into(), 2, 0),
+        ],
+        "books survive with shelf and slot intact"
+    );
+    let shelves: Vec<i64> = conn
+        .prepare("SELECT width_px FROM shelves ORDER BY ordinal")
+        .expect("prepare shelves")
+        .query_map([], row_to_i64)
+        .expect("query shelves")
+        .collect::<rusqlite::Result<_>>()
+        .expect("read shelves");
+    assert_eq!(shelves.len(), 3, "every shelf survives, empty ones too");
+    assert!(
+        shelves.iter().all(|width| *width > 0),
+        "every shelf spends a positive width, got {shelves:?}"
+    );
+    let capacity: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('shelves') WHERE name = 'capacity'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read capacity presence");
+    assert_eq!(capacity, 0, "the slot count is gone at twenty");
+    let labels: i64 = conn
+        .query_row("SELECT COUNT(*) FROM book_labels", [], |row| row.get(0))
+        .expect("count book labels");
+    assert_eq!(labels, 1, "labels survive");
+    let progress: f64 = conn
+        .query_row(
+            "SELECT progress FROM reading_state WHERE book_id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("reading state survives");
+    assert_eq!(progress, 0.5);
+}
+
+fn row_to_i64(row: &rusqlite::Row<'_>) -> rusqlite::Result<i64> {
+    row.get(0)
+}
+
+#[test]
+fn released_databases_from_every_version_reach_twenty() {
+    // Every released schema (0.3.x shipped 15; 0.1.x shipped 4, 5, 7, 8)
+    // and every intermediate dev stamp between them, built with the
+    // released ladder only — no shelf tables anywhere.
+    for start in 2..=15 {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        released_upto(&conn, start);
+        seed_released_library(&conn);
+        migrate(&mut conn)
+            .unwrap_or_else(|e| panic!("released schema {start} must reach twenty: {e}"));
+        assert_released_library_preserved(&conn);
+    }
+}
+
+/// Build the shelf-branch shape at 16..=19 on top of a released fifteen:
+/// width replaces capacity, pose gains its foot, objects stand and gain
+/// stacks, then the after-book anchor. Objects are seeded where the
+/// shape can hold them.
+fn dev_upto(conn: &Connection, target: i64) {
+    released_upto(conn, 15);
+    seed_released_library(conn);
+    if target >= 16 {
+        conn.execute_batch(MIGRATE_V15_TO_V16_ADD)
+            .expect("width column");
+        conn.execute("UPDATE shelves SET width_px = 500", [])
+            .expect("give shelves a carried width");
+        conn.execute_batch(MIGRATE_V15_TO_V16_DROP)
+            .expect("drop capacity");
+        conn.execute_batch(MIGRATE_V8_TO_V9_POSE)
+            .expect("pose table");
+    }
+    if target >= 17 {
+        conn.execute_batch(MIGRATE_V16_TO_V17).expect("foot column");
+    }
+    if target >= 18 {
+        conn.execute_batch(SHELF_OBJECT_MIGRATION)
+            .expect("shelf objects");
+        conn.execute_batch(STACK_MIGRATION)
+            .expect("stacks and on-top");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'skull', 'board', NULL, 0, 1)",
+            [],
+        )
+        .expect("board object");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'candle', 'front', 1, 24, 1)",
+            [],
+        )
+        .expect("front object");
+        conn.execute(
+            "INSERT INTO stack_member (book_id, stack_id, position) VALUES (2, 1, 1)",
+            [],
+        )
+        .expect("stack member");
+    }
+    if target >= 19 {
+        conn.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)
+            .expect("after anchor");
+        conn.execute(
+            "UPDATE shelf_object SET after_book_id = 2 WHERE depth = 'board'",
+            [],
+        )
+        .expect("stand the board object after a book");
+    }
+    conn.pragma_update(None, "user_version", target)
+        .expect("stamp the dev version");
+}
+
+#[test]
+fn dev_databases_from_sixteen_to_nineteen_reach_twenty() {
+    for start in 16..=19 {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        dev_upto(&conn, start);
+        migrate(&mut conn).unwrap_or_else(|e| panic!("dev schema {start} must reach twenty: {e}"));
+        assert_released_library_preserved(&conn);
+        let objects: i64 = conn
+            .query_row("SELECT COUNT(*) FROM shelf_object", [], |row| row.get(0))
+            .expect("objects survive");
+        assert_eq!(
+            objects,
+            if start >= 18 { 2 } else { 0 },
+            "schema {start}: objects survive"
+        );
+        if start >= 19 {
+            let after: Option<i64> = conn
+                .query_row(
+                    "SELECT after_book_id FROM shelf_object WHERE depth = 'board'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("after anchor survives");
+            assert_eq!(after, Some(2));
+        }
+        if start >= 18 {
+            let members: i64 = conn
+                .query_row("SELECT COUNT(*) FROM stack_member", [], |row| row.get(0))
+                .expect("stack members survive");
+            assert_eq!(members, 1);
+        }
+    }
+}
+
+#[test]
+fn partially_applied_shelf_steps_converge() {
+    // A rewound or half-run ladder: later shelf steps already applied
+    // (or the tables later steps need were never created) while
+    // `user_version` still says fifteen, sixteen, eighteen or nineteen.
+    // Each case builds a released fifteen, applies one partial state,
+    // stamps a version, and must converge with its rows intact.
+    for case in 0..11 {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        if case != 7 && case != 8 {
+            released_upto(&conn, 15);
+            seed_released_library(&conn);
+        }
+        let mut stamp = 15;
+        match case {
+            0 => {
+                // Died after adding width_px, before backfill and drop.
+                conn.execute_batch(MIGRATE_V15_TO_V16_ADD)
+                    .expect("width alone");
+            }
+            1 => {
+                // Died after backfill and drop, before pose existed.
+                conn.execute_batch(MIGRATE_V15_TO_V16_ADD)
+                    .expect("width column");
+                conn.execute("UPDATE shelves SET width_px = 500", [])
+                    .expect("carried width");
+                conn.execute_batch(MIGRATE_V15_TO_V16_DROP)
+                    .expect("drop capacity");
+            }
+            2 => {
+                // Pose table present (lean only), no foot column yet.
+                conn.execute_batch(MIGRATE_V8_TO_V9_POSE)
+                    .expect("lean-only pose");
+                conn.execute(
+                    "INSERT INTO book_pose (book_id, lean_deg, updated_at) VALUES (1, 5, 1)",
+                    [],
+                )
+                .expect("pose row");
+            }
+            3 => {
+                // Pose complete with foot offset, stamped back at fifteen.
+                conn.execute_batch(MIGRATE_V8_TO_V9_POSE)
+                    .expect("pose table");
+                conn.execute_batch(MIGRATE_V16_TO_V17).expect("foot column");
+                conn.execute(
+                    "INSERT INTO book_pose (book_id, lean_deg, foot_offset, updated_at)
+                     VALUES (1, 5, 12, 1)",
+                    [],
+                )
+                .expect("pose row");
+            }
+            4 => {
+                // Shelf objects at their first shape, no pose table.
+                conn.execute_batch(SHELF_OBJECT_MIGRATION)
+                    .expect("first-shape objects");
+                conn.execute(
+                    "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+                     VALUES (1, 'skull', 'board', NULL, 0, 1)",
+                    [],
+                )
+                .expect("board object");
+            }
+            5 => {
+                // Stack table created, object table not yet widened.
+                conn.execute_batch(SHELF_OBJECT_MIGRATION)
+                    .expect("first-shape objects");
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS stack_member (
+                         book_id   INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+                         stack_id  INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                         position  INTEGER NOT NULL CHECK (position >= 0),
+                         yaw_deg   REAL NOT NULL DEFAULT 0 CHECK (yaw_deg >= -45 AND yaw_deg <= 45),
+                         dx_px     REAL NOT NULL DEFAULT 0 CHECK (dx_px >= -80 AND dx_px <= 80),
+                         dz_px     REAL NOT NULL DEFAULT 0 CHECK (dz_px >= -160 AND dz_px <= 160),
+                         UNIQUE (stack_id, position)
+                     );
+                     INSERT INTO stack_member (book_id, stack_id, position)
+                     VALUES (2, 1, 1);",
+                )
+                .expect("stack table alone");
+            }
+            6 => {
+                // Post-stack shape (on-top allowed), rewound to fifteen.
+                conn.execute_batch(MIGRATE_V8_TO_V9_POSE)
+                    .expect("pose table");
+                conn.execute_batch(MIGRATE_V16_TO_V17).expect("foot column");
+                conn.execute_batch(SHELF_OBJECT_MIGRATION)
+                    .expect("first-shape objects");
+                conn.execute_batch(STACK_MIGRATION).expect("stack rebuild");
+                conn.execute(
+                    "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+                     VALUES (1, 'skull', 'top', 1, 0, 1)",
+                    [],
+                )
+                .expect("on-top object");
+            }
+            7 => {
+                // Nineteen shape rewound to fifteen: the after anchor
+                // must survive, not be re-added as NULL.
+                dev_upto(&conn, 19);
+            }
+            8 => {
+                // Twenty shape rewound to fifteen: styling must survive.
+                dev_upto(&conn, 19);
+                conn.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)
+                    .expect("style rebuild");
+                conn.execute(
+                    "UPDATE shelf_object SET print_variant = 'profile',
+                             finish = 'gilt', mat = 0, crop_zoom = 150
+                     WHERE depth = 'board'",
+                    [],
+                )
+                .expect("dress the board object");
+            }
+            9 => {
+                // Stamped eighteen with neither pose nor objects.
+                conn.execute_batch(MIGRATE_V15_TO_V16_ADD)
+                    .expect("width column");
+                conn.execute_batch(MIGRATE_V15_TO_V16_DROP)
+                    .expect("drop capacity");
+                stamp = 18;
+            }
+            _ => {
+                // Stamped nineteen with a stack but no object table.
+                conn.execute_batch(MIGRATE_V15_TO_V16_ADD)
+                    .expect("width column");
+                conn.execute_batch(MIGRATE_V15_TO_V16_DROP)
+                    .expect("drop capacity");
+                conn.execute_batch(MIGRATE_V8_TO_V9_POSE)
+                    .expect("pose table");
+                conn.execute_batch(MIGRATE_V16_TO_V17).expect("foot column");
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS stack_member (
+                         book_id   INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+                         stack_id  INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                         position  INTEGER NOT NULL CHECK (position >= 0),
+                         yaw_deg   REAL NOT NULL DEFAULT 0 CHECK (yaw_deg >= -45 AND yaw_deg <= 45),
+                         dx_px     REAL NOT NULL DEFAULT 0 CHECK (dx_px >= -80 AND dx_px <= 80),
+                         dz_px     REAL NOT NULL DEFAULT 0 CHECK (dz_px >= -160 AND dz_px <= 160),
+                         UNIQUE (stack_id, position)
+                     );",
+                )
+                .expect("stack table alone");
+                stamp = 19;
+            }
+        }
+        conn.pragma_update(None, "user_version", stamp)
+            .expect("stamp the partial state");
+        migrate(&mut conn).unwrap_or_else(|e| panic!("partial case {case} must converge: {e}"));
+        assert_released_library_preserved(&conn);
+        match case {
+            2 | 3 => {
+                let pose: (f64, f64) = conn
+                    .query_row(
+                        "SELECT lean_deg, foot_offset FROM book_pose WHERE book_id = 1",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .expect("pose row survives");
+                assert_eq!(pose.0, 5.0, "case {case}: lean survives");
+                if case == 3 {
+                    assert_eq!(pose.1, 12.0, "the foot offset survives");
+                }
+            }
+            4 => {
+                let objects: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM shelf_object", [], |row| row.get(0))
+                    .expect("objects survive");
+                assert_eq!(objects, 1);
+            }
+            5 => {
+                let members: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM stack_member", [], |row| row.get(0))
+                    .expect("stack members survive");
+                assert_eq!(members, 1);
+            }
+            6 => {
+                let top: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM shelf_object WHERE depth = 'top'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .expect("on-top object survives");
+                assert_eq!(top, 1);
+            }
+            7 => {
+                let after: Option<i64> = conn
+                    .query_row(
+                        "SELECT after_book_id FROM shelf_object WHERE depth = 'board'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .expect("after anchor survives");
+                assert_eq!(after, Some(2), "rewound nineteen keeps its anchor");
+            }
+            8 => {
+                let styled: (String, String, i64, i64, Option<i64>) = conn
+                    .query_row(
+                        "SELECT print_variant, finish, mat, crop_zoom, after_book_id
+                         FROM shelf_object WHERE depth = 'board'",
+                        [],
+                        |row| {
+                            Ok((
+                                row.get(0)?,
+                                row.get(1)?,
+                                row.get(2)?,
+                                row.get(3)?,
+                                row.get(4)?,
+                            ))
+                        },
+                    )
+                    .expect("styled object survives");
+                assert_eq!(
+                    styled,
+                    ("profile".into(), "gilt".into(), 0, 150, Some(2)),
+                    "rewound twenty keeps styling and anchor"
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
 #[test]
 fn a_pre_rebase_shelf_database_upgrades_without_a_duplicate_column() {
     // The phone that ran the pre-rebase 0.1.31 shelf build holds this exact
