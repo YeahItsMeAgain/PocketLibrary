@@ -659,6 +659,103 @@ fn moving_an_anchored_book_to_another_shelf_refuses_and_keeps_the_object() {
 }
 
 #[test]
+fn a_board_object_may_not_settle_over_a_neighbour_or_a_book() {
+    // A board object's painted box is its seam seat plus its free `x`. The
+    // owner's car settled squarely over the alarm clock because nothing
+    // checked that painted box against its neighbours: only the seat spend
+    // (row room) was refused. A commit whose painted box would intersect
+    // another board piece or a book by more than the 2 px tolerance is
+    // refused, at both depths of freedom: board pieces stand *between*
+    // books in the row, so a settled board box over a spine is the same
+    // impossibility as one over another piece. Front remains free.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let shelf = shelf_id(&api, 0);
+    api.set_shelf_width(shelf, 800).expect("widen");
+    let beta = book_id(&api, "beta");
+
+    // The clock stands after beta at its seat (x 0): the row shifts gamma
+    // right to make its slot, so the seat itself is disjoint from gamma.
+    let clock = api
+        .place_shelf_object_after(
+            shelf,
+            ShelfObjectKind::AlarmClock,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+            Some(beta),
+        )
+        .expect("board clock after beta");
+
+    // Over a book: the clock carried 40 px left of its seat paints 29 px
+    // into beta (seat = beta's right edge + the 11 px gap).
+    let over_book = api
+        .move_shelf_object_after(
+            clock.id,
+            ShelfObjectDepth::Board,
+            None,
+            Some(-40),
+            Some(beta),
+        )
+        .expect_err("the clock may not settle over beta");
+    assert_eq!(over_book.code, "object_overlap", "{over_book:?}");
+    let listed = api.list_shelf_objects().expect("objects");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].x, 0, "the refused move changed nothing");
+    assert_eq!(listed[0].after_book_id, Some(beta));
+
+    // Over a neighbour: a car appended after the clock at the same seam
+    // seats one gap past it; x = -60 paints it 49 px into the clock
+    // (84 px wide, its seat 95 px past the clock's seat).
+    let over_clock = api
+        .place_shelf_object_after(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Board,
+            None,
+            -60,
+            Some(beta),
+        )
+        .expect_err("the car may not settle over the clock");
+    assert_eq!(over_clock.code, "object_overlap", "{over_clock:?}");
+    assert_eq!(
+        api.list_shelf_objects().expect("objects").len(),
+        1,
+        "the refused car is not placed"
+    );
+
+    // The same cars at their seats are disjoint and land fine.
+    let car = api
+        .place_shelf_object_after(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+            Some(beta),
+        )
+        .expect("car at its seat, beside the clock");
+    let onto_clock = api
+        .move_shelf_object_after(car.id, ShelfObjectDepth::Board, None, Some(-30), Some(beta))
+        .expect_err("the car may not be dragged onto the clock");
+    assert_eq!(onto_clock.code, "object_overlap", "{onto_clock:?}");
+    let listed = api
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .find(|object| object.id == car.id)
+        .expect("car is listed");
+    assert_eq!(listed.x, 0, "the refused drag kept the car's seat");
+
+    // Front keeps its freedom: the car may stand over beta in front.
+    let in_front = api
+        .move_shelf_object_after(car.id, ShelfObjectDepth::Front, Some(beta), Some(0), None)
+        .expect("in front, over the book");
+    assert_eq!(in_front.depth, ShelfObjectDepth::Front);
+}
+
+#[test]
 fn the_shelf_object_kinds_are_the_eleven_the_wall_draws() {
     // A wire-spelling guard: the UI's table and this one must agree.
     let spellings = [

@@ -2,7 +2,11 @@ import { useCallback, useLayoutEffect, type RefObject } from "react";
 
 import type { ShelfObject } from "../platform";
 import { interiorBoundsOf } from "./objectPreview";
-import { clampToInteriorPx } from "./shelfObjectPlan";
+import {
+  clampToInteriorPx,
+  pinBoardLeftPx,
+  type ObstacleInterval,
+} from "./shelfObjectPlan";
 
 /**
  * Where an anchored object sits: the element it describes (a spine, or the
@@ -49,16 +53,33 @@ export function anchorElement(
  * matched its ink bbox, and the same mistake here would float it again.
  */
 /**
- * Clamps board objects' painted boxes into the measured interior, exactly
- * as the anchored paint clamp does. A board box paints at its flex slot
- * plus its stored free `x` (a relative offset), with no clamp of its own:
- * a stored form written outside the panel (an older build, a seat that
- * moved) painted over the frame settled, then jumped to the panel edge
- * at the next pickup, whose preview is interior-clamped. Paint is
- * clamped here, at settle; the stored value is left alone.
+ * Clamps board objects' painted boxes into the measured interior and
+ * beside their neighbours, exactly as the anchored paint clamp does. A
+ * board box paints at its flex slot plus its stored free `x` (a relative
+ * offset), with no clamp of its own: a stored form written outside the
+ * panel (an older build, a seat that moved) painted over the frame
+ * settled, then jumped to the panel edge at the next pickup, whose
+ * preview is interior-clamped. Paint is clamped here, at settle; the
+ * stored value is left alone.
+ *
+ * The neighbour half is the legacy-overlap rule: a pair stored
+ * intersecting by an older build (the owner's car over the clock) never
+ * paints intersecting. Pieces are settled in row order against the
+ * books and the pieces already settled, so the later piece's paint
+ * steps beside the earlier one — paint only; the stored `x` is the
+ * reader's and is rewritten only when a move actually commits that
+ * piece (its pickup then starts from this clamped paint).
  */
 export function clampBoardObjectPaint(strip: HTMLElement) {
   const bounds = interiorBoundsOf(strip);
+  const placed: ObstacleInterval[] = Array.from(
+    strip.querySelectorAll<HTMLElement>(
+      ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+    ),
+  ).map((item) => ({
+    left: item.offsetLeft,
+    right: item.offsetLeft + item.offsetWidth,
+  }));
   for (const element of Array.from(
     strip.querySelectorAll<HTMLElement>(
       ":scope > .v4-board-object > [data-testid='shelf-object']",
@@ -67,11 +88,19 @@ export function clampBoardObjectPaint(strip: HTMLElement) {
     const slot = element.parentElement;
     if (!slot) continue;
     const x = Number(element.dataset.objectX ?? 0);
-    const clamped = clampToInteriorPx(
+    const desired = clampToInteriorPx(
       slot.offsetLeft + x,
       element.offsetWidth,
       bounds,
     );
+    const clamped = pinBoardLeftPx(
+      desired,
+      desired,
+      element.offsetWidth,
+      placed,
+      bounds,
+    );
+    placed.push({ left: clamped, right: clamped + element.offsetWidth });
     const relative = Math.round(clamped - slot.offsetLeft);
     if (relative !== x) element.style.left = `${relative}px`;
   }

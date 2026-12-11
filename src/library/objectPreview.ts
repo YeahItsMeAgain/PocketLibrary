@@ -8,7 +8,9 @@ import {
   OBJECT_SIZES,
   anchorAtX,
   clampToInteriorPx,
+  pinBoardLeftPx,
   type InteriorBounds,
+  type ObstacleInterval,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
 import type { ShelfSlotBox } from "./shelfObjectPlan";
@@ -323,6 +325,166 @@ export function followedLeftPx(
   );
 }
 
+/**
+ * The intervals a settled board box must not paint over, in the layout
+ * the commit will paint into: the row items (books and piles) plus the
+ * painted boxes of the other board pieces, with everything standing
+ * after the candidate's own seam shifted right by the candidate's slot
+ * (its width plus the seam gap) — the shift its flex slot makes on
+ * commit. A mid-row board piece therefore fits exactly in the slot it
+ * creates, with only the seam gaps as free play, while at the row's end
+ * the whole tail of the case is free. Peer pieces paint at their seats
+ * in the same unshifted layout, then shift with the row if they stand
+ * after the candidate's insertion point (their seam group, then their
+ * order within it; a placement-in-hand piece inserts after every peer).
+ */
+export function boardObstacleIntervals(args: {
+  items: readonly RowItemBox[];
+  /** Every object on the shelf (the moving one included when it exists). */
+  objects: readonly ShelfObject[];
+  moving: ShelfObject | null;
+  kind: ShelfObjectKind;
+  seamAfterBookId: number | null;
+  bounds: InteriorBounds;
+}): ObstacleInterval[] {
+  const { items, objects, moving, kind, seamAfterBookId, bounds } = args;
+  const peers = objects.filter(
+    (object) => object.depth === "board" && object.id !== moving?.id,
+  );
+  const shiftPx = OBJECT_SIZES[kind].width + SPINE_GAP_PX;
+  const itemIndexOf = (bookId: number | null | undefined): number => {
+    if (bookId === null || bookId === undefined) return items.length;
+    const index = items.findIndex((item) => item.bookId === bookId);
+    return index < 0 ? items.length : index;
+  };
+  const candidateGroup = itemIndexOf(seamAfterBookId);
+  let candidateOrder = Number.POSITIVE_INFINITY;
+  if (moving) {
+    // Order among seam peers is the full list's order (the seat datum
+    // and the flex row both use it): a piece joining the board from
+    // the front keeps its list place among the board peers before it,
+    // even though it is not one of them yet.
+    const movingIndex = objects.findIndex((object) => object.id === moving.id);
+    candidateOrder =
+      movingIndex < 0
+        ? peers.length
+        : peers.filter(
+            (peer) => objects.findIndex((object) => object.id === peer.id) < movingIndex,
+          ).length;
+  }
+  const obstacles: ObstacleInterval[] = items.map((item, index) => {
+    const shift = index > candidateGroup ? shiftPx : 0;
+    return { left: item.left + shift, right: item.right + shift };
+  });
+  for (const [peerIndex, peer] of peers.entries()) {
+    const peerWidth = OBJECT_SIZES[peer.kind].width;
+    const seat = boardSeatForItems(
+      items,
+      peers,
+      peer.kind,
+      peer.afterBookId ?? null,
+      bounds,
+      peer.id,
+    );
+    const painted = clampToInteriorPx(seat.rawLeft + peer.x, peerWidth, bounds);
+    const group = itemIndexOf(peer.afterBookId ?? null);
+    const shift =
+      group > candidateGroup ||
+      (group === candidateGroup && peerIndex >= candidateOrder)
+        ? shiftPx
+        : 0;
+    obstacles.push({ left: painted + shift, right: painted + shift + peerWidth });
+  }
+  return obstacles;
+}
+
+/**
+ * Pin a board candidate's painted left beside its neighbours (books and
+ * board peers, in the post-commit layout), statefully from `prev` — see
+ * `pinBoardLeftPx`. The seam is fixed before clamping — the book under
+ * the finger-followed box's centre (`seamLeft`, in the pickup grab
+ * frame) for a drag, the tap's book for placement — because the seam
+ * is a stored datum the commit writes explicitly; the clamped box's
+ * centre may sit in the next book's screen span without changing which
+ * seam slot the piece spends. (Iterating the seam from the clamped
+ * centre oscillates: each pin lands the centre in the next book, whose
+ * layout pins further right, until a range runs empty.)
+ *
+ * Seam retention: a drag/placement carries the seam it last settled
+ * under (`retainedSeamAfterBookId`) and keeps it while the previous
+ * box stays feasible in that seam's layout — switching seams the
+ * moment the finger crosses a book would shift every following
+ * neighbour by a slot width and teleport the pinned box. The seam
+ * adopts the finger's new seam only when both layouts pin to the same
+ * left (the box is then free in both, so the switch is invisible), or
+ * when the previous box is no longer feasible under the retained seam
+ * (a lane flip onto the board from the front). The caller stores the
+ * returned seam and commits it, so preview and commit spend one seam.
+ * Front/behind/top never call this: their overlap stays free.
+ */
+export function clampBoardLeftForCandidate(args: {
+  desired: number;
+  prev: number;
+  kind: ShelfObjectKind;
+  items: readonly RowItemBox[];
+  objects: readonly ShelfObject[];
+  moving: ShelfObject | null;
+  bounds: InteriorBounds;
+  /** The seam for a painted left (drag/commit form). */
+  seamForLeft?: (left: number) => number | null;
+  /** The finger-followed left the seam is derived from (drag form). */
+  seamLeft?: number;
+  /** A fixed seam (placement-in-hand's tap seam, already normalized). */
+  fixedSeamAfterBookId?: number | null;
+  /**
+   * The seam retained from the previous move (`undefined` for none yet;
+   * `null` is a real retained seam — the row's end).
+   */
+  retainedSeamAfterBookId?: number | null;
+}): { left: number; seamAfterBookId: number | null } {
+  const width = OBJECT_SIZES[args.kind].width;
+  const obstaclesFor = (seamAfterBookId: number | null) =>
+    boardObstacleIntervals({
+      items: args.items,
+      objects: args.objects,
+      moving: args.moving,
+      kind: args.kind,
+      seamAfterBookId,
+      bounds: args.bounds,
+    });
+  const pinIn = (seamAfterBookId: number | null) =>
+    pinBoardLeftPx(
+      args.desired,
+      args.prev,
+      width,
+      obstaclesFor(seamAfterBookId),
+      args.bounds,
+    );
+  const desiredSeam = args.seamForLeft
+    ? args.seamForLeft(args.seamLeft ?? args.desired)
+    : (args.fixedSeamAfterBookId ?? null);
+  const retained = args.retainedSeamAfterBookId;
+  if (retained === undefined || retained === desiredSeam) {
+    return { left: pinIn(desiredSeam), seamAfterBookId: desiredSeam };
+  }
+  const retainedLeft = pinIn(retained);
+  const desiredLeft = pinIn(desiredSeam);
+  if (retainedLeft === desiredLeft) {
+    return { left: desiredLeft, seamAfterBookId: desiredSeam };
+  }
+  const prevClamped = clampToInteriorPx(args.prev, width, args.bounds);
+  const prevFeasible = obstaclesFor(retained).every(
+    (obstacle) =>
+      Math.min(prevClamped + width, obstacle.right) -
+        Math.max(prevClamped, obstacle.left) <=
+      0,
+  );
+  if (prevFeasible) {
+    return { left: retainedLeft, seamAfterBookId: retained };
+  }
+  return { left: desiredLeft, seamAfterBookId: desiredSeam };
+}
+
 export type CommitPlan =
   | {
       ok: true;
@@ -330,6 +492,12 @@ export type CommitPlan =
       anchorBookId: number | null;
       x: number;
       afterBookId: number | null;
+      /**
+       * The strip-relative left the commit paints at — for a board drop
+       * the neighbour-clamped left, so the landed-drift pass corrects
+       * toward the clamped preview and never back over a neighbour.
+       */
+      left: number;
     }
   | { ok: false; message: string };
 
@@ -351,6 +519,19 @@ export function commitPlanFor(
     object: ShelfObject;
     left: number;
     fingerX: number;
+    /**
+     * The raw finger-followed left before board neighbour pinning: the
+     * board seam is derived from its centre, exactly as the drag's
+     * preview clamp derived it, so preview and commit spend the same
+     * seam (the clamped box's own centre may sit in the next book).
+     */
+    freeLeft?: number;
+    /**
+     * The seam the drag preview retained while pinning; when present
+     * the commit spends it verbatim instead of re-deriving a seam the
+     * preview never clamped in.
+     */
+    boardSeamAfterBookId?: number | null;
     stackTopFaces?: ReadonlyMap<number, number>;
   },
   depth: ShelfObjectDepth,
@@ -367,12 +548,22 @@ export function commitPlanFor(
   const screenItems = rowItemsOf(strip);
   const items = withoutBoardSlot(screenItems, gesture.object);
   if (depth === "board") {
-    // The seam is the book under the previewed box's centre — the same
-    // datum the finger-followed box itself reports, never the raw finger
-    // (whose grab offset would seat a wide piece a book away from where
-    // it was carried). The stored offset carries the box from that seam's
-    // seat to exactly the previewed left.
-    const seamBookId = centreAnchorOf(items, centre)?.bookId ?? null;
+    // A settled board box never paints over a book or a neighbouring
+    // piece: clamp the previewed left beside them in the post-commit
+    // layout (a no-op when the drag preview already stood clamped, so
+    // the common release has no jump; a lane flick straight onto Board
+    // clamps from the painted box itself). The seam stays the book
+    // under the previewed box's centre — the same datum the finger-
+    // followed box itself reports, never the raw finger (whose grab
+    // offset would seat a wide piece a book away from where it was
+    // carried) — and the stored offset carries the box from that seam's
+    // seat to exactly the clamped left. The seam is not re-derived
+    // from the clamped centre: it is the slot this commit spends.
+    const seamCentre = (gesture.freeLeft ?? left) + size.width / 2;
+    const seamBookId =
+      gesture.boardSeamAfterBookId !== undefined
+        ? gesture.boardSeamAfterBookId
+        : (centreAnchorOf(items, seamCentre)?.bookId ?? null);
     const seat = boardSeatForItems(
       items,
       objects,
@@ -381,12 +572,23 @@ export function commitPlanFor(
       bounds,
       gesture.object.id,
     );
+    const boardLeft = clampBoardLeftForCandidate({
+      desired: left,
+      prev: left,
+      kind: gesture.object.kind,
+      items,
+      objects,
+      moving: gesture.object,
+      bounds,
+      fixedSeamAfterBookId: seat.afterBookId,
+    }).left;
     return {
       ok: true,
       depth,
       anchorBookId: null,
-      x: Math.round(left - seat.rawLeft),
+      x: Math.round(boardLeft - seat.rawLeft),
       afterBookId: seat.afterBookId,
+      left: boardLeft,
     };
   }
   if (depth === "top") {
@@ -406,6 +608,7 @@ export function commitPlanFor(
       anchorBookId: seat.baseBookId,
       x: Math.round(left - pile.left),
       afterBookId: null,
+      left,
     };
   }
   const anchor = centreAnchorOf(items, centre);
@@ -420,6 +623,7 @@ export function commitPlanFor(
     anchorBookId: anchor.bookId,
     x: Math.round(left - anchor.left),
     afterBookId: null,
+    left,
   };
 }
 

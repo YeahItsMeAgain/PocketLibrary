@@ -21,6 +21,7 @@ import type {
 import { KIND_LABELS } from "./DecorateSheet";
 import {
   boardSeatForItems,
+  clampBoardLeftForCandidate,
   interiorBoundsOf,
 } from "./objectPreview";
 import {
@@ -86,6 +87,16 @@ interface Spot {
   x: number;
   /** The preview box's left edge, strip-relative and interior-clamped. */
   freeLeft: number;
+  /**
+   * The board lane's left edge: the finger-centred box pinned beside
+   * the shelf's books and board pieces (statefully, from the last
+   * board left on this case), so a board placement stops at a
+   * neighbour's edge instead of settling over it. Front/behind use
+   * `freeLeft` and stay free.
+   */
+  boardLeft: number;
+  /** The seam the board lane's pin retained (committed verbatim). */
+  boardSeamAfterBookId: number | null;
   /** The finger's strip-relative x (the board seam's book). */
   fingerX: number;
   /** The book the finger is over: the seam a board piece stands after. */
@@ -134,6 +145,10 @@ interface PlacementCache extends PlacementTarget {
   scrollY: number;
   items: RowItem[];
   bounds: InteriorBounds;
+  /** The last board-clamped left on this case (the pinning datum). */
+  boardPrevLeft?: number;
+  /** The board seam retained across this case's moves. */
+  boardSeamAfterBookId?: number | null;
 }
 
 /** The addressable row items, in layout order, from a case's books row. */
@@ -175,10 +190,13 @@ function spotFromItems(
   const fingerX = clientX - stripLeft;
   const width = OBJECT_SIZES[kind].width;
   if (items.length === 0) {
+    const freeLeft = clampToInteriorPx(fingerX - width / 2, width, bounds);
     return {
       anchorBookId: null,
       x: 0,
-      freeLeft: clampToInteriorPx(fingerX - width / 2, width, bounds),
+      freeLeft,
+      boardLeft: freeLeft,
+      boardSeamAfterBookId: null,
       fingerX,
       seamBookId: null,
       preferred: "board",
@@ -207,6 +225,8 @@ function spotFromItems(
     anchorBookId,
     x: anchorItem ? Math.round(freeLeft - anchorItem.left) : 0,
     freeLeft,
+    boardLeft: freeLeft,
+    boardSeamAfterBookId: null,
     fingerX,
     seamBookId: seam,
     preferred: inside || fingerX < items[0].left ? "front" : "board",
@@ -242,12 +262,13 @@ function previewBoxFromCache(
 ): Box {
   const size = OBJECT_SIZES[kind];
   if (depth === "board") {
-    // The board preview is the finger-followed box itself, clamped to the
-    // measured interior — the same free pose every depth shows. The lane
-    // tap commits that seam plus the free offset from its seat to this
-    // box, so the piece lands where the preview stood.
+    // The board preview is the finger-followed box pinned beside its
+    // neighbours (see `Spot.boardLeft`) — it stops at a book's or a
+    // piece's edge instead of painting over it. The lane tap commits
+    // that seam plus the free offset from its seat to this box, so the
+    // piece lands where the preview stood.
     return {
-      left: cache.stripLeft + spot.freeLeft,
+      left: cache.stripLeft + spot.boardLeft,
       top: cache.stripBottom - size.height,
       width: size.width,
       height: size.height,
@@ -372,7 +393,7 @@ export function DecoratePlacement({
     (cache: PlacementCache, clientX: number, clientY: number) => {
       const { shelf, items } = cache;
       void clientY;
-      const spot = spotFromItems(
+      const rawSpot = spotFromItems(
         items,
         cache.stripLeft,
         cache.bounds,
@@ -382,6 +403,37 @@ export function DecoratePlacement({
       const objectsOnShelf = objects.filter(
         (object) => object.shelfId === shelf.id,
       );
+      // The board lane's pinned left, stateful across this case's moves:
+      // the tap's seam is fixed, the box slides along neighbours and
+      // stops at their edges. Computed on every move (front included)
+      // so tapping the Board lane commits the clamped pose the finger
+      // actually reached, never a box over a neighbour.
+      const tapSeat = boardSeatForItems(
+        items,
+        objectsOnShelf,
+        kind,
+        rawSpot.seamBookId,
+        cache.bounds,
+      );
+      const clamped = clampBoardLeftForCandidate({
+        desired: rawSpot.freeLeft,
+        prev: cache.boardPrevLeft ?? rawSpot.freeLeft,
+        kind,
+        items,
+        objects: objectsOnShelf,
+        moving: null,
+        bounds: cache.bounds,
+        fixedSeamAfterBookId: tapSeat.afterBookId,
+        retainedSeamAfterBookId: cache.boardSeamAfterBookId,
+      });
+      const boardLeft = clamped.left;
+      cache.boardPrevLeft = boardLeft;
+      cache.boardSeamAfterBookId = clamped.seamAfterBookId;
+      const spot: Spot = {
+        ...rawSpot,
+        boardLeft,
+        boardSeamAfterBookId: clamped.seamAfterBookId,
+      };
       const roomPx = Math.min(
         shelf.widthPx,
         cache.stripWidth > 0 ? cache.stripWidth : shelf.widthPx,
@@ -551,10 +603,10 @@ export function DecoratePlacement({
             cache.items,
             objects.filter((object) => object.shelfId === latest.shelfId),
             kind,
-            latest.spot.seamBookId,
+            latest.spot.boardSeamAfterBookId,
             cache.bounds,
           );
-          boardX = Math.round(latest.spot.freeLeft - seat.rawLeft);
+          boardX = Math.round(latest.spot.boardLeft - seat.rawLeft);
           boardAfter = seat.afterBookId;
         }
       }
@@ -565,7 +617,7 @@ export function DecoratePlacement({
         anchorBookId: board ? null : latest.spot.anchorBookId,
         x: board ? boardX : latest.spot.x,
         afterBookId: board ? boardAfter : null,
-        previewLeftStrip: latest.spot.freeLeft,
+        previewLeftStrip: board ? latest.spot.boardLeft : latest.spot.freeLeft,
         printVariant,
         picture,
       });

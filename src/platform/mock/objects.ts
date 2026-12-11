@@ -12,7 +12,7 @@ import {
   depthPlan,
   shelfItemsUsedPx,
 } from "../../library/shelfObjectPlan";
-import { bookWidthPx } from "../../library/shelfRoom";
+import { SPINE_GAP_PX, bookWidthPx } from "../../library/shelfRoom";
 
 /**
  * Shelf objects for the mock platform.
@@ -86,6 +86,86 @@ export function boardObjectRefusal(
       shelf.widthPx - used,
     )} px free.`,
   );
+}
+
+/**
+ * The refusal a painted board box gets when it would settle over a
+ * neighbour — the core's `ensure_board_paint_clear`, mirrored: walk the
+ * post-commit row (books in slot order, each board piece after the book
+ * it names or at the end, the candidate among its seam peers by id),
+ * paint peers at seat + stored `x` and the candidate at seat + `x`, and
+ * refuse an intersection over 2 px with a book or a peer's painted box.
+ * Front/behind/top never come here.
+ */
+export function boardPaintRefusal(
+  context: ShelfObjectContext,
+  shelfId: number,
+  kind: ShelfObjectKind,
+  x: number,
+  afterBookId: number | null,
+  ignoreId?: number,
+): { code: string; message: string } | null {
+  const items = booksOn(context, shelfId)
+    .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0))
+    .map((book) => ({ id: book.id, width: bookWidthPx(book) }));
+  const peers = objectsOn(context, shelfId)
+    .filter((object) => object.depth === "board" && object.id !== ignoreId)
+    .sort((a, b) => a.id - b.id);
+  const groupOf = (after: number | null): number | null =>
+    after !== null && items.some((item) => item.id === after) ? after : null;
+  const candidateGroup = groupOf(afterBookId);
+  const candidateOrder = ignoreId ?? Number.POSITIVE_INFINITY;
+  const candidateWidth = OBJECT_SIZES[kind].width;
+
+  type Entry =
+    | { type: "book"; width: number }
+    | { type: "peer"; object: ShelfObject }
+    | { type: "candidate" };
+  const sequence: Entry[] = [];
+  const groupEntries = (group: number | null) => {
+    const here: Array<[number, Entry]> = peers
+      .filter((peer) => groupOf(peer.afterBookId ?? null) === group)
+      .map((peer): [number, Entry] => [peer.id, { type: "peer", object: peer }]);
+    if (candidateGroup === group) {
+      here.push([candidateOrder, { type: "candidate" }]);
+    }
+    here.sort((a, b) => a[0] - b[0]);
+    sequence.push(...here.map(([, entry]) => entry));
+  };
+  for (const item of items) {
+    sequence.push({ type: "book", width: item.width });
+    groupEntries(item.id);
+  }
+  groupEntries(null);
+
+  let cursor = 0;
+  let candidateBox: { left: number; right: number } | null = null;
+  const obstacles: Array<{ left: number; right: number }> = [];
+  for (const entry of sequence) {
+    if (entry.type === "candidate") {
+      candidateBox = { left: cursor + x, right: cursor + x + candidateWidth };
+      cursor += candidateWidth + SPINE_GAP_PX;
+      continue;
+    }
+    const width =
+      entry.type === "book" ? entry.width : OBJECT_SIZES[entry.object.kind].width;
+    const painted = entry.type === "peer" ? cursor + entry.object.x : cursor;
+    obstacles.push({ left: painted, right: painted + width });
+    cursor += width + SPINE_GAP_PX;
+  }
+  if (!candidateBox) return null;
+  for (const obstacle of obstacles) {
+    const intersection =
+      Math.min(candidateBox.right, obstacle.right) -
+      Math.max(candidateBox.left, obstacle.left);
+    if (intersection > 2) {
+      return objectError(
+        "object_overlap",
+        "That spot is already taken on the board: stand it beside the piece or book it would overlap.",
+      );
+    }
+  }
+  return null;
 }
 
 /** The depth options a shelf's room allows, from the wall's own pure module. */
@@ -314,6 +394,8 @@ export function placeShelfObject(
       kind,
     );
     if (refusal) throw refusal;
+    const paint = boardPaintRefusal(context, shelfId, kind, x, after);
+    if (paint) throw paint;
   } else {
     bumpOccupant(context, shelfId, depth, anchorBookId, null);
   }
@@ -370,6 +452,16 @@ export function moveShelfObject(
       objectId,
     );
     if (refusal) throw refusal;
+    const resolvedX = x ?? (current.depth === "board" ? current.x : 0);
+    const paint = boardPaintRefusal(
+      context,
+      current.shelfId,
+      current.kind,
+      resolvedX,
+      after,
+      objectId,
+    );
+    if (paint) throw paint;
   } else {
     bumpOccupant(context, current.shelfId, depth, anchorBookId, objectId);
   }

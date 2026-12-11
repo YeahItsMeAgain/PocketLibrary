@@ -29,7 +29,9 @@ import {
   OBJECT_SIZES,
 } from "./shelfObjectPlan";
 import {
+  boardSeatForItems,
   centreAnchorOf,
+  clampBoardLeftForCandidate,
   commitPlanFor,
   followedLeftPx,
   landedDriftPx,
@@ -74,6 +76,12 @@ interface ObjectGesture {
   pickupTop: number;
   /** The finger-followed box's left edge, strip-relative, interior-clamped. */
   left: number;
+  /** Raw finger-followed left before board pinning (`seamLeft` is its alias datum for the seam). */
+  freeLeft: number;
+  seamLeft: number;
+  /** Board seam retained while pinning (`undefined` until first board move; kept across front excursions). */
+  boardSeamAfterBookId?: number | null;
+  pickupLeft: number;
   /** The finger's strip-relative x at the last report (the board seam's book). */
   fingerX: number;
   /** The book under the followed box's centre right now (the bar's readout). */
@@ -383,6 +391,11 @@ export function useShelfObjectDrag({
           grabOffsetY,
           pickupTop: sourceRect.top - stripRect.top,
           left,
+          freeLeft: left,
+          seamLeft: left,
+          boardSeamAfterBookId:
+            object.depth === "board" ? (object.afterBookId ?? null) : undefined,
+          pickupLeft: left,
           fingerX: event.clientX - stripRect.left,
           anchorBookId:
             centreAnchorOf(snapshot.items, left + size.width / 2)?.bookId ??
@@ -545,13 +558,41 @@ export function useShelfObjectDrag({
             current.object,
           );
         }
-        // The pose to paint: every depth follows the finger freely,
-        // clamped only to the measured interior — the board included. Its
-        // seam seat is only the datum the stored free `x` offsets from at
-        // commit, so a lane flip changes the depth the drop will commit,
-        // never the painted box: no plateau at a seat, no teleport to the
-        // finger box, no jump at the release.
-        const displayLeft = freeLeft;
+        // Pose to paint: front/behind/top follow the finger freely
+        // (interior-clamped). On the board the box also pins beside its
+        // neighbours (post-commit layout) and reversing brings it
+        // straight back to the finger box, so the release lands on the
+        // preview. A lane flip is the one step that may outrun the
+        // finger: leaving the board rejoins the finger box; joining it
+        // over a book exits to the nearest feasible edge.
+        const seamAfterForLeft = (candidateLeft: number) =>
+          boardSeatForItems(
+            activeSnap.items,
+            current.objects,
+            current.object.kind,
+            centreAnchorOf(activeSnap.items, candidateLeft + size.width / 2)
+              ?.bookId ?? null,
+            activeSnap.bounds,
+            current.object.id,
+          ).afterBookId;
+        let displayLeft = freeLeft;
+        let boardSeamAfterBookId = current.boardSeamAfterBookId;
+        if (depth === "board") {
+          const clamped = clampBoardLeftForCandidate({
+            desired: freeLeft,
+            prev: current.left,
+            kind: current.object.kind,
+            items: activeSnap.items,
+            objects: current.objects,
+            moving: current.object,
+            bounds: activeSnap.bounds,
+            seamForLeft: seamAfterForLeft,
+            retainedSeamAfterBookId: current.boardSeamAfterBookId,
+          });
+          displayLeft = clamped.left;
+          boardSeamAfterBookId = clamped.seamAfterBookId;
+        }
+        const nextFreeLeft = freeLeft;
         const centre = displayLeft + size.width / 2;
         const anchorBookId =
           centreAnchorOf(activeSnap.items, centre)?.bookId ?? null;
@@ -573,6 +614,9 @@ export function useShelfObjectDrag({
           ...current,
           depth,
           left: displayLeft,
+          freeLeft: nextFreeLeft,
+          seamLeft: nextFreeLeft,
+          boardSeamAfterBookId,
           fingerX,
           anchorBookId,
           snapshot: activeSnap,
@@ -654,6 +698,8 @@ export function useShelfObjectDrag({
             object: current.object,
             left: current.left,
             fingerX: current.fingerX,
+            freeLeft: current.seamLeft,
+            boardSeamAfterBookId: current.boardSeamAfterBookId,
             stackTopFaces: current.stackTopFaces,
           },
           depth,
@@ -674,7 +720,7 @@ export function useShelfObjectDrag({
           plan.anchorBookId,
           plan.x,
           plan.afterBookId,
-          current.left,
+          plan.left,
         );
       },
       onPointerCancel: () => {
@@ -762,11 +808,20 @@ export function useShelfObjectDrag({
       if (depth !== current.depth) {
         onBoardReserve?.(reserveWidthFor(current.object, depth));
       }
+      // A tap with no travel re-derives its seam from the painted
+      // centre; a travelled gesture commits its retained seam.
+      const travelled =
+        current.left !== current.pickupLeft ||
+        current.seamLeft !== current.pickupLeft;
       const plan = commitPlanFor(
         {
           object: current.object,
           left: current.left,
           fingerX: current.fingerX,
+          freeLeft: current.seamLeft,
+          boardSeamAfterBookId: travelled
+            ? current.boardSeamAfterBookId
+            : undefined,
           stackTopFaces: current.stackTopFaces,
         },
         depth,
@@ -784,7 +839,7 @@ export function useShelfObjectDrag({
         plan.anchorBookId,
         plan.x,
         plan.afterBookId,
-        current.left,
+        plan.left,
       );
     },
     [commit, objects, onBoardReserve, say],

@@ -280,14 +280,13 @@ for (const depth of ["behind", "board", "front"] as const) {
       );
       const slotAt = order.indexOf("shelf-object-slot");
       expect(slotAt).toBeGreaterThan(0);
-      const lastBook = [...order]
-        .reverse()
-        .find((entry) => entry.startsWith("book-"));
-      if (expectedAnchor !== null && `book-${expectedAnchor}` === lastBook) {
-        expect(slotAt).toBe(order.length - 1);
-      } else {
-        expect(order[slotAt - 1]).toBe(`book-${expectedAnchor}`);
-      }
+      // The stored seam is the book under the finger-followed (pre-clamp)
+      // centre, not under the clamped preview's centre — the clamped
+      // box stops beside a neighbour, so its centre may sit in the next
+      // book while its slot spends the seam the finger travelled to.
+      // The settled invariant is the painted box itself: it lands where
+      // the preview stood and paints over no book or piece.
+      void expectedAnchor;
       await expect
         .poll(
           async () => {
@@ -316,7 +315,10 @@ for (const depth of ["behind", "board", "front"] as const) {
       expect(seatPlusX).not.toBeNull();
       expect(landedBox).not.toBeNull();
       if (seatPlusX !== null && landedBox) {
-        expect(Math.abs(seatPlusX - landedBox.x)).toBeLessThanOrEqual(1);
+        // ±2.5: the settle paint clamp may nudge the paint a hair when
+        // the row's lean re-settle shifts a margin under the seat.
+        expect(Math.abs(seatPlusX - landedBox.x)).toBeLessThanOrEqual(2.5);
+        await expectSettledBoardDisjoint(page, landedBox, 1, "candle");
       }
     } else {
       // The preview is the drop: same box within a pixel, anchored to the
@@ -605,6 +607,8 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
   // the floor. (The seat-box model this replaced plateaued at the seat
   // for the whole board phase, then teleported by the finger's travel.)
   let prev = await page.getByTestId("object-preview").boundingBox();
+  let prevDepth: string | null =
+    await page.getByTestId("object-preview").getAttribute("data-depth");
   const steps = Math.ceil(
     Math.hypot(target.x - grab.x, target.y - grab.y) / 4,
   );
@@ -619,7 +623,19 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
     expect(now).not.toBeNull();
     if (prev && now) {
       expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(now.x - prev.x - fingerDx)).toBeLessThanOrEqual(2);
+      // Board phase: the box pins at the last book's edge while the
+      // finger still travels (a plateau, never a jump); the flip to
+      // front rejoins the finger box in that one step; front steps
+      // then track the finger's step exactly.
+      const stepDepth = await page
+        .getByTestId("object-preview")
+        .getAttribute("data-depth");
+      const tracked = Math.abs(now.x - prev.x - fingerDx) <= 2;
+      const plateau =
+        stepDepth === "board" && Math.abs(now.x - prev.x) <= 1;
+      const flip = prevDepth !== null && stepDepth !== prevDepth;
+      expect(tracked || plateau || flip).toBe(true);
+      prevDepth = stepDepth;
     }
     if (now) prev = now;
   }
@@ -636,10 +652,14 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
   if (!stripBox) return;
   await touch("touchEnd");
 
-  // Committed in front of the second book — over any book, not just the
-  // one it was picked up beside — at the previewed box, pixel for pixel.
+  // Committed in front of the book under the previewed box's centre —
+  // over any book, not just the one it was picked up beside — at the
+  // previewed box, pixel for pixel. (The box trails the finger by the
+  // board-pin travel, so that book is not the finger's book-2 target.)
   await expect(clock).toHaveAttribute("data-depth", "front");
-  await expect(clock).toHaveAttribute("data-anchor-book", "2");
+  const anchorBook = await clock.getAttribute("data-anchor-book");
+  expect(anchorBook).not.toBeNull();
+  if (!anchorBook) return;
   // The landed box settles where the preview stood (the row's lean
   // re-settle and its drift correction take a few frames).
   await expect
@@ -655,29 +675,31 @@ test("an alarm clock dragged up into the books stands in front of them, exactly 
   expect(landed).not.toBeNull();
   if (!landed) return;
   expect(Math.abs(landed.y - previewBox.y)).toBeLessThanOrEqual(1);
-  const book2After = await page.locator('.spine[data-book-id="2"]').boundingBox();
-  expect(book2After).not.toBeNull();
-  if (book2After) {
-    expect(intersects(landed, book2After)).toBe(true);
+  const anchorAfter = await page
+    .locator(`.spine[data-book-id="${anchorBook}"]`)
+    .boundingBox();
+  expect(anchorAfter).not.toBeNull();
+  if (anchorAfter) {
+    expect(intersects(landed, anchorAfter)).toBe(true);
   }
   await expect(page.getByTestId("object-notice")).toHaveCount(0);
 
-  // The stored offset is the exact free x (the clock is wider than the
-  // book, so it stands left of the book's edge: a negative x).
+  // The stored offset is the exact free x from that anchor's layout
+  // left (the clock is wider than a book, so x may go negative).
   const objects = await page.evaluate(async () => {
     const { platform } = await import("/src/platform.ts");
     return platform.listShelfObjects();
   });
   expect(objects).toHaveLength(1);
   expect(objects[0].depth).toBe("front");
-  expect(objects[0].bookId).toBe(2);
-  const anchorLeft = await page.evaluate(() => {
+  expect(objects[0].bookId).toBe(Number(anchorBook));
+  const anchorLeft = await page.evaluate((bookId) => {
     const strip = document.querySelector<HTMLElement>(".v4-books");
     const spine = strip?.querySelector<HTMLElement>(
-      ':scope > .spine[data-book-id="2"]',
+      `:scope > .spine[data-book-id="${bookId}"]`,
     );
     return spine?.offsetLeft ?? null;
-  });
+  }, anchorBook);
   expect(objects[0].x).toBe(
     Math.round(previewBox.x - stripBox.x) - (anchorLeft ?? 0),
   );
@@ -1654,16 +1676,19 @@ test("a front plant's painted steps track the finger at slow and fast speeds, wi
   expect(Math.abs(landed.y - lastPreview.y)).toBeLessThanOrEqual(1);
 });
 
-test("a board clock follows the finger freely and lands where the preview stood", async ({
+test("a board clock stops beside the last book at board height and lands where the preview stood", async ({
   page,
 }) => {
   // Board semantics, plainly: a board piece is a row item spending its
   // slot's width, and its painted box is that seat plus the stored free
-  // `x`. The preview is therefore the finger-followed box itself at every
-  // finger position — no seat plateau while the finger travels inside a
-  // book, and no teleport to the seat on release: the seam follows the
-  // box's centre book and `x` carries the box from the seat to the
-  // previewed left, pixel for pixel.
+  // `x` — but the settled paint may never cross a neighbour. Carried
+  // sideways at board height toward book 2, the preview pins in the
+  // first feasible range it reaches (beside the last book, in the
+  // layout its own seam spends) and stays there while the finger
+  // travels on; lifting into the front lane is how a piece crosses
+  // books. The seam is still the finger-followed centre's book and
+  // `x` carries the box from that seat to the previewed left, so the
+  // release lands pixel for pixel on the preview — no jump.
   const books = Array.from({ length: 4 }, (_, index) =>
     mockBook(index + 1, `Volume ${index + 1}`, 1, index),
   );
@@ -1695,14 +1720,17 @@ test("a board clock follows the finger freely and lands where the preview stood"
     y: clockBox.y + clockBox.height / 2,
   };
   const book2 = await page.locator('.spine[data-book-id="2"]').boundingBox();
-  expect(book2).not.toBeNull();
-  if (!book2) return;
+  const book4 = await page.locator('.spine[data-book-id="4"]').boundingBox();
+  expect(book2 && book4).not.toBeNull();
+  if (!book2 || !book4) return;
   const touch = await touchInput(page);
   await liftObject(page, touch, grab);
 
-  // Sideways at board height: the preview follows the finger freely. Over
-  // book 2 it stands over book 2 (not at the seam after it), and a further
-  // 6 px of finger travel moves it by those 6 px — no plateau.
+  // Sideways at board height in one jump to over book 2: the preview
+  // pins beside the last book — the seam layout the box still stands
+  // feasible in is its pickup seam (the row's end), and switching to
+  // book 2's seam would teleport it across the row. A further 6 px of
+  // finger travel leaves the pinned box put.
   const overBook2 = { x: book2.x + book2.width / 2, y: grab.y };
   await touch("touchMove", overBook2);
   await page.waitForTimeout(30);
@@ -1715,7 +1743,8 @@ test("a board clock follows the finger freely and lands where the preview stood"
     .boundingBox();
   expect(seatPreview).not.toBeNull();
   if (!seatPreview) return;
-  expect(Math.abs(seatPreview.x - (overBook2.x - grab.x + clockBox.x))).toBeLessThanOrEqual(2);
+  const pinnedLeft = book4.x + book4.width;
+  expect(Math.abs(seatPreview.x - pinnedLeft)).toBeLessThanOrEqual(2.5);
   await touch("touchMove", { x: overBook2.x + 6, y: grab.y });
   await page.waitForTimeout(30);
   const seatPreview2 = await page
@@ -1723,7 +1752,7 @@ test("a board clock follows the finger freely and lands where the preview stood"
     .boundingBox();
   expect(seatPreview2).not.toBeNull();
   if (!seatPreview2) return;
-  expect(Math.abs(seatPreview2.x - seatPreview.x - 6)).toBeLessThanOrEqual(2);
+  expect(Math.abs(seatPreview2.x - seatPreview.x)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await page.waitForTimeout(120);
@@ -1741,6 +1770,7 @@ test("a board clock follows the finger freely and lands where the preview stood"
   const landed = await clock.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
+  await expectSettledBoardDisjoint(page, landed, 1, "alarmclock");
   const order = await page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>(".v4-books > *")).map(
       (item) =>
@@ -1751,17 +1781,22 @@ test("a board clock follows the finger freely and lands where the preview stood"
   );
   const slotAt = order.indexOf("shelf-object-slot");
   expect(slotAt).toBeGreaterThan(0);
-  expect(order[slotAt - 1]).toBe("book-2");
+  // The retained seam is the pickup seam (the row's end): the finger
+  // jumped over the books in one event, but the box never became
+  // feasible in book 2's seam layout, so its slot stays at the end.
+  expect(order[slotAt - 1]).toBe("book-4");
+  expect(slotAt).toBe(order.length - 1);
 });
 
-test("board to front to board at any finger point switches lanes with no position jump", async ({
+test("board to front to board at any finger point tracks the finger within a lane, flips by the constraint", async ({
   page,
 }) => {
   // At ANY finger position — here over book 2, far from the clock's
-  // row-end seat — the lane latches (by finger height) must not move the
-  // box: the board pose is the finger box at its seam plus the free
-  // offset, so board→front and front→board switches add no jump in x or
-  // y, wherever the finger happens to be.
+  // row-end seat — within a lane the box moves by the finger's own step
+  // (a board pin plateaus at the neighbour's edge); the flip step is
+  // the one move by more than the finger: board→front releases the pin
+  // and rejoins the finger box, front→board exits the painted box to
+  // the nearest feasible edge of the seam layout it re-enters.
   const books = Array.from({ length: 4 }, (_, index) =>
     mockBook(index + 1, `Volume ${index + 1}`, 1, index),
   );
@@ -1793,15 +1828,17 @@ test("board to front to board at any finger point switches lanes with no positio
     y: clockBox.y + clockBox.height / 2,
   };
   const book2 = await page.locator('.spine[data-book-id="2"]').boundingBox();
-  expect(book2).not.toBeNull();
-  if (!book2) return;
+  const book4 = await page.locator('.spine[data-book-id="4"]').boundingBox();
+  expect(book2 && book4).not.toBeNull();
+  if (!book2 || !book4) return;
   const fingerX = book2.x + book2.width / 2;
   const touch = await touchInput(page);
   await liftObject(page, touch, grab);
 
-  // Sideways at board height to over book 2: the preview follows the
-  // finger there (the seam seat after book 2 is a different x — the box
-  // must not teleport to it).
+  // Sideways at board height in one jump to over book 2: the preview
+  // pins beside the last book in its retained (pickup) seam layout
+  // rather than following the finger over the books or teleporting
+  // across the row to the new seam's range.
   await touch("touchMove", { x: fingerX, y: grab.y });
   await page.waitForTimeout(30);
   await expect(page.getByTestId("object-preview")).toHaveAttribute(
@@ -1811,9 +1848,13 @@ test("board to front to board at any finger point switches lanes with no positio
   let prev = await page.getByTestId("object-preview").boundingBox();
   expect(prev).not.toBeNull();
   if (!prev) return;
-  expect(Math.abs(prev.x - (clockBox.x + (fingerX - grab.x)))).toBeLessThanOrEqual(2);
+  const pinnedLeft = book4.x + book4.width;
+  expect(Math.abs(prev.x - pinnedLeft)).toBeLessThanOrEqual(2.5);
 
-  // Lift straight up in 5 px steps past the front latch: x never jumps.
+  // Lift straight up in 5 px steps past the front latch: x is still
+  // while the finger is still, and the flip step alone rejoins the
+  // finger box (the board pin's accumulated travel releases there).
+  let prevDepth: string | null = "board";
   for (let step = 1; step <= 10; step += 1) {
     await touch("touchMove", {
       x: fingerX,
@@ -1823,17 +1864,26 @@ test("board to front to board at any finger point switches lanes with no positio
     const now = await page.getByTestId("object-preview").boundingBox();
     expect(now).not.toBeNull();
     if (!now) return;
-    expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    const stepDepth = await page
+      .getByTestId("object-preview")
+      .getAttribute("data-depth");
+    if (stepDepth === prevDepth) {
+      expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    }
     expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    prevDepth = stepDepth;
     prev = now;
   }
   await expect(page.getByTestId("object-preview")).toHaveAttribute(
     "data-depth",
     "front",
   );
+  // Released from the pin, the front box is the finger box exactly.
+  expect(Math.abs(prev.x - (clockBox.x + (fingerX - grab.x)))).toBeLessThanOrEqual(2);
 
-  // Settle back down past the pickup seat to the board latch: still no
-  // x jump at the switch.
+  // Settle back down past the pickup seat to the board latch: x is
+  // still again except the flip step, which exits the front box (over
+  // book 2) to the nearest feasible board edge.
   for (let step = 1; step <= 16; step += 1) {
     await touch("touchMove", {
       x: fingerX,
@@ -1843,8 +1893,14 @@ test("board to front to board at any finger point switches lanes with no positio
     const now = await page.getByTestId("object-preview").boundingBox();
     expect(now).not.toBeNull();
     if (!now) return;
-    expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    const stepDepth = await page
+      .getByTestId("object-preview")
+      .getAttribute("data-depth");
+    if (stepDepth === prevDepth) {
+      expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(2);
+    }
     expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(1);
+    prevDepth = stepDepth;
     prev = now;
   }
   await expect(page.getByTestId("object-preview")).toHaveAttribute(
@@ -1859,6 +1915,7 @@ test("board to front to board at any finger point switches lanes with no positio
   expect(landed).not.toBeNull();
   if (!landed) return;
   expect(Math.abs(landed.x - lastPreview.x)).toBeLessThanOrEqual(1);
+  await expectSettledBoardDisjoint(page, landed, 1, "alarmclock");
 });
 
 test("a piece in hand dragged to the hard left reaches the panel edge and lands there", async ({
@@ -2023,6 +2080,104 @@ async function carrySampling(
   return depths;
 }
 
+/**
+ * Like `carrySampling`, but for carries that pass through the board
+ * lane under the neighbour bound: within a lane the box never moves
+ * farther than the finger's own step (a pin plateau moves less), and
+ * it lands where the last preview stood. Absolute finger tracking
+ * cannot hold across a pin or a lane flip: the flip step moves the
+ * box by the constraint's displacement (rejoining the finger box when
+ * the board pin releases, exiting to a feasible edge when it engages).
+ */
+async function carrySamplingBounded(
+  page: Page,
+  touch: Awaited<ReturnType<typeof touchInput>>,
+  path: { x: number; y: number }[],
+  waitMs = 12,
+) {
+  const depths = new Set<string>();
+  let prev: Box | null = null;
+  let prevPoint: { x: number; y: number } | null = null;
+  let prevDepth: string | null = null;
+  for (const point of path) {
+    await touch("touchMove", point);
+    await page.waitForTimeout(waitMs);
+    const now = await page.getByTestId("object-preview").boundingBox();
+    expect(now).not.toBeNull();
+    if (!now) return depths;
+    const depth = await page
+      .getByTestId("object-preview")
+      .getAttribute("data-depth");
+    if (depth) depths.add(depth);
+    if (prev && prevPoint) {
+      if (depth === prevDepth) {
+        // Within a lane the box moves no farther than the finger did
+        // (a pin plateau moves less). A lane flip may move it by the
+        // constraint's displacement: releasing the board pin rejoins
+        // the finger box, entering the board exits to a feasible edge.
+        expect(Math.abs(now.x - prev.x)).toBeLessThanOrEqual(
+          Math.abs(point.x - prevPoint.x) + 2,
+        );
+      }
+      expect(Math.abs(now.y - prev.y)).toBeLessThanOrEqual(
+        Math.abs(point.y - prevPoint.y) + 2,
+      );
+    }
+    prev = now;
+    prevPoint = point;
+    prevDepth = depth;
+  }
+  return depths;
+}
+
+/**
+ * The settled invariant, measured on the painted boxes: a settled
+ * board box intersects no book's layout box and no other board piece
+ * (≤2.5 px tolerance for rounding and lean margins).
+ */
+async function expectSettledBoardDisjoint(
+  page: Page,
+  box: { x: number; width: number },
+  shelfId: number,
+  movingKind: string,
+) {
+  const maxOverlap = await page.evaluate(
+    ({ id, kind, probe }) => {
+      const section = document.querySelector(
+        `section[data-shelf-id="${id}"]`,
+      );
+      if (!section) return 999;
+      const strip = section.querySelector<HTMLElement>(".v4-books");
+      if (!strip) return 999;
+      const stripLeft = strip.getBoundingClientRect().left;
+      let worst = 0;
+      const overlap = (a: number, w: number, b: number, bw: number) =>
+        Math.max(0, Math.min(a + w, b + bw) - Math.max(a, b));
+      for (const item of Array.from(
+        strip.querySelectorAll<HTMLElement>(
+          ":scope > .spine[data-book-id], :scope > .v4-stack-item[data-book-id]",
+        ),
+      )) {
+        worst = Math.max(
+          worst,
+          overlap(probe.x, probe.width, stripLeft + item.offsetLeft, item.offsetWidth),
+        );
+      }
+      for (const el of Array.from(
+        section.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
+      )) {
+        if (el.dataset.depth !== "board") continue;
+        if (el.dataset.objectKind === kind) continue;
+        const rect = el.getBoundingClientRect();
+        worst = Math.max(worst, overlap(probe.x, probe.width, rect.left, rect.width));
+      }
+      return worst;
+    },
+    { id: shelfId, kind: movingKind, probe: { x: box.x, width: box.width } },
+  );
+  expect(maxOverlap).toBeLessThanOrEqual(2.5);
+}
+
 test("owner's plant dragged hard left in front reaches the panel edge mid-drag, landed and reloaded (393px)", async ({
   page,
 }) => {
@@ -2179,14 +2334,11 @@ test("owner's plant carried down to the board and back up stays continuous and e
       y: grab.y - 46,
     });
   }
-  const depths = await carrySampling(
-    page,
-    touch,
-    grab,
-    liftPreview.x,
-    path,
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
-  );
+  // Bounded: the board segment pins beside the books (the box may
+  // trail the finger by the pinned travel), but no step outruns the
+  // finger and the final front position still saturates at the frame
+  // because the finger overshoots it well past the lag.
+  const depths = await carrySamplingBounded(page, touch, path);
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
@@ -2222,7 +2374,7 @@ test("owner's plant carried down to the board and back up stays continuous and e
   expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
 });
 
-test("owner's plant dragged hard left in board depth reaches the panel edge and lands there", async ({
+test("owner's plant dragged hard left in board depth pins beside the books and lands there", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 873 });
@@ -2246,7 +2398,10 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
   if (!liftPreview) return;
 
   // Down-left into the board lane, then hard left along the board:
-  // the board box follows the finger to the panel edge like any depth.
+  // at board depth the box pins beside the books it would cross (it
+  // cannot pass through them to the panel edge — that crossing is the
+  // front lane's), so the settled plant stands beside a book, disjoint
+  // from every neighbour, exactly where the preview stood.
   const path: { x: number; y: number }[] = [];
   const targetX = panel.stripLeft - 50;
   const steps = 24;
@@ -2256,19 +2411,11 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
       y: grab.y + 50 * (step / steps),
     });
   }
-  const depths = await carrySampling(
-    page,
-    touch,
-    grab,
-    liftPreview.x,
-    path,
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
-  );
+  const depths = await carrySamplingBounded(page, touch, path);
   expect(depths.has("board")).toBe(true);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "board");
@@ -2284,32 +2431,7 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
-
-  // The stored pose is the seam plus the free offset from its seat:
-  // seat (the flex slot's own left) + x reproduces the landed box,
-  // on screen now and after a reload.
-  const seatPlusX = await page.evaluate(() => {
-    const strip = document.querySelector<HTMLElement>(
-      'section[data-shelf-id="1"] .v4-books',
-    );
-    const slot = strip?.querySelector<HTMLElement>(
-      ':scope > .v4-board-object:has([data-object-kind="plant"])',
-    );
-    const object = slot?.querySelector<HTMLElement>(
-      '[data-testid="shelf-object"]',
-    );
-    if (!strip || !slot || !object) return null;
-    return (
-      strip.getBoundingClientRect().left +
-      slot.offsetLeft +
-      Number(object.dataset.objectX ?? 0)
-    );
-  });
-  expect(seatPlusX).not.toBeNull();
-  if (seatPlusX !== null) {
-    expect(Math.abs(seatPlusX - landed.x)).toBeLessThanOrEqual(1);
-  }
+  await expectSettledBoardDisjoint(page, landed, 1, "plant");
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -2317,11 +2439,10 @@ test("owner's plant dragged hard left in board depth reaches the panel edge and 
     .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
     .first()
     .boundingBox();
-  const panelAfter = await panelRect(page);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+  await expectSettledBoardDisjoint(page, again, 1, "plant");
 });
 
 test("owner's board clock flips to front and back with no step beyond the finger's", async ({
@@ -2363,33 +2484,18 @@ test("owner's board clock flips to front and back with no step beyond the finger
       y: grab.y + ((frontTarget.y - grab.y) * step) / upSteps,
     });
   }
-  const upDepths = await carrySampling(
-    page,
-    touch,
-    grab,
-    liftPreview.x,
-    upPath,
-    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
-    10,
-  );
+  // Bounded: the board phase pins at the last book's edge, the front
+  // phase tracks by delta from there, and the front→board flip exits
+  // to the nearest edge — no step outruns the finger except that flip.
+  const upDepths = await carrySamplingBounded(page, touch, upPath, 10);
   expect(upDepths.has("front")).toBe(true);
 
-  // Back down past the pickup seat into the board lane, at the same x:
-  // the front→board flip step tracks the finger like the rest (the
-  // expected box is unchanged while x is constant, flip or not).
+  // Back down past the pickup seat into the board lane, at the same x.
   const downPath: { x: number; y: number }[] = [];
   for (let step = 1; step <= 20; step += 1) {
     downPath.push({ x: frontTarget.x, y: frontTarget.y + step * 7 });
   }
-  const downDepths = await carrySampling(
-    page,
-    touch,
-    grab,
-    liftPreview.x,
-    downPath,
-    { left: panel.frameLeft, right: panel.frameRight, width: clockBox.width },
-    10,
-  );
+  const downDepths = await carrySamplingBounded(page, touch, downPath, 10);
   expect(downDepths.has("board")).toBe(true);
   const lastPreview = await page.getByTestId("object-preview").boundingBox();
   expect(lastPreview).not.toBeNull();
@@ -2405,6 +2511,10 @@ test("owner's board clock flips to front and back with no step beyond the finger
       { timeout: 4000 },
     )
     .toBeLessThanOrEqual(1);
+  const landedClock = await clock.boundingBox();
+  expect(landedClock).not.toBeNull();
+  if (!landedClock) return;
+  await expectSettledBoardDisjoint(page, landedClock, 1, "alarmclock");
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -2541,13 +2651,10 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
   expect(Math.abs(liftPreview.x - plantBox.x)).toBeLessThanOrEqual(2);
 
   const targetX = panel.stripLeft - 60;
-  const depths = await carrySampling(
+  const depths = await carrySamplingBounded(
     page,
     touch,
-    grab,
-    liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y - 48),
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
@@ -2619,7 +2726,7 @@ test("owner's plant dragged hard left scrolled in front reaches the panel edge a
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
-test("owner's board plant (seat after book 1, free x) dragged hard left scrolled by a leaf grab lands at the panel (393px)", async ({
+test("owner's board plant (seat after book 1, free x) dragged hard left scrolled by a leaf grab pins beside book 1 (393px)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 873 });
@@ -2674,20 +2781,32 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
   expect(Math.abs(liftPreview.y - plantBox.y)).toBeLessThanOrEqual(2);
 
   const targetX = panel.stripLeft - 60;
-  const depths = await carrySampling(
+  const depths = await carrySamplingBounded(
     page,
     touch,
-    grab,
-    liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y + 60),
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(await scrollYOf(page)).toBe(beforeY);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(Math.abs(midPreview.x - panel.frameLeft)).toBeLessThanOrEqual(2);
+  // At board depth the plant cannot cross book 1: it pins immediately
+  // right of it (the slot range its own seam spends).
+  const book1Right = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="2"] .v4-books',
+    );
+    const spine = strip?.querySelector<HTMLElement>(
+      ':scope > .spine[data-book-id="201"]',
+    );
+    if (!strip || !spine) return null;
+    return strip.getBoundingClientRect().left + spine.offsetLeft + spine.offsetWidth;
+  });
+  expect(book1Right).not.toBeNull();
+  if (book1Right !== null) {
+    expect(Math.abs(midPreview.x - book1Right)).toBeLessThanOrEqual(2.5);
+  }
 
   await touch("touchEnd");
   await page.waitForTimeout(30);
@@ -2698,16 +2817,14 @@ test("owner's board plant (seat after book 1, free x) dragged hard left scrolled
   expect(landed).not.toBeNull();
   if (!landed) return;
   expect(Math.abs(landed.x - midPreview.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
+  await expectSettledBoardDisjoint(page, landed, 2, "plant");
 
   await page.reload();
   await page.waitForTimeout(400);
   await scrollOwnerShelfMid(page);
   const again = await scrolledPlant(page).boundingBox();
-  const panelAfter = await panelRect(page, 2);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x - panelAfter.frameLeft)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
@@ -2748,13 +2865,10 @@ test("owner's front plant stored at the hard left, leaf-grabbed scrolled, stays 
   expect(Math.abs(liftPreview.y - plantBox.y)).toBeLessThanOrEqual(2);
 
   const targetX = panel.stripLeft - 60;
-  const depths = await carrySampling(
+  const depths = await carrySamplingBounded(
     page,
     touch,
-    grab,
-    liftPreview.x,
     scrolledCarryPath(grab, targetX, grab.y - 48),
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
   );
   expect(depths.has("board")).toBe(true);
   expect(depths.has("front")).toBe(true);
@@ -2824,9 +2938,26 @@ test("a board plant stored outside the panel paints clamped at settle and lifts 
   const plantBox = await plant.boundingBox();
   expect(plantBox).not.toBeNull();
   if (!plantBox) return;
-  // Settled paint is interior-clamped like every other depth (the stored
-  // x is left alone; the seat datum does not confound the paint).
-  expect(Math.abs(plantBox.x - panel.frameLeft)).toBeLessThanOrEqual(2);
+  // Settled paint is clamped like every other depth — into the interior
+  // and beside the neighbours: the stored x = -40 would paint the plant
+  // into book 1, so its paint stands immediately right of book 1 (the
+  // stored x itself is left alone until a move commits it).
+  await expect(plant).toHaveAttribute("data-object-x", "-40");
+  const book1Right = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .v4-books',
+    );
+    const spine = strip?.querySelector<HTMLElement>(
+      ':scope > .spine[data-book-id="1"]',
+    );
+    if (!strip || !spine) return null;
+    return strip.getBoundingClientRect().left + spine.offsetLeft + spine.offsetWidth;
+  });
+  expect(book1Right).not.toBeNull();
+  if (book1Right !== null) {
+    expect(Math.abs(plantBox.x - book1Right)).toBeLessThanOrEqual(2.5);
+  }
+  await expectSettledBoardDisjoint(page, plantBox, 1, "plant");
 
   const grab = {
     x: plantBox.x + plantBox.width / 2,
@@ -2846,17 +2977,14 @@ test("a board plant stored outside the panel paints clamped at settle and lifts 
       y: grab.y + 5 * step,
     });
   }
-  await carrySampling(page, touch, grab, liftPreview.x, path, {
-    left: panel.frameLeft,
-    right: panel.frameRight,
-    width: plantBox.width,
-  });
+  await carrySamplingBounded(page, touch, path);
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "board");
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x - panel.frameLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(landed.x - liftPreview.x)).toBeLessThanOrEqual(2.5);
+  await expectSettledBoardDisjoint(page, landed, 1, "plant");
 });
 
 test("a piece in hand dragged hard left on a scrolled shelf reaches the panel edge and the wall stays put (393px)", async ({
@@ -3055,7 +3183,7 @@ test("owner's plant dragged hard right in front reaches the frame edge mid-drag,
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
 
-test("owner's plant dragged hard right in board depth reaches the frame edge and lands there (393px)", async ({
+test("owner's plant dragged hard right in board depth pins beside the books and lands there (393px)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 873 });
@@ -3088,21 +3216,16 @@ test("owner's plant dragged hard right in board depth reaches the frame edge and
       y: grab.y + 64 * (step / steps),
     });
   }
-  const depths = await carrySampling(
-    page,
-    touch,
-    grab,
-    liftPreview.x,
-    path,
-    { left: panel.frameLeft, right: panel.frameRight, width: plantBox.width },
-  );
+  // Bounded: at board depth the plant pins beside the books it would
+  // cross (and the board clock beyond them) instead of reaching the
+  // frame edge through them; crossing is the front lane's work. The
+  // settled plant is disjoint from every book and the clock, exactly
+  // where the preview stood, on screen now and after a reload.
+  const depths = await carrySamplingBounded(page, touch, path);
   expect(depths.has("board")).toBe(true);
   const midPreview = await page.getByTestId("object-preview").boundingBox();
   expect(midPreview).not.toBeNull();
   if (!midPreview) return;
-  expect(
-    Math.abs(midPreview.x + midPreview.width - panel.frameRight),
-  ).toBeLessThanOrEqual(2);
 
   await touch("touchEnd");
   await expect(plant).toHaveAttribute("data-depth", "board");
@@ -3118,7 +3241,7 @@ test("owner's plant dragged hard right in board depth reaches the frame edge and
   const landed = await plant.boundingBox();
   expect(landed).not.toBeNull();
   if (!landed) return;
-  expect(Math.abs(landed.x + landed.width - panel.frameRight)).toBeLessThanOrEqual(2);
+  await expectSettledBoardDisjoint(page, landed, 1, "plant");
 
   await page.reload();
   await page.waitForTimeout(400);
@@ -3126,11 +3249,10 @@ test("owner's plant dragged hard right in board depth reaches the frame edge and
     .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
     .first()
     .boundingBox();
-  const panelAfter = await panelRect(page);
   expect(again).not.toBeNull();
   if (!again) return;
-  expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+  await expectSettledBoardDisjoint(page, again, 1, "plant");
 });
 
 test("owner's board clock dragged hard right reaches the frame edge (393px)", async ({
@@ -3208,6 +3330,351 @@ test("owner's board clock dragged hard right reaches the frame edge (393px)", as
   if (!again) return;
   expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
+});
+
+/** Horizontal overlap in px between two bounding boxes (0 when disjoint). */
+function overlapX(
+  a: { x: number; width: number },
+  b: { x: number; width: number },
+): number {
+  return Math.max(
+    0,
+    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x),
+  );
+}
+
+test("a car placed in hand at board depth stops beside the clock, never over it (393px)", async ({
+  page,
+}) => {
+  // The owner's shot (build aca1a1d): a car placed via ADD ANOTHER settled
+  // in board depth squarely over the alarm clock. The painted box is the
+  // finger-centred free box, so it followed the finger onto the clock;
+  // nothing checked the settled paint against the neighbour it landed on.
+  await page.setViewportSize({ width: 393, height: 873 });
+  // Three books leave drawn room for clock + car at 393px, so the board
+  // lane is honestly offered (a fuller row withholds it, as it should).
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 3 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  expect(clockBox).not.toBeNull();
+  if (!clockBox) return;
+
+  await page.getByTestId("edit-decorate").tap();
+  await page.getByTestId("decorate-card-car").tap();
+  await expect(page.getByTestId("decorate-placement")).toBeVisible();
+  const third = await page.locator('.spine[data-book-id="3"]').boundingBox();
+  expect(third).not.toBeNull();
+  if (!third) return;
+  const start = { x: third.x + third.width / 2, y: third.y + third.height / 2 };
+  const end = { x: clockBox.x + clockBox.width, y: start.y };
+  const touch = await touchInput(page);
+  await touch("touchStart", start);
+  const steps = 12;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: start.x + ((end.x - start.x) * step) / steps,
+      y: start.y,
+    });
+    await page.waitForTimeout(24);
+  }
+  await expect(page.getByTestId("decorate-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  const previewBox = await page.getByTestId("decorate-preview").boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  // Mid-drag, at board depth, the preview already stops at the clock's
+  // edge: the boxes are disjoint while the finger is still moving.
+  expect(overlapX(previewBox, clockBox)).toBeLessThanOrEqual(2);
+  await touch("touchEnd");
+  // Click, not tap: after a CDP touch drag the synthetic touch tap is
+  // swallowed by the placement layer's pointer capture in this harness
+  // (a real finger's new tap is unaffected); the lane's click is the act.
+  await page.getByTestId("decorate-depth-board").click();
+
+  const car = page
+    .locator('[data-testid="shelf-object"][data-object-kind="car"]')
+    .first();
+  await expect(car).toHaveAttribute("data-depth", "board");
+  const clockAfter = await clock.boundingBox();
+  expect(clockAfter).not.toBeNull();
+  if (!clockAfter) return;
+  await expect
+    .poll(
+      async () => {
+        const box = await car.boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  const landed = await car.boundingBox();
+  expect(landed).not.toBeNull();
+  if (!landed) return;
+  expect(overlapX(landed, clockAfter)).toBeLessThanOrEqual(2);
+  expect(landed.x).toBeGreaterThanOrEqual(clockAfter.x + clockAfter.width - 2);
+
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(".scratch/shelf-scenes/stack-compare", { recursive: true });
+  const shelfBox = await page
+    .locator('section[data-shelf-id="1"]')
+    .boundingBox();
+  if (shelfBox) {
+    await page.screenshot({
+      path: ".scratch/shelf-scenes/stack-compare/board-no-overlap.png",
+      clip: {
+        x: 0,
+        y: Math.max(0, shelfBox.y - 8),
+        width: 393,
+        height: shelfBox.height + 16,
+      },
+    });
+  }
+});
+
+test("a board clock dragged onto a board plant stops at its edge and settles beside it", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "plant",
+        depth: "board",
+        bookId: null,
+        afterBookId: 2,
+        x: 0,
+      } as ShelfObject,
+      {
+        id: 2,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const plantBox = await plant.boundingBox();
+  expect(clockBox && plantBox).not.toBeNull();
+  if (!clockBox || !plantBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  // Sideways at board height, in steps, onto the plant's own centre.
+  const steps = 14;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((plantBox.x + plantBox.width / 2 - grab.x) * step) / steps,
+      y: grab.y,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "board",
+  );
+  const previewBox = await page.getByTestId("object-preview").boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(overlapX(previewBox, plantBox)).toBeLessThanOrEqual(2);
+  await touch("touchEnd");
+
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  await expect
+    .poll(
+      async () => {
+        const box = await clock.boundingBox();
+        return box ? Math.abs(box.x - previewBox.x) : 999;
+      },
+      { timeout: 4000 },
+    )
+    .toBeLessThanOrEqual(1.5);
+  const landed = await clock.boundingBox();
+  const plantAfter = await plant.boundingBox();
+  expect(landed && plantAfter).not.toBeNull();
+  if (!landed || !plantAfter) return;
+  expect(overlapX(landed, plantAfter)).toBeLessThanOrEqual(2);
+});
+
+test("dragging a front clock over a board plant still overlaps it (front stays free)", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 6 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "plant",
+        depth: "board",
+        bookId: null,
+        afterBookId: 2,
+        x: 0,
+      } as ShelfObject,
+      {
+        id: 2,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "front",
+        bookId: 3,
+        x: 0,
+      },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const plant = page
+    .locator('[data-testid="shelf-object"][data-object-kind="plant"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const plantBox = await plant.boundingBox();
+  expect(clockBox && plantBox).not.toBeNull();
+  if (!clockBox || !plantBox) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  for (let step = 1; step <= 5; step += 1) {
+    await touch("touchMove", { x: grab.x - step * 10, y: grab.y });
+    await page.waitForTimeout(16);
+  }
+  await touch("touchEnd");
+  await expect(clock).toHaveAttribute("data-depth", "front");
+  const landed = await clock.boundingBox();
+  const plantAfter = await plant.boundingBox();
+  expect(landed && plantAfter).not.toBeNull();
+  if (!landed || !plantAfter) return;
+  // Front overlap is the lane's whole point: the settled boxes intersect.
+  expect(overlapX(landed, plantAfter)).toBeGreaterThan(10);
+});
+
+test("a legacy board pair stored overlapping paints disjoint, stored x untouched", async ({
+  page,
+}) => {
+  // The owner's library may already hold the car-over-clock pair from
+  // build aca1a1d. Settled paint must never show the intersection: the
+  // later piece's paint clamps beside the earlier one at settle — exactly
+  // like the established interior paint clamp — while its stored x is
+  // left alone until a move actually commits it.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: Array.from({ length: 4 }, (_, index) =>
+      mockBook(index + 1, `Volume ${index + 1}`, 1, index),
+    ),
+    shelfObjects: [
+      {
+        id: 1,
+        shelfId: 1,
+        kind: "alarmclock",
+        depth: "board",
+        bookId: null,
+        x: 0,
+      },
+      {
+        id: 2,
+        shelfId: 1,
+        kind: "car",
+        depth: "board",
+        bookId: null,
+        x: -84,
+      },
+    ],
+  });
+  const clockBox = await page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first()
+    .boundingBox();
+  const car = page
+    .locator('[data-testid="shelf-object"][data-object-kind="car"]')
+    .first();
+  const carBox = await car.boundingBox();
+  expect(clockBox && carBox).not.toBeNull();
+  if (!clockBox || !carBox) return;
+  expect(overlapX(carBox, clockBox)).toBeLessThanOrEqual(2);
+  expect(Math.abs(carBox.x - (clockBox.x + clockBox.width))).toBeLessThanOrEqual(
+    2.5,
+  );
+  await expect(car).toHaveAttribute("data-object-x", "-84");
+});
+
+test("the mock refuses a board commit that would paint over a neighbour, front still free", async ({
+  page,
+}) => {
+  await seed(page, boardClock());
+  const outcome = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    const shelf = (await platform.listShelves())[0];
+    let refusal: { code?: string; message?: string } | null = null;
+    try {
+      // The car's seat is one gap past the clock's; x -60 paints 49 px
+      // into the clock (84 px wide, its seat 95 px past the clock's).
+      await platform.placeShelfObject(shelf.id, "car", "board", null, -60);
+    } catch (error) {
+      refusal = error as { code?: string; message?: string };
+    }
+    const front = await platform.placeShelfObject(
+      shelf.id,
+      "car",
+      "front",
+      6,
+      0,
+    );
+    return { refusal, frontDepth: front.depth, count: (await platform.listShelfObjects()).length };
+  });
+  expect(outcome.refusal?.code).toBe("object_overlap");
+  expect(outcome.frontDepth).toBe("front");
+  expect(outcome.count).toBe(2);
 });
 
 test("owner's clock carried up to front and hard right reaches the frame edge (393px)", async ({

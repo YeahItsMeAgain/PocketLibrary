@@ -408,6 +408,114 @@ export function clampToInteriorPx(
 }
 
 /**
+ * One strip-relative interval a board box must not paint over: a book's
+ * layout box, or another board piece's painted box.
+ */
+export interface ObstacleInterval {
+  left: number;
+  right: number;
+}
+
+/** A feasible strip-relative range for a board box's left edge. */
+export interface BoardLeftRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * The left-edge ranges where a box of `width` fits inside the interior
+ * without intersecting any obstacle: the complement of the obstacles,
+ * each expanded left by the box width. Touching an obstacle's edge is
+ * feasible (the intervals are closed at their ends); a gap narrower
+ * than the box yields no range. Obstacles may overlap each other (a
+ * legacy stored pair does) — they are merged first.
+ */
+export function boardLeftRanges(
+  obstacles: readonly ObstacleInterval[],
+  width: number,
+  bounds: InteriorBounds,
+): BoardLeftRange[] {
+  const maxLeft = bounds.maxRight - width;
+  if (maxLeft < bounds.minLeft) return [];
+  const sorted = [...obstacles].sort((a, b) => a.left - b.left);
+  const merged: ObstacleInterval[] = [];
+  for (const obstacle of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && obstacle.left <= last.right) {
+      last.right = Math.max(last.right, obstacle.right);
+    } else {
+      merged.push({ ...obstacle });
+    }
+  }
+  const ranges: BoardLeftRange[] = [];
+  let cursor = bounds.minLeft;
+  for (const obstacle of merged) {
+    const end = Math.min(obstacle.left - width, maxLeft);
+    if (end >= cursor) ranges.push({ min: cursor, max: end });
+    cursor = Math.max(cursor, obstacle.right);
+    if (cursor > maxLeft) break;
+  }
+  if (cursor <= maxLeft) ranges.push({ min: cursor, max: maxLeft });
+  return ranges;
+}
+
+/**
+ * Pin a board box's left edge into the feasible ranges beside its
+ * neighbours, statefully: the range the previous left (`prev`) stands
+ * in owns the box, so a finger pushing into a neighbour stops the box
+ * at that range's edge and reversing brings it straight back — no
+ * teleport across the obstacle, no snap-back past it. When `prev`
+ * itself intersects an obstacle (a front box flipping to the board
+ * over a book, a legacy stored pair at settle) the nearest range to
+ * `prev` owns it, ties going to the range on the right. With no
+ * feasible range at all (a box wider than the interior) the interior
+ * clamp stands, as before.
+ */
+export function pinBoardLeftPx(
+  desired: number,
+  prev: number,
+  width: number,
+  obstacles: readonly ObstacleInterval[],
+  bounds: InteriorBounds,
+): number {
+  const ranges = boardLeftRanges(obstacles, width, bounds);
+  if (ranges.length === 0) return clampToInteriorPx(desired, width, bounds);
+  const wanted = clampToInteriorPx(desired, width, bounds);
+  const previous = clampToInteriorPx(prev, width, bounds);
+  const containing = ranges.find(
+    (range) => previous >= range.min && previous <= range.max,
+  );
+  if (containing) {
+    return Math.round(
+      Math.max(containing.min, Math.min(containing.max, wanted)),
+    );
+  }
+  let best: BoardLeftRange | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const range of ranges) {
+    const distance =
+      previous < range.min
+        ? range.min - previous
+        : previous - range.max;
+    // Strictly nearer wins; an equal distance keeps the earlier (left)
+    // range unless the candidate is to the right, which is the side a
+    // later piece is pushed to at settle and a centred box exits to.
+    if (
+      distance < bestDistance ||
+      (distance === bestDistance &&
+        best !== null &&
+        range.min > previous &&
+        best.min <= previous)
+    ) {
+      best = range;
+      bestDistance = distance;
+    }
+  }
+  if (!best) return wanted;
+  return Math.round(Math.max(best.min, Math.min(best.max, wanted)));
+}
+
+/**
  * The horizontal offset of an object from its anchor's left edge, kept so the
  * object's full box stays inside the drawn case interior (see
  * `CASE_INTERIOR_MARGIN_PX`), not merely inside the wider strip.

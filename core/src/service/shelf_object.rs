@@ -16,7 +16,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Service;
-use super::placement::{items_on_shelf, used_px_of_shelf};
+use super::placement::{items_on_shelf, row_book_items, used_px_of_shelf};
 use crate::error::{Error, Result};
 use crate::models::{
     ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, object_size_px,
@@ -102,6 +102,7 @@ impl Service {
         let after = checked_board_after(&tx, shelf_id, depth, after_book_id)?;
         if anchor.is_none() {
             ensure_board_room(&tx, shelf_id, width_px, kind, None)?;
+            ensure_board_paint_clear(&tx, shelf_id, kind, x, after, None)?;
         }
         if let Some(anchor) = anchor
             && let Some(occupant) = anchored_occupant(&tx, shelf_id, anchor, depth)?
@@ -247,6 +248,16 @@ impl Service {
         // callers that pass `None` still land exactly on the seat.
         let keep_current = anchor.is_some() || current.depth == ShelfObjectDepth::Board;
         let x = x.unwrap_or(if keep_current { current.x } else { 0 });
+        if depth == ShelfObjectDepth::Board {
+            ensure_board_paint_clear(
+                &tx,
+                current.shelf_id,
+                current.kind,
+                x,
+                after,
+                Some(object_id),
+            )?;
+        }
         tx.execute(
             "UPDATE shelf_object
              SET depth = ?1, book_id = ?2, x = ?3, after_book_id = ?4
@@ -509,6 +520,120 @@ fn ensure_board_room(
             needs_px: needed,
             free_px: free_px(width_px, used),
         });
+    }
+    Ok(())
+}
+
+/// Whether a board piece painted at its seam seat plus the free offset
+/// `x` would settle beside every neighbour — the painted-box rule.
+///
+/// The row is walked in its post-commit order (books and piles, each
+/// board piece after the book it names or at the row's end, the
+/// candidate inserted among its seam peers by id): seats accumulate
+/// width plus gap, a peer paints at its seat plus its stored `x`, and
+/// the candidate at its seat plus `x`. Refused when the candidate's
+/// painted box intersects a book's box or another board piece's painted
+/// box by more than the 2 px tolerance the wall paints with. This is
+/// the check the free board offset (ea01979) never had: the seat spend
+/// was refused for room, but the painted box could settle squarely over
+/// the clock beside it, or over the seam book itself. Front/behind/top
+/// keep their freedom and never come here.
+fn ensure_board_paint_clear(
+    conn: &Connection,
+    shelf_id: i64,
+    kind: ShelfObjectKind,
+    x: i64,
+    after_book_id: Option<i64>,
+    ignore_id: Option<i64>,
+) -> Result<()> {
+    let items = row_book_items(conn, shelf_id)?;
+    let mut statement = conn.prepare(
+        "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
+         FROM shelf_object
+         WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
+    )?;
+    let peers: Vec<ShelfObject> = statement
+        .query_map([shelf_id], object_from_row)?
+        .filter_map(|row| match row {
+            Ok(object) if Some(object.id) != ignore_id => Some(Ok(object)),
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    // The seam group an `after` names in row order: the item it follows,
+    // or the row's end when it names none (or one no longer an item).
+    let group_of = |after: Option<i64>| -> Option<i64> {
+        after.filter(|book_id| items.iter().any(|(id, _)| id == book_id))
+    };
+    let candidate_group = group_of(after_book_id);
+    // A placement appends after every existing peer (its future id is
+    // the greatest); a move keeps its own place among its seam peers.
+    let candidate_order = ignore_id.unwrap_or(i64::MAX);
+    let candidate_width = object_size_px(kind).width;
+
+    enum Entry {
+        Book(i64),
+        Peer(ShelfObject),
+        Candidate,
+    }
+    let mut sequence: Vec<Entry> = Vec::new();
+    let group_entries = |group: Option<i64>, sequence: &mut Vec<Entry>| {
+        let mut here: Vec<(i64, Entry)> = peers
+            .iter()
+            .filter(|peer| group_of(peer.after_book_id) == group)
+            .map(|peer| (peer.id, Entry::Peer(peer.clone())))
+            .collect();
+        if candidate_group == group {
+            here.push((candidate_order, Entry::Candidate));
+        }
+        here.sort_by_key(|(order, _)| *order);
+        sequence.extend(here.into_iter().map(|(_, entry)| entry));
+    };
+    for (book_id, width) in &items {
+        sequence.push(Entry::Book(*width));
+        group_entries(Some(*book_id), &mut sequence);
+    }
+    group_entries(None, &mut sequence);
+
+    let mut left: i64 = 0;
+    let mut candidate_box: Option<(i64, i64)> = None;
+    let mut obstacles: Vec<(i64, i64, String)> = Vec::new();
+    for entry in &sequence {
+        let (width, painted, other): (i64, i64, Option<String>) = match entry {
+            Entry::Book(width) => (*width, left, Some("a book".to_owned())),
+            Entry::Peer(peer) => {
+                let width = object_size_px(peer.kind).width;
+                (
+                    width,
+                    left + peer.x,
+                    Some(format!("the {}", peer.kind.as_str())),
+                )
+            }
+            Entry::Candidate => {
+                candidate_box = Some((left + x, left + x + candidate_width));
+                left += candidate_width + crate::shelf_room::SPINE_GAP_PX;
+                continue;
+            }
+        };
+        if let Some(other) = other {
+            obstacles.push((painted, painted + width, other));
+        }
+        left += width + crate::shelf_room::SPINE_GAP_PX;
+    }
+    let Some((candidate_left, candidate_right)) = candidate_box else {
+        return Ok(());
+    };
+    for (obstacle_left, obstacle_right, other) in &obstacles {
+        let intersection =
+            (candidate_right.min(*obstacle_right) - candidate_left.max(*obstacle_left)).max(0);
+        if intersection > 2 {
+            return Err(Error::ObjectOverlap {
+                kind: kind.as_str().to_owned(),
+                other: other.clone(),
+            });
+        }
     }
     Ok(())
 }

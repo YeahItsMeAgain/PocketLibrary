@@ -14,11 +14,13 @@ import {
   OBJECT_SIZES,
   anchorAtX,
   boardFreePx,
+  boardLeftRanges,
   clampObjectLeftPx,
   clampObjectX,
   depthPlan,
   objectSize,
   objectXAtPoint,
+  pinBoardLeftPx,
   shelfItemsUsedPx,
 } from "../../src/library/shelfObjectPlan.ts";
 
@@ -229,6 +231,73 @@ describe("boardFreePx", () => {
     const skull = object(1, "skull", "board");
     const free = boardFreePx(SPINES_USED, SPINES, [skull], skull.id);
     assert.equal(free, 0, "its own width and gap come out of the sum");
+  });
+});
+
+describe("board neighbour pinning", () => {
+  // Interior 6..346; a clock (84) beside a book at 100..128 and a plant
+  // painted at 139..211 (the owner's car-over-clock row, abstracted).
+  const bounds = { minLeft: 6, maxRight: 346 };
+  const obstacles = [
+    { left: 100, right: 128 },
+    { left: 139, right: 211 },
+  ];
+
+  test("feasible ranges are the complement of the obstacles, expanded by the box width", () => {
+    assert.deepEqual(boardLeftRanges(obstacles, 84, bounds), [
+      { min: 6, max: 16 },
+      { min: 211, max: 262 },
+    ]);
+    // Overlapping obstacles (a legacy stored pair) merge first.
+    assert.deepEqual(
+      boardLeftRanges(
+        [
+          { left: 100, right: 180 },
+          { left: 150, right: 211 },
+        ],
+        84,
+        bounds,
+      ),
+      [
+        { min: 6, max: 16 },
+        { min: 211, max: 262 },
+      ],
+    );
+    // A gap narrower than the box yields no range there.
+    assert.deepEqual(
+      boardLeftRanges([{ left: 0, right: 340 }], 84, bounds),
+      [],
+    );
+  });
+
+  test("a finger pushing into a neighbour stops the box at that edge, and reversing brings it straight back", () => {
+    // Approaching the plant from the right: prev stands in the right
+    // range, desired deep inside the plant still pins at its edge.
+    assert.equal(pinBoardLeftPx(150, 220, 84, obstacles, bounds), 211);
+    // Reversing out: the desired left is reachable again, no snap-back.
+    assert.equal(pinBoardLeftPx(215, 211, 84, obstacles, bounds), 215);
+    // Approaching from the left pins at the plant's left edge minus width.
+    assert.equal(pinBoardLeftPx(120, 10, 84, obstacles, bounds), 16);
+  });
+
+  test("a previous box already intersecting an obstacle exits to the nearest range, ties to the right", () => {
+    // Centred on the plant (left 139+42-42=139): both ranges are
+    // equally far in left-edge terms only when centred on the gap;
+    // a box centred on the plant exits right (the later piece's side).
+    assert.equal(pinBoardLeftPx(139, 139, 84, obstacles, bounds), 211);
+    // Nearer the left range, it exits left.
+    assert.equal(pinBoardLeftPx(90, 90, 84, obstacles, bounds), 16);
+  });
+
+  test("with no feasible range the interior clamp stands", () => {
+    assert.equal(
+      pinBoardLeftPx(200, 200, 84, [{ left: 0, right: 340 }], bounds),
+      200,
+    );
+    assert.equal(
+      pinBoardLeftPx(999, 999, 84, [{ left: 0, right: 340 }], bounds),
+      262,
+    );
   });
 });
 

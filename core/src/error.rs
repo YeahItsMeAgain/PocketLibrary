@@ -91,6 +91,9 @@ pub enum Error {
     #[error("a framed picture needs a bounded picture, crop and frame")]
     InvalidObjectPicture,
 
+    #[error("a {kind} on the board would overlap {other}")]
+    ObjectOverlap { kind: String, other: String },
+
     #[error("a stack needs at least two books lying flat")]
     StackTooShort,
 
@@ -268,6 +271,7 @@ impl Error {
             Self::AnchoredObject { .. } => "anchored_object",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
             Self::InvalidObjectPicture => "invalid_object_picture",
+            Self::ObjectOverlap { .. } => "object_overlap",
             Self::StackTooShort => "stack_too_short",
             Self::AlreadyStacked { .. } => "already_stacked",
             Self::StackNeedsOneShelf => "stack_needs_one_shelf",
@@ -363,6 +367,9 @@ impl Error {
             Self::ShelfObjectNotFound { .. } => "That shelf object could not be found.",
             Self::InvalidObjectPicture => {
                 "That picture can't be framed: choose a smaller photo or a gentler crop."
+            }
+            Self::ObjectOverlap { .. } => {
+                "That spot is already taken on the board: stand it beside the piece or book it would overlap."
             }
             Self::StackTooShort => "A stack needs at least two books lying flat.",
             Self::AlreadyStacked { .. } => "That book is already in a stack.",

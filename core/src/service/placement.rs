@@ -176,11 +176,10 @@ pub(super) fn allocate_slot(
 /// book spends the pile's footprint instead
 /// ([`crate::stack_pose::pile_footprint_px`]), so the whole pile costs the row
 /// exactly what it costs the eye.
-pub(super) fn row_item_widths_excluding(
-    conn: &Connection,
-    shelf_id: i64,
-    exclude: &[i64],
-) -> Result<Vec<i64>> {
+/// The row items a shelf's books form, as `(row item id, width)` in row
+/// order: a lone book by its own id, a pile by its base book's id at the
+/// pile's footprint. This is the addressable row the board seams name.
+pub(super) fn row_book_items(conn: &Connection, shelf_id: i64) -> Result<Vec<(i64, i64)>> {
     let mut statement = conn.prepare(
         "SELECT id, content_hash, title, authors FROM books
          WHERE shelf_id = ?1 ORDER BY slot_index, title COLLATE NOCASE, id",
@@ -193,22 +192,34 @@ pub(super) fn row_item_widths_excluding(
             row.get::<_, String>(3)?,
         ))
     })?;
-    let mut widths = Vec::new();
+    let mut items = Vec::new();
     for row in rows {
         let (book_id, hash, title, authors) = row?;
-        if exclude.contains(&book_id) {
-            continue;
-        }
         let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
         let Some(stack_id) = stack_base_of(conn, book_id)? else {
-            widths.push(spine_width_px(&hash, &title, &authors));
+            items.push((book_id, spine_width_px(&hash, &title, &authors)));
             continue;
         };
         if stack_id != book_id {
             // A band above the base spends nothing on its own.
             continue;
         }
-        widths.push(stack_footprint_px(conn, stack_id)?);
+        items.push((book_id, stack_footprint_px(conn, stack_id)?));
+    }
+    Ok(items)
+}
+
+pub(super) fn row_item_widths_excluding(
+    conn: &Connection,
+    shelf_id: i64,
+    exclude: &[i64],
+) -> Result<Vec<i64>> {
+    let mut widths = Vec::new();
+    for (book_id, width) in row_book_items(conn, shelf_id)? {
+        if exclude.contains(&book_id) {
+            continue;
+        }
+        widths.push(width);
     }
     Ok(widths)
 }

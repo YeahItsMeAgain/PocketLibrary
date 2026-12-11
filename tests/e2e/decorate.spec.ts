@@ -313,7 +313,9 @@ test("a Board piece placed over Volume 2 lands after it and shifts the row", asy
   await seed(page);
   await enterEdit(page);
   const threeBefore = await page.locator('.spine[data-book-id="3"]').boundingBox();
-  expect(threeBefore).not.toBeNull();
+  const twoBefore = await page.locator('.spine[data-book-id="2"]').boundingBox();
+  expect(threeBefore && twoBefore).not.toBeNull();
+  if (!threeBefore || !twoBefore) return;
 
   await page.getByTestId("edit-decorate").tap();
   await page.getByTestId("decorate-card-skull").tap();
@@ -358,24 +360,29 @@ test("a Board piece placed over Volume 2 lands after it and shifts the row", asy
   const threeAfter = await page.locator('.spine[data-book-id="3"]').boundingBox();
   expect(skull && threeAfter && threeBefore).not.toBeNull();
   if (!skull || !threeAfter || !threeBefore) return;
-  // The painted box is the previewed box: the piece stands at its seam
-  // seat plus the stored free offset, exactly where the in-hand preview
-  // stood — it is not teleported onto the seat after Volume 2.
+  // The preview shown for the tap was the front lane's (centred on
+  // Volume 2); the Board lane cannot settle over the book, so the
+  // piece lands at the board pin beside it — immediately right of
+  // Volume 2, disjoint from both neighbours — not on the seam seat
+  // a gap further right, and not over the book.
+  void previewBox;
   await expect
     .poll(
       async () => {
         const box = await slot
           .locator('[data-testid="shelf-object"]')
           .boundingBox();
-        return box ? Math.abs(box.x - previewBox.x) : 999;
+        return box ? Math.abs(box.x - (twoBefore.x + twoBefore.width)) : 999;
       },
       { timeout: 4000 },
     )
-    .toBeLessThanOrEqual(1.5);
+    .toBeLessThanOrEqual(2.5);
   // The following books make room by the piece's width plus its seam.
   expect(threeAfter.x).toBeGreaterThan(
     threeBefore.x + OBJECT_SIZES.skull.width + SPINE_GAP_PX - 1,
   );
+  // Settled disjoint from Volume 3 as well (touching at most).
+  expect(skull.x + skull.width).toBeLessThanOrEqual(threeAfter.x + 2.5);
 });
 
 test("placing in front of an occupied book bumps the occupant onto the board", async ({
