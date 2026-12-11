@@ -5,9 +5,16 @@
 # tree and artifacts that should exist after a release build:
 #   - every version/schema claim and the docs (via scripts/check-docs.mjs);
 #   - the APK at the expected path, its signature, alignment and badging;
-#   - assets/spine/* hashes against the model manifest;
-#   - the vendored alignment bundle: manifest, stage script and Rust pins agree,
-#     and the APK carries those exact bytes (stored, not deflated);
+#   - the spine pack: model manifest, pack builder (stage script),
+#     spine_assets.rs pins and release.sh agree, and the APK carries no
+#     spine assets (the bundle ships as a pack);
+#   - the alignment pack: manifest, pack builder (stage script), Rust pins
+#     and release.sh agree, the bundle sources match the manifest, and the
+#     APK carries no alignment assets (the bundle ships as a pack);
+#   - the dictionary pack: bundle manifest, pack builder (stage script),
+#     dictionary_assets.rs pins and release.sh agree, the vendored DB
+#     matches the manifest, and the APK carries no dictionary assets (the
+#     DB ships as a raw-SQLite pack on the stable assets-v1 release);
 #   - android:extractNativeLibs="true" and the ONNX Runtime native library;
 #   - the schema migration tests;
 #   - the download page links and quotes the current APK SHA.
@@ -31,7 +38,14 @@ MANIFEST=".scratch/spine-cover-art-prototype/v8-models/MANIFEST.json"
 V8_RESULTS=".scratch/spine-cover-art-prototype/v8-app/results.json"
 ALIGN_STAGE="scripts/stage-align-android-assets.sh"
 ALIGN_MANIFEST=".scratch/align/MANIFEST.json"
-ALIGN_RUST="src-tauri/src/align_assets.rs"
+ALIGN_RUST="src-tauri/src/align_assets"
+ALIGN_RELEASE="scripts/release.sh"
+SPINE_RUST="src-tauri/src/spine_assets"
+SPINE_RELEASE="scripts/release.sh"
+DICTIONARY_STAGE="scripts/stage-dictionary-android-assets.sh"
+DICTIONARY_MANIFEST=".scratch/word-lookup/bundle/dictionary-bundle.json"
+DICTIONARY_RUST="src-tauri/src/dictionary_assets.rs"
+DICTIONARY_RELEASE="scripts/release.sh"
 
 FAILURES=0
 passes=0
@@ -170,11 +184,11 @@ if [ -f "$APK" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-section "Bundled spine assets"
+section "Spine pack"
 EXPECTED="$(
-  node - "$STAGE_SCRIPT" "$MANIFEST" "$V8_RESULTS" <<'NODE' 2>/tmp/pocketlibrary-assets.err
+  node - "$STAGE_SCRIPT" "$MANIFEST" "$V8_RESULTS" "$SPINE_RUST" "$SPINE_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-assets.err
 const fs = require("node:fs");
-const [, , stagePath, manifestPath, resultsPath] = process.argv;
+const [, , stagePath, manifestPath, resultsPath, rustPath, releasePath] = process.argv;
 
 function fail(message) {
   console.error(message);
@@ -182,6 +196,9 @@ function fail(message) {
 }
 if (!fs.existsSync(manifestPath)) fail(`missing ${manifestPath}`);
 if (!fs.existsSync(resultsPath)) fail(`missing ${resultsPath}`);
+for (const file of [rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
+}
 
 const stage = fs.readFileSync(stagePath, "utf8");
 const bytes = stage.match(/MANIFEST_BYTES=\(([^)]*)\)/s)?.[1].trim().split(/\s+/);
@@ -219,45 +236,113 @@ for (let index = 0; index < names.length; index += 1) {
   }
   console.log(`${name} ${hashes[index]}`);
 }
+
+// The pack pin: stage script, spine_assets.rs and release.sh must agree,
+// and no APK-asset resolution may creep back into the spine resolver.
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES=([0-9]+)/)?.[1];
+const bundleId = stage.match(/SPINE_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !packBytes || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/PACK_BYTES/SPINE_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
+const rust = fs.readdirSync(rustPath).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(`${rustPath}/${f}`, "utf8")).join("\n");
+if (!rust.includes(packSha256)) {
+  fail(`spine_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(packBytes)) {
+  fail(`spine_assets.rs does not pin the pack size ${packBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`spine_assets.rs does not use bundle id ${bundleId}`);
+}
+for (const name of names.slice(0, 4)) {
+  if (!rust.includes(expected[name])) {
+    fail(`${name}: spine_assets.rs does not pin installed sha256 ${expected[name]}`);
+  }
+}
+for (const forbidden of ["assets/spine", "apk_asset_source", "ApkAssets"]) {
+  if (rust.includes(forbidden)) {
+    fail(`spine_assets.rs must not reference ${forbidden}; the spine bundle is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the spine bundle id ${bundleId}`);
+}
+if (!release.includes("stage-spine-android-assets.sh")) {
+  fail("release.sh does not build the spine pack via the stage script");
+}
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+if (!rust.includes("assets-v1")) {
+  fail("spine_assets.rs pack_url must target the stable assets-v1 release");
+}
+console.log(`# pack ${packName} ${packBytes} ${packSha256}`);
 NODE
 )"
 
 if [ -z "$EXPECTED" ]; then
-  bad "could not resolve expected asset hashes (see /tmp/pocketlibrary-assets.err)"
+  bad "could not resolve the spine pack pins (see /tmp/pocketlibrary-assets.err)"
 else
   ok "model manifest and stage script agree"
   if [ -f "$APK" ]; then
     while read -r name expected_sha; do
       [ -n "$name" ] || continue
+      case "$name" in \#) continue ;; esac
       if [ "$name" = "libonnxruntime.so" ]; then
         actual="$(unzip -p "$APK" "lib/arm64-v8a/$name" 2>/dev/null | sha256_stdin)"
         label="lib/arm64-v8a/$name"
+        if [ "$actual" = "$expected_sha" ]; then
+          ok "$label"
+        else
+          bad "$label hash $actual != expected $expected_sha"
+        fi
+      elif unzip -l "$APK" 2>/dev/null | grep -q "assets/spine/$name"; then
+        bad "assets/spine/$name present in the APK; the spine models ship as a downloadable pack"
       else
-        actual="$(unzip -p "$APK" "assets/spine/$name" 2>/dev/null | sha256_stdin)"
-        label="assets/spine/$name"
-      fi
-      if [ "$actual" = "$expected_sha" ]; then
-        ok "$label"
-      else
-        bad "$label hash $actual != expected $expected_sha"
+        ok "no assets/spine/$name in the APK (spine models are a downloadable pack)"
       fi
     done <<<"$EXPECTED"
+
+    # The runtime ships once, in jniLibs (byte-pinned above); a duplicate in
+    # the model assets is Phase 1 waste and must stay absent.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/spine/libonnxruntime.so"; then
+      bad "duplicate assets/spine/libonnxruntime.so present; the only copy is lib/arm64-v8a/libonnxruntime.so"
+    else
+      ok "no duplicate assets/spine/libonnxruntime.so"
+    fi
+
+    # libc++_shared.so must ship AGP-stripped (~394 KB compressed), not the
+    # ~2.28 MB unstripped NDK copy. The exact raw size (1,253,544 bytes) is
+    # asserted by android-build.sh against the stripped intermediate.
+    LIBCPP_COMPRESSED="$(
+      unzip -lv "$APK" 2>/dev/null | awk '$NF == "lib/arm64-v8a/libc++_shared.so" { print $3 }'
+    )"
+    if [ -n "$LIBCPP_COMPRESSED" ] && [ "$LIBCPP_COMPRESSED" -le 500000 ]; then
+      ok "lib/arm64-v8a/libc++_shared.so is stripped ($LIBCPP_COMPRESSED bytes compressed)"
+    else
+      bad "lib/arm64-v8a/libc++_shared.so compressed size '${LIBCPP_COMPRESSED:-missing}'; expected ~394000 stripped"
+    fi
   fi
 fi
 
 # ---------------------------------------------------------------------------
-section "Bundled alignment bundle"
+section "Alignment pack"
 ALIGN_EXPECTED="$(
-  node - "$ALIGN_STAGE" "$ALIGN_MANIFEST" "$ALIGN_RUST" <<'NODE' 2>/tmp/pocketlibrary-align-assets.err
+  node - "$ALIGN_STAGE" "$ALIGN_MANIFEST" "$ALIGN_RUST" "$ALIGN_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-align-assets.err
+const crypto = require("node:crypto");
 const fs = require("node:fs");
-const [, , stagePath, manifestPath, rustPath] = process.argv;
+const path = require("node:path");
+const [, , stagePath, manifestPath, rustPath, releasePath] = process.argv;
 
 function fail(message) {
   console.error(message);
   process.exit(1);
 }
-for (const path of [stagePath, manifestPath, rustPath]) {
-  if (!fs.existsSync(path)) fail(`missing ${path}`);
+for (const file of [stagePath, manifestPath, rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
 }
 
 const stage = fs.readFileSync(stagePath, "utf8");
@@ -267,10 +352,51 @@ const hashes = stage.match(/ALIGN_SHA256=\(([^)]*)\)/s)?.[1].trim().split(/\s+/)
 if (!names || !bytes || !hashes || hashes.length !== names.length) {
   fail("cannot parse the stage script ALIGN_* arrays");
 }
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES=([0-9]+)/)?.[1];
+const bundleId = stage.match(/ALIGN_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !packBytes || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/PACK_BYTES/ALIGN_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.zst`;
+
+const rust = fs.readdirSync(rustPath).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(`${rustPath}/${f}`, "utf8")).join("\n");
+if (!rust.includes(packSha256)) {
+  fail(`align_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(packBytes)) {
+  fail(`align_assets.rs does not pin the pack size ${packBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`align_assets.rs does not use bundle id ${bundleId}`);
+}
+// The pack is self-hosted: no third-party upstream URL and no APK-asset
+// resolution may creep back into the align resolver.
+for (const forbidden of ["huggingface", "assets/align", "apk_asset_source"]) {
+  if (rust.toLowerCase().includes(forbidden)) {
+    fail(`align_assets.rs must not reference ${forbidden}; the align bundle is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the alignment bundle id ${bundleId}`);
+}
+if (!release.includes("stage-align-android-assets.sh")) {
+  fail("release.sh does not build the alignment pack via the stage script");
+}
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+if (!rust.includes("assets-v1")) {
+  fail("align_assets.rs pack_url must target the stable assets-v1 release");
+}
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+if (manifest.bundleId !== bundleId) {
+  fail(`MANIFEST bundleId ${manifest.bundleId} != ${bundleId}`);
+}
 const byName = new Map(manifest.files.map((file) => [file.name, file]));
-const rust = fs.readFileSync(rustPath, "utf8");
+const bundleDir = path.join(path.dirname(manifestPath), "bundle");
 
 for (let index = 0; index < names.length; index += 1) {
   const name = names[index];
@@ -285,41 +411,134 @@ for (let index = 0; index < names.length; index += 1) {
   if (!rust.includes(file.installedSha256)) {
     fail(`${name}: align_assets.rs does not pin installed sha256 ${file.installedSha256}`);
   }
-  console.log(`asset ${name} ${bytes[index]} ${hashes[index]}`);
+  // The pack sources themselves must still be the pinned bytes.
+  const sourcePath = path.join(bundleDir, name);
+  if (!fs.existsSync(sourcePath)) fail(`missing pack source ${sourcePath}`);
+  const source = fs.readFileSync(sourcePath);
+  if (source.length !== file.assetBytes) {
+    fail(`${name}: pack source is ${source.length} bytes, expected ${file.assetBytes}`);
+  }
+  const sourceSha = crypto.createHash("sha256").update(source).digest("hex");
+  if (sourceSha !== file.assetSha256) {
+    fail(`${name}: pack source sha256 ${sourceSha} != MANIFEST ${file.assetSha256}`);
+  }
 }
+console.log(`pack ${packName} ${packBytes} ${packSha256}`);
 NODE
 )"
 
 if [ -z "$ALIGN_EXPECTED" ]; then
-  bad "could not resolve the alignment manifest (see /tmp/pocketlibrary-align-assets.err)"
+  bad "could not resolve the alignment pack pins (see /tmp/pocketlibrary-align-assets.err)"
 else
-  ok "alignment manifest, stage script and align_assets.rs agree"
+  ok "alignment manifest, pack builder, align_assets.rs and release.sh agree ($ALIGN_EXPECTED)"
   if [ -f "$APK" ]; then
-    ALIGN_TMP="$(mktemp)"
-    while read -r kind name bytes sha; do
-      [ -n "$kind" ] || continue
-      path="assets/align/$name"
-      if unzip -p "$APK" "$path" >"$ALIGN_TMP" 2>/dev/null; then
-        actual_sha="$(sha256_of "$ALIGN_TMP")"
-        actual_bytes="$(wc -c < "$ALIGN_TMP" | tr -d '[:space:]')"
-        if [ "$actual_sha" = "$sha" ] && [ "$actual_bytes" = "$bytes" ]; then
-          ok "$path ($actual_bytes bytes)"
-        else
-          bad "$path is $actual_bytes bytes / $actual_sha, expected $bytes / $sha"
-        fi
-      else
-        bad "$path is missing from the APK"
-      fi
-    done <<<"$ALIGN_EXPECTED"
-    rm -f "$ALIGN_TMP"
-
-    ALIGN_METHOD="$(
-      unzip -lv "$APK" | awk '$NF == "assets/align/model.onnx.zst" { print $2 }'
-    )"
-    if [ "$ALIGN_METHOD" = "Stored" ]; then
-      ok "assets/align/model.onnx.zst is stored, not deflated"
+    # The alignment bundle ships as a downloadable pack, so the APK must
+    # carry none of it. Absence is asserted, not merely not staged.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/align/"; then
+      bad "APK contains assets/align/*; the alignment bundle ships as a downloadable pack"
     else
-      bad "assets/align/model.onnx.zst is ${ALIGN_METHOD:-missing}; noCompress zst is not applied"
+      ok "no assets/align/* in the APK (alignment bundle is a downloadable pack)"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+section "Dictionary pack"
+DICTIONARY_EXPECTED="$(
+  node - "$DICTIONARY_STAGE" "$DICTIONARY_MANIFEST" "$DICTIONARY_RUST" "$DICTIONARY_RELEASE" <<'NODE' 2>/tmp/pocketlibrary-dictionary-assets.err
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const [, , stagePath, manifestPath, rustPath, releasePath] = process.argv;
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+for (const file of [stagePath, manifestPath, rustPath, releasePath]) {
+  if (!fs.existsSync(file)) fail(`missing ${file}`);
+}
+
+const stage = fs.readFileSync(stagePath, "utf8");
+const packSha256 = stage.match(/PACK_SHA256="([0-9a-f]{64})"/)?.[1];
+const packBytes = stage.match(/PACK_BYTES="?\s*"?([0-9]+)"?/)?.[1]
+  ?? stage.match(/PACK_BYTES=\$DB_BYTES/)?.[0];
+const bundleId = stage.match(/DICTIONARY_BUNDLE_ID="([^"]+)"/)?.[1];
+if (!packSha256 || !bundleId) {
+  fail("cannot parse the stage script pack pin (PACK_SHA256/DICTIONARY_BUNDLE_ID)");
+}
+const packName = `${bundleId}-${packSha256.slice(0, 16)}.sqlite`;
+
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+if (manifest.bundle_id !== bundleId) {
+  fail(`dictionary-bundle.json bundle_id ${manifest.bundle_id} != ${bundleId}`);
+}
+const db = manifest.dictionary_sqlite ?? {};
+if (db.sha256 !== packSha256) {
+  fail(`dictionary-bundle.json sha256 ${db.sha256} != stage script PACK_SHA256 ${packSha256}`);
+}
+const manifestBytes = String(db.bytes);
+if (!manifestBytes || manifestBytes === "undefined") {
+  fail("dictionary-bundle.json has no dictionary_sqlite.bytes");
+}
+
+// The pack is the raw DB, so the Rust pins must be the manifest's values.
+const rust = fs.readFileSync(rustPath, "utf8");
+if (!rust.includes(packSha256)) {
+  fail(`dictionary_assets.rs does not pin the pack sha256 ${packSha256}`);
+}
+if (!rust.replace(/_/g, "").includes(manifestBytes)) {
+  fail(`dictionary_assets.rs does not pin the pack size ${manifestBytes}`);
+}
+if (!rust.includes(bundleId)) {
+  fail(`dictionary_assets.rs does not use bundle id ${bundleId}`);
+}
+if (!rust.includes("assets-v1")) {
+  fail("dictionary_assets.rs pack_url must target the stable assets-v1 release");
+}
+// The dictionary is a hosted pack now: no APK-asset resolution may creep back.
+for (const forbidden of ["apk_asset_source", "assets/dictionary"]) {
+  if (rust.includes(forbidden)) {
+    fail(`dictionary_assets.rs must not reference ${forbidden}; the dictionary is a hosted pack`);
+  }
+}
+const release = fs.readFileSync(releasePath, "utf8");
+if (!release.includes(bundleId)) {
+  fail(`release.sh does not name the dictionary bundle id ${bundleId}`);
+}
+if (!release.includes("stage-dictionary-android-assets.sh")) {
+  fail("release.sh does not build the dictionary pack via the stage script");
+}
+if (!release.includes("assets-v1")) {
+  fail("release.sh does not publish packs to the stable assets-v1 release");
+}
+
+// The vendored DB itself must still be the pinned bytes.
+const sourcePath = path.join(path.dirname(manifestPath), db.file ?? "dictionary.sqlite");
+if (!fs.existsSync(sourcePath)) fail(`missing pack source ${sourcePath}`);
+const source = fs.readFileSync(sourcePath);
+if (String(source.length) !== manifestBytes) {
+  fail(`pack source is ${source.length} bytes, expected ${manifestBytes}`);
+}
+const sourceSha = crypto.createHash("sha256").update(source).digest("hex");
+if (sourceSha !== db.sha256) {
+  fail(`pack source sha256 ${sourceSha} != dictionary-bundle.json ${db.sha256}`);
+}
+console.log(`pack ${packName} ${manifestBytes} ${packSha256}`);
+NODE
+)"
+
+if [ -z "$DICTIONARY_EXPECTED" ]; then
+  bad "could not resolve the dictionary pack pins (see /tmp/pocketlibrary-dictionary-assets.err)"
+else
+  ok "dictionary bundle manifest, pack builder, dictionary_assets.rs and release.sh agree ($DICTIONARY_EXPECTED)"
+  if [ -f "$APK" ]; then
+    # The dictionary ships as a downloadable pack, so the APK must carry
+    # none of it. Absence is asserted, not merely not staged.
+    if unzip -l "$APK" 2>/dev/null | grep -q "assets/dictionary/"; then
+      bad "APK contains assets/dictionary/*; the dictionary ships as a downloadable pack"
+    else
+      ok "no assets/dictionary/* in the APK (dictionary is a downloadable pack)"
     fi
   fi
 fi

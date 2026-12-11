@@ -23,9 +23,10 @@ Compile once, in release. There is no debug artifact worth keeping on this box:
 - **Android** — `./scripts/android-build.sh` builds a signed release APK when a
   keystore is configured and falls back to a debug APK, with a notice, when
   there is none (CI); pass `--debug` only when you specifically need a
-  debuggable APK. The release APK is about 133 MB (132,622,416 bytes with
-  version 0.1.27; the vendored alignment frame is most of the growth); the debug
-  APK is ~350 MiB and its Rust `target/` is several GB larger.
+  debuggable APK. The release APK is about 35 MB.
+  None of the three bundles ships in it, because all are downloadable packs
+  (ADR 0016, section 3 below). The debug APK is considerably larger and
+  its Rust `target/` is several GB larger.
 - **Web** — `npm run build` (`tsc && vite build`) for anything you hand over or
   measure. `npm run dev` is for looking at the UI, not for producing artifacts.
 - **Rust host builds** — use one shared target root, not one `target/` per
@@ -142,9 +143,10 @@ these edits back:
 |---|---|
 | `compileSdk = 36`, `targetSdk = 36` (template pins 37, which this machine's `sdkmanager` does not offer) | `app/build.gradle.kts` |
 | Environment-driven release signing (`POCKETLIBRARY_KEYSTORE*`), failing loudly if a release build has no key | `app/build.gradle.kts` |
-| `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen` | `app/build.gradle.kts` |
-| `androidResources { noCompress.add("zst") }` so the vendored alignment frame is stored, not deflated twice | `app/build.gradle.kts` |
-| Playback and download foreground-service permissions and services (`AudioService`, `DownloadService`) | `app/src/main/AndroidManifest.xml` |
+| `packaging { jniLibs { useLegacyPackaging = true } }` so `libonnxruntime.so` is extracted to `nativeLibraryDir` for `dlopen`; plus `keepDebugSymbols.add("**/libonnxruntime.so")` — the only strip exemption, so the pinned runtime stays byte-identical to its AAR hash (AGP-stripping it gains 0 compressed bytes) | `app/build.gradle.kts` |
+| The template's mis-scoped debug `packaging.jniLibs.keepDebugSymbols` block (`*/arm64-v8a/*.so` etc.) is deleted: in AGP 9 it resolves against `android {}` instead of the debug build type, so it went global and AGP copied every release `.so` verbatim. Without it AGP strips `libc++_shared.so` with `--strip-unneeded` to 1,253,544 bytes (~0.39 MB compressed). The NDK is also pinned from `NDK_HOME` (`ndkPath`/`ndkVersion` from `source.properties` `Pkg.Revision`) so AGP finds `llvm-strip`; unset `NDK_HOME` is a no-op | `app/build.gradle.kts` |
+| `androidResources { noCompress.add("zst") }`, retained from when the alignment bundle shipped in the APK as a zstd frame; both bundles are downloadable packs now (ADR 0016), so it no longer stores a model asset | `app/build.gradle.kts` |
+| Playback, download, alignment and model-pack foreground-service permissions and services (`AudioService`, `DownloadService`, `AlignService`, `PackService`), plus `ACCESS_NETWORK_STATE` for the pack downloads' connectivity callback | `app/src/main/AndroidManifest.xml` |
 | `REQUEST_INSTALL_PACKAGES` permission, the `FileProvider` provider, and a portrait-only main activity (`android:screenOrientation="portrait"`) | `app/src/main/AndroidManifest.xml` |
 | `updates/` cache path exposed through the FileProvider | `app/src/main/res/xml/file_paths.xml` |
 | `UpdatesPlugin.kt` (the Kotlin side of the in-app updater) | `app/src/main/java/app/pocketlibrary/` |
@@ -173,40 +175,126 @@ npm install                     # once, if node_modules is missing
 ```
 
 The script sources `scripts/android-env.sh`, re-applies the Android patches from
-section 2, stages the spine models, ONNX Runtime and the alignment bundle, runs
-`npm run tauri android build -- --apk --target aarch64 --ci`, and then
-sanity-checks the APK (version, `assets/spine/*`, `assets/align/*`,
-`lib/arm64-v8a/libonnxruntime.so`, `extractNativeLibs="true"`). It is safe to
-re-run; a second run applies no patches and rebuilds only what changed.
+section 2, and stages ONNX Runtime into `jniLibs` via
+`scripts/stage-spine-android-assets.sh` (that script also builds the spine
+pack, to a throwaway path here — `scripts/release.sh` builds the publishable
+one). It likewise builds the dictionary pack via
+`scripts/stage-dictionary-android-assets.sh`, to a throwaway path. None of
+the three bundles is staged into the APK: an older build's `assets/spine/`,
+`assets/align/` or `assets/dictionary/` in the generated project is deleted
+first, so it cannot leak in. The script then runs
+`npm run tauri android build -- --apk --target aarch64 --ci`, and sanity-checks
+the APK (version and versionCode match `package.json`,
+`lib/arm64-v8a/libonnxruntime.so` present, *no* `assets/spine/*`, *no*
+`assets/align/*` and *no* `assets/dictionary/*` — absence is asserted, not
+merely not staged — a stripped
+`libc++_shared.so` (at most 500,000 bytes compressed; exactly 1,253,544 bytes
+raw in the release stripped intermediate) with no "Unable to strip" warning in
+the build log, the staged `jniLibs/libonnxruntime.so` present, and
+`extractNativeLibs="true"`). It is safe to re-run; a second run applies no
+patches and rebuilds only what changed.
 
-### Vendored alignment bundle
+### Model packs: the stage scripts build packs, not APK assets
 
-The aligner (`wav2vec2-base-960h`, int8 ONNX) is shipped inside the APK, not
-downloaded. `scripts/stage-align-android-assets.sh` copies it from the committed
-`.scratch/align/bundle/` into `assets/align/`, verifying every size and SHA-256
-first; the model is a zstd frame (61 MB instead of 95 MB) and is marked
-`noCompress`, so the APK stores those bytes as-is. On first use
-`src-tauri/src/align_assets.rs` copies the assets into
-`<app data>/align/models/`, decompresses and verifies the model, and records
-`verified.json`, exactly like the spine models; no network is involved.
+None of the three bundles ships in the APK (ADR 0016). Each is one
+content-addressed pack — `<bundle-id>-<sha256[:16]>.zst` for the models,
+the raw `.sqlite` DB for the dictionary — published on the stable
+`assets-v1` GitHub release (never GitHub's Latest release; see
+[`docs/asset-packs.md`](asset-packs.md) for the full editing/publishing
+guide) and downloaded once on first use: the URL is derived in code from
+the bundle id and the compiled-in packed SHA-256, and there is no
+third-party upstream URL anywhere. On the device a pack installs under
+app data — `<app data>/align/models/<bundle-id>/`,
+`<app data>/spine/models/<bundle-id>/` or
+`<app data>/dictionary/<bundle-id>/`, with `verified.json` — beside the
+library database, so it survives APK upgrades untouched and is never
+re-downloaded for an unchanged bundle id; clear-cache does not touch it,
+while uninstall or clearing app storage does. Installation is atomic
+(verify in a content-hash staging directory, then rename; the old install
+is replaced only on success). The installed dictionary DB stays writable
+(it is never re-hashed after install — the online cache writes into it),
+unlike the immutable model packs. The three stage scripts are the pack
+builders:
 
-The download path in `align_assets.rs` survives only for a build that lacks the
-asset (host/dev). A present but corrupted asset is a hard error, so a broken
-build cannot quietly fetch a third-party copy. Provenance, the pinned hashes and
-the re-vendoring steps are in [`.scratch/align/README.md`](../.scratch/align/README.md);
-`scripts/release-check.sh` cross-checks the manifest, the stage script, the Rust
-pins and the APK entries.
+- `scripts/stage-align-android-assets.sh` verifies every source in the
+  committed `.scratch/align/bundle/` against the manifest pins (sizes and
+  SHA-256, also in `.scratch/align/MANIFEST.json`), concatenates them in
+  manifest order and compresses one zstd frame over the concatenation
+  (`zstd -19 --single-thread`; the multithreaded encoder is not byte-stable,
+  so the pin is the single-threaded form). It verifies the built pack
+  against its `PACK_BYTES`/`PACK_SHA256` pins and only then moves it to
+  `ALIGN_PACK_OUT` (default `.scratch/align/pack/<pack name>`, a generated
+  artifact that is never committed). Nothing is staged into the Android
+  project. Provenance and the re-vendoring steps for the *sources* are in
+  [`.scratch/align/README.md`](../.scratch/align/README.md).
+- `scripts/stage-spine-android-assets.sh` does the same for the spine pack
+  (the four prototype model files, verified against the manifest pins,
+  concatenated and zstd-19 single-threaded, verified against the pack pin,
+  published to `SPINE_PACK_OUT`, default `.scratch/spine-pack/<pack name>`)
+  and, unchanged, stages ONNX Runtime: it extracts `libonnxruntime.so` from
+  the pinned AAR, verifies its size and SHA-256, and places it only in
+  `jniLibs/arm64-v8a/`, where it is loaded from `nativeLibraryDir` (Android
+  10+ W^X rules make app-private storage an unsupported `dlopen` location,
+  so there is no runtime pack). There is no copy under `assets/spine/` and
+  no fallback extraction in `spine_assets.rs`; an absent native runtime is
+  a hard, intelligible error in diagnostics (via `spine.log`) instead. The
+  script also deletes any `assets/spine/` an older build staged, so old
+  model files cannot leak into a pack-era APK.
+- `scripts/stage-dictionary-android-assets.sh` verifies the vendored DB
+  (`.scratch/word-lookup/bundle/dictionary.sqlite`) against
+  `dictionary-bundle.json` and the Rust pins, then publishes it **raw** —
+  no zstd frame; the hosted file is the DB itself, byte-identical to the
+  one the APK used to bundle — to `DICTIONARY_PACK_OUT` (default
+  `.scratch/dictionary-pack/<pack name>`), after verifying it against its
+  `PACK_BYTES`/`PACK_SHA256` pins. Nothing is staged into the Android
+  project, and any legacy `assets/dictionary/` is deleted so it cannot
+  leak into a pack-era APK.
 
-The spine models were measured for the same treatment and left alone:
-compressed they total 36.2 MB against 36.3 MB after the APK's own deflate, so
-the 134 KB difference does not justify a second path. `libonnxruntime.so` is
-never compressed: it must stay loadable from `jniLibs`.
+Pack pins live in three places that must agree — the stage script, the Rust
+(`PACK_BYTES`/`PACK_SHA256` and the per-file payload pins in
+`align_assets.rs`/`spine_assets.rs`; `DB_BYTES`/`DB_SHA256` in
+`dictionary_assets.rs`), and `scripts/release.sh` — with the manifests as a
+fourth. `scripts/release-check.sh` cross-checks all of them, computes the
+align and dictionary pack sources' own hashes, rejects any `huggingface`,
+`assets/align`, `assets/spine`, `assets/dictionary` or `apk_asset_source`
+reference creeping back into the resolvers, and asserts the APK carries no
+`assets/spine/*` (including no duplicate `assets/spine/libonnxruntime.so`),
+no `assets/align/*` and no `assets/dictionary/*`, that the
+`lib/arm64-v8a/libonnxruntime.so` entry hashes to its AAR pin, and that
+`lib/arm64-v8a/libc++_shared.so` is AGP-stripped (at most 500,000 bytes
+compressed). A corrupted or hash-mismatched pack never replaces a verified
+install; the download path itself is the Assets page of ADR 0016.
+
+### Publishing packs (`scripts/release.sh`)
+
+`scripts/release.sh` is the pack publisher as well as the release path: it
+builds all three packs through the stage scripts into its temp dir, names
+each by its own hash (`<bundle-id>-<sha256[:16]>.zst`, dictionary
+`.sqlite`), and uploads them to the stable `assets-v1` GitHub release —
+ensuring that release exists first and patching it `make_latest=false`
+immediately after creation and again after the uploads, because
+`assets-v1` must never become GitHub's Latest release (the app release
+owns Latest so `/releases/latest/download/latest.json` resolves; see
+[`docs/asset-packs.md`](asset-packs.md)). The APK and `latest.json` still
+publish to the `v<version>` app release, which is made Latest. The script
+then verifies the public `latest.json`, APK and all three pack URLs
+(`…/releases/download/assets-v1/<pack name>`) answer 200. Packs are
+immutable: on a `--reupload` repair the APK and manifest are replaced but
+a pack never is — an existing pack under the same name and size is left
+untouched, the same name at a different size is a hard refusal, and pack
+uploads never pass `--clobber`. `./scripts/android-build.sh` alone
+publishes nothing: it runs the spine stage script only to stage the
+runtime (its pack goes to a throwaway path) and builds the dictionary
+pack to a throwaway path; all publishable packs are built by
+`release.sh` at release time.
 
 With no release keystore (for example on a CI runner), set
 `POCKETLIBRARY_ANDROID_UNSIGNED=1` to build a debug APK instead. The same
-version, asset and native-library assertions still run; only signing is
-skipped. When `POCKETLIBRARY_KEYSTORE` is present the script always builds the
-signed release APK.
+version and native-library assertions still run, including that no spine,
+align or dictionary assets are present; only signing is skipped (and the
+exact stripped `libc++` intermediate size is asserted on the release
+variant only). When `POCKETLIBRARY_KEYSTORE` is present the script always
+builds the signed release APK.
 
 ### When to run `tauri android init`
 
@@ -227,9 +315,16 @@ also installs the armv7/i686/x86_64 Rust targets; that is expected. Only
 
 ### Raw build (advanced)
 
-If you have already run `./scripts/android-patch.sh`,
-`./scripts/stage-spine-android-assets.sh` and
-`./scripts/stage-align-android-assets.sh`, the raw Tauri command is:
+If you have already run `./scripts/android-patch.sh` and
+`./scripts/stage-spine-android-assets.sh` (which stages ONNX Runtime into
+`jniLibs` and deletes any staged `assets/spine/`), and removed any
+`assets/align/` or `assets/dictionary/` an older build left in the
+generated project (or run the dictionary stage script, which deletes the
+latter), the raw Tauri command is:
+(`scripts/stage-align-android-assets.sh` and
+`scripts/stage-dictionary-android-assets.sh` are not part of an APK build
+at all now — the align script only builds the publishable align pack, the
+dictionary script only the publishable dictionary pack.)
 
 ```bash
 source scripts/android-env.sh
@@ -251,12 +346,13 @@ Release, arm64 only (the default):
 src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
 ```
 
-Release builds are minified and signed with the release key. The current arm64
-APK is about 133 MB (132,622,416 bytes).
-
-That includes the ~41.2 MB spine model bundle and the vendored alignment frame
-(61 MB stored; it decompresses to a 95 MB model on first use). Carrying the same
-model raw would come to about 62.5 MB deflated, so the frame saves 1.6 MB. Use
+Release builds are minified and signed with the release key. The current
+arm64 APK is about 35 MB. It carries no spine, align or dictionary assets
+at all: all three ship as separate downloadable packs on the stable
+`assets-v1` GitHub release (ADR 0016) — the align pack is about 61 MB on
+the wire, the spine pack about 36 MB and the dictionary pack about 26 MB
+(~123.2 MB total) — and the only model-adjacent binary inside is
+`lib/arm64-v8a/libonnxruntime.so`, staged from its pinned AAR. Use
 `--split-per-abi` if you want per-ABI release APKs.
 
 Debug output, only with `--debug`:
@@ -265,9 +361,10 @@ Debug output, only with `--debug`:
 src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 
-A verified debug artifact (2026-11-24) was **300,318,672 bytes (286 MiB)**:
-debug builds keep Rust symbols (the `.so` alone is ~165 MB) and store native
-libraries uncompressed. Both variants report `native-code: 'arm64-v8a'`,
+Debug builds keep Rust symbols and store native libraries uncompressed, so
+they are much larger than the release APK (a verified pre-packs artifact
+was 286 MiB on 2026-11-24; a current debug build is smaller now that the
+packs have moved out). Both variants report `native-code: 'arm64-v8a'`,
 `package: app.pocketlibrary`, `minSdkVersion 24`, `targetSdkVersion 36`; the
 debug APK is signed with the Android debug key (`CN=Android Debug`).
 
@@ -282,7 +379,8 @@ APK=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-
 
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
 "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -20
-unzip -l "$APK" | grep -E 'assets/spine/|assets/align/|lib/arm64-v8a/libonnxruntime.so'
+unzip -l "$APK" | grep -E 'lib/arm64-v8a/libonnxruntime.so|lib/arm64-v8a/libc\+\+_shared.so'
+unzip -l "$APK" | grep -E 'assets/(spine|align|dictionary)/' && echo "UNEXPECTED pack assets in APK" || echo "no spine/align/dictionary assets in APK (packs, ADR 0016)"
 sha256sum "$APK"
 ```
 
@@ -356,9 +454,16 @@ and the repo's customisations live in `scripts/android-patches/`:
 1. the `compileSdk`/`targetSdk` 36 edit from section 2;
 2. the environment-driven `signingConfigs`/`buildTypes.release` block from this
    section;
-3. `useLegacyPackaging = true` under `packaging.jniLibs`;
+3. `useLegacyPackaging = true` and the ORT-only
+   `keepDebugSymbols.add("**/libonnxruntime.so")` under `packaging.jniLibs`,
+   deletion of the template's mis-scoped debug `keepDebugSymbols` block (so
+   AGP strips `libc++_shared.so`), and the `NDK_HOME` NDK pin
+   (`ndkPath`/`ndkVersion`), plus the retained `noCompress` zst entry
+   (section 2);
 4. `UpdatesPlugin.kt`, the `REQUEST_INSTALL_PACKAGES` permission, the
-   `FileProvider` provider, and the `updates/` path in `file_paths.xml`;
+   `FileProvider` provider, the `updates/` path in `file_paths.xml`, and the
+   foreground services (`AudioService`, `DownloadService`, `AlignService`,
+   `PackService`) with `ACCESS_NETWORK_STATE` for pack downloads;
 5. the aubergine theme/splash resources and branded launcher mipmaps.
 
 The keystore itself is outside the repo and unaffected by re-init. Run
@@ -404,7 +509,7 @@ When you need the Android-target clippy or a signed APK on its own:
 ```bash
 source scripts/android-env.sh
 cargo clippy --release --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
-./scripts/android-build.sh # patches + assets + signed arm64 APK + checks
+./scripts/android-build.sh # patches + ORT staging + signed arm64 APK + checks
 ```
 
 `./scripts/check.sh` runs the formatters, the web/Unit/Contract/Docs/Structure/
@@ -445,5 +550,6 @@ machine with the Tauri desktop prerequisites.
   `aapt2` + Playwright, plus sideloading on a physical phone via `adb`.
 - **`adb` has no device**: expected. `tauri android dev/run` need a device;
   `init/build` do not.
-- **Debug APK is ~350 MiB**: debug builds keep Rust symbols and store native
-  libraries uncompressed. Release builds are much smaller.
+- **Debug APK is far larger than release**: debug builds keep Rust symbols
+  and store native libraries uncompressed. Release builds are much smaller,
+  and neither carries spine, align or dictionary assets (all are packs, ADR 0016).

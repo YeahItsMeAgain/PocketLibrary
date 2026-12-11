@@ -103,7 +103,11 @@ export function EditPicturePage({
     if (!drag) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const clamp = (v: number) => Math.max(0, Math.min(100, v));
+    // Whole percent: the core stores pan as INTEGER columns and the Tauri
+    // wire refuses a fractional i64 outright (a bare string rejection the
+    // placement notice could only report generically), so the drag never
+    // puts a fraction into the style.
+    const clamp = (v: number) => Math.round(Math.max(0, Math.min(100, v)));
     setStyle((current) => ({
       ...current,
       panX: clamp(drag.panX - ((event.clientX - drag.x) / rect.width) * 70),

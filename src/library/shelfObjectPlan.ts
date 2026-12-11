@@ -270,6 +270,11 @@ export function depthPlan({
 
   const options: ShelfObjectDepth[] = [];
   let withheld: string | null = null;
+  // A bump refusal outranks the board's own: when standing here would push
+  // an occupant onto a full board, the sentence must name the OCCUPANT's
+  // width, never the candidate's — the candidate's number is what made a
+  // front placement look refused by a board check that never ran for it.
+  let bumpWithheld: string | null = null;
 
   if (anchorBookId === null) {
     withheld = "Behind and in front need a book to stand against.";
@@ -296,7 +301,7 @@ export function depthPlan({
       else if (!withheld) {
         withheld = boardFits
           ? "No room for it on the board here: its box would cross the case edge."
-          : `The board needs ${needed} px and has ${free} px free.`;
+          : `The board needs ${Math.round(needed)} px and has ${Math.round(free)} px free.`;
       }
       continue;
     }
@@ -312,12 +317,12 @@ export function depthPlan({
     const bumpNeeded = itemNeededPx(items, occupantWidth);
     if (used + bumpNeeded <= roomPx) {
       options.push(depth);
-    } else if (!withheld) {
-      withheld = `Standing here would push the ${occupant.kind} onto a full board: it needs ${bumpNeeded} px and has ${free} px free.`;
+    } else if (!bumpWithheld) {
+      bumpWithheld = `Standing here would push the ${occupant.kind} onto a full board: it needs ${Math.round(bumpNeeded)} px and has ${Math.round(free)} px free.`;
     }
   }
 
-  return { options, withheld };
+  return { options, withheld: bumpWithheld ?? withheld };
 }
 
 /** One spine, as the drag and the placement maths see it. */

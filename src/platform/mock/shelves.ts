@@ -94,7 +94,7 @@ export function tooNarrowError(
 ): { code: string; message: string } {
   return {
     code: "shelf_too_narrow",
-    message: `That shelf already holds ${usedPx} px of books, more than the ${widthPx} px asked for.`,
+    message: `That shelf already holds ${Math.round(usedPx)} px of books, more than the ${Math.round(widthPx)} px asked for.`,
   };
 }
 
@@ -105,10 +105,10 @@ export function noRoomError(
   roomPx: number,
   usedPx: number,
 ): { code: string; message: string } {
-  const needed = widthPx + (books > 0 ? 1 : 0);
+  const needed = Math.round(widthPx + (books > 0 ? 1 : 0));
   return {
     code: "shelf_full",
-    message: `That shelf has no room left: it needs ${needed} px and has ${Math.max(0, roomPx - usedPx)} px free.`,
+    message: `That shelf has no room left: it needs ${needed} px and has ${Math.round(Math.max(0, roomPx - usedPx))} px free.`,
   };
 }
 

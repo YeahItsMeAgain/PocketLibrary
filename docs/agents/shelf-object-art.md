@@ -1,18 +1,17 @@
 # Shelf object art
 
 How the shelf objects on the case (plant, candle, car, skull, frame, lantern,
-hourglass, alarm clock, globe, owl, photo) are drawn, and what has already been
-learned the hard way. A shelf object is furniture, not
-a book: it has no jacket, spine or reading state. The prototypes are
-`ordered.html` (variant B) and `free.html` (variant C) in
-[`prototype/`](../../.scratch/shelf-alive/prototype/).
+hourglass, alarm clock, globe, owl, photo) are drawn. It records what has been
+learned the hard way. A shelf object is furniture, not a book. It has no jacket,
+spine, or reading state. The prototypes are `ordered.html` (variant B) and
+`free.html` (variant C) in [`prototype/`](../../.scratch/shelf-alive/prototype/).
 
-Two kinds carry variants instead of new boxes: the `frame` stands one of three
-cat prints (`current` / `profile` / `sleep`), and the `photo` kind wears the
-frame's box with the reader's own picture — a bounded data URL plus finish,
-mat, crop and pan, edited on the Edit picture page. The lantern's flame runs
-the candle's flicker keyframes, pivoted at its own wick (`50% 52.7%` of its
-56×110 viewBox); the wick and cage never move.
+Two kinds carry variants instead of new boxes. The `frame` stands one of three
+cat prints (`current` / `profile` / `sleep`). The `photo` kind wears the frame's
+box with the reader's own picture. The picture is a bounded data URL plus finish,
+mat, crop, and pan. You edit it on the Edit picture page. The lantern's flame runs
+the candle's flicker keyframes. It pivots at its own wick (`50% 52.7%` of its
+56×110 viewBox). The wick and cage never move.
 
 This page is about **art**: shape, value and what reads at shelf size. For the
 interaction rules (dragging, collision, invariants) see
@@ -42,7 +41,7 @@ Measured on the real rendered case behind the skull:
 | A genuinely near-black body | ~20 |
 
 A black object at luminance 20 on a 35 wall **cannot be seen**. This is not a
-taste question — an earlier skull was rejected with *"the skull is almost
+taste question. An earlier skull was rejected with *"the skull is almost
 invisible"* for exactly this reason.
 
 What works for a dark object:
@@ -61,7 +60,7 @@ A skull was painted with large soft **radial** gradients standing in for
 reflections. Against the plant's crisp planes it read as airbrush fog, and the
 user's verdict was *"too vague"*.
 
-Two techniques fixed it, and they apply to any object here:
+Two techniques fixed it. They apply to any object here:
 
 1. **Outer edge = the real silhouette**, via `<clipPath>`. Hand-drawn polygon
    stand-ins drift off the anatomy. This matters on a skull: three hand-authored
@@ -97,10 +96,9 @@ Two potrace traces of a skull, both from svgwaves.io, behave in opposite ways:
   nasal cavity and tooth gaps. The crown is closed by the geometry. **Prefer
   this polarity** — there is nothing to patch.
 
-So when an SVG silhouette looks like it has a bite out of it, check the
-subpaths before drawing anything: split the `d` on its movetos and look at the
-bounding boxes. The single largest subpath being the whole bbox means the rest
-are holes.
+When an SVG silhouette looks like it has a bite out of it, check the subpaths
+before you draw anything. Split the `d` on its movetos. Look at the bounding
+boxes. If the single largest subpath is the whole bbox, the rest are holes.
 
 ## Check ids: clips are not gradients
 
@@ -140,11 +138,11 @@ A toy car reads as a speck below ~12% of a book's height. A framed picture at
 (≥55% of a standing book), that its art fills ≥92% of its declared box, and that
 declared vs drawn ratio agree within 0.15.
 
-Beyond the check: render the object at its **actual screen size** (74×85 px for
-the skull at phone width, where the case scales ~0.61) and put it beside the
-plant. An object that is legible at 4× and mush at 1× is mush. Ask the agent to
-describe what it sees feature by feature, not to claim a feature because the
-markup contains the path.
+Beyond the check, render the object at its **actual screen size**. The skull is
+74×85 px at phone width. The case scales ~0.61 there. Put it beside the plant.
+An object that is legible at 4× and mush at 1× is mush. Ask the agent to
+describe what it sees feature by feature. Do not let it claim a feature because
+the markup contains the path.
 
 ## Working on art in parallel
 
@@ -158,7 +156,7 @@ agents cannot edit the same file, so:
 The patch must fail loudly (non-zero exit, naming the anchor) rather than
 silently skipping. See [parallel-work.md](parallel-work.md).
 
-This has already gone wrong once: an agent whose script defaulted to the live
-path wrote to `free.html` while another agent was mid-edit, then restored from a
-backup — which may have rolled back the other agent's work. Default patch
-targets to an explicit `TARGET=` env var, never to the live file.
+This has already gone wrong once. An agent whose script defaulted to the live
+path wrote to `free.html` while another agent was mid-edit. It then restored from
+a backup. That restore may have rolled back the other agent's work. Default patch
+targets to an explicit `TARGET=` env var. Never default to the live file.

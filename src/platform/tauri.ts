@@ -48,6 +48,7 @@ import type {
   LibraryStatus,
   Narration,
   NarrationCandidate,
+  PackStatus,
   PairNarrationOutcome,
   TextCandidate,
   PlaybackState,
@@ -226,9 +227,13 @@ export function createTauriPlatform(call: Invoke): Platform {
         printVariant: style?.printVariant ?? null,
         finish: style?.finish ?? null,
         mat: style?.mat ?? null,
-        cropZoom: style?.cropZoom ?? null,
-        panX: style?.panX ?? null,
-        panY: style?.panY ?? null,
+        // INTEGER columns on the core side: a fractional pan/crop from a
+        // drag would fail command deserialization before the core ever
+        // saw it, so the wire rounds here as the last seam.
+        cropZoom:
+          style?.cropZoom == null ? null : Math.round(style.cropZoom),
+        panX: style?.panX == null ? null : Math.round(style.panX),
+        panY: style?.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style?.imageDataUrl ?? null,
       }),
     updateShelfObjectPicture: (objectId, style) =>
@@ -236,9 +241,9 @@ export function createTauriPlatform(call: Invoke): Platform {
         objectId,
         finish: style.finish ?? null,
         mat: style.mat ?? null,
-        cropZoom: style.cropZoom ?? null,
-        panX: style.panX ?? null,
-        panY: style.panY ?? null,
+        cropZoom: style.cropZoom == null ? null : Math.round(style.cropZoom),
+        panX: style.panX == null ? null : Math.round(style.panX),
+        panY: style.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style.imageDataUrl ?? null,
       }),
     decodePictureImage: (bytes, maxEdge = 640) =>
@@ -246,13 +251,14 @@ export function createTauriPlatform(call: Invoke): Platform {
         dataBase64: bytesToBase64(bytes),
         maxEdge,
       }),
-    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null) =>
+    moveShelfObject: (objectId, depth, anchorBookId, x, afterBookId = null, shelfId = null) =>
       call<ShelfObject>("move_shelf_object", {
         objectId,
         depth,
         bookId: anchorBookId,
         x,
         afterBookId,
+        shelfId,
       }),
     removeShelfObject: (objectId) =>
       call<void>("remove_shelf_object", { objectId }),
@@ -383,6 +389,13 @@ export function createTauriPlatform(call: Invoke): Platform {
       listen<SpineProgress>(SPINE_PROGRESS_EVENT, (event) =>
         handler(event.payload),
       ),
+    packStatus: () => call<PackStatus[]>("pack_status"),
+    packDownload: (bundleId, allowMetered) =>
+      call<PackStatus>("pack_download", { bundleId, allowMetered }),
+    packPause: (bundleId) =>
+      call<PackStatus>("pack_pause", { bundleId }),
+    packCancel: (bundleId) =>
+      call<PackStatus>("pack_cancel", { bundleId }),
   };
   return traced(base, (method, error) => {
     void call("log_diagnostic", {

@@ -254,6 +254,25 @@ export interface SpineStatus {
   error: string | null;
 }
 
+/* -------------------------------------------------- downloadable packs (ticket 05) */
+
+/** The pinned downloadable packs, in catalog order (spine, align, dictionary). */
+export type PackBundleId = "spine-v1" | "align-wav2vec2-base960h-int8-en-v1" | "dictionary-en-wordnet2025-simple-v1";
+/** Mirrors the shell's `PackState` (camelCase on the wire). */
+export type PackState = "missing" | "queued" | "waitingForWifi" | "waitingForNetwork" | "downloading" | "paused" | "failed" | "ready";
+/** Mirrors the shell's `PackStatus` (camelCase on the wire). */
+export interface PackStatus {
+  bundleId: PackBundleId;
+  title: string;
+  state: PackState;
+  receivedBytes: number;
+  totalBytes: number;
+  downloadBytes: number;
+  error: string | null;
+  online: boolean;
+  metered: boolean;
+}
+
 /** One book whose automatic spine job failed and is waiting for a retry. */
 export interface SpineQueueFailure {
   bookId: number;
@@ -602,7 +621,7 @@ export interface ShelfPictureStyle {
  * A `board` object spends row width; a `behind` or `front` one spends none and
  * overlaps `anchorBookId`. `x` is the horizontal offset of the object's left
  * edge from that book's left edge, in CSS pixels; on the board it is the free
- * offset from its seam seat (its flex slot), so the painted box is seat + `x`.
+ * offset from its seam seat (its flex slot), so the painted box is seat + `x`; on top it is measured at the pile's reference yaw so the object rides its host band's turn (see `topObjectLeftPx`).
  */
 export interface ShelfObject {
   id: number;
@@ -1100,7 +1119,8 @@ export interface Platform {
     maxEdge?: number,
   ): Promise<string | null>;
   /**
-   * Move an object to another depth, or to another book at the same depth.
+   * Move an object to another depth, book or shelf (the shelf change and the
+   * new seat commit together; an occupied anchored depth bumps onto the board).
    * One object per anchor per depth: attaching over an occupied depth bumps
    * that object onto the board, and the board must have room for it.
    */
@@ -1110,6 +1130,7 @@ export interface Platform {
     anchorBookId: number | null,
     x?: number,
     afterBookId?: number | null,
+    shelfId?: number | null,
   ): Promise<ShelfObject>;
   /** Take one object off the shelf. */
   removeShelfObject(objectId: number): Promise<void>;
@@ -1237,6 +1258,14 @@ export interface Platform {
   onSpineQueue(handler: SpineQueueListener): Promise<() => void>;
   /** Subscribe to `spine://progress`; resolves to an unsubscribe function. */
   onSpineProgress(handler: SpineProgressListener): Promise<() => void>;
+  /** Every pinned pack's state, in catalog order; re-derived from disk. */
+  packStatus(): Promise<PackStatus[]>;
+  /** Tap on Download; without `allowMetered` metered parks in `waitingForWifi`. */
+  packDownload(bundleId: PackBundleId, allowMetered: boolean): Promise<PackStatus>;
+  /** Stop now, keep resumable bytes; never auto-resumes. */
+  packPause(bundleId: PackBundleId): Promise<PackStatus>;
+  /** Stop now, withdraw intent; resumable bytes are kept. */
+  packCancel(bundleId: PackBundleId): Promise<PackStatus>;
 }
 
 export type Invoke = typeof invoke;

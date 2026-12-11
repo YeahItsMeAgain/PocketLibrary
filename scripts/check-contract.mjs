@@ -174,14 +174,15 @@ same(
   spine.height === null ? null : spine.height * 2,
 );
 
-const serviceFile = "src-tauri/src/spine_service.rs";
+const serviceFile = "src-tauri/src/spine_service/mod.rs";
 const service = read(serviceFile);
+const spinePackFile = "src-tauri/src/spine_assets/pack.rs";
 same(
   "model bundle id",
   specFile,
   spine.bundleId,
-  serviceFile,
-  stringConst(service, "BUNDLE_ID", serviceFile),
+  spinePackFile,
+  stringConst(read(spinePackFile), "BUNDLE_ID", spinePackFile),
 );
 same(
   "default page estimate",
@@ -222,7 +223,7 @@ same(
 
 const alignSpecFile = "src/alignSpec.ts";
 const alignSpec = read(alignSpecFile);
-const alignAssetsFile = "src-tauri/src/align_assets.rs";
+const alignAssetsFile = "src-tauri/src/align_assets/bundle.rs";
 const alignCoreFile = "core/src/align.rs";
 const alignQueueFile = "src-tauri/src/align_queue.rs";
 same(

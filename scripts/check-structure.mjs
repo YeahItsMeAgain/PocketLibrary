@@ -127,7 +127,13 @@ const ALLOWLIST = [
     // framed-photo dressing (schema 20) joined the same seam.
     // 2026-12-11: word lookup added DefineOutcome/DefineSense and the
     // defineWord command to the same seam.
-    baseline: 1231,
+    // 2026-12-11 (ticket 11): the rebased master file already stood at
+    // 1258 lines (2 past the old limit); the dictionary pack id joined
+    // PackBundleId on the same line, so the baseline rises to meet the
+    // file as rebased, with no net growth from ticket 11 itself.
+    // 2026-12-11: the framed-photo shell decode (decodePictureImage)
+    // joined the seam on top of the rebased pack file.
+    baseline: 1271,
     reason:
       "One interface block per platform command, and every feature adds commands; splitting by feature would scatter the seam's contract across files and weaken the contract check, which reads this exact path.",
     followUp:
@@ -181,15 +187,6 @@ const ALLOWLIST = [
     reason:
       "Tauri entry point: builder, plugin setup, command registration and shared state wiring.",
     followUp: "Move command bodies into feature modules; keep lib.rs to setup only.",
-  },
-  {
-    path: "src-tauri/src/spine_service.rs",
-    // Refreshed 2026-11-28; cover repair and status reporting are the next split.
-    baseline: 1267,
-    reason:
-      "Per-book generation, cache install, cover repair and model status share one service module and its host tests.",
-    followUp:
-      "Extract cover repair and status reporting into focused shell modules.",
   },
   {
     path: "src/reader/EpubReader.tsx",
@@ -278,6 +275,17 @@ const ALLOWLIST = [
       "One step function plus every historical SQL batch and their migration tests share a module; the SQL is immovable history, not logic.",
     followUp:
       "Move the per-version SQL constants to core/src/migrations_sql.rs and read them from there, before the next schema change.",
+  },
+  {
+    path: "src/library/ShelfObjects.tsx",
+    // 2026-12-11: the cross-shelf object move (shelfId on moveShelfObject)
+    // carried the module past the 1000-line web budget on master itself;
+    // allowlisted at its current size rather than split mid-release.
+    baseline: 1009,
+    reason:
+      "Shelf-object views (anchored layer, board slots, previews) and their drag binding share one pointer lifecycle, so the module grew with every depth and drag feature.",
+    followUp:
+      "Split the board-object slot and the anchored-object views out of the drag binding into sibling modules.",
   },
   {
     path: "src/App.css",

@@ -7,6 +7,7 @@ import {
   pinBoardLeftPx,
   type ObstacleInterval,
 } from "./shelfObjectPlan";
+import { topObjectLeftPx, type PileTopBand } from "./stackPose";
 
 /**
  * Where an anchored object sits: the element it describes (a spine, or the
@@ -47,7 +48,10 @@ export function anchorElement(
  *
  * A lean moves a spine's painted box; its layout offset does not move, so an
  * object anchored to a leaning book stays on the book's foot rather than
- * drifting. A `top` object seats its chin on its pile's **painted top face**,
+ * drifting. A `top` object instead rides its host band: laterally it is
+ * glued to a fixed point of the top band's cover (see `topObjectLeftPx`),
+ * so turning the band carries it with the surface. It seats
+ * its chin on its pile's **painted top face**,
  * read from the pile's own `data-stack-top-face`, never from the base book's
  * declared box — the prototype's skull floated until its sprite's viewBox
  * matched its ink bbox, and the same mistake here would float it again.
@@ -110,6 +114,7 @@ export function useAnchorObjects(
   layerRef: RefObject<HTMLDivElement | null>,
   objects: ShelfObject[],
   stackTopFaces?: ReadonlyMap<number, number>,
+  stackTopBands?: ReadonlyMap<number, PileTopBand>,
 ) {
   const place = useCallback(() => {
     const layer = layerRef.current;
@@ -127,11 +132,23 @@ export function useAnchorObjects(
       if (!anchorId) continue;
       const anchor = anchorElement(strip, anchorId);
       if (!anchor) continue;
-      // The full box stays inside the drawn case interior even for a stored
-      // x written by an older build: paint is clamped, the stored value is
-      // the reader's own and is left alone.
+      // An on-top object is glued to a point of its host band's cover:
+      // its stored x is measured at the pile's reference yaw, and the
+      // paint follows the band's current turn from there (see
+      // `topObjectLeftPx`), so the object rides the book instead of
+      // sliding along it. The full box still stays inside the drawn case
+      // interior: paint is clamped, the stored value is left alone.
+      const storedX = Number(element.dataset.objectX ?? 0);
+      const host =
+        element.dataset.depth === "top"
+          ? stackTopBands?.get(Number(anchor.element.dataset.bookId))
+          : undefined;
+      const desiredLeft = host
+        ? anchor.element.offsetLeft +
+          topObjectLeftPx(storedX, element.offsetWidth, host)
+        : anchor.element.offsetLeft + storedX;
       element.style.left = `${clampToInteriorPx(
-        anchor.element.offsetLeft + Number(element.dataset.objectX ?? 0),
+        desiredLeft,
         element.offsetWidth,
         bounds,
       )}px`;
@@ -146,9 +163,9 @@ export function useAnchorObjects(
         element.style.bottom = `${topFace}px`;
       }
     }
-  }, [layerRef, stackTopFaces]);
+  }, [layerRef, stackTopFaces, stackTopBands]);
 
-  useLayoutEffect(place, [place, objects, stackTopFaces]);
+  useLayoutEffect(place, [place, objects, stackTopFaces, stackTopBands]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;

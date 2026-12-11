@@ -75,17 +75,41 @@ export function boardObjectRefusal(
   kind: ShelfObjectKind,
   ignoreId?: number,
 ): { code: string; message: string } | null {
-  const others = objects.filter((object) => object.id !== ignoreId);
-  const { used, items } = rowSpend(books, others);
-  const needed = OBJECT_SIZES[kind].width + (items > 0 ? 1 : 0);
-  if (used + needed <= shelf.widthPx) return null;
+  const { needed, free, fits } = boardRoomNumbers(
+    shelf,
+    books,
+    objects,
+    kind,
+    ignoreId,
+  );
+  if (fits) return null;
   return objectError(
     "shelf_full",
-    `That shelf has no room left: it needs ${needed} px and has ${Math.max(
-      0,
-      shelf.widthPx - used,
-    )} px free.`,
+    `That shelf has no room left: it needs ${needed} px and has ${free} px free.`,
   );
+}
+
+/**
+ * The whole-px room numbers one more board item of `kind` would face,
+ * mirroring the core's `needed_px`/`free_px` pair.
+ */
+function boardRoomNumbers(
+  shelf: Shelf,
+  books: readonly Book[],
+  objects: readonly ShelfObject[],
+  kind: ShelfObjectKind,
+  ignoreId?: number,
+): { needed: number; free: number; fits: boolean } {
+  const others = objects.filter((object) => object.id !== ignoreId);
+  const { used, items } = rowSpend(books, others);
+  const needed = Math.round(
+    OBJECT_SIZES[kind].width + (items > 0 ? SPINE_GAP_PX : 0),
+  );
+  return {
+    needed,
+    free: Math.round(Math.max(0, shelf.widthPx - used)),
+    fits: used + needed <= shelf.widthPx,
+  };
 }
 
 /**
@@ -305,14 +329,21 @@ function bumpOccupant(
     );
   if (!occupant) return;
   const shelf = shelfOf(context, shelfId);
-  const refusal = boardObjectRefusal(
+  const { needed, free, fits } = boardRoomNumbers(
     shelf,
     booksOn(context, shelfId),
     objectsOn(context, shelfId),
     occupant.kind,
     occupant.id,
   );
-  if (refusal) throw refusal;
+  if (!fits) {
+    // The bump's own refusal, mirroring the core's bump error: the numbers
+    // are the OCCUPANT's width, and the sentence says so.
+    throw objectError(
+      "shelf_full",
+      `Standing here would push the ${occupant.kind} onto a full board: it needs ${needed} px and has ${free} px free.`,
+    );
+  }
   context.setObjects(
     context.objects().map((object) =>
       object.id === occupant.id
@@ -341,9 +372,11 @@ function checkedStyle(
   kind: ShelfObjectKind,
   style: ShelfObjectStyleInput | undefined,
 ): Omit<ShelfObject, "id" | "shelfId" | "kind" | "depth" | "bookId" | "afterBookId" | "x"> {
-  const cropZoom = style?.cropZoom ?? 100;
-  const panX = style?.panX ?? 50;
-  const panY = style?.panY ?? 50;
+  // Whole pixels, as the core's INTEGER columns store them: the wire
+  // rounds before it sends, and the mock mirrors that store here.
+  const cropZoom = Math.round(style?.cropZoom ?? 100);
+  const panX = Math.round(style?.panX ?? 50);
+  const panY = Math.round(style?.panY ?? 50);
   const imageDataUrl = style?.imageDataUrl ?? null;
   const bad =
     cropZoom < 100 ||
@@ -417,7 +450,11 @@ export function placeShelfObject(
   return { ...object };
 }
 
-/** Move an object to another depth, or to another book at the same depth. */
+/**
+ * Move an object to another depth, book or shelf. The target shelf's room,
+ * anchor and peers rule the move, and the shelf change commits with the new
+ * seat, mirroring the core's transaction.
+ */
 export function moveShelfObject(
   context: ShelfObjectContext,
   objectId: number,
@@ -425,6 +462,7 @@ export function moveShelfObject(
   anchorBookId: number | null,
   x?: number,
   afterBookId: number | null = null,
+  shelfId: number | null = null,
 ): ShelfObject {
   const current = context
     .objects()
@@ -435,19 +473,15 @@ export function moveShelfObject(
       "That shelf object could not be found.",
     );
   }
-  const shelf = shelfOf(context, current.shelfId);
-  const anchor = checkAnchor(context, current.shelfId, depth, anchorBookId);
-  const after = checkBoardAfter(
-    context,
-    current.shelfId,
-    depth,
-    afterBookId,
-  );
+  const targetShelfId = shelfId ?? current.shelfId;
+  const shelf = shelfOf(context, targetShelfId);
+  const anchor = checkAnchor(context, targetShelfId, depth, anchorBookId);
+  const after = checkBoardAfter(context, targetShelfId, depth, afterBookId);
   if (depth === "board") {
     const refusal = boardObjectRefusal(
       shelf,
-      booksOn(context, current.shelfId),
-      objectsOn(context, current.shelfId),
+      booksOn(context, targetShelfId),
+      objectsOn(context, targetShelfId),
       current.kind,
       objectId,
     );
@@ -455,7 +489,7 @@ export function moveShelfObject(
     const resolvedX = x ?? (current.depth === "board" ? current.x : 0);
     const paint = boardPaintRefusal(
       context,
-      current.shelfId,
+      targetShelfId,
       current.kind,
       resolvedX,
       after,
@@ -463,10 +497,11 @@ export function moveShelfObject(
     );
     if (paint) throw paint;
   } else {
-    bumpOccupant(context, current.shelfId, depth, anchorBookId, objectId);
+    bumpOccupant(context, targetShelfId, depth, anchorBookId, objectId);
   }
   const next: ShelfObject = {
     ...current,
+    shelfId: targetShelfId,
     depth,
     bookId: anchor,
     afterBookId: after,

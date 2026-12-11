@@ -17,6 +17,8 @@ use shelf_object::MIGRATE_V19_TO_V20 as SHELF_OBJECT_STYLE_MIGRATION;
 #[path = "migrations/stack.rs"]
 mod stack;
 use stack::MIGRATE_V12_TO_V13 as STACK_MIGRATION;
+use stack::SHELF_OBJECT_TOP_WITH_AFTER_MIGRATION;
+use stack::STACK_TABLE_MIGRATION;
 
 #[path = "migrations/board_fit.rs"]
 pub(crate) mod board_fit;
@@ -614,8 +616,9 @@ ALTER TABLE shelves DROP COLUMN capacity;
 /// absence means `0`, so a library nobody has posed stores nothing and needs no
 /// backfill. Positive tips right, matching the shipped planner.
 ///
-/// The batch is additive: `CREATE TABLE IF NOT EXISTS` plus no backfill, and it
-/// sits in the ladder before the narration migrations so every history reaches it.
+/// The batch is additive: `CREATE TABLE IF NOT EXISTS` plus no backfill. It
+/// also runs from the shelf-shape convergence, because a released database
+/// stamped 9..=15 never crossed the below-nine arm that first created it.
 const MIGRATE_V8_TO_V9_POSE: &str = r#"
 CREATE TABLE IF NOT EXISTS book_pose (
     book_id     INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
@@ -737,73 +740,15 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if version < 15 {
         tx.execute_batch(MIGRATE_V14_TO_V15)?;
     }
-    if version < 16 {
-        // The phone that ran the pre-rebase 0.1.31 shelf build already has
-        // `width_px` at user_version 13, so the arm must ask the table, not
-        // trust the version. Same reasoning below for `foot_offset`.
-        let has_width_px: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('shelves')
-             WHERE name = 'width_px'",
-            [],
-            |row| row.get(0),
-        )?;
-        if has_width_px == 0 {
-            tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
-            give_every_shelf_a_width(&tx)?;
-            tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
-        } else {
-            // The column came from the earlier shelf build; the `capacity`
-            // drop and the width backfill it deserves are the same two steps
-            // without the ALTER.
-            let has_capacity: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('shelves')
-                 WHERE name = 'capacity'",
-                [],
-                |row| row.get(0),
-            )?;
-            if has_capacity > 0 {
-                give_every_shelf_a_width(&tx)?;
-                tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
-            }
-        }
-    }
-    if version < 17 {
-        let has_foot_offset: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('book_pose')
-             WHERE name = 'foot_offset'",
-            [],
-            |row| row.get(0),
-        )?;
-        if has_foot_offset == 0 {
-            tx.execute_batch(MIGRATE_V16_TO_V17)?;
-        }
-    }
-    if version < 18 {
-        tx.execute_batch(STACK_MIGRATION)?;
-    }
-    if version < 19 {
-        let has_after: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
-             WHERE name = 'after_book_id'",
-            [],
-            |row| row.get(0),
-        )?;
-        if has_after == 0 {
-            tx.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)?;
-        }
-    }
-    if version < 20 {
-        // Pragma-guarded like the v19 arm: a database rewound after a partial
-        // run must not rebuild twice.
-        let has_style: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
-             WHERE name = 'print_variant'",
-            [],
-            |row| row.get(0),
-        )?;
-        if has_style == 0 {
-            tx.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)?;
-        }
+    if version < SCHEMA_VERSION {
+        // Shelf shape (16..20) converges by inspecting the tables, not by
+        // trusting `user_version` alone. A released 0.3.x database sits at
+        // 15 with no shelf tables at all: the pre-0.4.0 ladder created
+        // `book_pose` only below 9 and `shelf_object` only below 11, so
+        // the 16..20 arms must create what they alter. The same guards
+        // carry a database whose stamp was rewound after a partial run,
+        // and the pre-rebase shelf build that already has `width_px`.
+        converge_shelf_shape(&tx)?;
     }
     if version < 21 {
         // Data repair, not schema: shelves packed to the prototype's 640 px
@@ -815,6 +760,88 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     tx.commit()?;
     if rebuild_books {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+    }
+    Ok(())
+}
+
+/// Whether `table` carries `column`. A missing table reports no columns,
+/// which is the answer the convergence below needs: create, then alter.
+fn table_has_column(tx: &rusqlite::Transaction<'_>, table: &str, column: &str) -> Result<bool> {
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+        rusqlite::params![table, column],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+/// Whether the `shelf_object` depth CHECK already allows `top`. SQLite
+/// stores the CREATE statement verbatim, and `top` appears in it only
+/// once the stack rebuild (or a later shape) has run.
+fn shelf_object_allows_top(tx: &rusqlite::Transaction<'_>) -> Result<bool> {
+    let sql: Option<String> = tx
+        .query_row(
+            "SELECT sql FROM sqlite_master
+             WHERE type = 'table' AND name = 'shelf_object'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    Ok(sql.is_some_and(|sql| sql.contains("'top'")))
+}
+
+/// Bring every shelf table (16..20) to its final shape, asking the
+/// tables what is already there. Each step is a no-op when a database
+/// already carries that step's result, whichever `user_version` it was
+/// stamped with, and creates the table it needs when one is absent:
+///
+/// * `shelves`: `width_px` added when missing, backfilled from the
+///   books while `capacity` still stands, then `capacity` dropped —
+///   the pre-rebase shelf build and a half-run sixteen both land here.
+/// * `book_pose`: created when absent (a released database never
+///   crossed the below-nine arm), `foot_offset` added when missing.
+/// * `stack_member`: created when absent.
+/// * `shelf_object`: created at its first shape when absent, rebuilt
+///   for `top` only when its CHECK lacks it (preserving an
+///   `after_book_id` a rewound database already carries),
+///   `after_book_id` added when missing, and rebuilt to the styled
+///   twenty shape only when `print_variant` is missing. A database
+///   rewound from nineteen or twenty therefore keeps its anchors and
+///   styling instead of being rebuilt back to defaults.
+fn converge_shelf_shape(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    // Shelves: capacity era to width era, whichever column stands.
+    let has_width_px = table_has_column(tx, "shelves", "width_px")?;
+    let has_capacity = table_has_column(tx, "shelves", "capacity")?;
+    if !has_width_px {
+        tx.execute_batch(MIGRATE_V15_TO_V16_ADD)?;
+    }
+    if has_capacity {
+        give_every_shelf_a_width(tx)?;
+        tx.execute_batch(MIGRATE_V15_TO_V16_DROP)?;
+    }
+
+    // Pose: the table, then its foot column.
+    tx.execute_batch(MIGRATE_V8_TO_V9_POSE)?;
+    if !table_has_column(tx, "book_pose", "foot_offset")? {
+        tx.execute_batch(MIGRATE_V16_TO_V17)?;
+    }
+
+    // Objects and stacks: the base table first so the rebuilds below
+    // have something to read, then each widening guarded by shape.
+    tx.execute_batch(SHELF_OBJECT_MIGRATION)?;
+    if shelf_object_allows_top(tx)? {
+        tx.execute_batch(STACK_TABLE_MIGRATION)?;
+    } else if table_has_column(tx, "shelf_object", "after_book_id")? {
+        tx.execute_batch(STACK_TABLE_MIGRATION)?;
+        tx.execute_batch(SHELF_OBJECT_TOP_WITH_AFTER_MIGRATION)?;
+    } else {
+        tx.execute_batch(STACK_MIGRATION)?;
+    }
+    if !table_has_column(tx, "shelf_object", "after_book_id")? {
+        tx.execute_batch(SHELF_OBJECT_AFTER_MIGRATION)?;
+    }
+    if !table_has_column(tx, "shelf_object", "print_variant")? {
+        tx.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)?;
     }
     Ok(())
 }

@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
-# Stage the on-device spine models and ONNX Runtime into the generated Tauri
-# Android project.
+# Stage ONNX Runtime into the generated Tauri Android project and build the
+# hosted spine pack.
 #
-# Output (all consumed by src-tauri/src/spine_assets.rs):
-#   src-tauri/gen/android/app/src/main/assets/spine/det.onnx
-#   src-tauri/gen/android/app/src/main/assets/spine/rec.onnx
-#   src-tauri/gen/android/app/src/main/assets/spine/keys.txt
-#   src-tauri/gen/android/app/src/main/assets/spine/migan_pipeline_v2.onnx
-#   src-tauri/gen/android/app/src/main/assets/spine/libonnxruntime.so   (fallback)
+# Outputs:
 #   src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+#     (verified from the local AAR; loaded from nativeLibraryDir — Android
+#     10+ W^X rules make app-private storage an unsupported dlopen location,
+#     so jniLibs is the only load path and there is no assets copy)
+#   $SPINE_PACK_OUT (default: .scratch/spine-pack/<pack name>)
+#     The spine bundle no longer ships in the APK. It is published as one
+#     content-addressed pack on the stable `assets-v1` GitHub release
+#     (scripts/release.sh) and downloaded on first use
+#     (src-tauri/src/spine_assets.rs). This script is the pack builder:
+#       1. verify the four prototype model files against the manifest pins
+#          below (sizes and SHA-256);
+#       2. concatenate them in manifest order and compress one zstd frame
+#          over the concatenation (`zstd -19 --single-thread`; the
+#          multithreaded encoder is not byte-stable, so the pin below is
+#          the single-threaded form — the pack format is documented in
+#          spine_assets.rs);
+#       3. verify the built pack against PACK_BYTES / PACK_SHA256 and only
+#          then publish it to SPINE_PACK_OUT (a generated artifact that is
+#          never committed; release.sh passes an explicit path in its temp
+#          dir).
 #
-# ONNX Runtime is loaded from the APK's native library directory (jniLibs).
-# Android 10+ W^X rules make app-private storage an unsupported place to
-# dlopen a shared library, so jniLibs is the real load path; the assets copy is
-# kept only for spine_assets.rs's legacy fallback.
+# The pack name is content-addressed:
+#   spine-v1-<sha256[:16]>.zst
 #
-# No Java or Android SDK is required: the ONNX Runtime shared object is taken
-# from the local AAR with `unzip`. Run `npm run tauri android init` first if the
-# generated project is missing.
+# Model inputs remain the prototype paths named below (SPINE_MODELS_DIR /
+# SPINE_MIGAN override them). No Java or Android SDK is required: the ONNX
+# Runtime shared object is taken from the local AAR with `unzip`. Run
+# `npm run tauri android init` first if the generated project is missing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,9 +38,7 @@ REPO_ROOT="$(cd "$HERE/.." && pwd)"
 
 ANDROID_PROJECT="$REPO_ROOT/src-tauri/gen/android"
 ANDROID_APP="$ANDROID_PROJECT/app"
-ASSETS_ROOT="$ANDROID_APP/src/main/assets"
-ASSETS_DIR="$ASSETS_ROOT/spine"
-STAGING_DIR="$ASSETS_ROOT/.spine-staging.$$"
+ASSETS_DIR="$ANDROID_APP/src/main/assets/spine"
 JNI_LIBS_DIR="$ANDROID_APP/src/main/jniLibs/arm64-v8a"
 ORT_STAGING="$JNI_LIBS_DIR/.libonnxruntime.so.staging.$$"
 
@@ -40,7 +51,10 @@ ORT_MEMBER="jni/arm64-v8a/libonnxruntime.so"
 # These are the manifest values for the exact files the app ships. det.onnx is
 # the v8-app FP32 detector (results.json); rec/keys/migan values come from
 # v8-models/MANIFEST.json; the runtime hash is the arm64-v8a member of
-# onnxruntime-android 1.32.0.
+# onnxruntime-android 1.32.0. The first four are the pack payload, in pack
+# order. Sizes and hashes are pinned again in src-tauri/src/spine_assets.rs
+# (SPINE_MODELS); scripts/release-check.sh cross-checks both copies against
+# v8-models/MANIFEST.json / v8-app/results.json.
 MANIFEST_NAMES=(det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx libonnxruntime.so)
 MANIFEST_BYTES=(2432880 10690752 26250 28079181 36307784)
 MANIFEST_SHA256=(
@@ -51,6 +65,17 @@ MANIFEST_SHA256=(
   cdb41e8b7d0e3cb5e000c705e9904979c3b11de6e4614d2e4398e04ae8dcb1bb
 )
 MODEL_COUNT=4
+
+# The built pack, pinned in spine_assets.rs as PACK_BYTES / PACK_SHA256.
+# Recompute only with a deliberate pin change, with exactly this command
+# shape (file input, not a pipe: the frame header must match):
+#   cat det.onnx rec.onnx keys.txt migan_pipeline_v2.onnx > payload.bin
+#   zstd -19 --single-thread -qf -c payload.bin > pack.zst
+SPINE_BUNDLE_ID="spine-v1"
+PACK_SHA256="20db4697ba29124a4f34a0032571bad7439cc1814ad2cca995dc9de87ed86611"
+PACK_BYTES=36161135
+PACK_NAME="$SPINE_BUNDLE_ID-${PACK_SHA256:0:16}.zst"
+PACK_OUT="${SPINE_PACK_OUT:-$REPO_ROOT/.scratch/spine-pack/$PACK_NAME}"
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -75,30 +100,20 @@ require_file() {
   [ -f "$1" ] || die "missing source file: $1"
 }
 
-[ -d "$ANDROID_APP/src/main" ] || die "generated Android project not found at $ANDROID_PROJECT
-run \`npm run tauri android init\` first, then re-run this script"
-
-command -v unzip >/dev/null 2>&1 || die "unzip is required to extract $ORT_MEMBER from the ONNX Runtime AAR"
-
-require_file "$MODELS_DIR/det.onnx"
-require_file "$MODELS_DIR/rec.onnx"
-require_file "$MODELS_DIR/keys.txt"
-require_file "$MIGAN_SRC"
-require_file "$ORT_AAR"
-
-cleanup() {
-  rm -rf "$STAGING_DIR" "$ORT_STAGING"
+# The pack payload source for one manifest model name.
+model_source() {
+  case "$1" in
+    det.onnx | rec.onnx | keys.txt) printf '%s/%s\n' "$MODELS_DIR" "$1" ;;
+    migan_pipeline_v2.onnx) printf '%s\n' "$MIGAN_SRC" ;;
+    *) die "no pack source for $1" ;;
+  esac
 }
-trap cleanup EXIT
 
-rm -rf "$STAGING_DIR"
-mkdir -p "$STAGING_DIR" "$JNI_LIBS_DIR"
-
-verify_file() {
+verify_pinned() {
   local name="$1" file="$2" src="$3"
   local expected_bytes="$4" expected_sha="$5"
 
-  [ -f "$file" ] || die "staging failed for $name"
+  [ -f "$file" ] || die "missing $name (source $src)"
   local got_bytes got_sha
   got_bytes="$(size_of "$file")"
   got_sha="$(sha256_of "$file")"
@@ -107,53 +122,82 @@ verify_file() {
   [ "$got_sha" = "$expected_sha" ] || die "$name sha256 mismatch: expected $expected_sha, got $got_sha (source $src)"
 }
 
-copy_verified() {
-  local name="$1" src="$2"
-  local expected_bytes="$3" expected_sha="$4"
+[ -d "$ANDROID_APP/src/main" ] || die "generated Android project not found at $ANDROID_PROJECT
+run \`npm run tauri android init\` first, then re-run this script"
 
-  cp "$src" "$STAGING_DIR/$name"
-  verify_file "$name" "$STAGING_DIR/$name" "$src" "$expected_bytes" "$expected_sha"
+command -v unzip >/dev/null 2>&1 || die "unzip is required to extract $ORT_MEMBER from the ONNX Runtime AAR"
+command -v zstd >/dev/null 2>&1 \
+  || die "zstd not found; the pack pin is the zstd -19 --single-thread bytes, install zstd"
+
+require_file "$MODELS_DIR/det.onnx"
+require_file "$MODELS_DIR/rec.onnx"
+require_file "$MODELS_DIR/keys.txt"
+require_file "$MIGAN_SRC"
+require_file "$ORT_AAR"
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pocketlibrary-spine-pack.XXXXXX")"
+cleanup() {
+  rm -rf "$WORK_DIR" "$ORT_STAGING"
 }
+trap cleanup EXIT
 
-copy_verified "det.onnx" "$MODELS_DIR/det.onnx" \
-  "${MANIFEST_BYTES[0]}" "${MANIFEST_SHA256[0]}"
-copy_verified "rec.onnx" "$MODELS_DIR/rec.onnx" \
-  "${MANIFEST_BYTES[1]}" "${MANIFEST_SHA256[1]}"
-copy_verified "keys.txt" "$MODELS_DIR/keys.txt" \
-  "${MANIFEST_BYTES[2]}" "${MANIFEST_SHA256[2]}"
-copy_verified "migan_pipeline_v2.onnx" "$MIGAN_SRC" \
-  "${MANIFEST_BYTES[3]}" "${MANIFEST_SHA256[3]}"
+mkdir -p "$JNI_LIBS_DIR"
 
-# Extract once into a temp file, verify, then use the same verified bytes for
-# both the jniLibs load path and the assets fallback.
+# Verify every pack payload source before anything is packed.
+for index in "${!MANIFEST_NAMES[@]}"; do
+  [ "$index" -lt "$MODEL_COUNT" ] || break
+  name="${MANIFEST_NAMES[$index]}"
+  verify_pinned "$name" "$(model_source "$name")" "$(model_source "$name")" \
+    "${MANIFEST_BYTES[$index]}" "${MANIFEST_SHA256[$index]}"
+done
+
+CONCAT="$WORK_DIR/payload.bin"
+: > "$CONCAT"
+for index in "${!MANIFEST_NAMES[@]}"; do
+  [ "$index" -lt "$MODEL_COUNT" ] || break
+  cat "$(model_source "${MANIFEST_NAMES[$index]}")" >> "$CONCAT"
+done
+
+mkdir -p "$(dirname "$PACK_OUT")"
+BUILT="$WORK_DIR/$PACK_NAME"
+zstd -19 --single-thread -qf -c "$CONCAT" > "$BUILT"
+
+got_bytes="$(size_of "$BUILT")"
+got_sha="$(sha256_of "$BUILT")"
+[ "$got_bytes" = "$PACK_BYTES" ] \
+  || die "pack size mismatch: expected $PACK_BYTES, got $got_bytes (pin is stale or the zstd encoder differs; recompute deliberately)"
+[ "$got_sha" = "$PACK_SHA256" ] \
+  || die "pack sha256 mismatch: expected $PACK_SHA256, got $got_sha (pin is stale or the zstd encoder differs; recompute deliberately)"
+
+# Extract the runtime once into a temp file, verify, then move the verified
+# bytes into the jniLibs load path. No copy goes into the assets directory:
+# the runtime is loaded from nativeLibraryDir, so a second copy there is
+# waste, and the models ship as the pack above rather than APK assets.
 unzip -p "$ORT_AAR" "$ORT_MEMBER" > "$ORT_STAGING" \
   || die "could not extract $ORT_MEMBER from $ORT_AAR"
-verify_file "libonnxruntime.so" "$ORT_STAGING" "$ORT_AAR:$ORT_MEMBER" \
+verify_pinned "libonnxruntime.so" "$ORT_STAGING" "$ORT_AAR:$ORT_MEMBER" \
   "${MANIFEST_BYTES[4]}" "${MANIFEST_SHA256[4]}"
-cp "$ORT_STAGING" "$STAGING_DIR/libonnxruntime.so"
 mv -f "$ORT_STAGING" "$JNI_LIBS_DIR/libonnxruntime.so"
 
-# Swap the verified staging directory into place only after every hash passed.
+# Models staged into the generated project by an older build must not leak
+# into the APK now that they ship as a pack.
 rm -rf "$ASSETS_DIR"
-mv "$STAGING_DIR" "$ASSETS_DIR"
-trap - EXIT
 
-echo "Staged spine assets for the Tauri Android build:"
+# Publish the verified pack only after every pin passed.
+mv "$BUILT" "$PACK_OUT"
+
+echo "Built the spine pack and staged ONNX Runtime:"
+echo "  pack:      $PACK_NAME"
+echo "  output:    ${PACK_OUT#"$REPO_ROOT"/}"
+echo "  bytes:     $got_bytes"
+echo "  sha256:    $got_sha"
 echo "  project:   $ANDROID_PROJECT"
-echo "  models:    ${ASSETS_DIR#"$REPO_ROOT"/} (APK assets/spine/)"
-echo "  ORT lib:   ${JNI_LIBS_DIR#"$REPO_ROOT"/} (loaded from nativeLibraryDir)"
-echo "  fallback:  ${ASSETS_DIR#"$REPO_ROOT"/}/libonnxruntime.so"
+echo "  ORT lib:   ${JNI_LIBS_DIR#"$REPO_ROOT"/} (loaded from nativeLibraryDir; no assets copy)"
 echo
 printf '  %-26s %12s  %s\n' "file" "bytes" "sha256"
 for i in "${!MANIFEST_NAMES[@]}"; do
   name="${MANIFEST_NAMES[$i]}"
-  if [ "$i" -lt "$MODEL_COUNT" ]; then
-    file="$ASSETS_DIR/$name"
-  else
-    file="$JNI_LIBS_DIR/$name"
-  fi
-  [ -f "$file" ] || die "staged file disappeared: $file"
-  printf '  %-26s %12s  %s\n' "$name" "$(size_of "$file")" "$(sha256_of "$file")"
+  printf '  %-26s %12s  %s\n' "$name" "${MANIFEST_BYTES[$i]}" "${MANIFEST_SHA256[$i]}"
 done
 echo
-echo "OK: $MODEL_COUNT/$MODEL_COUNT models + ONNX Runtime match the manifest."
+echo "OK: $MODEL_COUNT/$MODEL_COUNT models (pack) + ONNX Runtime match the manifest."

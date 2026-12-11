@@ -1,5 +1,20 @@
 # A bundled trimmed dictionary, with online fallback
 
+> **Superseded in part (ticket 11, 2026-12-11):** the dictionary is no
+> longer bundled in the APK. Owner decision: it became a downloadable pack
+> (the third entry in the mandatory first-launch gate catalog, ADR 0016 as
+> amended), hosted as the raw, byte-identical DB on the stable `assets-v1`
+> GitHub release and verified against the same pins at install. The
+> bundled-delivery passages below ("ships inside the APK", "vendored …
+> staged exactly like the alignment bundle", "a corrupted asset is an
+> error rather than a silent download") are superseded by pack delivery.
+> Everything else stands unchanged: the dataset choices, the offline
+> requirement *after install* (lookups work fully offline once the pack
+> lands), the online fallback for misses, and the writable installed DB
+> (the online cache writes into it, so it is never re-hashed after
+> install). History below is not rewritten.
+
+
 Word lookup in the Reader needs definitions for English words a reader does
 not know: literary vocabulary, inflected forms, and modern words, described
 in English rather than translated. The app is offline-first, so the

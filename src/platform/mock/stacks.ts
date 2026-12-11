@@ -188,7 +188,7 @@ export function formStack(
   if (usedWithout + needed > shelf.widthPx) {
     throw stackError(
       "shelf_full",
-      `That shelf has no room left: it needs ${needed} px and has ${freePx(
+      `That shelf has no room left: it needs ${Math.round(needed)} px and has ${freePx(
         shelf.widthPx,
         usedWithout,
       )} px free.`,
@@ -290,7 +290,7 @@ export function addToStack(
   if (usedWithout + needed > shelf.widthPx) {
     throw stackError(
       "shelf_full",
-      `That shelf has no room left: it needs ${needed} px and has ${freePx(
+      `That shelf has no room left: it needs ${Math.round(needed)} px and has ${freePx(
         shelf.widthPx,
         usedWithout,
       )} px free.`,

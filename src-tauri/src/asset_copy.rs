@@ -1,14 +1,12 @@
-//! Copy APK assets into app-private storage, verify them, and cache the result.
+//! Copy bundle files into app-private storage, verify them, and cache the
+//! result. The spine and alignment bundles install the same way — copy from
+//! the unpacked pack payload, verify size and SHA-256, then rename the
+//! staged directory into place. Neither bundle ships in the APK any more,
+//! so there is no APK-asset source; JNI stays only for the Android context
+//! the ONNX Runtime lookup needs (see `spine_assets`).
 //!
-//! Android does not expose APK assets as ordinary files and compresses them
-//! unless told otherwise, so the native side copies each asset out through the
-//! Java `AssetManager`. The JNI helper lives here once: the spine bundle and the
-//! alignment bundle both install a vendored set the same way — copy, verify
-//! size and SHA-256, then rename the staged directory into place.
-//!
-//! An asset may be a zstd frame of the installed file (`Asset::zstd`). The
-//! alignment model ships that way because it compresses by a third; the spine
-//! models do not, because the APK's own deflate already gets almost all of it.
+//! An asset may be a zstd frame of the installed file (`Asset::zstd`), as
+//! the alignment model is; the spine payload files ship plain.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -36,30 +34,6 @@ pub struct Asset<'a> {
 pub trait AssetSource {
     /// Copy `name` (a path under `assets/`) to `dest`.
     fn copy(&self, name: &str, dest: &Path) -> Result<(), String>;
-}
-
-/// The real APK assets, read through `AssetManager` on Android.
-#[cfg(target_os = "android")]
-pub struct ApkAssets;
-
-#[cfg(target_os = "android")]
-impl AssetSource for ApkAssets {
-    fn copy(&self, name: &str, dest: &Path) -> Result<(), String> {
-        copy_asset_to_file(name, dest)
-    }
-}
-
-/// The APK's assets when this build can read them. Host builds cannot: they
-/// use a directory on disk instead, so the caller falls back to its other path.
-pub fn apk_asset_source() -> Option<&'static dyn AssetSource> {
-    #[cfg(target_os = "android")]
-    {
-        Some(&ApkAssets)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        None
-    }
 }
 
 /// Copy a set of assets into `staged` and verify every installed file.
@@ -117,6 +91,16 @@ fn copy_asset(asset: &Asset<'_>, source: &dyn AssetSource, staged: &Path) -> Res
     verify_file(&destination, asset.installed_bytes, asset.installed_sha256)
 }
 
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
 pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file = File::open(path)
         .map_err(|error| format!("open {} for hashing: {error}", path.display()))?;
@@ -138,6 +122,55 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
         let _ = write!(hex, "{byte:02x}");
     }
     Ok(hex)
+}
+
+/// Write `verified.json` into a verified staging directory, then install it
+/// atomically. The caller has already verified every staged file; this is the
+/// shared tail of the spine and alignment installs. If the write or the
+/// rename fails, the existing install at `target` is left untouched.
+pub(crate) fn install_verified_dir(
+    staged: &Path,
+    target: &Path,
+    tag: &str,
+    verified_document: &str,
+) -> Result<(), String> {
+    fs::write(staged.join("verified.json"), verified_document)
+        .map_err(|error| format!("write verified.json: {error}"))?;
+    install_dir(staged, target, tag)
+}
+
+/// Atomically move `staged` to `target`, keeping the old directory aside as
+/// `.<tag>.old-<pid>` until the rename has succeeded. On failure the old
+/// directory is renamed back, so a working install is never replaced by a
+/// half-finished one. A leftover backup from a process that died mid-rename
+/// is recovered by the pack sweep (`packs::recover_old_backups`), not here.
+pub(crate) fn install_dir(staged: &Path, target: &Path, tag: &str) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", target.display()))?;
+    fs::create_dir_all(parent).map_err(|error| format!("create {}: {error}", parent.display()))?;
+
+    if target.exists() {
+        let backup = parent.join(format!(".{tag}.old-{}", std::process::id()));
+        if backup.exists() {
+            fs::remove_dir_all(&backup)
+                .map_err(|error| format!("remove stale {}: {error}", backup.display()))?;
+        }
+        fs::rename(target, &backup)
+            .map_err(|error| format!("move old {} aside: {error}", target.display()))?;
+        match fs::rename(staged, target) {
+            Ok(()) => {
+                let _ = fs::remove_dir_all(&backup);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = fs::rename(&backup, target);
+                Err(format!("install {}: {error}", target.display()))
+            }
+        }
+    } else {
+        fs::rename(staged, target).map_err(|error| format!("install {}: {error}", target.display()))
+    }
 }
 
 /// Verify one file's byte size and SHA-256 before it is trusted.
@@ -208,99 +241,6 @@ pub(crate) fn jni_failure(
     } else {
         format!("{context}: {error}")
     }
-}
-
-/// Copy one APK asset to `dest` through the Android AssetManager. Returns an
-/// error instead of panicking so no unwind can cross the JNI boundary.
-#[cfg(target_os = "android")]
-pub fn copy_asset_to_file(asset_name: &str, dest: &Path) -> Result<(), String> {
-    use jni::JavaVM;
-    use jni::objects::{JObject, JValue};
-    use std::io::Write as _;
-
-    let ctx = android_context()?;
-    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }
-        .map_err(|error| format!("JNI JavaVM::from_raw: {error}"))?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|error| format!("JNI attach_current_thread: {error}"))?;
-
-    // `ndk-context` holds a global reference to the app Context.
-    let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
-    let assets = env
-        .call_method(
-            &context,
-            "getAssets",
-            "()Landroid/content/res/AssetManager;",
-            &[],
-        )
-        .and_then(|value| value.l())
-        .map_err(|error| jni_failure(&mut env, "Context.getAssets", error))?;
-
-    let java_name = env
-        .new_string(asset_name)
-        .map_err(|error| jni_failure(&mut env, "new_string", error))?;
-    let stream = env
-        .call_method(
-            &assets,
-            "open",
-            "(Ljava/lang/String;)Ljava/io/InputStream;",
-            &[(&java_name).into()],
-        )
-        .and_then(|value| value.l())
-        .map_err(|error| {
-            jni_failure(&mut env, &format!("AssetManager.open({asset_name})"), error)
-        })?;
-
-    let chunk: i32 = 64 * 1024;
-    let buffer = env
-        .new_byte_array(chunk)
-        .map_err(|error| jni_failure(&mut env, "new_byte_array", error))?;
-    let mut out =
-        File::create(dest).map_err(|error| format!("create {}: {error}", dest.display()))?;
-
-    let read_result = (|| -> Result<(), String> {
-        loop {
-            let read = env
-                .call_method(
-                    &stream,
-                    "read",
-                    "([BII)I",
-                    &[(&buffer).into(), JValue::Int(0), JValue::Int(chunk)],
-                )
-                .and_then(|value| value.i())
-                .map_err(|error| {
-                    jni_failure(&mut env, &format!("InputStream.read({asset_name})"), error)
-                })?;
-            if read < 0 {
-                break;
-            }
-            if read == 0 {
-                continue;
-            }
-            let mut signed = vec![0i8; read as usize];
-            env.get_byte_array_region(&buffer, 0, &mut signed)
-                .map_err(|error| {
-                    jni_failure(
-                        &mut env,
-                        &format!("get_byte_array_region({asset_name})"),
-                        error,
-                    )
-                })?;
-            let bytes: Vec<u8> = signed.into_iter().map(|byte| byte as u8).collect();
-            out.write_all(&bytes)
-                .map_err(|error| format!("write {}: {error}", dest.display()))?;
-        }
-        Ok(())
-    })();
-
-    if let Err(error) = env.call_method(&stream, "close", "()V", &[]) {
-        let _ = jni_failure(&mut env, &format!("InputStream.close({asset_name})"), error);
-    }
-    read_result?;
-    out.flush()
-        .map_err(|error| format!("flush {}: {error}", dest.display()))?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -400,6 +340,80 @@ mod tests {
         let error = install_assets(&assets, &sources, &temp.path().join("staged"))
             .expect_err("hash mismatch must fail");
         assert!(error.contains("size mismatch"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn install_verified_dir_replaces_the_old_install_only_on_success() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("models");
+        let target = root.join("bundle-v1");
+        fs::create_dir_all(&target).expect("old target");
+        fs::write(target.join("model.bin"), b"old").expect("old sentinel");
+        let staged = root.join(".bundle-v1-install");
+        fs::create_dir_all(&staged).expect("staged");
+        fs::write(staged.join("model.bin"), b"new").expect("new model");
+
+        install_verified_dir(&staged, &target, "bundle-v1", "{\"schema\":1}\n")
+            .expect("install verified staging");
+
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"new");
+        assert_eq!(
+            fs::read_to_string(target.join("verified.json")).unwrap(),
+            "{\"schema\":1}\n",
+            "verified.json is written in staging before the rename"
+        );
+        assert!(!staged.exists(), "staging was renamed, not copied");
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .expect("root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".old-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no .old backup is left behind after a successful install: {leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_install_leaves_the_existing_verified_install_untouched() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("models");
+        let target = root.join("bundle-v1");
+        fs::create_dir_all(&target).expect("old target");
+        fs::write(target.join("model.bin"), b"old").expect("old sentinel");
+        fs::write(target.join("verified.json"), "{\"schema\":1}\n").expect("old verified");
+
+        // The staged directory does not exist, so neither the verified.json
+        // write nor the rename can succeed.
+        let missing = root.join(".bundle-v1-install");
+        let error = install_verified_dir(&missing, &target, "bundle-v1", "{\"schema\":1}\n")
+            .expect_err("installing a missing staging directory must fail");
+        assert!(error.contains("verified.json"), "unexpected error: {error}");
+
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"old");
+        assert_eq!(
+            fs::read_to_string(target.join("verified.json")).unwrap(),
+            "{\"schema\":1}\n"
+        );
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .expect("root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".old-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no .old backup is left: {leftovers:?}"
+        );
+
+        // The rename step itself, given a missing staging directory after
+        // verified.json somehow exists, must also restore the old install.
+        let staged = root.join(".bundle-v1-install");
+        fs::create_dir_all(&staged).expect("staged");
+        fs::remove_dir_all(&staged).expect("remove staged again");
+        assert!(install_dir(&staged, &target, "bundle-v1").is_err());
+        assert_eq!(fs::read(target.join("model.bin")).unwrap(), b"old");
     }
 
     fn sha256_bytes(bytes: &[u8]) -> String {

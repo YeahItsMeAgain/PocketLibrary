@@ -48,7 +48,7 @@ import {
   DEFAULT_PICTURE_STYLE,
   pictureStyleOf,
 } from "./shelfPicture";
-import { BandGhost } from "./StackLayer";
+import { BandGhost, stackTopBandsOf } from "./StackLayer";
 import { ShelfObjectSprite } from "./shelfObjectArt";
 import { textDirection } from "./spineRenderer";
 import { useSpineActivity } from "./spineActivity";
@@ -718,6 +718,14 @@ export function LibraryWall({
     return grouped;
   }, [stacks]);
 
+  // Each pile's host band wall-wide, for a Decorate placement's on-top
+  // offset (the same geometry the shelf's own paint and drags read).
+  const stackTopBands = useMemo(() => {
+    const byId = new Map<number, Book>();
+    for (const book of books) byId.set(book.id, book);
+    return stackTopBandsOf(stacks, byId);
+  }, [books, stacks]);
+
   const updateObject = useCallback(
     (change: { object: ShelfObject | null; removedId?: number }) => {
       setShelfObjects((current) => {
@@ -1022,6 +1030,7 @@ export function LibraryWall({
           shelves={shelves}
           objects={shelfObjects}
           stacks={stacks}
+          stackTopBands={stackTopBands}
           onPlace={placeDecorateObject}
           onCancel={cancelPlacement}
         />

@@ -11,4 +11,5 @@ export type {
 } from "./fixtures";
 export type { MockAlignConfig } from "./align";
 export { mockAlignmentArtifact } from "./align";
+export type { MockPacksConfig } from "./packs";
 export { createMockPlatform } from "./platform";

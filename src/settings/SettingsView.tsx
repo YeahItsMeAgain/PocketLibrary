@@ -25,6 +25,7 @@ import { BackupSection } from "./BackupSection";
 import { CopyLogsAction } from "./CopyLogsAction";
 import { SourcesSection } from "./SourcesSection";
 import { SpineStatusPanel } from "./SpineStatusPanel";
+import { PacksSection } from "../assets/PacksPanel";
 import { downloadNameExample } from "./naming";
 import { UpdateSection } from "./UpdateSection";
 import type { UpdateCheckController } from "../updates/useUpdateCheck";
@@ -383,6 +384,8 @@ export function SettingsView({
         <SourcesSection />
 
         <SpineStatusPanel />
+
+        <PacksSection />
 
         <BackupSection busy={busy} onLibraryChanged={onLibraryChanged} />
 

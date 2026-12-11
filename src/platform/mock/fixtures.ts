@@ -6,6 +6,7 @@
  */
 import { SPINE_HEIGHT, SPINE_WIDTH } from "../../spineSpec";
 import type { MockAlignConfig } from "./align";
+import type { MockPacksConfig } from "./packs";
 import type { SavedDiagnostics, SharedDiagnostics } from "../shared";
 import type { MockCoverConfig } from "../mockCover";
 import type {
@@ -42,7 +43,7 @@ import type {
 
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
-  appVersion: "0.4.1",
+  appVersion: "0.4.5",
   schemaVersion: 21,
 };
 
@@ -260,6 +261,8 @@ export interface MockConfig extends MockCoverConfig {
   relinkNarrations?: number[];
   /** Cached alignment maps and the worker's initial state. */
   align?: MockAlignConfig;
+  /** Downloadable-pack scenario; absent packs default to installed. */
+  packs?: MockPacksConfig;
   /** Progress fractions for the detail sticker, keyed by book id. */
   readingProgress?: Record<number, number>;
   /** Optional EPUB fixture URL per book id (defaults to sample.epub). */

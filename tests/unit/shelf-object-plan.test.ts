@@ -181,6 +181,57 @@ describe("depthPlan", () => {
     assert.ok(!cramped.options.includes("behind"));
     assert.ok(cramped.withheld?.includes("push the plant"));
   });
+
+  test("a bump refusal names the occupant's width, not the candidate's", () => {
+    // A photo (70 + seam = 81 px) over a front candle (28 + seam = 39 px)
+    // on a board with 10 px free: BOTH the board lane and the front bump
+    // fail, and the sentence must be the candle's, never the photo's 81 px.
+    const occupant = object(9, "candle", "front", 2);
+    const used = shelfItemsUsedPx(SPINES, []);
+    const plan = depthPlan({
+      objects: [occupant],
+      moving: object(1, "photo", "front", 2),
+      anchorBookId: 2,
+      roomPx: used + 10,
+      bookWidths: SPINES,
+    });
+    assert.ok(!plan.options.includes("front"), "the bump does not fit");
+    assert.ok(!plan.options.includes("board"), "the board does not fit either");
+    assert.ok(plan.options.includes("behind"), "behind is free");
+    assert.ok(
+      plan.withheld?.includes("push the candle"),
+      plan.withheld ?? "no reason",
+    );
+    assert.ok(
+      plan.withheld?.includes(`${28 + SPINE_GAP_PX} px`),
+      plan.withheld ?? "no reason",
+    );
+    assert.ok(
+      !plan.withheld?.includes(`${70 + SPINE_GAP_PX} px`),
+      "the candidate's 81 px is not what the bump needs",
+    );
+  });
+
+  test("a full board with nothing bumped still offers front, in whole px", () => {
+    // A measured strip width is fractional (31.727… px free on the owner's
+    // shelf): the board refusal rounds, and front — which spends no board
+    // width and bumps nobody — is simply offered.
+    const used = shelfItemsUsedPx(SPINES, []);
+    const plan = depthPlan({
+      objects: [],
+      moving: object(1, "photo", "front", 2),
+      anchorBookId: 2,
+      roomPx: used + 31.727294921875,
+      bookWidths: SPINES,
+    });
+    assert.ok(plan.options.includes("front"));
+    assert.ok(plan.options.includes("behind"));
+    assert.ok(!plan.options.includes("board"));
+    assert.equal(
+      plan.withheld,
+      `The board needs ${70 + SPINE_GAP_PX} px and has 32 px free.`,
+    );
+  });
 });
 
 describe("anchorAtX", () => {

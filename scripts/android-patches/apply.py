@@ -73,13 +73,62 @@ PACKAGING = """    packaging {
             // the APK and are mapped directly, so that directory has no
             // libonnxruntime.so. Force extraction on install instead.
             useLegacyPackaging = true
+            // Keep debug symbols for the pinned ONNX Runtime only: the
+            // release check hashes the APK entry byte-identical to the AAR
+            // pin, and AGP-stripping it would change those bytes for zero
+            // compressed gain. Everything else is stripped by AGP (the Rust
+            // library is already cargo-stripped; libc++_shared.so is not),
+            // which is why the template's mis-scoped block below is deleted.
+            keepDebugSymbols.add("**/libonnxruntime.so")
         }
     }
 """
 
+# The upstream Tauri template puts this block inside getByName("debug"), but
+# ApplicationBuildType has no `packaging` property in AGP 9.x, so Kotlin
+# resolves it against the outer android {} extension and the globs go global:
+# AGP then copies every release .so verbatim, libc++_shared.so included
+# (tauri#15884). Deleting it lets AGP's strip task run --strip-unneeded.
+MISSCOPED_KEEP_DEBUG_SYMBOLS = """            packaging {
+                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
+                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
+                jniLibs.keepDebugSymbols.add("*/x86/*.so")
+                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
+            }
+"""
+
+# AGP finds its strip tool via ndkPath/ndkVersion (or its default NDK),
+# never via NDK_HOME (tauri#16173). Pin both from NDK_HOME when it is set
+# and readable so llvm-strip is found; a no-op for Android Studio sync.
+# `File`/`Properties` are unqualified on purpose: in a Gradle Kotlin script
+# `java` is the Project extension, shadowing the java.* packages. File is a
+# Gradle default import and Properties comes from the template's own import.
+NDK_PRELUDE = """
+// Pin the NDK from NDK_HOME (see apply.py) so AGP finds llvm-strip.
+val pocketLibraryNdkHome = System.getenv("NDK_HOME")
+val pocketLibraryNdkRevision = pocketLibraryNdkHome?.let { home ->
+    val sourceProperties = File(home, "source.properties")
+    if (sourceProperties.isFile) {
+        val properties = Properties()
+        sourceProperties.inputStream().use { properties.load(it) }
+        properties.getProperty("Pkg.Revision")?.trim()?.takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
+}
+"""
+
+NDK_ANDROID = """    if (pocketLibraryNdkHome != null && pocketLibraryNdkRevision != null) {
+        ndkPath = pocketLibraryNdkHome
+        ndkVersion = pocketLibraryNdkRevision
+    }
+"""
+
 ANDROID_RESOURCES = """    androidResources {
-        // The vendored alignment model is already a zstd frame. Storing it
-        // avoids deflating high-entropy data a second time at build time.
+        // Retained from when the alignment bundle shipped in the APK as a
+        // zstd frame. Both bundles are downloadable packs now (ADR 0016),
+        // so no model asset is stored here; the entry is kept unchanged so
+        // the generated Gradle does not churn.
         noCompress.add("zst")
     }
 """
@@ -162,6 +211,26 @@ ALIGN_SERVICE = """        <!-- Alignment is computation, not a transfer or play
 # the check cannot pass with a service that has lost its justification.
 SPECIAL_USE_PROPERTY = "android.app.PROPERTY_SPECIAL_USE_FOREGROUND_SERVICE"
 
+# Model-pack downloads keep the screen-off foreground service the download
+# service already declared: FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC,
+# POST_NOTIFICATIONS and WAKE_LOCK (all checked above by full name), so the
+# pack service needs no new service permission, only the network-state one
+# its ConnectivityManager callback requires. ACCESS_NETWORK_STATE is a
+# normal permission: no runtime prompt, and registration without it would
+# throw SecurityException on the callback path.
+PACK_PERMISSION = (
+    'android:name="android.permission.ACCESS_NETWORK_STATE"',
+    '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n',
+)
+
+PACK_SERVICE = """        <!-- Model-pack downloads are transfers (the download-service shape). -->
+        <service
+            android:name="app.pocketlibrary.PackService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
+"""
+
 MEDIA3_DEPENDENCIES = """    implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
 """
@@ -234,6 +303,18 @@ def patch_build_gradle() -> None:
     if "POCKETLIBRARY_KEYSTORE" not in text:
         text = insert_before(text, "\nandroid {", SIGNING_PRELUDE)
 
+    if "pocketLibraryNdkRevision" not in text:
+        text = insert_before(text, "\nandroid {", NDK_PRELUDE)
+
+    if "ndkPath =" not in text:
+        anchor = "    compileSdk = 36\n"
+        if anchor not in text:
+            sys.exit(f"error: patch anchor not found: {anchor!r}")
+        text = text.replace(anchor, NDK_ANDROID + anchor, 1)
+
+    if MISSCOPED_KEEP_DEBUG_SYMBOLS in text:
+        text = text.replace(MISSCOPED_KEEP_DEBUG_SYMBOLS, "", 1)
+
     if "signingConfigs {" not in text:
         text = insert_before(text, "    buildTypes {", SIGNING_CONFIGS)
 
@@ -251,6 +332,18 @@ def patch_build_gradle() -> None:
     if "useLegacyPackaging" not in text:
         text = insert_before(text, "    compileOptions {", PACKAGING)
 
+    # Trees patched before the ORT exemption existed already have the
+    # packaging block; splice the keep line into it instead of duplicating.
+    if 'keepDebugSymbols.add("**/libonnxruntime.so")' not in text:
+        anchor = "            useLegacyPackaging = true\n"
+        if anchor not in text:
+            sys.exit(f"error: patch anchor not found: {anchor!r}")
+        text = text.replace(
+            anchor,
+            anchor + '            keepDebugSymbols.add("**/libonnxruntime.so")\n',
+            1,
+        )
+
     if 'noCompress.add("zst")' not in text:
         text = insert_before(text, "    compileOptions {", ANDROID_RESOURCES)
 
@@ -264,8 +357,9 @@ def patch_build_gradle() -> None:
     write_text(
         BUILD_GRADLE,
         text,
-        "compileSdk/targetSdk 36, env release signing, useLegacyPackaging, "
-        "noCompress zst, Media3",
+        "compileSdk/targetSdk 36, env release signing, NDK pin from NDK_HOME, "
+        "useLegacyPackaging + ORT-only keepDebugSymbols (mis-scoped debug "
+        "block deleted so AGP strips libc++), noCompress zst, Media3",
     )
 
 
@@ -308,6 +402,15 @@ def patch_manifest() -> None:
             1,
         )
 
+    pack_marker, pack_permission = PACK_PERMISSION
+    if pack_marker not in text:
+        text = text.replace(
+            '    <uses-permission android:name="android.permission.INTERNET" />\n',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n'
+            + pack_permission,
+            1,
+        )
+
     if 'android:screenOrientation="portrait"' not in text:
         anchor = "        <activity\n"
         if anchor not in text:
@@ -346,11 +449,19 @@ def patch_manifest() -> None:
                 "error: the alignment service could not be repaired in AndroidManifest.xml"
             )
 
+    if "app.pocketlibrary.PackService" not in text:
+        if ALIGN_SERVICE in text:
+            text = text.replace(ALIGN_SERVICE, ALIGN_SERVICE + PACK_SERVICE, 1)
+        elif DOWNLOAD_SERVICE in text:
+            text = text.replace(DOWNLOAD_SERVICE, DOWNLOAD_SERVICE + PACK_SERVICE, 1)
+        else:
+            text = insert_before(text, "    </application>", PACK_SERVICE)
+
     write_text(
         MANIFEST,
         text,
-        "install permission, FileProvider, playback, download and alignment "
-        "services, portrait-only activity",
+        "install permission, network state, FileProvider, playback, download, "
+        "alignment and pack services, portrait-only activity",
     )
 
 

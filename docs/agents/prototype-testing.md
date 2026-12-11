@@ -1,23 +1,23 @@
 # Prototype interaction testing
 
-How to test a drag-heavy HTML prototype in this repo before showing it to the
-user. The harness lives in
-[`harness/`](../../.scratch/shelf-alive/prototype/harness/README.md); that README
-is the reference for the scripts and the adapter interface. This page is the
-method: why mouse runs are not evidence, what "passing" means, how to run it, and
-how to read a failure.
+Test a drag-heavy HTML prototype here before you show it to the user. The
+harness lives in
+[`harness/`](../../.scratch/shelf-alive/prototype/harness/README.md). That README
+is the reference for the scripts and the adapter interface. This page covers the
+method. It covers why mouse runs are not evidence, what "passing" means, how to
+run the harness, and how to read a failure.
 
-Built for the shelf prototypes (B `ordered.html`, C `free.html`) but
-target-agnostic — a new prototype needs the interface in
-[Make a new prototype testable](#make-a-new-prototype-testable), not a new
-harness.
+The page was built for the shelf prototypes (B `ordered.html`, C `free.html`).
+It is target-agnostic. A new prototype needs the interface in
+[Make a new prototype testable](#make-a-new-prototype-testable). It does not need
+a new harness.
 
 ## Why mouse testing lies
 
 A synthesized mouse drag is a single pointer that the page owns from
 `pointerdown` to `pointerup`. A finger is not. A prototype can pass a full mouse
-drag while being completely undraggable on a phone, and the mouse run will report
-success. Touch exposes failure modes that mouse input cannot:
+drag while a phone cannot drag it at all. The mouse run still reports success.
+Touch exposes failure modes that mouse input cannot:
 
 - **Implicit pointer capture.** Touch implicitly captures the pointer to the
   element that received `pointerdown`. When the prototype re-renders that element
@@ -65,20 +65,20 @@ sees it.** A mouse-only green run does not count. If a change touches
 `pointerdown`/`pointermove`/`pointerup`/`pointercancel`, hit testing, drop rules,
 or the scale/fit code, rerun the phone profile.
 
-"Pass" means every `[FAIL]` is either fixed or reclassified with a written
-reason (a model consequence, not an input bug — see
-[refusal rate](#refusal-rate)), the scenario sweep records no invariant
-violation, and the fuzz run reports no `INVARIANT VIOLATIONS`. `[INFO]` is
-expected: the refusal grids, reachability probes and depth envelope are
+"Pass" means each of these holds. Every `[FAIL]` is fixed or reclassified with
+a written reason. The reason is a model consequence, not an input bug. See
+[refusal rate](#refusal-rate). The scenario sweep records no invariant
+violation. The fuzz run reports no `INVARIANT VIOLATIONS`. `[INFO]` is
+expected. The refusal grids, reachability probes, and depth envelope are
 measurements, not assertions.
 
 ## How to run it
 
-All commands run from the repo root unless noted. Requirements are the repo's
-installed `playwright-core`; there is nothing to install. **Run the scripts with
-Bun** (`bun run.mjs`, `bun fuzz.mjs`), not Node: it is plain ESM with no Node-only
-APIs, needs no config, and is the expected runtime. `curl -fsSL
-https://bun.sh/install | bash` if `bun --version` fails.
+All commands run from the repo root unless noted. Use the repo's installed
+`playwright-core`. There is nothing to install. **Run the scripts with
+Bun** (`bun run.mjs`, `bun fuzz.mjs`), not Node. The scripts are plain ESM with
+no Node-only APIs. They need no config. Bun is the expected runtime. Run
+`curl -fsSL https://bun.sh/install | bash` if `bun --version` fails.
 
 ### 1. Serve the prototype over HTTP
 
@@ -90,10 +90,10 @@ setsid nohup python3 -m http.server 8765 --bind 0.0.0.0 \
 curl -sI http://127.0.0.1:8765/free.html | head -1   # expect: HTTP/1.0 200 OK
 ```
 
-Start it detached with `setsid nohup … &`. A server started in the foreground
-dies when the session context restarts, and then every later run fails with a
-navigation error that looks like a harness bug. It is safe to leave running for
-the whole session.
+Start it detached with `setsid nohup … &`. A foreground server dies when the
+session context restarts. Later runs then fail at navigation. The error looks
+like a harness bug. Leave the server running for the whole session. It is safe
+to do so.
 
 The harness defaults to `http://192.168.31.221:8765`; on a local checkout pass
 `--base http://127.0.0.1:8765`, or export it once:
@@ -118,8 +118,8 @@ HARNESS_VERBOSE=1 bun run.mjs --only c-depth-envelope     # print data blobs
 Useful flags: `--variant b|c|both` (default `both`), `--profile phone|desktop|both`
 (default `both`), `--host` (run the variant inside `index.html?variant=…`; phone
 profile only), `--only <substring>` (filter scenario ids), `--base <url>`,
-`--shots always`. The process exits non-zero when any check fails, so it can be
-used as a gate.
+`--shots always`. The process exits non-zero when any check fails. Use it as a
+gate.
 
 ### 3. Fuzz
 
@@ -130,18 +130,19 @@ bun fuzz.mjs --variant c --n 40 --seed 7 --reset-each   # reset between drags
 bun fuzz.mjs --variant both --profile desktop --n 40 --seed 7
 ```
 
-Defaults are phone touch, 40 drags, `seed 7`, no reset between drags — one
-continuous play session, the way the user uses it. Invariants are checked after
-every drag; on corruption the scene is reloaded and the run continues, so a
-corrupt state is recorded and does not abort the session. Flags: `--variant`,
+Defaults are phone touch, 40 drags, `seed 7`, and no reset between drags. That
+is one continuous play session. It matches how the user uses the prototype. The
+harness checks invariants after every drag. On corruption it reloads the scene
+and continues the run. A corrupt state is recorded. It does not abort the
+session. Flags: `--variant`,
 `--profile`, `--n`, `--seed`, `--host`, `--base`, `--reset-each`.
 
 ### Pacing and wall clock
 
-A full matrix is ~130 s and a fuzz run ~85 s. That time is the test, not
-overhead: every CDP pointer move costs ~16 ms with no page logic at all, and a
-700 ms drag dispatches ~45 of them. Bun does not shorten it (measured: 130 s vs
-131 s under Node); it is the realistic gesture, not the runtime.
+A full matrix is ~130 s and a fuzz run ~85 s. That time is the test. It is not
+overhead. Every CDP pointer move costs ~16 ms with no page logic. A 700 ms drag
+dispatches ~45 of them. Bun does not shorten it (130 s vs 131 s under Node). The
+gesture is realistic. The runtime is not the cost.
 
 For iteration there is one safe switch:
 
@@ -149,8 +150,8 @@ For iteration there is one safe switch:
 SHELF_PROTO_TIME_SCALE=0.5 bun run.mjs --variant c --profile phone   # ~98 s
 ```
 
-It divides every sleep inside a gesture and was verified to produce **identical**
-pass/fail outcomes. Use it while iterating; re-run at `TIME_SCALE=1` before you
+It divides every sleep inside a gesture. It was verified to produce **identical**
+pass/fail outcomes. Use it while iterating. Re-run at `TIME_SCALE=1` before you
 believe a pass.
 
 There is also `SHELF_PROTO_STEP_MS` (default 16, one pointer event per 60 Hz
@@ -194,9 +195,9 @@ every scenario and every fuzz drag. The full per-scenario list is in
 
 ### The checks that came from real bugs
 
-Every scenario above exists because a bug shipped past a green run. They are
-worth knowing because each one closes a specific blind spot in *how* the harness
-looked, not just what it asserted:
+Every scenario above exists because a bug shipped past a green run. Each one
+closes a specific blind spot in *how* the harness looked. It does not only close
+a blind spot in what the harness asserted:
 
 - **Micro-gestures** — every scenario used a ≥100 px drag, so a 3 px wobble that
   committed a new offset was never tested. A small press is now its own gesture.
@@ -322,11 +323,11 @@ just the percentage.
 
 ## Make a new prototype testable
 
-The harness observes; it never edits the prototype. Everything
-prototype-specific lives in an adapter in `targets.mjs`, and everything the
-adapter needs comes from six things on the page. The reference implementation is
-C (`window.__freeShelf`, `free.html:2270`) and B (`window.__shelfDebug`,
-`ordered.html`).
+The harness observes. It never edits the prototype. Everything
+prototype-specific lives in an adapter in `targets.mjs`. Everything the adapter
+needs comes from six things on the page. C (`window.__freeShelf`,
+`free.html:2270`) and B (`window.__shelfDebug`, `ordered.html`) are the reference
+implementations.
 
 ### The interface
 

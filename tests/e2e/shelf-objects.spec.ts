@@ -3754,3 +3754,530 @@ test("owner's clock carried up to front and hard right reaches the frame edge (3
   expect(Math.abs(again.x + again.width - panelAfter.frameRight)).toBeLessThanOrEqual(2);
   expect(Math.abs(again.x - landed.x)).toBeLessThanOrEqual(1.5);
 });
+
+/**
+ * Where an on-top object sits on its host book's top face, in the book's
+ * own surface coordinates: `u` is the along-length offset of the object's
+ * centre from the top band's centre, with the contact point on the top
+ * face's near edge (depth +depth/2). A turn about the band's centre moves
+ * that surface point sideways (`u·cosθ + (depth/2)·sinθ`) while the
+ * centre itself stays put, so `u` is the invariant that separates a
+ * glued object from one left glued to the pile's edge. Measured from
+ * the painted polygons (the top face spans the band's full x-extent, so
+ * the polygon union's centre is the band centre) and the stored pose
+ * the wall paints from.
+ */
+async function topBandSurface(page: Page) {
+  return page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    const { bandOf } = await import("/src/library/stackPose.ts");
+    const stacks = await platform.listStacks();
+    const books = await platform.listBooks();
+    const stack = stacks.find((candidate) => candidate.stackId === 2);
+    if (!stack) throw new Error("pile 2 is missing");
+    const bands = [...stack.bands].sort((a, b) => a.position - b.position);
+    const top = bands[bands.length - 1];
+    const band = bandOf(
+      books.find((book) => book.id === top.bookId),
+      top,
+    );
+    const strip = document.querySelector<HTMLElement>(
+      'section[data-shelf-id="1"] .v4-books',
+    )!;
+    const stripRect = strip.getBoundingClientRect();
+    const pile = strip.querySelector<HTMLElement>(
+      '.v4-stack-item[data-book-id="2"]',
+    )!;
+    const bandG = pile.querySelector<HTMLElement>(
+      `[data-testid="stack-band"][data-book-id="${top.bookId}"]`,
+    )!;
+    let minLeft = Number.POSITIVE_INFINITY;
+    let maxRight = Number.NEGATIVE_INFINITY;
+    let minTop = Number.POSITIVE_INFINITY;
+    let maxBottom = Number.NEGATIVE_INFINITY;
+    // Direct children only: the label's clip-path polygon also lives in
+    // this group and its rect is not painted extent.
+    for (const polygon of Array.from(
+      bandG.querySelectorAll(":scope > polygon"),
+    )) {
+      const rect = polygon.getBoundingClientRect();
+      minLeft = Math.min(minLeft, rect.left);
+      maxRight = Math.max(maxRight, rect.right);
+      minTop = Math.min(minTop, rect.top);
+      maxBottom = Math.max(maxBottom, rect.bottom);
+    }
+    // A grab point verified to land on this band (and clear of the
+    // on-top object's own hit box), for the Edit turn drag.
+    let bandGrab = {
+      x: (minLeft + maxRight) / 2,
+      y: (minTop + maxBottom) / 2,
+    };
+    outer: for (const fx of [0.18, 0.3, 0.42, 0.58, 0.7, 0.82]) {
+      for (const fy of [0.55, 0.4, 0.7, 0.3, 0.85]) {
+        const pt = {
+          x: minLeft + fx * (maxRight - minLeft),
+          y: minTop + fy * (maxBottom - minTop),
+        };
+        const hit = document.elementFromPoint(pt.x, pt.y);
+        if (
+          hit?.closest('[data-testid="stack-band"][data-book-id="3"]') &&
+          !hit.closest(".v4-object-hits")
+        ) {
+          bandGrab = pt;
+          break outer;
+        }
+      }
+    }
+    const object = document.querySelector<HTMLElement>(
+      '[data-testid="shelf-object"]',
+    )!;
+    const objectRect = object.getBoundingClientRect();
+    const yaw = (top.yawDeg * Math.PI) / 180;
+    const objCentreStrip =
+      objectRect.left + objectRect.width / 2 - stripRect.left;
+    const cxStrip = (minLeft + maxRight) / 2 - stripRect.left;
+    const u =
+      (objCentreStrip - cxStrip - (band.depth / 2) * Math.sin(yaw)) /
+      Math.cos(yaw);
+    return {
+      u,
+      yawDeg: top.yawDeg,
+      objCentreStrip,
+      cxStrip,
+      bandGrab,
+      bandCentreClientX: (minLeft + maxRight) / 2,
+    };
+  });
+}
+
+test("an object on top of a pile rides its host book's turn instead of sliding along it", async ({
+  page,
+}) => {
+  // The owner's report: a skull stood on a two-book pile, then turning
+  // the top book's angle made the skull slide side to side along the
+  // pile. The skull is glued to a point on the top book's cover: turning
+  // the band about its centre carries the skull with
+  // the surface point, in u, mid-drag and settled alike.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "DUNE", 1, 1),
+      mockBook(3, "THE LAMPLIGHTER'S TEST", 1, 2),
+      mockBook(4, "Gamma", 1, 3),
+      mockBook(5, "Delta", 1, 4),
+    ],
+    stacks: [
+      {
+        stackId: 2,
+        shelfId: 1,
+        bands: [
+          { bookId: 2, position: 0, yawDeg: 18, dxPx: -9, dzPx: 0 },
+          { bookId: 3, position: 1, yawDeg: -9, dxPx: 1, dzPx: 4 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "skull", depth: "front", bookId: 2, x: 0 },
+    ],
+    spine: { queueStartPaused: true },
+  });
+  await enterEdit(page);
+  const skull = page
+    .locator('[data-testid="shelf-object"][data-object-kind="skull"]')
+    .first();
+  const skullBox = await skull.boundingBox();
+  expect(skullBox).not.toBeNull();
+  if (!skullBox) return;
+  const grab = {
+    x: skullBox.x + skullBox.width / 2,
+    y: skullBox.y + skullBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  // Latch the on-top lane from the bar, then fine-tune back on the pile:
+  // the drop lands on the pile at the finger-followed box.
+  const onTop = page.getByTestId("object-depth-top");
+  await expect(onTop).toBeVisible();
+  const laneBox = await onTop.boundingBox();
+  expect(laneBox).not.toBeNull();
+  if (!laneBox) return;
+  await touch("touchMove", {
+    x: laneBox.x + laneBox.width / 2,
+    y: laneBox.y + laneBox.height / 2,
+  });
+  await page.waitForTimeout(30);
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-depth",
+    "top",
+  );
+  const placed = await topBandSurface(page);
+  await touch("touchMove", { x: placed.bandCentreClientX + 20, y: grab.y });
+  await page.waitForTimeout(30);
+  const releasePreview = await page
+    .getByTestId("object-preview")
+    .boundingBox();
+  await touch("touchEnd");
+  await expect(skull).toHaveAttribute("data-depth", "top");
+  await page.waitForTimeout(350);
+  // The drop lands on the previewed box: the stored reference-yaw offset
+  // converts back through the band's current turn to the same seat.
+  const landedBox = await skull.boundingBox();
+  expect(landedBox).not.toBeNull();
+  if (releasePreview && landedBox) {
+    expect(Math.abs(landedBox.x - releasePreview.x)).toBeLessThanOrEqual(1.5);
+  }
+  const before = await topBandSurface(page);
+  expect(Math.abs(before.u)).toBeLessThan(120);
+
+  // Turn the top band in Edit: sideways travel locks the turn axis. The
+  // band rotates about its own centre, so the centre stays put while the
+  // surface point under the skull carries it sideways — mid-drag already.
+  await page.mouse.move(before.bandGrab.x, before.bandGrab.y);
+  await page.mouse.down();
+  for (let step = 1; step <= 12; step += 1) {
+    await page.mouse.move(before.bandGrab.x + step * 6, before.bandGrab.y, {
+      steps: 1,
+    });
+    await page.waitForTimeout(16);
+  }
+  const midTurn = await topBandSurface(page);
+  expect(Math.abs(midTurn.cxStrip - before.cxStrip)).toBeLessThanOrEqual(3);
+  expect(midTurn.objCentreStrip - before.objCentreStrip).toBeGreaterThanOrEqual(
+    8,
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await topBandSurface(page)).yawDeg, { timeout: 4000 })
+    .not.toBe(before.yawDeg);
+  await page.waitForTimeout(300);
+  const turned = await topBandSurface(page);
+  expect(Math.abs(turned.yawDeg - before.yawDeg)).toBeGreaterThan(10);
+  expect(Math.abs(turned.u - before.u)).toBeLessThanOrEqual(2.5);
+  await expect(skull).toHaveAttribute("data-depth", "top");
+});
+
+/** Two shelves; a candle stands in front of Volume 2 on the first. */
+function candleOnFirstOfTwo(): MockConfig {
+  return {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+      mockBook(6, "Volume 6", 2, 2),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "candle", depth: "front", bookId: 2, x: 4 },
+    ],
+  };
+}
+
+test("a front candle dragged onto the next shelf stands there in front of the book under the finger", async ({
+  page,
+}) => {
+  await seed(page, candleOnFirstOfTwo());
+  await enterEdit(page);
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height / 2,
+  };
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(book5).not.toBeNull();
+  if (!book5) return;
+  const target = { x: book5.x + book5.width / 2, y: book5.y + book5.height / 2 };
+
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  // Hovering the second shelf targets it: the preview stands in that case,
+  // in front, over the book under the finger.
+  const preview = page.getByTestId("object-preview");
+  await expect(preview).toHaveAttribute("data-depth", "front");
+  const previewSection = await preview.evaluate((element) =>
+    element.closest("section[data-shelf-id]")?.getAttribute("data-shelf-id"),
+  );
+  expect(previewSection).toBe("2");
+  const previewBox = await preview.boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  expect(previewBox.x + previewBox.width / 2).toBeGreaterThan(book5.x);
+  expect(previewBox.x + previewBox.width / 2).toBeLessThan(book5.x + book5.width);
+  await touch("touchEnd");
+
+  // It rests on shelf 2, anchored to Volume 5, and is gone from shelf 1.
+  const landed = page
+    .locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    )
+    .first();
+  await expect(landed).toHaveAttribute("data-depth", "front");
+  await expect(landed).toHaveAttribute("data-anchor-book", "5");
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(2);
+  expect(objects[0].bookId).toBe(5);
+  const landedBox = await landed.boundingBox();
+  expect(landedBox).not.toBeNull();
+  if (!landedBox) return;
+  expect(Math.abs(landedBox.x - previewBox.x)).toBeLessThanOrEqual(2);
+
+  // It persists across a reload, still on the second shelf.
+  await page.reload();
+  await page.waitForTimeout(400);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="candle"]',
+    ),
+  ).toHaveCount(0);
+});
+
+test("a board clock dragged down to the next shelf's floor stands on that board", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 640 },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(3, "Volume 3", 1, 2),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "alarmclock", depth: "board", bookId: null, x: 0 },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const strip2 = await page
+    .locator('section[data-shelf-id="2"] .v4-books')
+    .boundingBox();
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(clockBox && strip2 && book5).not.toBeNull();
+  if (!clockBox || !strip2 || !book5) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  // Past the last book on shelf 2 and settled at its floor: the board lane.
+  const target = {
+    x: book5.x + book5.width + 50,
+    y: strip2.y + strip2.height - clockBox.height / 2 + 30,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  const preview = page.getByTestId("object-preview");
+  await expect(preview).toHaveAttribute("data-depth", "board");
+  await expect(preview).toHaveAttribute("data-target-shelf", "2");
+  const previewBox = await preview.boundingBox();
+  expect(previewBox).not.toBeNull();
+  if (!previewBox) return;
+  await touch("touchEnd");
+
+  const landed = page
+    .locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    )
+    .first();
+  await expect(landed).toHaveAttribute("data-depth", "board");
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(0);
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(2);
+  expect(objects[0].depth).toBe("board");
+  await expect(page.getByTestId("object-notice")).toHaveCount(0);
+  const landedBox = await landed.boundingBox();
+  expect(landedBox).not.toBeNull();
+  if (!landedBox) return;
+  await expectSettledBoardDisjoint(page, landedBox, 2, "alarmclock");
+
+  await page.reload();
+  await page.waitForTimeout(400);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="2"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(
+      'section[data-shelf-id="1"] [data-testid="shelf-object"][data-object-kind="alarmclock"]',
+    ),
+  ).toHaveCount(0);
+});
+
+test("a board clock dropped on a full next shelf refuses there and stays home", async ({
+  page,
+}) => {
+  // Shelf 2's budget is exactly its three spines: no room for the clock.
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [
+      { id: 1, ordinal: 0, widthPx: 640 },
+      { id: 2, ordinal: 1, widthPx: 3 * spineWidth + 2 * SPINE_GAP_PX },
+    ],
+    books: [
+      mockBook(1, "Volume 1", 1, 0),
+      mockBook(2, "Volume 2", 1, 1),
+      mockBook(4, "Volume 4", 2, 0),
+      mockBook(5, "Volume 5", 2, 1),
+      mockBook(6, "Volume 6", 2, 2),
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "alarmclock", depth: "board", bookId: null, x: 0 },
+    ],
+  });
+  await enterEdit(page);
+  const clock = page
+    .locator('[data-testid="shelf-object"][data-object-kind="alarmclock"]')
+    .first();
+  const clockBox = await clock.boundingBox();
+  const strip2 = await page
+    .locator('section[data-shelf-id="2"] .v4-books')
+    .boundingBox();
+  expect(clockBox && strip2).not.toBeNull();
+  if (!clockBox || !strip2) return;
+  const grab = {
+    x: clockBox.x + clockBox.width / 2,
+    y: clockBox.y + clockBox.height / 2,
+  };
+  const target = {
+    x: grab.x,
+    y: strip2.y + strip2.height - clockBox.height / 2 + 30,
+  };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  const steps = 24;
+  for (let step = 1; step <= steps; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / steps,
+      y: grab.y + ((target.y - grab.y) * step) / steps,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-target-shelf",
+    "2",
+  );
+  await touch("touchEnd");
+
+  // Refused with the target shelf's numbers; nothing moved half-way.
+  await expect(page.getByTestId("object-notice")).toBeVisible();
+  await expect(page.getByTestId("object-notice")).toContainText("free");
+  await expect(clock).toHaveAttribute("data-depth", "board");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toHaveLength(1);
+  expect(objects[0].shelfId).toBe(1);
+  expect(objects[0].depth).toBe("board");
+});
+
+test("Escape cancels a cross-shelf drag and leaves the object untouched", async ({
+  page,
+}) => {
+  await seed(page, candleOnFirstOfTwo());
+  await enterEdit(page);
+  const candle = page
+    .locator('[data-testid="shelf-object"][data-object-kind="candle"]')
+    .first();
+  const candleBox = await candle.boundingBox();
+  expect(candleBox).not.toBeNull();
+  if (!candleBox) return;
+  const grab = {
+    x: candleBox.x + candleBox.width / 2,
+    y: candleBox.y + candleBox.height / 2,
+  };
+  const book5 = await page.locator('.spine[data-book-id="5"]').boundingBox();
+  expect(book5).not.toBeNull();
+  if (!book5) return;
+  const target = { x: book5.x + book5.width / 2, y: book5.y + book5.height / 2 };
+  const touch = await touchInput(page);
+  await liftObject(page, touch, grab);
+  for (let step = 1; step <= 24; step += 1) {
+    await touch("touchMove", {
+      x: grab.x + ((target.x - grab.x) * step) / 24,
+      y: grab.y + ((target.y - grab.y) * step) / 24,
+    });
+    await page.waitForTimeout(16);
+  }
+  await expect(page.getByTestId("object-preview")).toHaveAttribute(
+    "data-target-shelf",
+    "2",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("object-preview")).toHaveCount(0);
+  await touch("touchEnd");
+  await page.waitForTimeout(200);
+
+  await expect(candle).toHaveAttribute("data-depth", "front");
+  await expect(candle).toHaveAttribute("data-anchor-book", "2");
+  const objects = await page.evaluate(async () => {
+    const { platform } = await import("/src/platform.ts");
+    return platform.listShelfObjects();
+  });
+  expect(objects).toEqual([
+    expect.objectContaining({ id: 1, shelfId: 1, kind: "candle", depth: "front", bookId: 2 }),
+  ]);
+});

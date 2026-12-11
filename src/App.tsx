@@ -43,6 +43,12 @@ import {
   usePlayback,
 } from "./player/PlaybackProvider";
 import { MiniBar } from "./player/MiniBar";
+// --- Assets gate (ticket 05) -------------------------------------------------
+// The gate itself lives in src/assets/AssetsGate.tsx; it is mandatory while
+// a pinned pack is missing (no dismissal). Ticket 06's completion
+// re-query hooks into AssetsGate's `onAllReady` seam below — keep any further
+// additions inside this delimited area.
+import { AssetsGate } from "./assets/AssetsGate";
 
 // Search and Settings are navigation destinations, not first-paint content.
 const SearchView = lazy(() =>
@@ -136,6 +142,18 @@ function AppShell() {
     }
   });
   const [updateFocusRequest, setUpdateFocusRequest] = useState(0);
+  // While the Assets gate covers the library, the global activity chips
+  // and the app-update banner stand down (nothing sits on top of the
+  // full-screen loading page — no clipped banner, no stray chips).
+  const [assetsGateActive, setAssetsGateActive] = useState(false);
+  // Ticket 06: when every pack lands, re-query spine status (the shell
+  // kicks the spine queue from that command), so queued spines generate
+  // without a relaunch.
+  const onAssetsAllReady = useCallback(() => {
+    void platform.spineStatus().catch(() => {
+      // The Settings panel and the next launch retry; the queue stays pending.
+    });
+  }, []);
   const update = useUpdateCheck(status !== null);
   useAutomaticEnrichment(status?.state === "ready");
   const pullRef = useRef<HTMLButtonElement>(null);
@@ -734,18 +752,27 @@ function AppShell() {
         />
       );
     }
+    // --- Assets gate (ticket 05) -------------------------------------------
+    // Shown exactly when the library is ready and a pinned pack is missing;
+    // mandatory until every pack is ready. Ticket 06: the spine
+    // completion re-query passes in as `onAllReady`.
     return (
-      <LibraryWall
-        reloadKey={reloadKey}
-        focusBookId={focusBookId}
-        notice={notice}
-        noticeFailed={noticeFailed}
-        busy={busy}
-        onAddBooks={chooseFolder}
-        onAddShelf={addShelf}
-        onFindBook={() => setView("search")}
-        onOpenBookChange={setOpenBookId}
-      />
+      <AssetsGate
+        onAllReady={onAssetsAllReady}
+        onGateActiveChange={setAssetsGateActive}
+      >
+        <LibraryWall
+          reloadKey={reloadKey}
+          focusBookId={focusBookId}
+          notice={notice}
+          noticeFailed={noticeFailed}
+          busy={busy}
+          onAddBooks={chooseFolder}
+          onAddShelf={addShelf}
+          onFindBook={() => setView("search")}
+          onOpenBookChange={setOpenBookId}
+        />
+      </AssetsGate>
     );
   }
 
@@ -757,7 +784,8 @@ function AppShell() {
   const updateBanner =
     update.info &&
     offeredVersion !== null &&
-    offeredVersion !== dismissedUpdateVersion
+    offeredVersion !== dismissedUpdateVersion &&
+    !assetsGateActive
       ? update.info
       : null;
   return (
@@ -808,13 +836,16 @@ function AppShell() {
 
       <Suspense fallback={<ViewSkeleton />}>{renderMain()}</Suspense>
 
-      {view === "library" && !drawerOpen && status?.state === "ready" ? (
+      {view === "library" &&
+      !drawerOpen &&
+      status?.state === "ready" &&
+      !assetsGateActive ? (
         <DownloadsChip
           downloads={downloads}
           onOpen={() => setView("downloads")}
         />
       ) : null}
-      {!drawerOpen ? (
+      {!drawerOpen && !assetsGateActive ? (
         <>
           <SpineActivityChip />
           <AlignActivityChip />
@@ -843,7 +874,7 @@ function AppShell() {
         <span className="pull-slot" aria-hidden="true" />
       </button>
 
-      {showDrawerHint && !drawerOpen ? (
+      {showDrawerHint && !drawerOpen && !assetsGateActive ? (
         <p className="drawer-hint show" role="status">
           <span className="up" aria-hidden="true">↑</span> Swipe up to open the drawer
         </p>

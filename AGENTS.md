@@ -2,18 +2,19 @@
 
 ## Before you change code
 
-Run `./scripts/check.sh` (`--help` for the stages); it is the one gate.
-Where things live: `src/platform/` is the only UI↔native seam (wire contract in
-`types.ts`, browser mock in `mock/`), `core/` is the headless Rust catalog,
-`spine/` is the engine and `src-tauri/` the shell; tests live in `tests/e2e/`,
-in `core/tests/` and in `#[cfg(test)]` modules beside the Rust code. Domain terms
-are in [`GLOSSARY.md`](GLOSSARY.md), decisions in
-[`docs/adr/`](docs/adr/), and build plus style rules in
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+Run `./scripts/check.sh` (`--help` for the stages). It is the one gate.
+
+Code and tests live in these places:
+
+- Seam: `src/platform/` only (contract `types.ts`, browser mock `mock/`).
+- `core/` headless Rust catalog. `spine/` engine. `src-tauri/` shell.
+- Tests: `tests/e2e/`, `core/tests/`, `#[cfg(test)]` modules beside Rust code.
+- Terms: [`GLOSSARY.md`](GLOSSARY.md). Decisions: [`docs/adr/`](docs/adr/).
+  Build and style: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Agent skills
 
-Installed from [mattpocock/skills](https://github.com/mattpocock/skills) into `.agents/skills/`. Managed by `skills.sh`; update with `npx skills@latest update`, then re-run `npx skills@latest add` to pick up newly added skills.
+Installed from [mattpocock/skills](https://github.com/mattpocock/skills) into `.agents/skills/`. `skills.sh` manages them. Update with `npx skills@latest update`. Then run `npx skills@latest add` to pick up newly added skills. The pstack skills `no-prose`, `technical-writing`, and `principle-encode-lessons-in-structure` in the same folder are vendored copies from `cursor/plugins`.
 
 The engineering skills assume the configuration below. Run `/ask-matt` to pick a skill or flow.
 
@@ -40,10 +41,10 @@ research, use the `api-research` skill.
 
 Follow [`docs/updates.md`](docs/updates.md). Cut the APK, updater manifest and GitHub release with `./scripts/release.sh`; do not assemble a release by hand.
 
-Release notes are written for the person using the app, not for developers: a plain opening, `## What you'll see`, and the mechanism only below `## Why it happened` / `## Numbers`. `npm run check:docs` enforces this for the published version — see the notes style in [`docs/updates.md`](docs/updates.md).
+Release notes are for the person using the app, not for developers. Open plain. Use `## What you'll see`. Put the mechanism only below `## Why it happened` or `## Numbers`. `npm run check:docs` enforces this for the published version. See the notes style in [`docs/updates.md`](docs/updates.md).
 
 ## Parallel work
 
 Multiple agents need one worktree each and a file-ownership table; see [`docs/agents/parallel-work.md`](docs/agents/parallel-work.md).
 
-Builds are release-only and host Rust builds share `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target` (`<root>/core`, `<root>/spine`); run `./scripts/clean.sh --all` before handing off. See [`docs/build.md`](docs/build.md#0-build-policy-release-only).
+Builds are release-only. Host Rust builds share `CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target` (`<root>/core`, `<root>/spine`). Run `./scripts/clean.sh --all` before handing off. See [`docs/build.md`](docs/build.md#0-build-policy-release-only).

@@ -41,6 +41,8 @@ mod download_service;
 mod download_sink;
 #[cfg(target_os = "android")]
 mod library_tidy;
+mod pack_service;
+mod packs;
 mod picture;
 mod priority;
 #[cfg(target_os = "android")]
@@ -1718,7 +1720,7 @@ fn update_shelf_object_picture(
     api.update_shelf_object_picture(object_id, style)
 }
 
-/// Move an object to another depth, or another book at the same depth.
+/// Move an object to another depth, book or shelf.
 #[tauri::command]
 fn move_shelf_object(
     api: tauri::State<'_, Api>,
@@ -1727,8 +1729,9 @@ fn move_shelf_object(
     book_id: Option<i64>,
     x: Option<i64>,
     after_book_id: Option<i64>,
+    shelf_id: Option<i64>,
 ) -> Result<ShelfObject, ApiError> {
-    api.move_shelf_object_after(object_id, depth, book_id, x, after_book_id)
+    api.move_shelf_object_to_shelf(object_id, shelf_id, depth, book_id, x, after_book_id)
 }
 
 /// Take one object off the shelf.
@@ -1982,6 +1985,7 @@ pub fn run() {
             );
             app.manage(api);
             app.manage(spine_service::SpineService::new(data_dir.clone()));
+            app.manage(pack_service::PackSupervisor::new(data_dir.clone()));
             app.manage(align_service::AlignService::new(data_dir.clone()));
             app.manage(align_queue::AlignQueue::new(
                 data_dir.clone(),
@@ -2020,7 +2024,8 @@ pub fn run() {
             .plugin(audio::android_plugin())
             .plugin(download_service::android_plugin())
             .plugin(align_foreground::android_plugin())
-            .plugin(picture::android_plugin());
+            .plugin(picture::android_plugin())
+            .plugin(pack_service::android_plugin());
     }
 
     builder
@@ -2060,6 +2065,10 @@ pub fn run() {
             download_service::update_progress,
             download_service::finish_download,
             download_service::stop_download,
+            pack_service::pack_status,
+            pack_service::pack_download,
+            pack_service::pack_pause,
+            pack_service::pack_cancel,
             list_books,
             list_shelves,
             get_book_detail,
@@ -2172,7 +2181,9 @@ pub fn run() {
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = &event
-                && (download_service::transfer_active(app) || align_foreground::active())
+                && (download_service::transfer_active(app)
+                    || pack_service::transfer_active(app)
+                    || align_foreground::active())
             {
                 download_service::mark_window_detached();
                 api.prevent_exit();

@@ -1,14 +1,14 @@
 # Acquisition sources
 
-Notes on the shadow-library sites tracked by [open-slum.org](https://open-slum.org/),
-what each one actually exposes over HTTP, and how each could extend
-PocketLibrary's current Libgen-only acquisition.
+Notes on the shadow-library sites tracked by [open-slum.org](https://open-slum.org/).
+Each note records what the site exposes over HTTP. It records how the site could
+extend PocketLibrary's current Libgen-only acquisition.
 
-The point of this set is **integration feasibility**, not catalogue archaeology:
-for every source it records the endpoints, the request and response shapes, the
-bot protection in front of them, and the download path, with the probe that
-proved it. Every "observed" line carries the date it was checked, because these
-hosts change weekly.
+The point of this set is **integration feasibility**. It is not catalogue
+archaeology. For every source, it records the endpoints, the request and
+response shapes, the bot protection, and the download path. It records the probe
+that proved each claim. Every "observed" line carries the date it was checked.
+These hosts change weekly.
 
 ## Method
 

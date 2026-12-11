@@ -25,9 +25,14 @@ export function usedPx(widths: readonly number[]): number {
   return widths.reduce((total, width) => total + width, gapsFor(widths.length));
 }
 
-/** What is left of a shelf's budget, never negative. */
+/**
+ * What is left of a shelf's budget, never negative. Rounded to whole px:
+ * a measured room (a strip's client width) is fractional, but every room
+ * number a reader sees — and the core's `free_px` on the wire — is a whole
+ * pixel, so the fraction never leaks into a notice.
+ */
 export function freePx(roomPx: number, used: number): number {
-  return Math.max(0, roomPx - used);
+  return Math.round(Math.max(0, roomPx - used));
 }
 
 /** What adding one spine to a row of `books` would spend, gap included. */

@@ -1,7 +1,7 @@
 # Parallel work
 
 Rules for two or more agents working in PocketLibrary at the same time. The goal
-is a conflict-free merge and one green gate, not maximum parallelism.
+is a conflict-free merge and one green gate. It is not maximum parallelism.
 
 ## One worktree per agent
 
@@ -13,8 +13,8 @@ git worktree add ../PocketLibrary-<task> -b <task>
 ```
 
 Do not share a checkout for multi-file work. Each worktree has its own
-`node_modules`, `dist/`, `test-results/` and dev server. Host Rust builds do
-**not** get their own `target/`: point them at the shared root so worktrees
+`node_modules`, `dist/`, `test-results/`, and dev server. Host Rust builds do
+**not** get their own `target/`. Point them at the shared root. Worktrees then
 reuse one cache instead of multiplying 7-8G trees.
 
 ```bash
@@ -23,13 +23,13 @@ export CARGO_TARGET_DIR=/mnt/ssd2/Projects/cargo-target/spine  # spine/
 ```
 
 `scripts/check.sh` sets this itself (`POCKETLIBRARY_TARGET_DIR` overrides it).
-Cargo serialises concurrent builds on `<root>/<crate>/debug/.cargo-lock`, so two
-agents' builds queue rather than collide, and a shared cache is safe to
-reclaim with `./scripts/clean.sh --shared` (it holds that lock while
-deleting). Android output stays in the checkout: the Gradle/Tauri build expects
+Cargo serialises concurrent builds on `<root>/<crate>/debug/.cargo-lock`. Two
+agents' builds therefore queue. They do not collide. Reclaim a shared cache
+with `./scripts/clean.sh --shared`. It holds that lock while deleting. Android
+output stays in the checkout. The Gradle/Tauri build expects
 `src-tauri/target` and `src-tauri/gen/android/app/build`. See
-[`docs/build.md`](../build.md#0-build-policy-release-only). Reading the main
-checkout is fine; writing to another agent's worktree is not.
+[`docs/build.md`](../build.md#0-build-policy-release-only). You may read the main
+checkout. Do not write to another agent's worktree.
 
 ## Write an ownership table before starting
 
@@ -42,9 +42,9 @@ will be modified has exactly one owner.
 | B | `scripts/check-docs.mjs`, `README.md` | `core/**` |
 | Integrator | `scripts/check.sh`, final merge commits | — |
 
-A file is either owned by one agent or serialized through the integrator. "No
-two agents in the same file" includes shared docs, lockfiles, manifests and
-generated files that are tracked.
+A file has one owner, or the integrator serialises it. "No two agents in the
+same file" includes shared docs, lockfiles, manifests, and tracked generated
+files.
 
 ## Never replace a shared file wholesale
 
@@ -102,19 +102,19 @@ A worker's report should name the worktree/branch, the files changed, the
 commands run and their results, any known failures, and the ports it used. That
 is enough for the integrator to finish without guessing.
 
-Before handoff (or after merging a branch), run `./scripts/clean.sh --all` to
-drop per-checkout debug output, the shared target's debug dirs and merged
+Before handoff, run `./scripts/clean.sh --all`. Run it after merging a branch
+too. It drops per-checkout debug output, the shared target's debug dirs, merged
 worktrees whose branch is already in `master`, and old temp APKs. `--dry-run`
-prints the plan first; branches are kept, debug profiles only (never
-`target/release` in a live checkout), and a worktree with a running process, a
-dirty tree or an unmerged branch is reported and skipped.
+prints the plan first. Branches are kept. Only debug profiles are removed
+(never `target/release` in a live checkout). The script reports and skips a
+worktree with a running process, a dirty tree, or an unmerged branch.
 
 ## Several agents on one scratch prototype
 
 Throwaway HTML prototypes (`.scratch/*/prototype/*.html`) do not get a worktree
-each. They are single self-contained files served from one static server, and
-the whole point is to look at the *same* page together. That makes them a shared
-file, and a shared file has one rule:
+each. Each prototype is one self-contained file served from one static server.
+You look at the *same* page together. That makes each prototype a shared file.
+A shared file has one rule:
 
 **One agent edits a given prototype file at a time.** Read-modify-write from two
 agents silently corrupts a line; it has already happened once here. If two tasks
@@ -139,8 +139,8 @@ Practical rules that worked:
 ## Agents that look at screenshots need an image budget
 
 An agent comparing renders can burn a model's whole per-request image limit
-(100) across a long session and then fail outright — a real failure here, not a
-hypothetical. When a task is visual:
+(100) across a long session and then fail outright. This happened here. It is
+not a hypothetical. When a task is visual:
 
 - Tell the agent its image budget up front (e.g. "at most 8 screenshots total").
 - Prefer ONE contact sheet (several panels in a single image) over a screenshot

@@ -221,26 +221,59 @@ impl Service {
         x: Option<i64>,
         after_book_id: Option<i64>,
     ) -> Result<ShelfObject> {
+        self.move_shelf_object_on_shelf(object_id, None, depth, book_id, x, after_book_id)
+    }
+
+    /// Move an object to another shelf (or stay), at a depth named against
+    /// the **target** shelf: its room, its anchor book and its board peers
+    /// are all the target's. The shelf change and the new seat commit in one
+    /// transaction, so a refusal — the target board is full, the painted box
+    /// would settle over a neighbour, the anchor book stands elsewhere —
+    /// leaves the object exactly where it stood. `None` keeps its shelf.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_shelf_object_to_shelf(
+        &self,
+        object_id: i64,
+        shelf_id: Option<i64>,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> Result<ShelfObject> {
+        self.move_shelf_object_on_shelf(object_id, shelf_id, depth, book_id, x, after_book_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn move_shelf_object_on_shelf(
+        &self,
+        object_id: i64,
+        target_shelf_id: Option<i64>,
+        depth: ShelfObjectDepth,
+        book_id: Option<i64>,
+        x: Option<i64>,
+        after_book_id: Option<i64>,
+    ) -> Result<ShelfObject> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let current = object_row(&tx, object_id)?;
-        let width_px = shelf_width(&tx, current.shelf_id)?;
-        let anchor = checked_anchor(&tx, current.shelf_id, depth, book_id)?;
-        let after = checked_board_after(&tx, current.shelf_id, depth, after_book_id)?;
+        let target_shelf_id = target_shelf_id.unwrap_or(current.shelf_id);
+        let width_px = shelf_width(&tx, target_shelf_id)?;
+        let anchor = checked_anchor(&tx, target_shelf_id, depth, book_id)?;
+        let after = checked_board_after(&tx, target_shelf_id, depth, after_book_id)?;
         if anchor.is_none() {
             ensure_board_room(
                 &tx,
-                current.shelf_id,
+                target_shelf_id,
                 width_px,
                 current.kind,
                 Some(object_id),
             )?;
         }
         if let Some(anchor) = anchor
-            && let Some(occupant) = anchored_occupant(&tx, current.shelf_id, anchor, depth)?
+            && let Some(occupant) = anchored_occupant(&tx, target_shelf_id, anchor, depth)?
             && occupant.id != object_id
         {
-            bump_to_board(&tx, current.shelf_id, width_px, &occupant)?;
+            bump_to_board(&tx, target_shelf_id, width_px, &occupant)?;
         }
         // Anchored: the offset from the anchor book. Board: the free offset
         // from the seam seat; a caller that names no offset keeps the one it
@@ -251,7 +284,7 @@ impl Service {
         if depth == ShelfObjectDepth::Board {
             ensure_board_paint_clear(
                 &tx,
-                current.shelf_id,
+                target_shelf_id,
                 current.kind,
                 x,
                 after,
@@ -260,14 +293,14 @@ impl Service {
         }
         tx.execute(
             "UPDATE shelf_object
-             SET depth = ?1, book_id = ?2, x = ?3, after_book_id = ?4
-             WHERE id = ?5",
-            params![depth, anchor, x, after, object_id],
+             SET shelf_id = ?1, depth = ?2, book_id = ?3, x = ?4, after_book_id = ?5
+             WHERE id = ?6",
+            params![target_shelf_id, depth, anchor, x, after, object_id],
         )?;
         tx.commit()?;
         Ok(ShelfObject {
             id: object_id,
-            shelf_id: current.shelf_id,
+            shelf_id: target_shelf_id,
             kind: current.kind,
             depth,
             book_id: anchor,
@@ -478,8 +511,9 @@ fn bump_to_board(
     let occupant_width = object_size_px(occupant.kind).width;
     let needed = needed_px(items, occupant_width);
     if used + needed > width_px {
-        return Err(Error::ShelfFull {
+        return Err(Error::ObjectBumpFull {
             id: shelf_id,
+            kind: occupant.kind.as_str().to_owned(),
             needs_px: needed,
             free_px: free_px(width_px, used),
         });
@@ -507,7 +541,9 @@ fn ensure_board_room(
     let mut items = items_on_shelf(conn, shelf_id)?;
     if let Some(id) = ignore_id {
         let existing = object_row(conn, id)?;
-        if existing.depth == ShelfObjectDepth::Board {
+        // Only a slot on this very shelf is given back: a cross-shelf move
+        // spends its width on the target without freeing anything there.
+        if existing.depth == ShelfObjectDepth::Board && existing.shelf_id == shelf_id {
             // Take its width and gap back out, leaving the row it would join.
             used -= object_size_px(existing.kind).width + crate::shelf_room::SPINE_GAP_PX;
             items -= 1;

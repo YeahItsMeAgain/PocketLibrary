@@ -117,6 +117,7 @@ async function applyObject(entry: ObjectUndo, context: UndoContext) {
       before.bookId,
       before.x,
       before.afterBookId ?? null,
+      before.shelfId,
     );
   } else if (before) {
     // A removed object comes back with a new id; the list is read back below
@@ -143,6 +144,7 @@ async function applyObject(entry: ObjectUndo, context: UndoContext) {
 /** Do two object rows name the same seat? */
 function sameObjectSeat(left: ShelfObject, right: ShelfObject): boolean {
   return (
+    left.shelfId === right.shelfId &&
     left.depth === right.depth &&
     left.bookId === right.bookId &&
     left.x === right.x &&
@@ -186,6 +188,7 @@ async function applyObjects(entry: ObjectsUndo, context: UndoContext) {
       before.bookId,
       before.x,
       before.afterBookId ?? null,
+      before.shelfId,
     );
   }
 
