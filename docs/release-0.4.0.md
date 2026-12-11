@@ -45,3 +45,5 @@ lets one press carry a book to another shelf.
 ## Numbers
 
 - Version 0.4.0 (versionCode 4000), Android 8.0+, arm64-v8a
+- APK: `PocketLibrary-0.4.0.apk` · 148,894,852 bytes
+- SHA-256 `17628881f686701dbc7a05d4a5d794b421a908e9de18f35122efa0a6c98608dd`
