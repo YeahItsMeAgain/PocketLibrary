@@ -25,7 +25,12 @@ pub(crate) struct ShelfSpace {
 
 impl ShelfSpace {
     pub(crate) fn has_room_for(&self, width_px: i64) -> bool {
-        crate::shelf_room::fits(self.width_px, self.books, self.used_px, width_px)
+        // Placement measures against the drawn board, not an archive's stored
+        // floor plan: a restored 640 px shelf must not be packed past what
+        // the phone's case paints. Books that no longer fit spill to the
+        // next shelf with room, exactly as a fresh placement would.
+        let board = self.width_px.min(DEFAULT_SHELF_WIDTH_PX);
+        crate::shelf_room::fits(board, self.books, self.used_px, width_px)
     }
 
     pub(crate) fn take(&mut self, slot: i64, width_px: i64) {

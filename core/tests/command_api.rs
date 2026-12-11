@@ -48,7 +48,7 @@ fn fresh_database_has_one_empty_shelf_and_no_books() {
     let shelves = api.list_shelves().expect("list shelves");
     assert_eq!(shelves.len(), 1);
     assert_eq!(shelves[0].ordinal, 0);
-    assert_eq!(shelves[0].width_px, 640);
+    assert_eq!(shelves[0].width_px, 352);
     assert_eq!(api.list_books().expect("list books"), Vec::new());
 }
 

@@ -203,7 +203,9 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
     let before = source.bytes("alpha.epub");
     api.scan(&source).expect("scan books");
     let shelf = api.list_shelves().expect("shelves")[0].clone();
-    api.set_shelf_width(shelf.id, 700).expect("widen the shelf");
+    // Within the drawn board, so the archived width itself survives the
+    // restore-time board fit unchanged.
+    api.set_shelf_width(shelf.id, 300).expect("widen the shelf");
 
     let alpha = book(&api, "alpha");
     let label = api.create_label("Gothic", OXBLOOD).expect("create label");
@@ -239,7 +241,7 @@ fn export_wipe_and_replace_restore_metadata_and_covers() {
     );
     assert_eq!(
         restored.list_shelves().expect("shelves restored")[0].width_px,
-        700,
+        300,
         "the shelf's width survives a replace restore"
     );
     let restored_shelf = restored.list_shelves().expect("shelves")[0].clone();
@@ -421,7 +423,7 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     api_a.attach_label(alpha_a.id, label.id).expect("attach");
     let shelf_a = api_a.list_shelves().expect("shelves")[0].clone();
     api_a
-        .set_shelf_width(shelf_a.id, 700)
+        .set_shelf_width(shelf_a.id, 300)
         .expect("source shelf width");
     let bytes = api_a.export_backup().expect("export");
 
@@ -461,7 +463,7 @@ fn replace_clears_catalogue_extras_but_never_touches_book_files() {
     assert_eq!(label_names, vec!["Gothic"], "local labels are replaced");
     assert_eq!(
         api_b.list_shelves().expect("shelves after replace")[0].width_px,
-        700,
+        300,
         "the archive's shelf width wins"
     );
     assert_eq!(
@@ -1060,7 +1062,7 @@ fn a_deleted_shelf_is_absent_from_the_export_and_the_restore() {
             .iter()
             .map(|shelf| shelf["widthPx"].as_i64().expect("width"))
             .collect::<Vec<_>>(),
-        vec![640, 600],
+        vec![352, 600],
         "the remaining shelves keep their widths: {shelves:?}"
     );
 
@@ -1077,4 +1079,88 @@ fn a_deleted_shelf_is_absent_from_the_export_and_the_restore() {
             .collect::<Vec<_>>(),
         vec![0, 1]
     );
+}
+
+#[test]
+fn a_replace_restore_of_an_overwide_archive_fits_the_drawn_board() {
+    // A pre-fit archive: one shelf stored at the prototype's 640 px and
+    // packed past what the phone's case paints. Replace installs rows
+    // exactly as written, so the import itself must run the board fit —
+    // no later migration will ever see this database again.
+    let (_dir, api) = database();
+    let wide = api.create_shelf(640).expect("wide shelf");
+    let titles: Vec<String> = (0..14).map(|index| format!("packed-{index}")).collect();
+    let title_refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    api.scan(&source(&title_refs)).expect("scan");
+    let mut slot = 0;
+    for book in api.list_books().expect("books") {
+        if book.shelf_id != Some(wide.id) {
+            api.move_book(book.id, wide.id, slot)
+                .expect("pack the floor plan");
+            slot += 1;
+        }
+    }
+    let packed_used = api.shelf_room(wide.id).expect("room").used_px;
+    assert!(
+        packed_used > 352,
+        "precondition: the archived row is wider than the drawn board ({packed_used})"
+    );
+    let bytes = api.export_backup().expect("export");
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+
+    let shelves = restored.list_shelves().expect("shelves");
+    assert!(shelves.len() > 1, "the overwide row split on restore");
+    for shelf in &shelves {
+        let room = restored.shelf_room(shelf.id).expect("room");
+        assert!(
+            room.used_px <= 352,
+            "shelf {} spends {} px after restore",
+            shelf.ordinal,
+            room.used_px
+        );
+    }
+    // Every book survived, in its original wall order.
+    let mut restored_books: Vec<_> = restored
+        .list_books()
+        .expect("books")
+        .into_iter()
+        .filter(|book| book.title.starts_with("packed-"))
+        .collect();
+    assert_eq!(restored_books.len(), 14);
+    restored_books.sort_by_key(|book| {
+        (
+            shelves
+                .iter()
+                .find(|shelf| Some(shelf.id) == book.shelf_id)
+                .expect("its shelf")
+                .ordinal,
+            book.slot_index.expect("its slot"),
+        )
+    });
+    let original_order: Vec<String> = {
+        let mut books: Vec<_> = api
+            .list_books()
+            .expect("books")
+            .into_iter()
+            .filter(|book| book.title.starts_with("packed-"))
+            .collect();
+        let original_shelves = api.list_shelves().expect("shelves");
+        books.sort_by_key(|book| {
+            (
+                original_shelves
+                    .iter()
+                    .find(|shelf| Some(shelf.id) == book.shelf_id)
+                    .expect("its shelf")
+                    .ordinal,
+                book.slot_index.expect("its slot"),
+            )
+        });
+        books.into_iter().map(|book| book.title).collect()
+    };
+    let restored_order: Vec<String> = restored_books.into_iter().map(|book| book.title).collect();
+    assert_eq!(restored_order, original_order);
 }

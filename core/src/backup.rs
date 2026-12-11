@@ -1080,6 +1080,11 @@ fn merge(
     super::backup_objects::install(tx, &manifest.objects, true)?;
     super::backup_stacks::install(tx, &manifest.stacks, true)?;
     ensure_shelves_fit(tx)?;
+    // Piles and board objects install after placement and are not counted by
+    // it, so the merged row can still paint past the drawn board. The schema-21
+    // fit pass runs here, inside the import transaction, exactly as it runs
+    // on a database upgrade: an archive never lands a row wider than the case.
+    crate::migrations::board_fit::fit_shelves_to_drawn_board(tx)?;
 
     Ok(report)
 }
@@ -1235,6 +1240,14 @@ fn replace(
 
     super::backup_objects::install(tx, &manifest.objects, false)?;
     super::backup_stacks::install(tx, &manifest.stacks, false)?;
+
+    // Replace installs the archive's shelves, books and piles exactly as
+    // written, and a pre-21 archive carries the prototype's 640 px floor
+    // plan: without this pass a restore on a current install would recreate
+    // shelves packed past the drawn board, with no later migration to
+    // repair them. The schema-21 fit splits any such row in place, in
+    // order, inside this transaction.
+    crate::migrations::board_fit::fit_shelves_to_drawn_board(tx)?;
 
     Ok(BackupReport {
         mode: ImportMode::Replace,

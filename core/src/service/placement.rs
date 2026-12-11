@@ -32,8 +32,16 @@ pub(super) struct ShelfSlots {
 
 impl ShelfSlots {
     /// Whether a spine of `width_px` fits, counting the gap it would need.
+    ///
+    /// Automatic placement measures against the drawn board, not the stored
+    /// floor plan: a legacy shelf stored at the prototype's 640 px would
+    /// otherwise be packed twice as full as the case it paints into, and the
+    /// row's tail would run over the shelf's edge (clipped by the cavity,
+    /// unreachable). The stored width still governs deliberate moves, which
+    /// the wall already clamps to the measured board.
     fn has_room_for(&self, width_px: i64) -> bool {
-        fits(self.width_px, self.books, self.used_px, width_px)
+        let board = self.width_px.min(DEFAULT_SHELF_WIDTH_PX);
+        fits(board, self.books, self.used_px, width_px)
     }
 
     fn take(&mut self, slot: i64, width_px: i64) {

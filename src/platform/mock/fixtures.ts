@@ -43,7 +43,7 @@ import type {
 export const MOCK_APP_INFO: AppInfo = {
   name: "PocketLibrary",
   appVersion: "0.4.1",
-  schemaVersion: 20,
+  schemaVersion: 21,
 };
 
 export const MOCK_COVER =
@@ -237,7 +237,7 @@ export interface MockConfig extends MockCoverConfig {
   state?: LibraryState;
   folderName?: string | null;
   books?: Book[];
-  /** Width for a shelf the mock has to create; defaults to 640 px. */
+  /** Width for a shelf the mock has to create; defaults to the drawn board. */
   shelfWidth?: number;
   /** Reader-placed shelf objects before the session starts. */
   shelfObjects?: ShelfObject[];

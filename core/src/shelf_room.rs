@@ -10,8 +10,12 @@
 pub const SPINE_GAP_PX: i64 = 11;
 
 /// The width a shelf gets when it is created without one, or when the schema
-/// adds a shelf. Roughly a dozen thin spines with room to lean.
-pub const DEFAULT_SHELF_WIDTH_PX: i64 = 640;
+/// adds a shelf: the drawn phone board (a 390 px viewport minus the case's
+/// frame), the same number the wall creates shelves at
+/// (`NEW_SHELF_WIDTH_PX` in `src/library/window.ts`). It also caps automatic
+/// placement: a stored shelf wider than the drawn case can never be packed
+/// past what the case paints, or the row's tail runs over the shelf's edge.
+pub const DEFAULT_SHELF_WIDTH_PX: i64 = 352;
 
 /// The room a row of spines spends: their widths plus the gaps between them.
 pub fn used_px(widths: impl IntoIterator<Item = i64>) -> i64 {

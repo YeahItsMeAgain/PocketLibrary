@@ -443,6 +443,22 @@ fn a_pile_that_would_grow_past_the_row_refuses_to_grow() {
         "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon",
     ];
     api.scan(&source(&titles)).expect("scan");
+    // Automatic placement caps at the drawn board, so the scan spilled
+    // across shelves; gather every book onto the widened one by hand (a
+    // deliberate move still honors the shelf's stored width).
+    let mut slot = api
+        .list_books()
+        .expect("books")
+        .iter()
+        .filter(|book| book.shelf_id == Some(shelf))
+        .count() as i64;
+    for book in api.list_books().expect("books") {
+        if book.shelf_id != Some(shelf) {
+            api.move_book(book.id, shelf, slot)
+                .expect("gather onto one shelf");
+            slot += 1;
+        }
+    }
     let books = api.list_books().expect("books");
     assert_eq!(books.len(), titles.len(), "one row to test against");
 

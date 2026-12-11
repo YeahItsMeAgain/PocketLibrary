@@ -15,16 +15,22 @@ import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
  * closure so the mock's shelf rows read like the service's.
  */
 
-/** The width a shelf gets when the mock has to create one. */
-export const DEFAULT_SHELF_WIDTH_PX = 640;
+/**
+ * The width a shelf gets when the mock has to create one: the drawn phone
+ * board, mirroring `DEFAULT_SHELF_WIDTH_PX` in the core. Automatic placement
+ * caps at the same board, so a mock shelf stored wider is never packed past
+ * what the case paints.
+ */
+export const DEFAULT_SHELF_WIDTH_PX = 352;
 
-/** Whether a shelf can take one more spine of `widthPx`, gap included. */
+/** Whether automatic placement can spend `widthPx` more here, gap included. */
 export function shelfHasRoom(
   shelf: Shelf,
   row: Book[],
   widthPx: number,
 ): boolean {
-  return fits(shelf.widthPx, row.length, shelfUsedPx(row), widthPx);
+  const board = Math.min(shelf.widthPx, DEFAULT_SHELF_WIDTH_PX);
+  return fits(board, row.length, shelfUsedPx(row), widthPx);
 }
 
 /** The lowest shelf with room for one more spine, in ordinal order. */

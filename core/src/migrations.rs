@@ -18,6 +18,9 @@ use shelf_object::MIGRATE_V19_TO_V20 as SHELF_OBJECT_STYLE_MIGRATION;
 mod stack;
 use stack::MIGRATE_V12_TO_V13 as STACK_MIGRATION;
 
+#[path = "migrations/board_fit.rs"]
+pub(crate) mod board_fit;
+
 use crate::SCHEMA_VERSION;
 use crate::diagnostics::{Level, log_event};
 use crate::error::{Error, Result};
@@ -801,6 +804,12 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         if has_style == 0 {
             tx.execute_batch(SHELF_OBJECT_STYLE_MIGRATION)?;
         }
+    }
+    if version < 21 {
+        // Data repair, not schema: shelves packed to the prototype's 640 px
+        // floor plan split onto new shelves at the drawn board (see
+        // `board_fit`), and every shelf's stored width caps at the board.
+        board_fit::fit_shelves_to_drawn_board(&tx)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
