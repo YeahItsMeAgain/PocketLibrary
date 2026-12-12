@@ -89,6 +89,30 @@ CREATE INDEX IF NOT EXISTS idx_shelf_object_after
     WHERE after_book_id IS NOT NULL;
 "#;
 
+/// Schema 22: a reader-set uniform scale per shelf object.
+///
+/// Additive: existing rows take the default `100`, so an upgraded library
+/// paints every object exactly as it stood. The CHECK carries the same
+/// 40..=200 bound the service refuses beyond, so the database cannot store
+/// a scale the app cannot honour.
+pub(crate) const MIGRATE_V21_TO_V22: &str = r#"
+ALTER TABLE shelf_object ADD COLUMN scale_pct INTEGER NOT NULL DEFAULT 100
+    CHECK (scale_pct BETWEEN 40 AND 200);
+"#;
+
+/// Schema 23: a stack top may hold many objects.
+///
+/// `top` is the one depth relaxed from one-object-per-anchor: `behind` and
+/// `front` still take at most one object per book, but several objects may
+/// rest side by side on one pile. The unique anchor index therefore becomes
+/// partial, excluding `top` rows; the service refuses overlapping or
+/// overhanging top objects instead of the database refusing the second row.
+pub(crate) const MIGRATE_V22_TO_V23: &str = r#"
+DROP INDEX IF EXISTS idx_shelf_object_anchor;
+CREATE UNIQUE INDEX idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, depth)
+    WHERE book_id IS NOT NULL AND depth <> 'top';
+"#;
+
 pub(crate) const MIGRATE_V10_TO_V11: &str = r#"
 CREATE TABLE IF NOT EXISTS shelf_object (
     id           INTEGER PRIMARY KEY,
@@ -222,6 +246,131 @@ mod tests {
             [],
         )
         .expect_err("a crop past the bound is refused");
+    }
+
+    #[test]
+    fn version_twenty_two_adds_a_scale_defaulting_to_100_on_old_rows() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1)]);
+        migrate(&mut conn).expect("migrate to the current version");
+
+        // Rebuild the version-21 shape — no scale column, stamped 21 — with
+        // a row already standing on it, exactly as a released install holds
+        // one. The upgrade must add the column under that row.
+        conn.execute("ALTER TABLE shelf_object DROP COLUMN scale_pct", [])
+            .expect("drop back to the twenty-one shape");
+        conn.pragma_update(None, "user_version", 21)
+            .expect("stamp version twenty-one");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'skull', 'board', NULL, 0, 1)",
+            [],
+        )
+        .expect("a pre-scale board object");
+
+        migrate(&mut conn).expect("migrate twenty-one to twenty-two");
+
+        let has_scale: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('shelf_object')
+                 WHERE name = 'scale_pct'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the column exists");
+        assert_eq!(has_scale, 1);
+        let scale: i64 = conn
+            .query_row("SELECT scale_pct FROM shelf_object", [], |row| row.get(0))
+            .expect("the old row survives");
+        assert_eq!(scale, 100, "an old row takes the default scale");
+
+        // The bounds are the database's as well as the service's.
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at, scale_pct)
+             VALUES (1, 'candle', 'board', NULL, 0, 1, 39)",
+            [],
+        )
+        .expect_err("a scale below 40 is refused");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at, scale_pct)
+             VALUES (1, 'candle', 'board', NULL, 0, 1, 201)",
+            [],
+        )
+        .expect_err("a scale above 200 is refused");
+        conn.execute("UPDATE shelf_object SET scale_pct = 40", [])
+            .expect("the smallest scale is stored");
+        conn.execute("UPDATE shelf_object SET scale_pct = 200", [])
+            .expect("the largest scale is stored");
+    }
+
+    #[test]
+    fn version_twenty_three_lets_a_top_hold_many_but_keeps_one_per_front_anchor() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1)]);
+        migrate(&mut conn).expect("migrate to the current version");
+
+        // Rebuild the version-22 shape — the old one-per-anchor index,
+        // stamped 22 — with a top object already standing on it, exactly
+        // as a released install holds one.
+        conn.execute("DROP INDEX idx_shelf_object_anchor", [])
+            .expect("drop the partial index back to the twenty-two shape");
+        conn.execute(
+            "CREATE UNIQUE INDEX idx_shelf_object_anchor
+             ON shelf_object (shelf_id, book_id, depth) WHERE book_id IS NOT NULL",
+            [],
+        )
+        .expect("recreate the old anchor index");
+        conn.pragma_update(None, "user_version", 22)
+            .expect("stamp version twenty-two");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'skull', 'top', 1, 0, 1)",
+            [],
+        )
+        .expect("a pre-relaxation top object");
+
+        migrate(&mut conn).expect("migrate twenty-two to twenty-three");
+
+        let index_sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_shelf_object_anchor'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the anchor index survives");
+        assert!(
+            index_sql.contains("'top'"),
+            "the anchor index is partial past twenty-three: {index_sql}"
+        );
+
+        // A second (and third) top on the same anchor is storable now.
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'candle', 'top', 1, 40, 1)",
+            [],
+        )
+        .expect("a second object may rest on the same top");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'frame', 'top', 1, 90, 1)",
+            [],
+        )
+        .expect("a third object may rest on the same top");
+
+        // `front` keeps one object per anchor: the index still refuses it.
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'candle', 'front', 1, 0, 1)",
+            [],
+        )
+        .expect("a front object is accepted");
+        conn.execute(
+            "INSERT INTO shelf_object (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'skull', 'front', 1, 0, 1)",
+            [],
+        )
+        .expect_err("one object per front anchor is still the database's rule");
     }
 
     #[test]

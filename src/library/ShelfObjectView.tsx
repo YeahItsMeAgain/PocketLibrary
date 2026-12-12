@@ -1,8 +1,16 @@
-import { memo, type CSSProperties } from "react";
+import {
+  memo,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import type { ShelfObject } from "../platform";
 import type { ShelfObjectDrag } from "./ShelfObjects";
-import { DEPTH_LABELS, OBJECT_SIZES } from "./shelfObjectPlan";
+import {
+  DEPTH_LABELS,
+  objectScalePct,
+  sizeOfObject,
+} from "./shelfObjectPlan";
 import { ShelfObjectArt } from "./shelfObjectArt";
 
 /**
@@ -48,10 +56,43 @@ export function BoardObjectSlot({
 }
 
 /**
+ * Corner handles for the selected object, drawn on its Edit hit box
+ * (a sibling layer above the books, so even a `behind` object's handles
+ * stay grabbable). A handle press is its own gesture, never a drag.
+ */
+export function ObjectResizeHandles({
+  object,
+  onStart,
+}: {
+  object: ShelfObject;
+  onStart: (
+    object: ShelfObject,
+    event: ReactPointerEvent<HTMLElement>,
+  ) => void;
+}) {
+  return (
+    <>
+      {(["tl", "tr", "bl", "br"] as const).map((corner) => (
+        <span
+          key={corner}
+          className={`object-resize-handle is-${corner}`}
+          data-testid={`object-resize-${corner}`}
+          data-object-id={object.id}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onStart(object, event);
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
  * The box style both the board and the anchored object share.
  */
-export function objectBoxStyle(kind: ShelfObject["kind"]): CSSProperties {
-  const size = OBJECT_SIZES[kind];
+export function objectBoxStyle(object: ShelfObject): CSSProperties {
+  const size = sizeOfObject(object);
   return { width: size.width, height: size.height };
 }
 
@@ -77,7 +118,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
   justAdded?: boolean;
 }) {
   const handlers = interactive ? bind(object) : null;
-  const size = OBJECT_SIZES[object.kind];
+  const size = sizeOfObject(object);
   return (
     <div
       className={`shelf-object ${object.depth}${lifted ? " is-lifted" : ""}${
@@ -89,6 +130,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       data-depth={object.depth}
       data-anchor-book={object.bookId ?? undefined}
       data-object-x={object.x}
+      data-object-scale={objectScalePct(object)}
       data-inert={interactive ? undefined : "true"}
       title={`${object.kind} · ${DEPTH_LABELS[object.depth]}`}
       aria-label={
@@ -100,7 +142,7 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       tabIndex={interactive ? 0 : undefined}
       style={
         {
-          ...objectBoxStyle(object.kind),
+          ...objectBoxStyle(object),
           // Anchored depths: absolute left in the anchored layer (the
           // anchor placement pass then clamps it into the interior).
           // Board: a relative offset from the flex slot the object spends
@@ -112,6 +154,13 @@ export const ShelfObjectView = memo(function ShelfObjectView({
       }
       {...(handlers ?? {})}
     >
+      {object.depth === "top" ? (
+        // The contact pool on the cover under the base: inside the skewed
+        // plane it shears with the base and stretches a few px onto the
+        // cover in front, grounding the object where the old detached
+        // drop shadow read as levitation.
+        <span className="object-contact-shadow" aria-hidden="true" />
+      ) : null}
       {object.kind === "candle" ? (
         // The glow never takes pointer events: a wash that extends the hit
         // target invisibly is the prototype's documented trap.

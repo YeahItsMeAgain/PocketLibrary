@@ -22,8 +22,7 @@ import {
 } from "./shelves";
 import { shelfDeleteRefusal, shelvesAfterDelete } from "./shelfDelete";
 import { shelvesAfterInsert, shelfForInsert } from "./shelfInsert";
-import { bookWidthPx, fits, shelfUsedPx } from "../../library/shelfRoom";
-import { shelfItemsUsedPx } from "../../library/shelfObjectPlan";
+import { bookWidthPx, fits, shelfUsedPx, usedPx } from "../../library/shelfRoom";
 import {
   addToStack,
   formStack,
@@ -38,7 +37,7 @@ import {
   listShelfObjects,
   moveShelfObject,
   placeShelfObject,
-  removeShelfObject, updateShelfObjectPicture,
+  removeShelfObject, resizeShelfObject, scaledWidth, updateShelfObjectPicture,
   type ShelfObjectContext,
 } from "./objects";
 import { MOCK_SHELF_OBJECTS_KEY, MOCK_STACKS_KEY, seedStacks } from "./fixtures";
@@ -1821,10 +1820,11 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
         const boardObjects = objectsOnShelf(shelfId).filter(
           (object) => object.depth === "board",
         );
-        const used = shelfItemsUsedPx(
-          targetBooks.map(bookWidthPx),
-          boardObjects,
-        );
+        // Board objects spend their scaled widths, as rowSpend counts them.
+        const used = usedPx([
+          ...targetBooks.map(bookWidthPx),
+          ...boardObjects.map((object) => scaledWidth(object)),
+        ]);
         const items = targetBooks.length + boardObjects.length;
         const width = bookWidthPx(book);
         if (!fits(shelf.widthPx, items, used, width)) {
@@ -1870,6 +1870,7 @@ export function createMockPlatform(config: MockConfig = {}): Platform {
     listShelfObjects: async () => listShelfObjects(objectContext),
     placeShelfObject: async (shelfId, kind, depth, anchorBookId, x, afterBookId, style) => placeShelfObject(objectContext, shelfId, kind, depth, anchorBookId, x, afterBookId, style),
     updateShelfObjectPicture: async (objectId, style) => updateShelfObjectPicture(objectContext, objectId, style),
+    resizeShelfObject: async (objectId, scalePct) => resizeShelfObject(objectContext, objectId, scalePct),
     // The mock runs in a browser, whose own decoders run before this seam;
     // there is no shell decoder to fall back to.
     decodePictureImage: async () => null,

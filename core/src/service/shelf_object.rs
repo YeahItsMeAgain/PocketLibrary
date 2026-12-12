@@ -8,10 +8,13 @@
 //! The room rule is the same one a book move uses ([`crate::shelf_room`]):
 //! the shelf's `width_px` is a budget, and a `board` object that does not fit
 //! is refused with the px that were short rather than silently moved in front.
-//! One object per anchor per depth: attaching over an occupied depth bumps the
-//! earlier object to the board, and that bump is refused when the board cannot
-//! take it. `top` rests on a pile: it names the pile's base book and spends no
-//! row width, because the pile beneath it already spends its footprint.
+//! One object per anchor per depth, except `top`: attaching over an occupied
+//! `behind`/`front` depth bumps the earlier object to the board, and that bump
+//! is refused when the board cannot take it. `top` rests on a pile: it names
+//! the pile's base book and spends no row width, because the pile beneath it
+//! already spends its footprint. A pile top may hold many objects side by
+//! side, but they may not overlap each other or overhang the top book's
+//! surface, and the newcomer is refused rather than the occupant bumped.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -19,9 +22,15 @@ use super::Service;
 use super::placement::{items_on_shelf, row_book_items, used_px_of_shelf};
 use crate::error::{Error, Result};
 use crate::models::{
-    ShelfObject, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, object_size_px,
+    OBJECT_SCALE_DEFAULT_PCT, OBJECT_SCALE_MAX_PCT, OBJECT_SCALE_MIN_PCT, ShelfObject,
+    ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, object_scaled_size_px,
 };
 use crate::shelf_room::{free_px, needed_px};
+use crate::spine_width::spine_identity_seed;
+use crate::stack_pose::{
+    BandShape, PILE_REFERENCE_YAW_DEG, band_depth_px, band_half_extent_px, band_length_px,
+    band_thickness_px, pile_anchor_left_px,
+};
 
 impl Service {
     /// Every object on every shelf, in creation order.
@@ -29,7 +38,8 @@ impl Service {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
             "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
-                    print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
+                    print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url,
+                    scale_pct
              FROM shelf_object ORDER BY id",
         )?;
         let objects = statement
@@ -101,10 +111,19 @@ impl Service {
         let anchor = checked_anchor(&tx, shelf_id, depth, book_id)?;
         let after = checked_board_after(&tx, shelf_id, depth, after_book_id)?;
         if anchor.is_none() {
-            ensure_board_room(&tx, shelf_id, width_px, kind, None)?;
-            ensure_board_paint_clear(&tx, shelf_id, kind, x, after, None)?;
+            // A new placement has no scale input: it stands at catalogue size.
+            let candidate_width = object_scaled_size_px(kind, OBJECT_SCALE_DEFAULT_PCT).width;
+            ensure_board_room(&tx, shelf_id, width_px, candidate_width, None)?;
+            ensure_board_paint_clear(&tx, shelf_id, kind, candidate_width, x, after, None)?;
         }
-        if let Some(anchor) = anchor
+        if depth == ShelfObjectDepth::Top {
+            // Many objects may rest on one pile top, side by side. The
+            // newcomer is refused when it would overlap a peer or overhang
+            // the top book; no occupant is ever bumped off a top.
+            let anchor_id = anchor.expect("a top depth is anchored");
+            let candidate_width = object_scaled_size_px(kind, OBJECT_SCALE_DEFAULT_PCT).width;
+            ensure_top_clear(&tx, shelf_id, anchor_id, kind, candidate_width, x, None)?;
+        } else if let Some(anchor) = anchor
             && let Some(occupant) = anchored_occupant(&tx, shelf_id, anchor, depth)?
         {
             bump_to_board(&tx, shelf_id, width_px, &occupant)?;
@@ -117,8 +136,8 @@ impl Service {
         tx.execute(
             "INSERT INTO shelf_object
                 (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
-                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url, scale_pct)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 shelf_id,
                 kind,
@@ -133,7 +152,8 @@ impl Service {
                 style.crop_zoom,
                 style.pan_x,
                 style.pan_y,
-                style.image_data_url
+                style.image_data_url,
+                OBJECT_SCALE_DEFAULT_PCT
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -153,6 +173,7 @@ impl Service {
             pan_x: style.pan_x,
             pan_y: style.pan_y,
             image_data_url: style.image_data_url,
+            scale_pct: OBJECT_SCALE_DEFAULT_PCT,
         })
     }
 
@@ -197,11 +218,75 @@ impl Service {
         })
     }
 
+    /// Set an object's uniform scale, percent of catalogue size.
+    ///
+    /// The scale is pose, not placement: the shelf, depth, anchor and
+    /// offset do not move. A `board` object spends room at its scaled
+    /// width, so a resize that outgrows the shelf's room — or whose
+    /// painted box would settle over a neighbour — is refused with the
+    /// same numbers a placement is refused with, and the stored scale
+    /// is unchanged. `behind`/`front` spend no row width, so only the
+    /// 40..=200 range is checked for them. A `top` object is checked at
+    /// its new scaled width against its pile peers and the top book's
+    /// surface, and refused the same way.
+    pub fn resize_shelf_object(&self, object_id: i64, scale_pct: i64) -> Result<ShelfObject> {
+        if !(OBJECT_SCALE_MIN_PCT..=OBJECT_SCALE_MAX_PCT).contains(&scale_pct) {
+            return Err(Error::InvalidObjectScale);
+        }
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let current = object_row(&tx, object_id)?;
+        if current.depth == ShelfObjectDepth::Board {
+            let width_px = shelf_width(&tx, current.shelf_id)?;
+            let candidate_width = object_scaled_size_px(current.kind, scale_pct).width;
+            ensure_board_room(
+                &tx,
+                current.shelf_id,
+                width_px,
+                candidate_width,
+                Some(object_id),
+            )?;
+            ensure_board_paint_clear(
+                &tx,
+                current.shelf_id,
+                current.kind,
+                candidate_width,
+                current.x,
+                current.after_book_id,
+                Some(object_id),
+            )?;
+        } else if current.depth == ShelfObjectDepth::Top
+            && let Some(anchor_id) = current.book_id
+        {
+            let candidate_width = object_scaled_size_px(current.kind, scale_pct).width;
+            ensure_top_clear(
+                &tx,
+                current.shelf_id,
+                anchor_id,
+                current.kind,
+                candidate_width,
+                current.x,
+                Some(object_id),
+            )?;
+        }
+        tx.execute(
+            "UPDATE shelf_object SET scale_pct = ?1 WHERE id = ?2",
+            params![scale_pct, object_id],
+        )?;
+        tx.commit()?;
+        Ok(ShelfObject {
+            scale_pct,
+            ..current
+        })
+    }
+
     /// Move an object to another depth, or to another book at the same depth.
     ///
     /// The board's room is re-checked from scratch; the moving object is not
-    /// counted against itself. A move onto an occupied anchored depth bumps
-    /// that occupant to the board, exactly like placing over it.
+    /// counted against itself. A move onto an occupied `behind`/`front` depth
+    /// bumps that occupant to the board, exactly like placing over it; a move
+    /// onto a pile `top` never bumps — it is refused when it would overlap a
+    /// top peer or overhang the top book.
     pub fn move_shelf_object(
         &self,
         object_id: i64,
@@ -260,16 +345,18 @@ impl Service {
         let width_px = shelf_width(&tx, target_shelf_id)?;
         let anchor = checked_anchor(&tx, target_shelf_id, depth, book_id)?;
         let after = checked_board_after(&tx, target_shelf_id, depth, after_book_id)?;
+        let candidate_width = object_scaled_size_px(current.kind, current.scale_pct).width;
         if anchor.is_none() {
             ensure_board_room(
                 &tx,
                 target_shelf_id,
                 width_px,
-                current.kind,
+                candidate_width,
                 Some(object_id),
             )?;
         }
-        if let Some(anchor) = anchor
+        if depth != ShelfObjectDepth::Top
+            && let Some(anchor) = anchor
             && let Some(occupant) = anchored_occupant(&tx, target_shelf_id, anchor, depth)?
             && occupant.id != object_id
         {
@@ -281,11 +368,24 @@ impl Service {
         // callers that pass `None` still land exactly on the seat.
         let keep_current = anchor.is_some() || current.depth == ShelfObjectDepth::Board;
         let x = x.unwrap_or(if keep_current { current.x } else { 0 });
+        if depth == ShelfObjectDepth::Top {
+            let anchor_id = anchor.expect("a top depth is anchored");
+            ensure_top_clear(
+                &tx,
+                target_shelf_id,
+                anchor_id,
+                current.kind,
+                candidate_width,
+                x,
+                Some(object_id),
+            )?;
+        }
         if depth == ShelfObjectDepth::Board {
             ensure_board_paint_clear(
                 &tx,
                 target_shelf_id,
                 current.kind,
+                candidate_width,
                 x,
                 after,
                 Some(object_id),
@@ -313,6 +413,7 @@ impl Service {
             pan_x: current.pan_x,
             pan_y: current.pan_y,
             image_data_url: current.image_data_url,
+            scale_pct: current.scale_pct,
         })
     }
 
@@ -369,13 +470,14 @@ fn object_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfObject> {
         pan_x: row.get(11)?,
         pan_y: row.get(12)?,
         image_data_url: row.get(13)?,
+        scale_pct: row.get(14)?,
     })
 }
 
 fn object_row(conn: &Connection, object_id: i64) -> Result<ShelfObject> {
     conn.query_row(
         "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
-                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url, scale_pct
          FROM shelf_object WHERE id = ?1",
         [object_id],
         object_from_row,
@@ -490,7 +592,7 @@ fn anchored_occupant(
 ) -> Result<Option<ShelfObject>> {
     conn.query_row(
         "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
-                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url, scale_pct
          FROM shelf_object WHERE shelf_id = ?1 AND book_id = ?2 AND depth = ?3",
         params![shelf_id, book_id, depth],
         object_from_row,
@@ -508,7 +610,7 @@ fn bump_to_board(
 ) -> Result<()> {
     let used = used_px_of_shelf(conn, shelf_id)?;
     let items = items_on_shelf(conn, shelf_id)?;
-    let occupant_width = object_size_px(occupant.kind).width;
+    let occupant_width = object_scaled_size_px(occupant.kind, occupant.scale_pct).width;
     let needed = needed_px(items, occupant_width);
     if used + needed > width_px {
         return Err(Error::ObjectBumpFull {
@@ -527,14 +629,15 @@ fn bump_to_board(
     Ok(())
 }
 
-/// Whether a board object of `kind` fits, counting the room it would spend and
-/// the gap before it. `ignore_id` is the moving object itself, whose own width
-/// must not be counted against it while it is still on the board.
+/// Whether a board object of the candidate's **scaled** width fits, counting
+/// the room it would spend and the gap before it. `ignore_id` is the moving
+/// (or resizing) object itself, whose own width must not be counted against
+/// it while it is still on the board.
 fn ensure_board_room(
     conn: &Connection,
     shelf_id: i64,
     width_px: i64,
-    kind: ShelfObjectKind,
+    candidate_width: i64,
     ignore_id: Option<i64>,
 ) -> Result<()> {
     let mut used = used_px_of_shelf(conn, shelf_id)?;
@@ -545,11 +648,12 @@ fn ensure_board_room(
         // spends its width on the target without freeing anything there.
         if existing.depth == ShelfObjectDepth::Board && existing.shelf_id == shelf_id {
             // Take its width and gap back out, leaving the row it would join.
-            used -= object_size_px(existing.kind).width + crate::shelf_room::SPINE_GAP_PX;
+            used -= object_scaled_size_px(existing.kind, existing.scale_pct).width
+                + crate::shelf_room::SPINE_GAP_PX;
             items -= 1;
         }
     }
-    let needed = needed_px(items, object_size_px(kind).width);
+    let needed = needed_px(items, candidate_width);
     if used + needed > width_px {
         return Err(Error::ShelfFull {
             id: shelf_id,
@@ -578,6 +682,7 @@ fn ensure_board_paint_clear(
     conn: &Connection,
     shelf_id: i64,
     kind: ShelfObjectKind,
+    candidate_width: i64,
     x: i64,
     after_book_id: Option<i64>,
     ignore_id: Option<i64>,
@@ -585,7 +690,7 @@ fn ensure_board_paint_clear(
     let items = row_book_items(conn, shelf_id)?;
     let mut statement = conn.prepare(
         "SELECT id, shelf_id, kind, depth, book_id, x, after_book_id,
-                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url
+                print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url, scale_pct
          FROM shelf_object
          WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
     )?;
@@ -607,7 +712,6 @@ fn ensure_board_paint_clear(
     // A placement appends after every existing peer (its future id is
     // the greatest); a move keeps its own place among its seam peers.
     let candidate_order = ignore_id.unwrap_or(i64::MAX);
-    let candidate_width = object_size_px(kind).width;
 
     enum Entry {
         Book(i64),
@@ -640,7 +744,7 @@ fn ensure_board_paint_clear(
         let (width, painted, other): (i64, i64, Option<String>) = match entry {
             Entry::Book(width) => (*width, left, Some("a book".to_owned())),
             Entry::Peer(peer) => {
-                let width = object_size_px(peer.kind).width;
+                let width = object_scaled_size_px(peer.kind, peer.scale_pct).width;
                 (
                     width,
                     left + peer.x,
@@ -668,8 +772,150 @@ fn ensure_board_paint_clear(
             return Err(Error::ObjectOverlap {
                 kind: kind.as_str().to_owned(),
                 other: other.clone(),
+                overlap_px: intersection,
             });
         }
     }
     Ok(())
+}
+
+/// Whether a candidate on a pile top sits beside every peer already there
+/// and inside the top book's surface.
+///
+/// A top holds many objects, so there is no occupant to bump: the newcomer
+/// (or the mover, at its new seat; or a resizer, at its new scaled width) is
+/// refused instead. Stored `x` is the left edge at the pile's reference yaw,
+/// so the candidate box `[x, x + width]` and every peer box are compared in
+/// that stored-x space. The surface is the top band's extent at the same
+/// reference yaw: its centre is `top.dx - pile_anchor_left(all bands)` and
+/// its half-extent is [`band_half_extent_px`] at [`PILE_REFERENCE_YAW_DEG`].
+/// Overlap is checked before extent, so a candidate that would paint over a
+/// peer names that peer even when it also overhangs. Both rules carry the
+/// board paint's 2 px tolerance. `ignore_id` is the moving/resizing object
+/// itself, whose own box must not be counted against it.
+fn ensure_top_clear(
+    conn: &Connection,
+    shelf_id: i64,
+    stack_id: i64,
+    candidate_kind: ShelfObjectKind,
+    candidate_width: i64,
+    candidate_x: i64,
+    ignore_id: Option<i64>,
+) -> Result<()> {
+    let bands = pile_bands(conn, stack_id)?;
+    let Some(top) = bands.last().copied() else {
+        return Err(Error::StackNotFound { id: stack_id });
+    };
+    let centre_x = top.dx_px - pile_anchor_left_px(&bands);
+    // The base stands on the mid-depth line: the band's length
+    // foreshortened, not its painted bounding box (depth 0 here).
+    let half_ref = band_half_extent_px(top.length_px, 0.0, PILE_REFERENCE_YAW_DEG);
+    // Stored x is measured from the near-edge datum at the reference yaw,
+    // so the painted extent in stored space shifts right by it.
+    let datum =
+        (top.depth_px / 2.0) * (PILE_REFERENCE_YAW_DEG * std::f64::consts::PI / 180.0).sin();
+    let extent_left = centre_x - half_ref + datum;
+    let extent_right = centre_x + half_ref + datum;
+
+    let mut statement = conn.prepare(
+        "SELECT id, kind, x, scale_pct FROM shelf_object
+         WHERE shelf_id = ?1 AND book_id = ?2 AND depth = 'top' ORDER BY id",
+    )?;
+    let rows = statement.query_map(params![shelf_id, stack_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, ShelfObjectKind>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+        ))
+    })?;
+    let mut peers: Vec<(ShelfObjectKind, i64, i64)> = Vec::new();
+    for row in rows {
+        let (id, kind, x, scale_pct) = row?;
+        if Some(id) == ignore_id {
+            continue;
+        }
+        let width = object_scaled_size_px(kind, scale_pct).width;
+        peers.push((kind, x, x + width));
+    }
+
+    let candidate_left = candidate_x;
+    let candidate_right = candidate_x + candidate_width;
+    for (kind, peer_left, peer_right) in &peers {
+        let intersection =
+            (candidate_right.min(*peer_right) - candidate_left.max(*peer_left)).max(0);
+        if intersection > 2 {
+            return Err(Error::ObjectTopOverlap {
+                kind: candidate_kind.as_str().to_owned(),
+                other: kind.as_str().to_owned(),
+                overlap_px: intersection,
+            });
+        }
+    }
+
+    if (candidate_left as f64) < extent_left - 2.0 || (candidate_right as f64) > extent_right + 2.0
+    {
+        // The largest stretch of surface still free once every peer box is
+        // subtracted from the extent, clipped to it. Floored to whole px so
+        // the refusal never promises room the surface does not have.
+        let mut intervals: Vec<(f64, f64)> = peers
+            .iter()
+            .filter_map(|(_, left, right)| {
+                let left = (*left as f64).max(extent_left);
+                let right = (*right as f64).min(extent_right);
+                (right > left).then_some((left, right))
+            })
+            .collect();
+        intervals.sort_by(|left, right| left.0.total_cmp(&right.0));
+        let mut cursor = extent_left;
+        let mut largest = 0.0_f64;
+        for (left, right) in intervals {
+            largest = largest.max((left - cursor).max(0.0));
+            cursor = cursor.max(right);
+        }
+        largest = largest.max((extent_right - cursor).max(0.0));
+        return Err(Error::ObjectTopFull {
+            kind: candidate_kind.as_str().to_owned(),
+            needs_px: candidate_width,
+            free_px: largest.floor().max(0.0) as i64,
+        });
+    }
+    Ok(())
+}
+
+/// A pile's bands in physical terms, from its stored rows: each book's
+/// spine identity gives its length, depth and thickness exactly as the
+/// stack service builds them, and the stored yaw/dx/dz carry its pose.
+fn pile_bands(conn: &Connection, stack_id: i64) -> Result<Vec<BandShape>> {
+    let mut statement = conn.prepare(
+        "SELECT b.content_hash, b.title, b.authors, m.yaw_deg, m.dx_px, m.dz_px
+         FROM stack_member m JOIN books b ON b.id = m.book_id
+         WHERE m.stack_id = ?1 ORDER BY m.position",
+    )?;
+    let rows = statement.query_map([stack_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, f64>(3)?,
+            row.get::<_, f64>(4)?,
+            row.get::<_, f64>(5)?,
+        ))
+    })?;
+    let mut bands = Vec::new();
+    for row in rows {
+        let (hash, title, authors, yaw_deg, dx_px, dz_px) = row?;
+        let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
+        let seed = spine_identity_seed(&hash, &title, &authors);
+        let length_px = band_length_px(seed);
+        bands.push(BandShape {
+            length_px,
+            depth_px: band_depth_px(length_px),
+            thickness_px: band_thickness_px(seed),
+            yaw_deg,
+            dx_px,
+            dz_px,
+        });
+    }
+    Ok(bands)
 }

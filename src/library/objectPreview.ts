@@ -1,20 +1,22 @@
 import type {
   ShelfObject,
   ShelfObjectDepth,
-  ShelfObjectKind,
 } from "../platform";
 import {
   CASE_INTERIOR_MARGIN_PX,
-  OBJECT_SIZES,
   anchorAtX,
   clampToInteriorPx,
   pinBoardLeftPx,
+  sizeOfObject,
   type InteriorBounds,
   type ObstacleInterval,
 } from "./shelfObjectPlan";
 import { SPINE_GAP_PX } from "./shelfRoom";
 import {
+  topObjectBottomAtCentrePx,
+  topObjectLeftPx,
   topObjectStoredXPx,
+  topObjectTransformCss,
   type PileTopBand,
 } from "./stackPose";
 import type { ShelfSlotBox } from "./shelfObjectPlan";
@@ -134,7 +136,7 @@ export function withoutBoardSlot(
   if (!moving || moving.depth !== "board") {
     return items.map((item) => ({ ...item }));
   }
-  const slotPx = OBJECT_SIZES[moving.kind].width + SPINE_GAP_PX;
+  const slotPx = sizeOfObject(moving).width + SPINE_GAP_PX;
   const after = moving.afterBookId ?? null;
   const seamAt = items.findIndex((item) => item.bookId === after);
   // `afterBookId: null` (or a deleted anchor) is the row's end: no item
@@ -158,6 +160,7 @@ export function topSeatForItems(
   items: readonly RowItemBox[],
   centreX: number,
   stackTopFaces?: ReadonlyMap<number, number>,
+  stackTopBands?: ReadonlyMap<number, PileTopBand>,
 ): { baseBookId: number; seat: number } | null {
   const piles = items.filter((item) => item.isPile);
   const pile =
@@ -179,9 +182,16 @@ export function topSeatForItems(
       return distance < bestDistance ? item : best;
     }, null);
   if (!pile) return null;
+  // With the host band the seat is the cover point under this centre
+  // (inset, sloping with the turn, pad-corrected to the layer's bottom);
+  // the scalar top face is the fallback when host geometry is absent
+  // (a cross-shelf target measured from the DOM alone).
+  const host = stackTopBands?.get(pile.bookId);
   return {
     baseBookId: pile.bookId,
-    seat: stackTopFaces?.get(pile.bookId) ?? pile.topFace,
+    seat: host
+      ? topObjectBottomAtCentrePx(centreX - pile.left, host)
+      : (stackTopFaces?.get(pile.bookId) ?? pile.topFace),
   };
 }
 
@@ -190,8 +200,9 @@ export function topSeatAt(
   strip: HTMLElement,
   centreX: number,
   stackTopFaces?: ReadonlyMap<number, number>,
+  stackTopBands?: ReadonlyMap<number, PileTopBand>,
 ): { baseBookId: number; seat: number } | null {
-  return topSeatForItems(rowItemsOf(strip), centreX, stackTopFaces);
+  return topSeatForItems(rowItemsOf(strip), centreX, stackTopFaces, stackTopBands);
 }
 
 /**
@@ -214,7 +225,7 @@ export function topSeatAt(
 export function boardSeatForItems(
   items: readonly RowItemBox[],
   objects: readonly ShelfObject[],
-  kind: ShelfObjectKind,
+  candidateSize: { width: number },
   seamBookId: number | null,
   bounds: InteriorBounds,
   movingId?: number,
@@ -241,11 +252,11 @@ export function boardSeatForItems(
     if (movingIndex >= 0 && index > movingIndex) continue;
     const after = object.afterBookId ?? null;
     if (after !== afterBookId && !(atEnd && after === null)) continue;
-    seamRight += SPINE_GAP_PX + OBJECT_SIZES[object.kind].width;
+    seamRight += SPINE_GAP_PX + sizeOfObject(object).width;
   }
   const rawLeft = seamRight + (items.length > 0 ? SPINE_GAP_PX : 0);
   return {
-    left: clampToInteriorPx(rawLeft, OBJECT_SIZES[kind].width, bounds),
+    left: clampToInteriorPx(rawLeft, candidateSize.width, bounds),
     rawLeft,
     afterBookId,
   };
@@ -263,7 +274,7 @@ export function reserveWidthFor(
   object: ShelfObject,
   depth: ShelfObjectDepth | null,
 ): number {
-  const width = OBJECT_SIZES[object.kind].width;
+  const width = sizeOfObject(object).width;
   if (depth === "board" && object.depth !== "board") return width;
   if (depth !== null && depth !== "board" && object.depth === "board") {
     return -(width + SPINE_GAP_PX);
@@ -347,15 +358,16 @@ export function boardObstacleIntervals(args: {
   /** Every object on the shelf (the moving one included when it exists). */
   objects: readonly ShelfObject[];
   moving: ShelfObject | null;
-  kind: ShelfObjectKind;
+  /** The candidate's scaled width (its slot spends this on commit). */
+  candidateWidth: number;
   seamAfterBookId: number | null;
   bounds: InteriorBounds;
 }): ObstacleInterval[] {
-  const { items, objects, moving, kind, seamAfterBookId, bounds } = args;
+  const { items, objects, moving, candidateWidth, seamAfterBookId, bounds } = args;
   const peers = objects.filter(
     (object) => object.depth === "board" && object.id !== moving?.id,
   );
-  const shiftPx = OBJECT_SIZES[kind].width + SPINE_GAP_PX;
+  const shiftPx = candidateWidth + SPINE_GAP_PX;
   const itemIndexOf = (bookId: number | null | undefined): number => {
     if (bookId === null || bookId === undefined) return items.length;
     const index = items.findIndex((item) => item.bookId === bookId);
@@ -381,11 +393,11 @@ export function boardObstacleIntervals(args: {
     return { left: item.left + shift, right: item.right + shift };
   });
   for (const [peerIndex, peer] of peers.entries()) {
-    const peerWidth = OBJECT_SIZES[peer.kind].width;
+    const peerWidth = sizeOfObject(peer).width;
     const seat = boardSeatForItems(
       items,
       peers,
-      peer.kind,
+      sizeOfObject(peer),
       peer.afterBookId ?? null,
       bounds,
       peer.id,
@@ -429,7 +441,8 @@ export function boardObstacleIntervals(args: {
 export function clampBoardLeftForCandidate(args: {
   desired: number;
   prev: number;
-  kind: ShelfObjectKind;
+  /** The candidate's scaled width. */
+  candidateWidth: number;
   items: readonly RowItemBox[];
   objects: readonly ShelfObject[];
   moving: ShelfObject | null;
@@ -446,13 +459,13 @@ export function clampBoardLeftForCandidate(args: {
    */
   retainedSeamAfterBookId?: number | null;
 }): { left: number; seamAfterBookId: number | null } {
-  const width = OBJECT_SIZES[args.kind].width;
+  const width = args.candidateWidth;
   const obstaclesFor = (seamAfterBookId: number | null) =>
     boardObstacleIntervals({
       items: args.items,
       objects: args.objects,
       moving: args.moving,
-      kind: args.kind,
+      candidateWidth: args.candidateWidth,
       seamAfterBookId,
       bounds: args.bounds,
     });
@@ -544,7 +557,7 @@ export function commitPlanFor(
   strip: HTMLElement,
   objects: readonly ShelfObject[],
 ): CommitPlan {
-  const size = OBJECT_SIZES[gesture.object.kind];
+  const size = sizeOfObject(gesture.object);
   const bounds = interiorBoundsOf(strip);
   const left = clampToInteriorPx(gesture.left, size.width, bounds);
   const centre = left + size.width / 2;
@@ -573,7 +586,7 @@ export function commitPlanFor(
     const seat = boardSeatForItems(
       items,
       objects,
-      gesture.object.kind,
+      size,
       seamBookId,
       bounds,
       gesture.object.id,
@@ -581,7 +594,7 @@ export function commitPlanFor(
     const boardLeft = clampBoardLeftForCandidate({
       desired: left,
       prev: left,
-      kind: gesture.object.kind,
+      candidateWidth: size.width,
       items,
       objects,
       moving: gesture.object,
@@ -598,7 +611,12 @@ export function commitPlanFor(
     };
   }
   if (depth === "top") {
-    const seat = topSeatForItems(items, centre, gesture.stackTopFaces);
+    const seat = topSeatForItems(
+      items,
+      centre,
+      gesture.stackTopFaces,
+      gesture.stackTopBands,
+    );
     const pile = seat
       ? items.find((item) => item.bookId === seat.baseBookId)
       : undefined;
@@ -614,16 +632,41 @@ export function commitPlanFor(
     // origin — through the host band's current turn, so the settled
     // paint lands exactly on the previewed box and then rides the band.
     const host = gesture.stackTopBands?.get(seat.baseBookId);
-    const x = host
+    let x = host
       ? topObjectStoredXPx(left - pile.left + size.width / 2, size.width, host)
       : left - pile.left;
+    let landedLeft = left;
+    if (host) {
+      // A drop released from the depth bar carries the finger's box at
+      // the bar, not over the pile: pin beside settled peers inside the
+      // surface extent, so choosing "On top" seats the piece on the
+      // cover (as the board lane pins beside neighbours) instead of
+      // refusing for the finger's x. A surface with no free run still
+      // refuses at the service with the numbers.
+      const peers = objects
+        .filter(
+          (object) =>
+            object.depth === "top" &&
+            object.bookId === seat.baseBookId &&
+            object.id !== gesture.object.id,
+        )
+        .map((object) => ({
+          left: object.x,
+          right: object.x + sizeOfObject(object).width,
+        }));
+      x = pinBoardLeftPx(x, x, size.width, peers, {
+        minLeft: host.extentLeftPx,
+        maxRight: host.extentRightPx,
+      });
+      landedLeft = pile.left + topObjectLeftPx(x, size.width, host);
+    }
     return {
       ok: true,
       depth,
       anchorBookId: seat.baseBookId,
       x: Math.round(x),
       afterBookId: null,
-      left,
+      left: landedLeft,
     };
   }
   const anchor = centreAnchorOf(items, centre);
@@ -672,9 +715,19 @@ export async function landedDriftPx(
       section?.querySelector<HTMLElement>(`[data-object-id="${objectId}"]`) ??
       null;
     if (!strip || !element) continue;
+    const rect = element.getBoundingClientRect();
+    // A `top` object paints skewed about its base centre: its bbox left
+    // is the painted (foreshortened) left, not the layout left the
+    // preview committed. Compare centres — the bbox centre x is the
+    // painted centre x under any yaw — so the correction re-issues the
+    // same centre instead of chasing the foreshortening.
     const landed =
-      element.getBoundingClientRect().left -
-      strip.getBoundingClientRect().left;
+      element.dataset.depth === "top"
+        ? rect.left -
+          strip.getBoundingClientRect().left +
+          rect.width / 2 -
+          element.offsetWidth / 2
+        : rect.left - strip.getBoundingClientRect().left;
     const drift = Math.round(expectedLeftStrip - landed);
     if (drift === last) {
       stable += 1;
@@ -700,6 +753,8 @@ export interface ObjectPreviewGesture {
   /** Every object on the shelf (kept for callers that track peers). */
   objects?: readonly ShelfObject[];
   stackTopFaces?: ReadonlyMap<number, number>;
+  /** Each pile's host band, for an on-top preview's seat and plane. */
+  stackTopBands?: ReadonlyMap<number, PileTopBand>;
 }
 
 /**
@@ -717,23 +772,39 @@ export function previewFor(
   depth: ShelfObjectDepth,
   strip: HTMLElement,
   origin: { left: number; top: number },
-): { left: number; top: number; width: number; height: number } {
-  const size = OBJECT_SIZES[gesture.object.kind];
+): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  transformCss?: string;
+} {
+  const size = sizeOfObject(gesture.object);
   const stripRect = strip.getBoundingClientRect();
   const bounds = interiorBoundsOf(strip);
   const screenItems = rowItemsOf(strip);
   const items = withoutBoardSlot(screenItems, gesture.object);
   const left = clampToInteriorPx(gesture.left, size.width, bounds);
   let seat = 0;
+  let transformCss: string | undefined;
   if (depth === "top") {
-    seat =
-      topSeatForItems(items, left + size.width / 2, gesture.stackTopFaces)
-        ?.seat ?? 0;
+    const seatInfo = topSeatForItems(
+      items,
+      left + size.width / 2,
+      gesture.stackTopFaces,
+      gesture.stackTopBands,
+    );
+    seat = seatInfo?.seat ?? 0;
+    const host = seatInfo
+      ? gesture.stackTopBands?.get(seatInfo.baseBookId)
+      : undefined;
+    transformCss = host ? topObjectTransformCss(host) : undefined;
   }
   return {
     left,
     top: stripRect.bottom - origin.top - size.height - seat,
     width: size.width,
     height: size.height,
+    transformCss,
   };
 }

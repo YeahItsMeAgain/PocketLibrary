@@ -18,7 +18,10 @@ import {
   clampObjectLeftPx,
   clampObjectX,
   depthPlan,
+  objectScalePct,
   objectSize,
+  scaledSize,
+  sizeOfObject,
   objectXAtPoint,
   pinBoardLeftPx,
   shelfItemsUsedPx,
@@ -59,6 +62,64 @@ describe("objectSize", () => {
     // standing book; a car below 12% is a speck.
     assert.ok(OBJECT_SIZES.skull.height >= 0.55 * 228);
     assert.ok(OBJECT_SIZES.car.height >= 0.12 * 228);
+  });
+});
+
+describe("object scale", () => {
+  test("absent scale reads as the catalogue size at 100%", () => {
+    const plain = object(1, "frame", "board");
+    assert.equal(objectScalePct(plain), 100);
+    assert.deepEqual(sizeOfObject(plain), { width: 70, height: 85 });
+  });
+
+  test("a scaled object keeps its proportions at the scaled box", () => {
+    assert.deepEqual(scaledSize("frame", 150), { width: 105, height: 128 });
+    assert.deepEqual(scaledSize("candle", 50), { width: 14, height: 44 });
+    assert.deepEqual(scaledSize("skull", 200), { width: 256, height: 256 });
+    const big = { ...object(2, "frame", "top", 3), scalePct: 150 };
+    assert.deepEqual(sizeOfObject(big), { width: 105, height: 128 });
+  });
+
+  test("a scaled board object spends its scaled width", () => {
+    const big = { ...object(1, "skull", "board"), scalePct: 200 };
+    assert.equal(shelfItemsUsedPx(SPINES, [big]), 276 + SPINE_GAP_PX + 256);
+  });
+
+  test("depthPlan charges the moving object's scaled width for the board", () => {
+    // At 100% a skull fits 140 free px (128+gap); at 200% it needs 267.
+    const roomPx = SPINES_USED + 140;
+    const fits = depthPlan({
+      objects: [],
+      moving: object(1, "skull", "board"),
+      anchorBookId: 3,
+      roomPx,
+      bookWidths: SPINES,
+    });
+    assert.ok(fits.options.includes("board"));
+    const big = { ...object(1, "skull", "board"), scalePct: 200 };
+    const tooBig = depthPlan({
+      objects: [],
+      moving: big,
+      anchorBookId: 3,
+      roomPx,
+      bookWidths: SPINES,
+    });
+    assert.ok(!tooBig.options.includes("board"), "200% skull needs 267px, has 140");
+    assert.ok(tooBig.withheld?.includes("267 px"));
+  });
+
+  test("a bumped occupant is charged at its scaled width", () => {
+    const roomPx = SPINES_USED + 140;
+    const occupant = { ...object(9, "skull", "front", 3), scalePct: 200 };
+    const plan = depthPlan({
+      objects: [occupant],
+      moving: object(1, "candle", "board"),
+      anchorBookId: 3,
+      roomPx,
+      bookWidths: SPINES,
+    });
+    assert.ok(!plan.options.includes("front"), "bumping a 200% skull needs 267px");
+    assert.ok(plan.withheld?.includes("267 px"), plan.withheld ?? "no withheld");
   });
 });
 

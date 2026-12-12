@@ -246,6 +246,11 @@ export function createTauriPlatform(call: Invoke): Platform {
         panY: style.panY == null ? null : Math.round(style.panY),
         imageDataUrl: style.imageDataUrl ?? null,
       }),
+    resizeShelfObject: (objectId, scalePct) =>
+      call<ShelfObject>("resize_shelf_object", {
+        objectId,
+        scalePct: Math.round(scalePct),
+      }),
     decodePictureImage: (bytes, maxEdge = 640) =>
       call<string | null>("decode_picture_image", {
         dataBase64: bytesToBase64(bytes),

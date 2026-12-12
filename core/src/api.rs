@@ -769,6 +769,13 @@ impl Api {
             .map_err(ApiError::from)
     }
 
+    /// Set an object's uniform scale, percent of catalogue size (40..=200).
+    pub fn resize_shelf_object(&self, object_id: i64, scale_pct: i64) -> ApiResult<ShelfObject> {
+        self.service
+            .resize_shelf_object(object_id, scale_pct)
+            .map_err(ApiError::from)
+    }
+
     /// Move an object to another depth or another book at the same depth.
     pub fn move_shelf_object(
         &self,

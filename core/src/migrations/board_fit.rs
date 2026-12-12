@@ -31,7 +31,9 @@ use std::collections::HashMap;
 use rusqlite::{Connection, Transaction, params};
 
 use crate::error::Result;
-use crate::models::{ShelfObjectKind, object_size_px};
+#[cfg(test)]
+use crate::models::object_size_px;
+use crate::models::{ShelfObjectKind, object_scaled_size_px};
 use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, SPINE_GAP_PX, used_px};
 use crate::spine_width::{spine_identity_seed, spine_width_px};
 
@@ -226,9 +228,9 @@ fn row_items(conn: &Connection, shelf_id: i64) -> Result<Vec<RowItem>> {
     // Board objects spend their width after their anchor (or at the row's
     // end when they name none, the pre-19 meaning). Same-anchor objects
     // keep creation order behind the books they follow.
-    let board_objects: Vec<(i64, ShelfObjectKind, Option<i64>)> = {
+    let board_objects: Vec<(i64, ShelfObjectKind, Option<i64>, i64)> = {
         let mut statement = conn.prepare(
-            "SELECT id, kind, after_book_id FROM shelf_object
+            "SELECT id, kind, after_book_id, scale_pct FROM shelf_object
              WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
         )?;
         let rows = statement.query_map([shelf_id], |row| {
@@ -236,6 +238,7 @@ fn row_items(conn: &Connection, shelf_id: i64) -> Result<Vec<RowItem>> {
                 row.get::<_, i64>(0)?,
                 row.get::<_, ShelfObjectKind>(1)?,
                 row.get::<_, Option<i64>>(2)?,
+                row.get::<_, i64>(3)?,
             ))
         })?;
         let mut objects = Vec::new();
@@ -245,10 +248,10 @@ fn row_items(conn: &Connection, shelf_id: i64) -> Result<Vec<RowItem>> {
         objects
     };
     let mut inserted_after: HashMap<i64, usize> = HashMap::new();
-    for (object_id, kind, after_book_id) in board_objects {
+    for (object_id, kind, after_book_id, scale_pct) in board_objects {
         let item = RowItem::BoardObject {
             object_id,
-            width_px: object_size_px(kind).width,
+            width_px: object_scaled_size_px(kind, scale_pct).width,
         };
         match after_book_id.and_then(|anchor| {
             items

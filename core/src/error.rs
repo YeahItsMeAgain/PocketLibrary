@@ -105,8 +105,31 @@ pub enum Error {
     #[error("a framed picture needs a bounded picture, crop and frame")]
     InvalidObjectPicture,
 
-    #[error("a {kind} on the board would overlap {other}")]
-    ObjectOverlap { kind: String, other: String },
+    #[error("an object scale must be between 40% and 200% of its catalogue size")]
+    InvalidObjectScale,
+
+    #[error("a {kind} on the board would overlap {other} by {overlap_px} px")]
+    ObjectOverlap {
+        kind: String,
+        other: String,
+        overlap_px: i64,
+    },
+
+    #[error(
+        "a {kind} on top would overlap the {other} by {overlap_px} px; set it beside it along the pile"
+    )]
+    ObjectTopOverlap {
+        kind: String,
+        other: String,
+        overlap_px: i64,
+    },
+
+    #[error("a {kind} on top needs {needs_px} px and {free_px} px is free on the pile top")]
+    ObjectTopFull {
+        kind: String,
+        needs_px: i64,
+        free_px: i64,
+    },
 
     #[error("a stack needs at least two books lying flat")]
     StackTooShort,
@@ -286,7 +309,10 @@ impl Error {
             Self::AnchoredObject { .. } => "anchored_object",
             Self::ShelfObjectNotFound { .. } => "shelf_object_not_found",
             Self::InvalidObjectPicture => "invalid_object_picture",
+            Self::InvalidObjectScale => "invalid_object_scale",
             Self::ObjectOverlap { .. } => "object_overlap",
+            Self::ObjectTopOverlap { .. } => "object_top_overlap",
+            Self::ObjectTopFull { .. } => "object_top_full",
             Self::StackTooShort => "stack_too_short",
             Self::AlreadyStacked { .. } => "already_stacked",
             Self::StackNeedsOneShelf => "stack_needs_one_shelf",
@@ -386,9 +412,16 @@ impl Error {
             Self::InvalidObjectPicture => {
                 "That picture can't be framed: choose a smaller photo or a gentler crop."
             }
+            Self::InvalidObjectScale => {
+                "A shelf piece can be sized from 40% to 200% of its catalogue size."
+            }
             Self::ObjectOverlap { .. } => {
                 "That spot is already taken on the board: stand it beside the piece or book it would overlap."
             }
+            Self::ObjectTopOverlap { .. } => {
+                "That spot on top is already taken: stand it beside the piece it would overlap along the pile."
+            }
+            Self::ObjectTopFull { .. } => "That pile top has no room left for this piece.",
             Self::StackTooShort => "A stack needs at least two books lying flat.",
             Self::AlreadyStacked { .. } => "That book is already in a stack.",
             Self::StackNeedsOneShelf => "A stack is made from books on one shelf.",
@@ -544,6 +577,29 @@ impl From<Error> for ApiError {
                     "The {kind} stands against that book on this shelf — move it in Edit first."
                 )
             }
+            Error::ObjectOverlap {
+                kind,
+                other,
+                overlap_px,
+            } => format!(
+                "A {kind} on the board would overlap {other} by {overlap_px} px; stand it beside it."
+            ),
+            Error::ObjectTopOverlap {
+                kind,
+                other,
+                overlap_px,
+            } => {
+                format!(
+                    "A {kind} on top would overlap the {other} by {overlap_px} px; set it beside it along the pile."
+                )
+            }
+            Error::ObjectTopFull {
+                kind,
+                needs_px,
+                free_px,
+            } => format!(
+                "That pile top has no room left for a {kind}: it needs {needs_px} px and has {free_px} px free."
+            ),
             other => other.user_message().to_owned(),
         };
         Self { code, message }

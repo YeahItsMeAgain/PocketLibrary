@@ -24,6 +24,10 @@ fn default_pan() -> i64 {
     50
 }
 
+fn default_scale() -> i64 {
+    100
+}
+
 /// One object standing on a shelf, as the archive carries it.
 ///
 /// `book` is the content hash of the book it overlaps, never a row id, so an
@@ -57,6 +61,10 @@ pub(crate) struct ManifestShelfObject {
     pub(crate) pan_y: i64,
     #[serde(default)]
     pub(crate) image_data_url: Option<String>,
+    /// The reader-set scale percent (schema 22). Archives written before
+    /// it restore at the default 100.
+    #[serde(default = "default_scale")]
+    pub(crate) scale_pct: i64,
 }
 
 /// The archive's objects, in creation order.
@@ -65,7 +73,7 @@ pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
     let mut statement = conn.prepare(
         "SELECT s.ordinal, o.kind, o.depth, b.content_hash, o.x, a.content_hash,
                 o.print_variant, o.finish, o.mat, o.crop_zoom, o.pan_x, o.pan_y,
-                o.image_data_url
+                o.image_data_url, o.scale_pct
          FROM shelf_object o
          JOIN shelves s ON s.id = o.shelf_id
          LEFT JOIN books b ON b.id = o.book_id
@@ -87,6 +95,7 @@ pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
             pan_x: row.get(10)?,
             pan_y: row.get(11)?,
             image_data_url: row.get(12)?,
+            scale_pct: row.get(13)?,
         })
     })?;
     for row in rows {
@@ -96,7 +105,8 @@ pub(super) fn build(conn: &Connection) -> Result<Vec<ManifestShelfObject>> {
 }
 
 /// Refuse an object that points at nothing the archive carries, or two objects
-/// claiming the same book and depth.
+/// claiming the same book and depth — except `top`, where a pile may carry
+/// many objects on one anchor and every one of them travels.
 pub(super) fn validate(
     objects: &[ManifestShelfObject],
     ordinals: &std::collections::HashSet<i64>,
@@ -133,7 +143,9 @@ pub(super) fn validate(
                         "an anchored object cannot stand after another book",
                     ));
                 }
-                if !anchors.insert((object.shelf_ordinal, hash.clone(), object.depth)) {
+                if object.depth != ShelfObjectDepth::Top
+                    && !anchors.insert((object.shelf_ordinal, hash.clone(), object.depth))
+                {
                     return Err(corrupt("two objects share one book and depth"));
                 }
             }
@@ -164,8 +176,10 @@ fn unix_timestamp() -> i64 {
 /// An object is placed by shelf ordinal and book content hash, so it lands on
 /// the shelf and book it describes in this catalogue. In merge mode an object
 /// already standing at the same shelf, book and depth is left alone
-/// (`keep_existing`), because the local arrangement wins. A missing shelf or
-/// book skips the object: the shelf is still correct without it.
+/// (`keep_existing`), because the local arrangement wins — except `top`,
+/// where a pile carries many objects on one anchor, so only an identical
+/// top (same kind, seat and scale) is left alone. A missing shelf or book
+/// skips the object: the shelf is still correct without it.
 pub(super) fn install(
     tx: &Transaction<'_>,
     objects: &[ManifestShelfObject],
@@ -201,14 +215,33 @@ pub(super) fn install(
             None => None,
         };
         if keep_existing {
-            let exists: Option<i64> = tx
-                .query_row(
+            // A repeated merge must not duplicate a top object the pile
+            // already carries identically; distinct tops all land.
+            let exists: Option<i64> = if object.depth == ShelfObjectDepth::Top {
+                tx.query_row(
+                    "SELECT id FROM shelf_object
+                     WHERE shelf_id = ?1 AND book_id IS ?2 AND depth = ?3
+                       AND kind = ?4 AND x = ?5 AND scale_pct = ?6",
+                    params![
+                        shelf_id,
+                        book_id,
+                        object.depth,
+                        object.kind,
+                        object.x.max(0),
+                        object.scale_pct.clamp(40, 200)
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?
+            } else {
+                tx.query_row(
                     "SELECT id FROM shelf_object
                      WHERE shelf_id = ?1 AND book_id IS ?2 AND depth = ?3",
                     params![shelf_id, book_id, object.depth],
                     |row| row.get(0),
                 )
-                .optional()?;
+                .optional()?
+            };
             if exists.is_some() {
                 continue;
             }
@@ -223,8 +256,8 @@ pub(super) fn install(
         tx.execute(
             "INSERT INTO shelf_object
                 (shelf_id, kind, depth, book_id, x, after_book_id, created_at,
-                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url, scale_pct)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 shelf_id,
                 object.kind,
@@ -239,7 +272,8 @@ pub(super) fn install(
                 object.crop_zoom.clamp(100, 220),
                 object.pan_x.clamp(0, 100),
                 object.pan_y.clamp(0, 100),
-                object.image_data_url
+                object.image_data_url,
+                object.scale_pct.clamp(40, 200)
             ],
         )?;
     }

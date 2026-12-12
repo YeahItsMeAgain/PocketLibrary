@@ -37,7 +37,9 @@ import {
 } from "./shelfObjectPlan";
 import { ShelfObjectArt } from "./shelfObjectArt";
 import {
+  topObjectBottomAtCentrePx,
   topObjectStoredXPx,
+  topObjectTransformCss,
   type PileTopBand,
 } from "./stackPose";
 
@@ -118,6 +120,8 @@ interface Box {
   top: number;
   width: number;
   height: number;
+  /** The host band's plane for a `top` preview, appended to translates. */
+  transformCss?: string;
 }
 
 interface PlacementDraft {
@@ -265,6 +269,7 @@ function previewBoxFromCache(
   kind: ShelfObjectKind,
   depth: ShelfObjectDepth,
   spot: Spot,
+  stackTopBands?: ReadonlyMap<number, PileTopBand>,
 ): Box {
   const size = OBJECT_SIZES[kind];
   if (depth === "board") {
@@ -285,21 +290,33 @@ function previewBoxFromCache(
       ? null
       : (cache.items.find((item) => item.bookId === spot.anchorBookId) ??
         null);
+  const left =
+    cache.stripLeft +
+    clampToInteriorPx(
+      (anchorItem ? anchorItem.left : 0) + spot.x,
+      size.width,
+      cache.bounds,
+    );
   let seat = 0;
-  if (depth === "top") {
-    seat = anchorItem?.isPile ? anchorItem.topFace : 0;
+  let transformCss: string | undefined;
+  if (depth === "top" && anchorItem?.isPile) {
+    const host = stackTopBands?.get(anchorItem.bookId);
+    if (host) {
+      // The cover point under the previewed centre, exactly as settled.
+      const centrePile =
+        left - cache.stripLeft - anchorItem.left + size.width / 2;
+      seat = topObjectBottomAtCentrePx(centrePile, host);
+      transformCss = topObjectTransformCss(host);
+    } else {
+      seat = anchorItem.topFace;
+    }
   }
   return {
-    left:
-      cache.stripLeft +
-      clampToInteriorPx(
-        (anchorItem ? anchorItem.left : 0) + spot.x,
-        size.width,
-        cache.bounds,
-      ),
+    left,
     top: cache.stripBottom - size.height - seat,
     width: size.width,
     height: size.height,
+    transformCss,
   };
 }
 
@@ -418,14 +435,14 @@ export function DecoratePlacement({
       const tapSeat = boardSeatForItems(
         items,
         objectsOnShelf,
-        kind,
+        OBJECT_SIZES[kind],
         rawSpot.seamBookId,
         cache.bounds,
       );
       const clamped = clampBoardLeftForCandidate({
         desired: rawSpot.freeLeft,
         prev: cache.boardPrevLeft ?? rawSpot.freeLeft,
-        kind,
+        candidateWidth: OBJECT_SIZES[kind].width,
         items,
         objects: objectsOnShelf,
         moving: null,
@@ -490,12 +507,12 @@ export function DecoratePlacement({
         plan,
         depth,
         preview: depth
-          ? previewBoxFromCache(cache, kind, depth, spot)
+          ? previewBoxFromCache(cache, kind, depth, spot, stackTopBands)
           : null,
         bar,
       } satisfies PlacementDraft;
     },
-    [kind, objects, stacks],
+    [kind, objects, stacks, stackTopBands],
   );
 
   const applyDraft = useCallback((next: PlacementDraft) => {
@@ -579,7 +596,8 @@ export function DecoratePlacement({
       if (el && next.preview) {
         el.style.transform =
           `translate3d(${next.preview.left - previewBaseRef.current.left}px, ` +
-          `${next.preview.top - previewBaseRef.current.top}px, 0)`;
+          `${next.preview.top - previewBaseRef.current.top}px, 0)` +
+          (next.preview.transformCss ? ` ${next.preview.transformCss}` : "");
       }
     },
     [applyDraft, computeDraft, measure],
@@ -609,7 +627,7 @@ export function DecoratePlacement({
           const seat = boardSeatForItems(
             cache.items,
             objects.filter((object) => object.shelfId === latest.shelfId),
-            kind,
+            OBJECT_SIZES[kind],
             latest.spot.boardSeamAfterBookId,
             cache.bounds,
           );
@@ -826,7 +844,8 @@ function PreviewBox({
     const el = previewRef.current;
     if (el) {
       el.style.transform =
-        `translate3d(${liveBox.left - preview.left}px, ${liveBox.top - preview.top}px, 0)`;
+        `translate3d(${liveBox.left - preview.left}px, ${liveBox.top - preview.top}px, 0)` +
+        (preview.transformCss ? ` ${preview.transformCss}` : "");
     }
     // Only a new discrete draft re-bases; liveBox moves between drafts
     // are painted imperatively by the parent.

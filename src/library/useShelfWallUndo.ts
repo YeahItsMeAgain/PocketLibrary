@@ -6,6 +6,7 @@ import {
   type Shelf,
   type ShelfObject,
 } from "../platform";
+import { objectScalePct } from "./shelfObjectPlan";
 import { objectUndo, type UndoEntry } from "./shelfUndo";
 import { useShelfUndo } from "./useShelfUndo";
 
@@ -79,11 +80,23 @@ export function useShelfWallUndo({
   /** Object moves and removals are the same gesture; the pair names the undo. */
   const objectCommitted = useCallback(
     (before: ShelfObject, after: ShelfObject | null) => {
+      const resizedOnly =
+        after !== null &&
+        before.shelfId === after.shelfId &&
+        before.depth === after.depth &&
+        before.bookId === after.bookId &&
+        before.x === after.x &&
+        (before.afterBookId ?? null) === (after.afterBookId ?? null) &&
+        objectScalePct(before) !== objectScalePct(after);
       recordUndo(
         objectUndo(
           before,
           after,
-          after ? "Moved a decoration" : "Took off a decoration",
+          after
+            ? resizedOnly
+              ? "Changed a shelf object's size"
+              : "Moved a decoration"
+            : "Took off a decoration",
         ),
       );
     },

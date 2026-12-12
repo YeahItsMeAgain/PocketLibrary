@@ -10,9 +10,13 @@ import type {
 import {
   OBJECT_SIZES,
   depthPlan,
-  shelfItemsUsedPx,
 } from "../../library/shelfObjectPlan";
-import { SPINE_GAP_PX, bookWidthPx } from "../../library/shelfRoom";
+import { SPINE_GAP_PX, bookWidthPx, usedPx } from "../../library/shelfRoom";
+import {
+  PILE_REFERENCE_YAW_DEG,
+  bandOf,
+  pileAnchorLeft,
+} from "../../library/stackPose";
 
 /**
  * Shelf objects for the mock platform.
@@ -45,6 +49,42 @@ export function objectError(
   return { code, message };
 }
 
+/**
+ * The width one object spends at its stored size: catalogue width scaled
+ * by `scalePct`, percent of the box, rounded to whole px. An absent
+ * `scalePct` reads as 100 — the size rows and fixtures written before
+ * object scale were placed at — so a seeded object that never set one
+ * spends exactly its catalogue width. Accepts a kind or an object; an
+ * explicit `scalePct` overrides the object's stored one, which is the
+ * candidate size a resize is asking after.
+ */
+export function scaledWidth(
+  objectOrKind: ShelfObjectKind | Pick<ShelfObject, "kind" | "scalePct">,
+  scalePct?: number,
+): number {
+  const kind =
+    typeof objectOrKind === "string" ? objectOrKind : objectOrKind.kind;
+  const pct =
+    scalePct ??
+    (typeof objectOrKind === "string" ? undefined : objectOrKind.scalePct) ??
+    100;
+  return Math.round((OBJECT_SIZES[kind].width * pct) / 100);
+}
+
+/**
+ * A reader-set uniform scale, refused like the picture dressing: a whole
+ * percent between 40 and 200, nothing else.
+ */
+function checkedScalePct(scalePct: number): number {
+  if (!Number.isInteger(scalePct) || scalePct < 40 || scalePct > 200) {
+    throw objectError(
+      "invalid_object_scale",
+      "A shelf piece can be sized from 40% to 200% of its catalogue size.",
+    );
+  }
+  return scalePct;
+}
+
 function booksOn(context: ShelfObjectContext, shelfId: number): Book[] {
   return context.books().filter((book) => book.shelfId === shelfId);
 }
@@ -59,7 +99,11 @@ function rowSpend(
 ): { used: number; items: number } {
   const board = objects.filter((object) => object.depth === "board");
   return {
-    used: shelfItemsUsedPx(books.map(bookWidthPx), board),
+    // A board object spends its scaled width, like a spine spends its own.
+    used: usedPx([
+      ...books.map(bookWidthPx),
+      ...board.map((object) => scaledWidth(object)),
+    ]),
     items: books.length + board.length,
   };
 }
@@ -72,14 +116,14 @@ export function boardObjectRefusal(
   shelf: Shelf,
   books: readonly Book[],
   objects: readonly ShelfObject[],
-  kind: ShelfObjectKind,
+  candidate: ShelfObjectKind | Pick<ShelfObject, "kind" | "scalePct">,
   ignoreId?: number,
 ): { code: string; message: string } | null {
   const { needed, free, fits } = boardRoomNumbers(
     shelf,
     books,
     objects,
-    kind,
+    candidate,
     ignoreId,
   );
   if (fits) return null;
@@ -97,13 +141,13 @@ function boardRoomNumbers(
   shelf: Shelf,
   books: readonly Book[],
   objects: readonly ShelfObject[],
-  kind: ShelfObjectKind,
+  candidate: ShelfObjectKind | Pick<ShelfObject, "kind" | "scalePct">,
   ignoreId?: number,
 ): { needed: number; free: number; fits: boolean } {
   const others = objects.filter((object) => object.id !== ignoreId);
   const { used, items } = rowSpend(books, others);
   const needed = Math.round(
-    OBJECT_SIZES[kind].width + (items > 0 ? SPINE_GAP_PX : 0),
+    scaledWidth(candidate) + (items > 0 ? SPINE_GAP_PX : 0),
   );
   return {
     needed,
@@ -124,10 +168,11 @@ function boardRoomNumbers(
 export function boardPaintRefusal(
   context: ShelfObjectContext,
   shelfId: number,
-  kind: ShelfObjectKind,
+  candidate: ShelfObjectKind | Pick<ShelfObject, "kind" | "scalePct">,
   x: number,
   afterBookId: number | null,
   ignoreId?: number,
+  scalePct?: number,
 ): { code: string; message: string } | null {
   const items = booksOn(context, shelfId)
     .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0))
@@ -139,7 +184,7 @@ export function boardPaintRefusal(
     after !== null && items.some((item) => item.id === after) ? after : null;
   const candidateGroup = groupOf(afterBookId);
   const candidateOrder = ignoreId ?? Number.POSITIVE_INFINITY;
-  const candidateWidth = OBJECT_SIZES[kind].width;
+  const candidateWidth = scaledWidth(candidate, scalePct);
 
   type Entry =
     | { type: "book"; width: number }
@@ -172,7 +217,7 @@ export function boardPaintRefusal(
       continue;
     }
     const width =
-      entry.type === "book" ? entry.width : OBJECT_SIZES[entry.object.kind].width;
+      entry.type === "book" ? entry.width : scaledWidth(entry.object);
     const painted = entry.type === "peer" ? cursor + entry.object.x : cursor;
     obstacles.push({ left: painted, right: painted + width });
     cursor += width + SPINE_GAP_PX;
@@ -185,7 +230,7 @@ export function boardPaintRefusal(
     if (intersection > 2) {
       return objectError(
         "object_overlap",
-        "That spot is already taken on the board: stand it beside the piece or book it would overlap.",
+        `That spot is already taken on the board: stand it beside the piece or book it would overlap by ${Math.round(intersection)} px.`,
       );
     }
   }
@@ -308,8 +353,10 @@ function checkAnchor(
 }
 
 /**
- * One object per anchor per depth: attaching over an occupied depth bumps the
- * earlier object onto the board, where it must fit.
+ * One object per anchor for `behind`/`front`: attaching over an occupied
+ * depth bumps the earlier object onto the board, where it must fit. `top`
+ * never comes here — a stack top holds many objects, and the newcomer is
+ * refused rather than the occupant bumped (see {@link ensureTopClear}).
  */
 function bumpOccupant(
   context: ShelfObjectContext,
@@ -333,7 +380,7 @@ function bumpOccupant(
     shelf,
     booksOn(context, shelfId),
     objectsOn(context, shelfId),
-    occupant.kind,
+    occupant,
     occupant.id,
   );
   if (!fits) {
@@ -357,6 +404,108 @@ function bumpOccupant(
         : object,
     ),
   );
+}
+
+/**
+ * Whether a candidate on a stack top lands clear: beside every peer already
+ * on that top, and inside the top book's surface.
+ *
+ * A stack top is the one depth that may hold many objects, so there is no
+ * bump here — the newcomer is refused instead. Boxes are taken in stored-`x`
+ * space: the candidate at `[candidateX, candidateX + candidateWidth]`, each
+ * peer at `[x, x + scaledWidth]`. An intersection over the 2 px tolerance
+ * refuses as an overlap, naming the peer. The surface extent is the top
+ * band's box measured at the pile's reference yaw about its centre
+ * (`centreX`, turn-independent by construction — see
+ * `pileAnchorLeft`), so a candidate hanging more than 2 px past either end
+ * refuses as full, naming the width it needs and the largest free segment
+ * the extent still offers after the peer boxes. Overlap is reported first.
+ * `ignoreId` is the moving/resizing object itself, whose own box does not
+ * count against it.
+ */
+export function ensureTopClear(
+  context: ShelfObjectContext,
+  shelfId: number,
+  anchorBookId: number,
+  candidateKind: ShelfObjectKind,
+  candidateWidth: number,
+  candidateX: number,
+  ignoreId?: number | null,
+): void {
+  const stack = context
+    .stacks()
+    .find((candidate) => candidate.stackId === anchorBookId);
+  if (!stack || stack.bands.length === 0) {
+    throw objectError(
+      "stack_not_found",
+      "On top needs a stack: lay two books flat first.",
+    );
+  }
+  const byId = new Map(context.books().map((book) => [book.id, book]));
+  const bands = [...stack.bands]
+    .sort((a, b) => a.position - b.position)
+    .map((band) => bandOf(byId.get(band.bookId), band));
+  const top = bands[bands.length - 1];
+  const centreX = top.dx - pileAnchorLeft(bands);
+  const refRad = (PILE_REFERENCE_YAW_DEG * Math.PI) / 180;
+  // The base stands on the mid-depth line: the band's length
+  // foreshortened, not its painted bounding box.
+  const halfRef = (top.width * Math.abs(Math.cos(refRad))) / 2;
+  // Stored x is measured from the near-edge datum at the reference yaw,
+  // so the painted extent in stored space shifts right by it.
+  const datum = (top.depth / 2) * Math.sin(refRad);
+  const extentLeft = centreX - halfRef + datum;
+  const extentRight = centreX + halfRef + datum;
+
+  const peerBoxes = objectsOn(context, shelfId)
+    .filter(
+      (object) =>
+        object.depth === "top" &&
+        object.bookId === anchorBookId &&
+        object.id !== ignoreId,
+    )
+    .map((peer) => ({
+      kind: peer.kind,
+      left: peer.x,
+      right: peer.x + scaledWidth(peer),
+    }));
+  const candidateLeft = candidateX;
+  const candidateRight = candidateX + candidateWidth;
+  for (const peer of peerBoxes) {
+    const intersection =
+      Math.min(candidateRight, peer.right) -
+      Math.max(candidateLeft, peer.left);
+    if (intersection > 2) {
+      throw objectError(
+        "object_top_overlap",
+        `A ${candidateKind} on top would overlap the ${peer.kind} by ${Math.round(intersection)} px; set it beside it along the pile.`,
+      );
+    }
+  }
+  const overhangLeft = extentLeft - candidateLeft;
+  const overhangRight = candidateRight - extentRight;
+  if (overhangLeft > 2 || overhangRight > 2) {
+    const clipped = peerBoxes
+      .map((box) => ({
+        left: Math.max(box.left, extentLeft),
+        right: Math.min(box.right, extentRight),
+      }))
+      .filter((box) => box.right > box.left)
+      .sort((a, b) => a.left - b.left);
+    let largest = 0;
+    let cursor = extentLeft;
+    for (const box of clipped) {
+      largest = Math.max(largest, box.left - cursor);
+      cursor = Math.max(cursor, box.right);
+    }
+    largest = Math.max(largest, extentRight - cursor);
+    const needs = Math.round(candidateWidth);
+    const free = Math.floor(Math.max(0, largest));
+    throw objectError(
+      "object_top_full",
+      `That pile top has no room left for a ${candidateKind}: it needs ${needs} px and has ${free} px free.`,
+    );
+  }
 }
 
 /** Every object on every shelf. */
@@ -419,16 +568,35 @@ export function placeShelfObject(
   const shelf = shelfOf(context, shelfId);
   const anchor = checkAnchor(context, shelfId, depth, anchorBookId);
   const after = checkBoardAfter(context, shelfId, depth, afterBookId);
+  // A placement always stands at catalogue size; scale is set after.
+  const scalePct = 100;
   if (depth === "board") {
     const refusal = boardObjectRefusal(
       shelf,
       booksOn(context, shelfId),
       objectsOn(context, shelfId),
-      kind,
+      { kind, scalePct },
     );
     if (refusal) throw refusal;
-    const paint = boardPaintRefusal(context, shelfId, kind, x, after);
+    const paint = boardPaintRefusal(
+      context,
+      shelfId,
+      { kind, scalePct },
+      x,
+      after,
+    );
     if (paint) throw paint;
+  } else if (depth === "top") {
+    if (anchor !== null) {
+      ensureTopClear(
+        context,
+        shelfId,
+        anchor,
+        kind,
+        scaledWidth(kind, scalePct),
+        x,
+      );
+    }
   } else {
     bumpOccupant(context, shelfId, depth, anchorBookId, null);
   }
@@ -445,6 +613,7 @@ export function placeShelfObject(
     // the case interior either way. Mirrors the core service.
     x,
     ...checkedStyle(kind, style),
+    scalePct,
   };
   context.setObjects([...context.objects(), object]);
   return { ...object };
@@ -482,7 +651,7 @@ export function moveShelfObject(
       shelf,
       booksOn(context, targetShelfId),
       objectsOn(context, targetShelfId),
-      current.kind,
+      current,
       objectId,
     );
     if (refusal) throw refusal;
@@ -490,12 +659,24 @@ export function moveShelfObject(
     const paint = boardPaintRefusal(
       context,
       targetShelfId,
-      current.kind,
+      current,
       resolvedX,
       after,
       objectId,
     );
     if (paint) throw paint;
+  } else if (depth === "top") {
+    if (anchor !== null) {
+      ensureTopClear(
+        context,
+        targetShelfId,
+        anchor,
+        current.kind,
+        scaledWidth(current),
+        x ?? current.x,
+        objectId,
+      );
+    }
   } else {
     bumpOccupant(context, targetShelfId, depth, anchorBookId, objectId);
   }
@@ -544,6 +725,68 @@ export function updateShelfObjectPicture(
     ...checkedStyle(current.kind, style),
     printVariant: current.printVariant ?? "current",
   };
+  context.setObjects(
+    context.objects().map((object) => (object.id === objectId ? next : object)),
+  );
+  return { ...next };
+}
+
+/**
+ * Set one object's uniform scale percent. A board object that outgrows
+ * the shelf's room, or would paint over a neighbour at the seat it
+ * already stands in, is refused with the numbers, exactly as a placement
+ * is; a `behind`/`front` object spends no row width, so the range check is
+ * all it needs; a `top` object is refused when its scaled box would overlap
+ * a peer or overhang the top book's surface. Pose only: shelf, depth,
+ * anchor and seat never move.
+ */
+export function resizeShelfObject(
+  context: ShelfObjectContext,
+  objectId: number,
+  scalePct: number,
+): ShelfObject {
+  const pct = checkedScalePct(scalePct);
+  const current = context
+    .objects()
+    .find((object) => object.id === objectId);
+  if (!current) {
+    throw objectError(
+      "shelf_object_not_found",
+      "That shelf object could not be found.",
+    );
+  }
+  if (current.depth === "board") {
+    const shelf = shelfOf(context, current.shelfId);
+    const refusal = boardObjectRefusal(
+      shelf,
+      booksOn(context, current.shelfId),
+      objectsOn(context, current.shelfId),
+      { kind: current.kind, scalePct: pct },
+      objectId,
+    );
+    if (refusal) throw refusal;
+    const paint = boardPaintRefusal(
+      context,
+      current.shelfId,
+      current,
+      current.x,
+      current.afterBookId ?? null,
+      objectId,
+      pct,
+    );
+    if (paint) throw paint;
+  } else if (current.depth === "top" && current.bookId !== null) {
+    ensureTopClear(
+      context,
+      current.shelfId,
+      current.bookId,
+      current.kind,
+      scaledWidth(current.kind, pct),
+      current.x,
+      objectId,
+    );
+  }
+  const next: ShelfObject = { ...current, scalePct: pct };
   context.setObjects(
     context.objects().map((object) => (object.id === objectId ? next : object)),
   );

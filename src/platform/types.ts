@@ -645,6 +645,13 @@ export interface ShelfObject {
   afterBookId?: number | null;
   /** Left-edge offset from the anchor's left edge, in CSS pixels. */
   x: number;
+  /**
+   * The reader-set uniform size: percent of the catalogue box, 40–200,
+   * proportions always kept. Absent on rows written before object
+   * scale (schema 22) and on mock fixtures that never set it — read as
+   * 100. Pose, not placement: it never changes shelf, depth or anchor.
+   */
+  scalePct?: number;
   /** Cat print / photo dressing (schema 20); concrete on stored rows. */
   printVariant?: ShelfPrintVariant;
   finish?: ShelfPhotoFinish;
@@ -1107,6 +1114,12 @@ export interface Platform {
     objectId: number,
     style: ShelfObjectStyleInput,
   ): Promise<ShelfObject>;
+  /**
+   * Set an object's uniform scale percent (40–200). A `board` object
+   * that outgrows the shelf's room or would paint over a neighbour is
+   * refused with the numbers, exactly as a placement is.
+   */
+  resizeShelfObject(objectId: number, scalePct: number): Promise<ShelfObject>;
   /**
    * Decode a chosen photo's bytes to a bounded JPEG data URL in the shell,
    * longest edge at most `maxEdge` px. The last resort behind the WebView's

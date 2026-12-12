@@ -105,9 +105,28 @@
 
 /* On-top objects: an object resting on a pile paints above the pile's own art
    (it is nearer the room's ceiling), and never takes row width. Its `bottom`
-   is written inline from the pile's painted top face. */
+   and plane transform are written inline from its host band's cover
+   geometry, origin at the base centre so the shear pivots on the contact
+   point. No drop shadow: the contact pool below grounds it on the cover,
+   where an offset rectangular shadow read as a floating billboard. */
 .shelf-object.top {
   position: absolute;
   z-index: 11;
-  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.6));
+  transform-origin: 50% 100%;
+}
+
+.object-preview.top,
+.decorate-preview.top {
+  transform-origin: 50% 100%;
+}
+
+.object-contact-shadow {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: -3px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.38);
+  pointer-events: none;
 }

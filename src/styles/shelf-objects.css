@@ -475,6 +475,33 @@
   background: linear-gradient(180deg, #e8a08d, #b96a58);
 }
 
+.object-scale-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+.object-scale-label {
+  color: #ffe9bb;
+  font-size: 13px;
+}
+
+.object-scale-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: #c9a86a;
+}
+
+.object-scale-value {
+  min-width: 38px;
+  color: #ffe9bb;
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .object-edit-picture-btn {
   width: 100%;
   min-height: 44px;
@@ -1121,6 +1148,66 @@ body.decorate-open {
 
 .object-hit.is-lifted {
   opacity: 0;
+}
+
+/* Corner handles on the selected object's hit box: a 44px touch target
+   centred on each corner, with the visible square drawn inside it. */
+.object-resize-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  cursor: nwse-resize;
+  pointer-events: auto;
+}
+
+.object-resize-handle.is-tl {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+
+.object-resize-handle.is-tr {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+
+.object-resize-handle.is-bl {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+
+.object-resize-handle.is-br {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+
+.object-resize-handle::after {
+  content: "";
+  position: absolute;
+  inset: 15px;
+  background: #ecd6a6;
+  border: 1px solid #6b5322;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.object-resize-hud {
+  position: fixed;
+  z-index: 80;
+  transform: translate(-50%, -130%);
+  padding: 3px 9px;
+  border: 1px solid rgba(201, 168, 106, 0.6);
+  border-radius: 999px;
+  background: rgba(14, 8, 18, 0.94);
+  color: #ffe9bb;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
 /* The case an object drag is over on another shelf wears the same brass

@@ -1720,6 +1720,16 @@ fn update_shelf_object_picture(
     api.update_shelf_object_picture(object_id, style)
 }
 
+/// Set an object's uniform scale percent.
+#[tauri::command]
+fn resize_shelf_object(
+    api: tauri::State<'_, Api>,
+    object_id: i64,
+    scale_pct: i64,
+) -> Result<ShelfObject, ApiError> {
+    api.resize_shelf_object(object_id, scale_pct)
+}
+
 /// Move an object to another depth, book or shelf.
 #[tauri::command]
 fn move_shelf_object(
@@ -2107,6 +2117,7 @@ pub fn run() {
             list_shelf_objects,
             place_shelf_object,
             update_shelf_object_picture,
+            resize_shelf_object,
             picture::decode_picture_image,
             move_shelf_object,
             remove_shelf_object,

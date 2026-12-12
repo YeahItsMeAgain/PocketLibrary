@@ -502,32 +502,98 @@ export interface PileTopBand {
   centreX: number;
   yawDeg: number;
   halfDepth: number;
+  /**
+   * The seat of the cover's centre point (`u = 0`, mid-depth): how far
+   * above the pile's lowest painted pixel that point sits. The seat of
+   * any other point on the cover follows from it by the cover's slope
+   * (see {@link topObjectSeatAtCentrePx}).
+   */
+  coverCentreSeatPx: number;
+  /**
+   * The empty strip at the foot of the pile's svg viewBox, in px: the
+   * box is `ceil(height)+1` tall against a layout `height` tall, and the
+   * anchored layer's bottom aligns that box's bottom, not the pile's
+   * lowest painted pixel. A CSS `bottom` measured from the layer must
+   * add this pad to a layout seat; without it every on-top object sits
+   * the pad (1–2px) below its cover point.
+   */
+  bottomPadPx: number;
+  /**
+   * The top band's surface extent in stored-x pile coordinates: a
+   * stored box `[x, x+width]` inside `[extentLeftPx, extentRightPx]`
+   * rests fully on the cover (the range is the band's reference-yaw
+   * painted width about its centre, shifted by the stored datum).
+   * Commit pinning clamps a drop into this range.
+   */
+  extentLeftPx: number;
+  extentRightPx: number;
 }
 
 /** The top band of a pile in pile coordinates, or null for an empty pile. */
 export function pileTopBand(bands: readonly Band[]): PileTopBand | null {
   const top = bands[bands.length - 1];
   if (!top) return null;
+  const cos = Math.cos(STACK_PITCH_DEG * D2R);
+  const sin = Math.sin(STACK_PITCH_DEG * D2R);
+  const [lowest] = pileScreenExtents(bands);
+  const base = bands.slice(0, -1).reduce((sum, band) => sum + band.thickness, 0);
+  const centreX = top.dx - pileAnchorLeft(bands);
+  const ref = PILE_REFERENCE_YAW_DEG * D2R;
+  // The base stands on the cover's mid-depth line, whose length is the
+  // band's own length foreshortened — not its painted bounding box,
+  // whose corners reach (depth/2)·sin(ref) further at each end.
+  const halfRef = (top.width * Math.abs(Math.cos(ref))) / 2;
   return {
-    centreX: top.dx - pileAnchorLeft(bands),
+    centreX,
     yawDeg: top.yaw,
     halfDepth: top.depth / 2,
+    // The cover centre projects to
+    // `-(base+thickness)·cos φ + dz·sin φ`; the seat is its height above
+    // the pile's lowest painted pixel.
+    coverCentreSeatPx: lowest + (base + top.thickness) * cos - top.dz * sin,
+    bottomPadPx: Math.ceil(pileHeight(bands)) + 1 - pileHeight(bands),
+    // Stored x is measured at the reference yaw from the near-edge datum
+    // (see `topObjectU`), while the painted box at that yaw sits
+    // `halfDepth·sin(ref)` left of it — the extent in stored space
+    // shifts right by the same datum.
+    extentLeftPx: centreX - halfRef + (top.depth / 2) * Math.sin(ref),
+    extentRightPx: centreX + halfRef + (top.depth / 2) * Math.sin(ref),
   };
 }
 
 /**
- * The pile-coordinate left edge an on-top object paints at, from its stored
- * `x`. The stored offset is measured at the reference yaw, exactly like
- * the layout origin in {@link pileAnchorLeft}: the object's contact point
- * is a fixed point of the top band's cover — `u` along its length from
- * its centre, on the near edge, where the chin rests — so turning the
- * band about its centre carries the object with the
- * surface (`u·cosθ + (depth/2)·sinθ` from the centre) instead of leaving
- * it glued to the pile's left edge while the book moves beneath it. An
- * object stored by an older build (its `x` the pile-left offset at
- * whatever yaw it was placed) keeps that seat at the reference yaw and
- * settles onto the surface point from there on. Sliding the band
- * sideways (`dx`) is deliberately not tracked: the stored offset stays
+ * An on-top object's fixed point on its host band's cover: `u`, its
+ * distance along the band's length from the band's centre. The stored
+ * `x` encodes `u` at the reference yaw (measured on the cover's near
+ * edge there, as older builds wrote it), so an object stored by any
+ * build keeps its place along the book when the contact point moves
+ * inset from the lip.
+ */
+function topObjectU(
+  storedX: number,
+  objectWidth: number,
+  top: PileTopBand,
+): number {
+  const ref = PILE_REFERENCE_YAW_DEG * D2R;
+  return (
+    (storedX +
+      objectWidth / 2 -
+      top.centreX -
+      top.halfDepth * Math.sin(ref)) /
+    Math.cos(ref)
+  );
+}
+
+/**
+ * The pile-coordinate left edge an on-top object's (untransformed) box
+ * paints at, from its stored `x`. The contact point is the object's
+ * centre on the cover's **mid-depth line** ({@link topObjectU} along the
+ * length, half a depth in from the front lip), so the cover shows in
+ * front of the base instead of the object balancing on the lip. Turning
+ * the band about its centre carries the object with the surface
+ * (`u·cosθ` from the centre) instead of leaving it glued to the pile's
+ * left edge while the book moves beneath it. Sliding the band sideways
+ * (`dx`) is deliberately not tracked: the stored offset stays
  * pile-relative, so a slide moves the book under the object as it
  * always has — only the turn, which rotates the surface under a static
  * object, is glued.
@@ -537,20 +603,9 @@ export function topObjectLeftPx(
   objectWidth: number,
   top: PileTopBand,
 ): number {
-  const ref = PILE_REFERENCE_YAW_DEG * D2R;
-  const u =
-    (storedX +
-      objectWidth / 2 -
-      top.centreX -
-      top.halfDepth * Math.sin(ref)) /
-    Math.cos(ref);
+  const u = topObjectU(storedX, objectWidth, top);
   const yaw = top.yawDeg * D2R;
-  return (
-    top.centreX +
-    u * Math.cos(yaw) +
-    top.halfDepth * Math.sin(yaw) -
-    objectWidth / 2
-  );
+  return top.centreX + u * Math.cos(yaw) - objectWidth / 2;
 }
 
 /** The stored `x` a previewed on-top centre (pile coordinates) commits. */
@@ -560,9 +615,7 @@ export function topObjectStoredXPx(
   top: PileTopBand,
 ): number {
   const yaw = top.yawDeg * D2R;
-  const u =
-    (centrePx - top.centreX - top.halfDepth * Math.sin(yaw)) /
-    Math.cos(yaw);
+  const u = (centrePx - top.centreX) / Math.cos(yaw);
   const ref = PILE_REFERENCE_YAW_DEG * D2R;
   return (
     top.centreX +
@@ -570,6 +623,79 @@ export function topObjectStoredXPx(
     top.halfDepth * Math.sin(ref) -
     objectWidth / 2
   );
+}
+
+/**
+ * The seat of an on-top object stored at `storedX`: how far above the
+ * pile's lowest painted pixel its base centre sits, on the cover's
+ * mid-depth line at its own `u`. Each unit along the length moves the
+ * projected point by `sinθ·sinφ` in screen height, so the seat slopes
+ * with the turn instead of holding one scalar for every x — the old
+ * scalar seated the base at the cover's nearest corner.
+ */
+export function topObjectSeatPx(
+  storedX: number,
+  objectWidth: number,
+  top: PileTopBand,
+): number {
+  const u = topObjectU(storedX, objectWidth, top);
+  const yaw = top.yawDeg * D2R;
+  return (
+    top.coverCentreSeatPx +
+    u * Math.sin(yaw) * Math.sin(STACK_PITCH_DEG * D2R)
+  );
+}
+
+/** The seat for a previewed on-top centre in pile coordinates. */
+export function topObjectSeatAtCentrePx(
+  centrePx: number,
+  top: PileTopBand,
+): number {
+  const yaw = top.yawDeg * D2R;
+  const u = (centrePx - top.centreX) / Math.cos(yaw);
+  return (
+    top.coverCentreSeatPx +
+    u * Math.sin(yaw) * Math.sin(STACK_PITCH_DEG * D2R)
+  );
+}
+
+/**
+ * The CSS `bottom` for a settled on-top object: its layout seat plus the
+ * pile svg's foot pad (see {@link PileTopBand.bottomPadPx}), because the
+ * anchored layer's bottom is the svg box's bottom, not the pile's
+ * lowest painted pixel.
+ */
+export function topObjectBottomPx(
+  storedX: number,
+  objectWidth: number,
+  top: PileTopBand,
+): number {
+  return topObjectSeatPx(storedX, objectWidth, top) + top.bottomPadPx;
+}
+
+/** The CSS bottom for a previewed on-top centre (pile coordinates). */
+export function topObjectBottomAtCentrePx(
+  centrePx: number,
+  top: PileTopBand,
+): number {
+  return topObjectSeatAtCentrePx(centrePx, top) + top.bottomPadPx;
+}
+
+/**
+ * The CSS transform that turns an on-top object's painted plane to its
+ * host band: the base runs along the band's length, which projects to
+ * `(cosθ, −sinθ·sinφ)`, so the box shears by that direction's angle
+ * (`skewY`, origin at the base centre) and foreshortens by `cosθ`.
+ * Vertical edges stay screen-vertical, as they must under this
+ * orthographic pitch. At yaw 0 this is the identity.
+ */
+export function topObjectTransformCss(top: PileTopBand): string {
+  const yaw = top.yawDeg * D2R;
+  const pitch = STACK_PITCH_DEG * D2R;
+  const skewDeg =
+    (Math.atan2(-Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw)) * 180) /
+    Math.PI;
+  return `skewY(${skewDeg.toFixed(4)}deg) scaleX(${Math.cos(yaw).toFixed(4)})`;
 }
 
 /** Whether a pile fits under the case's head. */

@@ -24,10 +24,16 @@ import {
   pileExtents,
   pileFootprint,
   pileHeight,
+  pileTopBand,
   pileTopFace,
   project,
   projectBand,
   toBottomFirst,
+  topObjectLeftPx,
+  topObjectSeatAtCentrePx,
+  topObjectSeatPx,
+  topObjectStoredXPx,
+  topObjectTransformCss,
   toTopFirst,
   type Band,
   type FaceName,
@@ -361,6 +367,124 @@ test("turning any band holds every centre in layout coordinates", () => {
     assert.ok(
       Math.abs(centreOf(pile, 1) - stillTop) < 1e-9,
       `top centre holds while the bottom turns to ${yaw}`,
+    );
+  }
+});
+
+test("an on-top object's plane follows the top band's projected base direction", () => {
+  // The object's base runs along the band's length. That direction projects
+  // to (cosθ, −sinθ·sin10°) on screen, so the painted plane is the bottom
+  // edge sheared by that angle and foreshortened by cosθ — at 45° a 30%
+  // width error if either is missing. Verticals stay vertical.
+  for (const yaw of [-45, -9, 0, 18, 45]) {
+    const bands = [band({ yaw: 18 }), band({ yaw })];
+    const top = pileTopBand(bands);
+    assert.ok(top);
+    const css = topObjectTransformCss(top);
+    const skew = Number(/skewY\((-?[\d.]+)deg\)/.exec(css)?.[1]);
+    const scale = Number(/scaleX\(([\d.]+)\)/.exec(css)?.[1]);
+    const rad = (yaw * Math.PI) / 180;
+    assert.ok(Math.abs(scale - Math.cos(rad)) < 1e-3, `scaleX at ${yaw}: ${css}`);
+    const expectedSkew = (Math.atan2(-Math.sin(rad) * sin, Math.cos(rad)) * 180) / Math.PI;
+    assert.ok(Math.abs(skew - expectedSkew) < 1e-3, `skew at ${yaw}: ${css} vs ${expectedSkew}`);
+  }
+});
+
+test("an on-top object's seat centre lies on the cover's mid-depth line", () => {
+  // The laid-out top face is a parallelogram; the line joining its short
+  // edges' midpoints is where a base standing mid-cover rests. The seat
+  // point (centre x from the left edge, height from the seat) must lie on
+  // that line at every yaw — the old scalar seat was the nearest corner,
+  // off the line by up to ~11px at 45°.
+  for (const yaw of [-45, -9, 0, 18, 45]) {
+    const bands = [
+      band({ yaw: 18, dx: -9, dz: 0 }),
+      band({ yaw: -9, dx: 1, dz: 4 }),
+      band({ yaw, dx: 9, dz: -6 }),
+    ];
+    const laid = layoutPile(bands);
+    const topFace = laid.bands
+      .find((entry) => entry.index === 2)
+      ?.faces.find((face) => face.name === "top");
+    assert.ok(topFace, `top face at yaw ${yaw}`);
+    const [p0, p1, p2, p3] = topFace.points;
+    const a = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+    const b = { x: (p2.x + p3.x) / 2, y: (p2.y + p3.y) / 2 };
+    const top = pileTopBand(bands);
+    assert.ok(top);
+    for (const [storedX, width] of [
+      [0, 70],
+      [60, 70],
+      [20, 128],
+    ] as const) {
+      const point = {
+        x: topObjectLeftPx(storedX, width, top) + width / 2,
+        y: laid.height - topObjectSeatPx(storedX, width, top),
+      };
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const distance =
+        Math.abs(dy * point.x - dx * point.y + b.x * a.y - b.y * a.x) /
+        Math.hypot(dx, dy);
+      assert.ok(distance < 1e-6, `yaw ${yaw} x=${storedX} w=${width}: off cover by ${distance}px`);
+      // The centre-height seat agrees with the stored-x seat.
+      const atCentre = topObjectSeatAtCentrePx(point.x, top);
+      assert.ok(
+        Math.abs(atCentre - topObjectSeatPx(storedX, width, top)) < 1e-9,
+        `yaw ${yaw}: centre seat disagrees`,
+      );
+    }
+  }
+});
+
+test("a centred on-top object seats mid-cover, inset from the front lip", () => {
+  // At yaw 0 the cover's mid-depth line sits halfDepth·sin10° above the
+  // front lip the old scalar seat used — the cover the reader sees in
+  // front of the base. A stored x placing the object at u=0 (computed
+  // from the reference-yaw datum) must land its centre on the band centre
+  // at every current yaw.
+  const ref = (18 * Math.PI) / 180;
+  for (const yaw of [-45, 0, 18, 45]) {
+    const bands = [band({ yaw: 0 }), band({ yaw, dz: 3 })];
+    const top = pileTopBand(bands);
+    assert.ok(top);
+    const width = 70;
+    const storedX = top.centreX + top.halfDepth * Math.sin(ref) - width / 2;
+    assert.ok(
+      Math.abs(topObjectLeftPx(storedX, width, top) + width / 2 - top.centreX) < 1e-9,
+      `centre holds at yaw ${yaw}`,
+    );
+    // The stored-space surface extent is the band at the 18° reference
+    // turn, shifted by the near-edge datum (halfDepth·sin18°) the
+    // stored x is measured from.
+    const halfRef = (210 * Math.cos(ref)) / 2;
+    const datum = (147 / 2) * Math.sin(ref);
+    assert.ok(
+      Math.abs(top.extentLeftPx - (top.centreX - halfRef + datum)) < 1e-9,
+    );
+    assert.ok(
+      Math.abs(top.extentRightPx - (top.centreX + halfRef + datum)) < 1e-9,
+    );
+    if (yaw === 0) {
+      const expected = pileTopFace(bands) + top.halfDepth * sin;
+      assert.ok(
+        Math.abs(topObjectSeatPx(storedX, width, top) - expected) < 1e-9,
+        "yaw 0 seat is inset from the lip by halfDepth·sin10° above it",
+      );
+    }
+  }
+});
+
+test("on-top stored x round-trips through the mid-cover contact point", () => {
+  for (const yaw of [-45, -9, 0, 18, 45]) {
+    const bands = [band({ yaw: 18 }), band({ yaw })];
+    const top = pileTopBand(bands);
+    assert.ok(top);
+    const width = 70;
+    const centre = topObjectLeftPx(17, width, top) + width / 2;
+    assert.ok(
+      Math.abs(topObjectStoredXPx(centre, width, top) - 17) < 1e-9,
+      `round trip at yaw ${yaw}`,
     );
   }
 });

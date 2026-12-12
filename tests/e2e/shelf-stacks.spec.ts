@@ -14,6 +14,11 @@ import type { Book, MockConfig } from "../../src/platform";
 import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { shelf as mockShelf } from "./shelf-helpers";
 import { installLayoutHelpers } from "./layout-helpers";
+import {
+  coverMidLine,
+  distanceToLine,
+  objectBottomCorners,
+} from "./cover-helpers";
 
 function mockBook(
   id: number,
@@ -876,7 +881,7 @@ test("a band dragged out of a pile and back keeps the pile's order", async ({
   expect(await orderOf()).toEqual([1, 2, 3]);
 });
 
-test("an object rests on the pile's painted top face, chin on the paper", async ({
+test("a frame on top stands on the cover, turned with the top book", async ({
   page,
 }) => {
   await seed(page, {
@@ -903,10 +908,10 @@ test("an object rests on the pile's painted top face, chin on the paper", async 
       {
         id: 1,
         shelfId: 1,
-        kind: "skull",
+        kind: "frame",
         depth: "top",
         bookId: 1,
-        x: 0,
+        x: 60,
       },
     ],
   });
@@ -914,20 +919,51 @@ test("an object rests on the pile's painted top face, chin on the paper", async 
   const object = page.getByTestId("shelf-object").first();
   await expect(object).toBeVisible();
   await expect(object).toHaveAttribute("data-depth", "top");
-  const pile = page.getByTestId("stack").first();
-  const topFace = Number(await pile.getAttribute("data-stack-top-face"));
-  expect(topFace).toBeGreaterThan(0);
 
-  const objectBox = await object.boundingBox();
-  const pileBox = await pile.boundingBox();
-  expect(objectBox).not.toBeNull();
-  expect(pileBox).not.toBeNull();
-  if (!objectBox || !pileBox) return;
+  // Both painted bottom corners lie on the cover's mid-depth line (the
+  // line joining the top face's short-edge midpoints), within 1.5 px —
+  // the frame stands on the paper, turned with the book, not pasted on
+  // its front lip. The top band here is yawed 18°, so a horizontal base
+  // misses this line by ~4px across a frame's width.
+  const [lineA, lineB] = await coverMidLine(page);
+  const [left, right] = await objectBottomCorners(page);
+  expect(distanceToLine(left, lineA, lineB)).toBeLessThanOrEqual(1.5);
+  expect(distanceToLine(right, lineA, lineB)).toBeLessThanOrEqual(1.5);
+});
 
-  // The painted chin (the object box's bottom, whose art is pinned to that
-  // edge) sits on the pile's painted top face, within 1.5 px.
-  const seat = pileBox.y + pileBox.height - topFace;
-  expect(Math.abs(objectBox.y + objectBox.height - seat)).toBeLessThanOrEqual(1.5);
+test("a frame on a fully turned top book still stands on the cover", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 45, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "frame", depth: "top", bookId: 1, x: 60 },
+    ],
+  });
+  const object = page.getByTestId("shelf-object").first();
+  await expect(object).toBeVisible();
+  const [lineA, lineB] = await coverMidLine(page);
+  const [left, right] = await objectBottomCorners(page);
+  expect(distanceToLine(left, lineA, lineB)).toBeLessThanOrEqual(1.5);
+  expect(distanceToLine(right, lineA, lineB)).toBeLessThanOrEqual(1.5);
 });
 
 test("the on-top seat holds at desktop width too", async ({ page }) => {
@@ -960,16 +996,125 @@ test("the on-top seat holds at desktop width too", async ({ page }) => {
     ],
   });
   const object = page.getByTestId("shelf-object").first();
-  const pile = page.getByTestId("stack").first();
   await expect(object).toBeVisible();
-  const topFace = Number(await pile.getAttribute("data-stack-top-face"));
-  const objectBox = await object.boundingBox();
-  const pileBox = await pile.boundingBox();
-  expect(objectBox).not.toBeNull();
+  const [lineA, lineB] = await coverMidLine(page);
+  const [left, right] = await objectBottomCorners(page);
+  expect(distanceToLine(left, lineA, lineB)).toBeLessThanOrEqual(1.5);
+  expect(distanceToLine(right, lineA, lineB)).toBeLessThanOrEqual(1.5);
+});
+
+test("several objects rest on one pile top without painting over each other", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "globe", depth: "top", bookId: 1, x: 5 },
+      { id: 2, shelfId: 1, kind: "frame", depth: "top", bookId: 1, x: 105 },
+    ],
+  });
+  const globe = page.locator('[data-object-kind="globe"]').first();
+  const frame = page.locator('[data-object-kind="frame"]').first();
+  await expect(globe).toBeVisible();
+  await expect(frame).toBeVisible();
+  await expect(globe).toHaveAttribute("data-depth", "top");
+  await expect(frame).toHaveAttribute("data-depth", "top");
+  const globeBox = await globe.boundingBox();
+  const frameBox = await frame.boundingBox();
+  expect(globeBox).not.toBeNull();
+  expect(frameBox).not.toBeNull();
+  if (!globeBox || !frameBox) return;
+  // Painted side by side: the frame starts where the globe ends (≤2px).
+  expect(frameBox.x).toBeGreaterThanOrEqual(globeBox.x + globeBox.width - 2);
+});
+
+test("dragging a third object onto a full stack top is refused, never bumped", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [mockShelf(1, 0, 640)],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "globe", depth: "top", bookId: 1, x: 50 },
+      { id: 2, shelfId: 1, kind: "skull", depth: "front", bookId: 1, x: 0 },
+    ],
+  });
+  await page.getByTestId("shelf-edit").tap();
+  await expect(page.getByTestId("edit-shelf-strip")).toBeVisible();
+  const skull = page.locator('[data-object-kind="skull"]').first();
+  const skullBox = await skull.boundingBox();
+  const pileBox = await page.getByTestId("stack").first().boundingBox();
+  expect(skullBox).not.toBeNull();
   expect(pileBox).not.toBeNull();
-  if (!objectBox || !pileBox) return;
-  const seat = pileBox.y + pileBox.height - topFace;
-  expect(Math.abs(objectBox.y + objectBox.height - seat)).toBeLessThanOrEqual(1.5);
+  if (!skullBox || !pileBox) return;
+  const grab = {
+    x: skullBox.x + skullBox.width / 2,
+    y: skullBox.y + skullBox.height / 2,
+  };
+  const touch = await touchInput(page);
+  await touch("touchStart", grab);
+  await page.waitForTimeout(460);
+  const onTop = page.getByTestId("object-depth-top");
+  await expect(onTop).toBeVisible();
+  const optionBox = await onTop.boundingBox();
+  expect(optionBox).not.toBeNull();
+  if (!optionBox) return;
+  await touch("touchMove", {
+    x: optionBox.x + optionBox.width / 2,
+    y: optionBox.y + optionBox.height / 2,
+  });
+  await page.waitForTimeout(30);
+  // Carry the skull onto the pile's centre, over the globe.
+  await touch("touchMove", {
+    x: pileBox.x + pileBox.width / 2,
+    y: pileBox.y + pileBox.height * 0.3,
+  });
+  await page.waitForTimeout(60);
+  await touch("touchEnd");
+  await page.waitForTimeout(250);
+
+  // Refused: the skull stays in front, and the globe was not bumped.
+  await expect(skull).toHaveAttribute("data-depth", "front");
+  const globe = page.locator('[data-object-kind="globe"]').first();
+  await expect(globe).toHaveAttribute("data-depth", "top");
+  await expect(globe).toHaveAttribute("data-object-x", "50");
 });
 
 test("the tallest legal pile is not clipped by the cavity", async ({ page }) => {

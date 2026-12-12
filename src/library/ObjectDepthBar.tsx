@@ -1,4 +1,10 @@
-import { useEffect, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type {
@@ -11,6 +17,8 @@ import {
   DEPTH_LABELS,
   DEPTH_LANE_LABELS,
   DEPTH_SUBTITLES,
+  OBJECT_SCALE_MAX_PCT,
+  OBJECT_SCALE_MIN_PCT,
 } from "./shelfObjectPlan";
 
 /**
@@ -58,7 +66,13 @@ export function ObjectPreviewBox({
   object,
   previewRef,
 }: {
-  preview: { left: number; top: number; width: number; height: number };
+  preview: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    transformCss?: string;
+  };
   depth: ShelfObjectDepth | null;
   targetShelfId: number | null;
   object: ShelfObject;
@@ -77,6 +91,10 @@ export function ObjectPreviewBox({
         top: preview.top,
         width: preview.width,
         height: preview.height,
+        // The frozen lift base: the move handler's imperative translate
+        // replaces this wholesale (with the same plane appended), so a
+        // mid-drag re-render with an unchanged prop never resets it.
+        transform: preview.transformCss,
       }}
     >
       <ShelfObjectArt
@@ -84,6 +102,92 @@ export function ObjectPreviewBox({
         printVariant={object.printVariant}
         picture={object}
       />
+    </div>
+  );
+}
+
+/**
+ * The selected object's size slider: the percentage follows the thumb
+ * live, but nothing is written until release (or blur / key release), so
+ * one resize is one store write and one Undo entry. Commits read the
+ * thumb's own DOM value, never the just-set state.
+ */
+function ObjectScaleSlider({
+  objectId,
+  scalePct,
+  onCommit,
+}: {
+  objectId: number;
+  scalePct: number;
+  onCommit: (scalePct: number) => void;
+}) {
+  const [pct, setPct] = useState(scalePct);
+  const committedRef = useRef(scalePct);
+  const paintedRef = useRef<{
+    el: HTMLElement;
+    transform: string;
+    origin: string;
+  } | null>(null);
+  // Live preview: scale the painted object itself about its base centre
+  // while the thumb moves; restore on commit, cancel-by-unmount, or a
+  // leave that never releases (the cleanup covers all three).
+  const restorePreview = useCallback(() => {
+    const painted = paintedRef.current;
+    if (!painted) return;
+    painted.el.style.transform = painted.transform;
+    painted.el.style.transformOrigin = painted.origin;
+    paintedRef.current = null;
+  }, []);
+  useEffect(() => restorePreview, [restorePreview]);
+  const preview = (nextPct: number) => {
+    const el = document.querySelector<HTMLElement>(
+      `.shelf-object[data-object-id="${objectId}"]`,
+    );
+    if (!el) return;
+    if (!paintedRef.current) {
+      paintedRef.current = {
+        el,
+        transform: el.style.transform,
+        origin: el.style.transformOrigin,
+      };
+    }
+    const base = paintedRef.current.transform;
+    const ratio = nextPct / scalePct;
+    el.style.transform = base ? `${base} scale(${ratio})` : `scale(${ratio})`;
+    el.style.transformOrigin = "50% 100%";
+  };
+  const commitFrom = (event: { currentTarget: HTMLInputElement }) => {
+    const next = Number(event.currentTarget.value);
+    // Release, blur and key-up can all fire for one gesture; one write.
+    if (!Number.isFinite(next) || next === committedRef.current) return;
+    committedRef.current = next;
+    restorePreview();
+    onCommit(next);
+  };
+  return (
+    <div className="object-scale-row">
+      <span className="object-scale-label">Size</span>
+      <input
+        type="range"
+        className="object-scale-slider"
+        data-testid="object-scale-slider"
+        aria-label="Object size"
+        min={OBJECT_SCALE_MIN_PCT}
+        max={OBJECT_SCALE_MAX_PCT}
+        step={5}
+        value={pct}
+        onChange={(event) => {
+          const next = Number(event.currentTarget.value);
+          setPct(next);
+          preview(next);
+        }}
+        onPointerUp={commitFrom}
+        onKeyUp={commitFrom}
+        onBlur={commitFrom}
+      />
+      <span className="object-scale-value" data-testid="object-scale-value">
+        {pct}%
+      </span>
     </div>
   );
 }
@@ -105,6 +209,9 @@ export function ObjectDepthBar({
   onClose,
   onTakeOff,
   onEditPicture,
+  scalePct,
+  onScaleCommit,
+  objectId,
 }: {
   kind: ShelfObjectKind;
   /** The lane the finger currently describes. */
@@ -118,6 +225,10 @@ export function ObjectDepthBar({
   onTakeOff: () => void;
   /** Offered only for a `photo` object, from the bar where a tap selects it. */
   onEditPicture?: () => void;
+  /** The selected object's stored scale percent, when resizing is offered. */
+  scalePct?: number;
+  onScaleCommit?: (scalePct: number) => void;
+  objectId?: number;
 }) {
   return createPortal(
     <div
@@ -176,6 +287,13 @@ export function ObjectDepthBar({
           <span className="object-depth-sub">remove from shelf</span>
         </button>
       </div>
+      {scalePct !== undefined && onScaleCommit && objectId !== undefined ? (
+        <ObjectScaleSlider
+          objectId={objectId}
+          scalePct={scalePct}
+          onCommit={onScaleCommit}
+        />
+      ) : null}
       {onEditPicture ? (
         <button
           type="button"

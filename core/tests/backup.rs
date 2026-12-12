@@ -6,6 +6,11 @@ use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
 use common::{FakeDir, database, database_at, minimal_mp3, mp3_duration_ms};
+use pocketlibrary_core::spine_width::spine_identity_seed;
+use pocketlibrary_core::stack_pose::{
+    BandShape, PILE_REFERENCE_YAW_DEG, band_depth_px, band_half_extent_px, band_length_px,
+    band_thickness_px, pile_anchor_left_px,
+};
 use pocketlibrary_core::{
     Api, BACKUP_EXTENSION, BACKUP_FORMAT_VERSION, BookFormat, DownloadRequest, ImportMode,
     NarrationShape, ReadingStatus, ShelfObjectDepth, ShelfObjectKind, SpineStyle,
@@ -30,6 +35,46 @@ fn book(api: &Api, title: &str) -> pocketlibrary_core::Book {
         .into_iter()
         .find(|book| book.title == title)
         .unwrap_or_else(|| panic!("book {title} exists"))
+}
+
+/// The first whole stored-x inside a pile top book's surface, from the
+/// pile's stated reference-yaw geometry.
+fn top_left(api: &Api, stack_id: i64) -> i64 {
+    let stack = api
+        .list_stacks()
+        .expect("stacks")
+        .into_iter()
+        .find(|stack| stack.stack_id == stack_id)
+        .expect("the pile");
+    let books = api.list_books().expect("books");
+    let bands: Vec<BandShape> = stack
+        .bands
+        .iter()
+        .map(|band| {
+            let found = books
+                .iter()
+                .find(|book| book.id == band.book_id)
+                .expect("band book");
+            let seed = spine_identity_seed(&found.content_hash, &found.title, &found.authors);
+            let length = band_length_px(seed);
+            BandShape {
+                length_px: length,
+                depth_px: band_depth_px(length),
+                thickness_px: band_thickness_px(seed),
+                yaw_deg: band.yaw_deg,
+                dx_px: band.dx_px,
+                dz_px: band.dz_px,
+            }
+        })
+        .collect();
+    let top = bands.last().expect("the pile has a top band");
+    let centre = top.dx_px - pile_anchor_left_px(&bands);
+    let half = band_half_extent_px(top.length_px, 0.0, PILE_REFERENCE_YAW_DEG);
+    // Stored x is measured from the near-edge datum at the reference
+    // yaw, so the extent's left edge in stored space shifts right by it.
+    let datum =
+        (top.depth_px / 2.0) * (PILE_REFERENCE_YAW_DEG * std::f64::consts::PI / 180.0).sin();
+    (centre - half + datum).ceil() as i64
 }
 
 fn entry_names(bytes: &[u8]) -> Vec<String> {
@@ -637,14 +682,17 @@ fn shelf_objects_round_trip_through_export_and_replace_import() {
         0,
     )
     .expect("board skull");
-    api.place_shelf_object(
-        shelf,
-        ShelfObjectKind::Candle,
-        ShelfObjectDepth::Front,
-        Some(alpha.id),
-        18,
-    )
-    .expect("front candle");
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            Some(alpha.id),
+            18,
+        )
+        .expect("front candle");
+    api.resize_shelf_object(candle.id, 160)
+        .expect("resize the candle");
 
     let bytes = api.export_backup().expect("export");
     let manifest = manifest(&bytes);
@@ -664,8 +712,16 @@ fn shelf_objects_round_trip_through_export_and_replace_import() {
                 && object["depth"] == serde_json::json!("front")
                 && object["book"] == serde_json::json!(alpha.content_hash)
                 && object["x"] == serde_json::json!(18)
+                && object["scalePct"] == serde_json::json!(160)
         }),
-        "the front object is exported by book hash: {objects:?}"
+        "the front object is exported by book hash, at its scale: {objects:?}"
+    );
+    assert!(
+        objects.iter().any(|object| {
+            object["kind"] == serde_json::json!("skull")
+                && object["scalePct"] == serde_json::json!(100)
+        }),
+        "an unresized object is exported at catalogue scale: {objects:?}"
     );
 
     let (_restored_dir, restored) = database();
@@ -685,6 +741,61 @@ fn shelf_objects_round_trip_through_export_and_replace_import() {
         "the anchor is re-linked by content hash, not by the archive's row id"
     );
     assert_eq!(restored_candle.x, 18);
+    assert_eq!(
+        restored_candle.scale_pct, 160,
+        "the scale survives the round trip"
+    );
+    let restored_skull = restored_objects
+        .iter()
+        .find(|object| object.kind == ShelfObjectKind::Skull)
+        .expect("skull restored");
+    assert_eq!(restored_skull.scale_pct, 100);
+}
+
+#[test]
+fn a_backup_without_an_object_scale_restores_the_default_scale() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let alpha = book(&api, "alpha");
+    let shelf = api.list_shelves().expect("shelves")[0].id;
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Front,
+            Some(alpha.id),
+            18,
+        )
+        .expect("front candle");
+    api.resize_shelf_object(candle.id, 160)
+        .expect("resize the candle");
+
+    // An archive written before objects carried a scale has no scalePct
+    // field at all; it must still parse and restore at catalogue size,
+    // never at zero.
+    let bytes = api.export_backup().expect("export");
+    let older = rewrite_manifest(&bytes, |manifest| {
+        for object in manifest["objects"]
+            .as_array_mut()
+            .expect("objects exported")
+        {
+            object
+                .as_object_mut()
+                .expect("object entry")
+                .remove("scalePct");
+        }
+    });
+
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&older, ImportMode::Replace)
+        .expect("replace import");
+    let restored_objects = restored.list_shelf_objects().expect("objects");
+    assert_eq!(restored_objects.len(), 1);
+    assert_eq!(
+        restored_objects[0].scale_pct, 100,
+        "a pre-scale archive restores at the default, not zero"
+    );
 }
 
 #[test]
@@ -1163,4 +1274,132 @@ fn a_replace_restore_of_an_overwide_archive_fits_the_drawn_board() {
     };
     let restored_order: Vec<String> = restored_books.into_iter().map(|book| book.title).collect();
     assert_eq!(restored_order, original_order);
+}
+
+#[test]
+fn many_top_objects_on_one_stack_survive_replace_and_merge_restore() {
+    // Source library: a pile carrying two top objects side by side, the
+    // candle resized. Both share one anchor book, which the old
+    // one-object-per-anchor archive validation would have called corrupt.
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let shelf = api.list_shelves().expect("shelves")[0].id;
+    api.set_shelf_width(shelf, 800).expect("widen");
+    let alpha = book(&api, "alpha").id;
+    let beta = book(&api, "beta").id;
+    let gamma = book(&api, "gamma").id;
+    api.form_stack(&[alpha, beta, gamma]).expect("pile");
+    let left = top_left(&api, alpha);
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(alpha),
+            left,
+        )
+        .expect("candle on top");
+    api.resize_shelf_object(candle.id, 160)
+        .expect("resize the candle");
+    // At 160% the candle is 45 px wide, so the car stands 4 px past it.
+    let car_x = left + 49;
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Car,
+        ShelfObjectDepth::Top,
+        Some(alpha),
+        car_x,
+    )
+    .expect("car beside the candle");
+
+    let bytes = api.export_backup().expect("export");
+    let exported = manifest(&bytes);
+    let tops: Vec<_> = exported["objects"]
+        .as_array()
+        .expect("objects exported")
+        .iter()
+        .filter(|object| object["depth"] == serde_json::json!("top"))
+        .collect();
+    assert_eq!(tops.len(), 2, "both top objects travel: {tops:?}");
+
+    // Replace into a fresh library: both tops come back at their scales.
+    let (_restored_dir, restored) = database();
+    restored
+        .import_backup(&bytes, ImportMode::Replace)
+        .expect("replace import");
+    assert_eq!(restored.list_stacks().expect("stacks").len(), 1);
+    let restored_alpha = book(&restored, "alpha").id;
+    let restored_tops: Vec<_> = restored
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .filter(|object| object.depth == ShelfObjectDepth::Top)
+        .collect();
+    assert_eq!(restored_tops.len(), 2, "every top object survives");
+    let restored_candle = restored_tops
+        .iter()
+        .find(|object| object.kind == ShelfObjectKind::Candle)
+        .expect("the candle is restored");
+    assert_eq!(restored_candle.book_id, Some(restored_alpha));
+    assert_eq!(restored_candle.x, left);
+    assert_eq!(restored_candle.scale_pct, 160, "its scale survives too");
+    let restored_car = restored_tops
+        .iter()
+        .find(|object| object.kind == ShelfObjectKind::Car)
+        .expect("the car is restored");
+    assert_eq!(restored_car.book_id, Some(restored_alpha));
+    assert_eq!(restored_car.x, car_x);
+    assert_eq!(restored_car.scale_pct, 100);
+
+    // Merge into a library whose same pile already carries a top candle:
+    // the archived tops are not "the same object" as the local one, so
+    // neither is skipped — the second and third tops on the stack land.
+    let (_merged_dir, merged) = database();
+    merged
+        .scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan destination");
+    let merged_shelf = merged.list_shelves().expect("shelves")[0].id;
+    merged.set_shelf_width(merged_shelf, 800).expect("widen");
+    let merged_alpha = book(&merged, "alpha").id;
+    let merged_beta = book(&merged, "beta").id;
+    let merged_gamma = book(&merged, "gamma").id;
+    merged
+        .form_stack(&[merged_alpha, merged_beta, merged_gamma])
+        .expect("destination pile");
+    merged
+        .place_shelf_object(
+            merged_shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(merged_alpha),
+            left,
+        )
+        .expect("a local top candle");
+    merged
+        .import_backup(&bytes, ImportMode::Merge)
+        .expect("merge import");
+    let merged_tops: Vec<_> = merged
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .filter(|object| object.depth == ShelfObjectDepth::Top)
+        .collect();
+    assert_eq!(
+        merged_tops.len(),
+        3,
+        "the local candle plus both archived tops: {merged_tops:?}"
+    );
+    assert!(
+        merged_tops
+            .iter()
+            .any(|object| { object.kind == ShelfObjectKind::Candle && object.scale_pct == 160 }),
+        "the archived candle lands despite the local one: {merged_tops:?}"
+    );
+    assert!(
+        merged_tops
+            .iter()
+            .any(|object| object.kind == ShelfObjectKind::Car && object.x == car_x),
+        "the archived car lands beside it: {merged_tops:?}"
+    );
 }

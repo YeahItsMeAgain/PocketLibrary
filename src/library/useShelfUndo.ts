@@ -7,6 +7,7 @@ import {
   type ShelfObject,
   type ShelfStack,
 } from "../platform";
+import { objectScalePct } from "./shelfObjectPlan";
 import {
   trimHistory,
   type ObjectUndo,
@@ -99,13 +100,21 @@ async function applyWall(entry: WallUndo, context: UndoContext) {
   await context.refreshWall();
 }
 
+/** Put an object's scale back where the snapshot had it, if it drifted. */
+async function restoreObjectScale(live: ShelfObject, before: ShelfObject) {
+  if (objectScalePct(live) !== objectScalePct(before)) {
+    await platform.resizeShelfObject(before.id, objectScalePct(before));
+  }
+}
+
 async function applyObject(entry: ObjectUndo, context: UndoContext) {
   const objects = await platform.listShelfObjects();
   const before = entry.before;
   const after = entry.after;
 
   if (before && after) {
-    if (!objects.some((object) => object.id === before.id)) {
+    const live = objects.find((object) => object.id === before.id);
+    if (!live) {
       context.say(
         "That decoration is no longer on the shelf, so it cannot be undone.",
       );
@@ -119,10 +128,11 @@ async function applyObject(entry: ObjectUndo, context: UndoContext) {
       before.afterBookId ?? null,
       before.shelfId,
     );
+    await restoreObjectScale(live, before);
   } else if (before) {
-    // A removed object comes back with a new id; the list is read back below
-    // so the wall never keeps the stale row.
-    await platform.placeShelfObject(
+    // A removed object comes back with a new id (at catalogue size);
+    // resize the fresh row back to its snapshot scale if it had one.
+    const placed = await platform.placeShelfObject(
       before.shelfId,
       before.kind,
       before.depth,
@@ -130,6 +140,7 @@ async function applyObject(entry: ObjectUndo, context: UndoContext) {
       before.x,
       before.afterBookId ?? null,
     );
+    await restoreObjectScale(placed, before);
   } else if (after) {
     if (!objects.some((object) => object.id === after.id)) {
       context.say("That decoration is already gone.");
@@ -171,7 +182,7 @@ async function applyObjects(entry: ObjectsUndo, context: UndoContext) {
   for (const before of entry.before) {
     const live = current.find((object) => object.id === before.id);
     if (!live) {
-      await platform.placeShelfObject(
+      const placed = await platform.placeShelfObject(
         before.shelfId,
         before.kind,
         before.depth,
@@ -179,9 +190,13 @@ async function applyObjects(entry: ObjectsUndo, context: UndoContext) {
         before.x,
         before.afterBookId ?? null,
       );
+      await restoreObjectScale(placed, before);
       continue;
     }
-    if (sameObjectSeat(live, before)) continue;
+    if (sameObjectSeat(live, before)) {
+      await restoreObjectScale(live, before);
+      continue;
+    }
     await platform.moveShelfObject(
       before.id,
       before.depth,
@@ -190,6 +205,7 @@ async function applyObjects(entry: ObjectsUndo, context: UndoContext) {
       before.afterBookId ?? null,
       before.shelfId,
     );
+    await restoreObjectScale(live, before);
   }
 
   await context.refreshWall();

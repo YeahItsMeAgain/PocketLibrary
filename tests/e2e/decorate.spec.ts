@@ -15,6 +15,11 @@ import type { Book, MockConfig } from "../../src/platform";
 import { OBJECT_SIZES } from "../../src/library/shelfObjectPlan";
 import { SPINE_GAP_PX } from "../../src/library/shelfRoom.ts";
 import { installLayoutHelpers } from "./layout-helpers";
+import {
+  coverMidLine,
+  distanceToLine,
+  objectBottomCorners,
+} from "./cover-helpers";
 
 function mockBook(
   id: number,
@@ -956,6 +961,124 @@ test("a photo stands behind the last book on the roomy shelf, and on top needs a
     .first();
   await expect(photo).toBeVisible();
   await expect(photo).toHaveAttribute("data-depth", "behind");
+});
+
+test("a frame decorated onto a pile stands on the cover after reload", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    spine: { queueStartPaused: true },
+  });
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-frame").tap();
+  const pileBox = await page.getByTestId("stack").first().boundingBox();
+  expect(pileBox).not.toBeNull();
+  if (!pileBox) return;
+  await page.touchscreen.tap(
+    pileBox.x + pileBox.width / 2,
+    pileBox.y + pileBox.height / 2,
+  );
+  await expect(page.getByTestId("decorate-depth-top")).toBeVisible();
+  await page.getByTestId("decorate-depth-top").tap();
+
+  const selector = 'section[data-shelf-id="1"] [data-object-kind="frame"]';
+  const frame = page.locator(selector).first();
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("data-depth", "top");
+  await page.reload();
+  await page.getByTestId("library-wall").waitFor();
+  const reloaded = page.locator(selector).first();
+  await expect(reloaded).toBeVisible();
+  await expect(reloaded).toHaveAttribute("data-depth", "top");
+
+  // The decorate commit's stored offset lands the base on the cover's
+  // mid-depth line, before and after the reload paint.
+  const [lineA, lineB] = await coverMidLine(page);
+  const [left, right] = await objectBottomCorners(page, selector);
+  expect(distanceToLine(left, lineA, lineB)).toBeLessThanOrEqual(1.5);
+  expect(distanceToLine(right, lineA, lineB)).toBeLessThanOrEqual(1.5);
+});
+
+test("a second piece decorated onto the same pile top rests beside the first", async ({
+  page,
+}) => {
+  await seed(page, {
+    state: "ready",
+    folderName: "PocketLibrary",
+    shelves: [{ id: 1, ordinal: 0, widthPx: 640 }],
+    books: [
+      mockBook(1, "Alpha", 1, 0),
+      mockBook(2, "Beta", 1, 1),
+      mockBook(3, "Gamma", 1, 2),
+      mockBook(4, "Delta", 1, 3),
+    ],
+    stacks: [
+      {
+        stackId: 1,
+        shelfId: 1,
+        bands: [
+          { bookId: 1, position: 0, yawDeg: 18, dxPx: 0, dzPx: 0 },
+          { bookId: 2, position: 1, yawDeg: -9, dxPx: 0, dzPx: 0 },
+          { bookId: 3, position: 2, yawDeg: 18, dxPx: 0, dzPx: 0 },
+        ],
+      },
+    ],
+    shelfObjects: [
+      { id: 1, shelfId: 1, kind: "frame", depth: "top", bookId: 1, x: 8 },
+    ],
+    spine: { queueStartPaused: true },
+  });
+  await openDecorate(page);
+  await page.getByTestId("decorate-card-candle").tap();
+  const pileBox = await page.getByTestId("stack").first().boundingBox();
+  expect(pileBox).not.toBeNull();
+  if (!pileBox) return;
+  // Tap the right-hand end of the pile, clear of the frame's stored seat.
+  await page.touchscreen.tap(
+    pileBox.x + pileBox.width * 0.7,
+    pileBox.y + pileBox.height / 2,
+  );
+  await expect(page.getByTestId("decorate-depth-top")).toBeVisible();
+  await page.getByTestId("decorate-depth-top").tap();
+
+  const candle = page
+    .locator('section[data-shelf-id="1"] [data-object-kind="candle"]')
+    .first();
+  await expect(candle).toBeVisible();
+  await expect(candle).toHaveAttribute("data-depth", "top");
+  const frame = page
+    .locator('section[data-shelf-id="1"] [data-object-kind="frame"]')
+    .first();
+  await expect(frame).toHaveAttribute("data-depth", "top");
+  const candleBox = await candle.boundingBox();
+  const frameBox = await frame.boundingBox();
+  expect(candleBox).not.toBeNull();
+  expect(frameBox).not.toBeNull();
+  if (!candleBox || !frameBox) return;
+  const overlap =
+    Math.min(candleBox.x + candleBox.width, frameBox.x + frameBox.width) -
+    Math.max(candleBox.x, frameBox.x);
+  expect(overlap).toBeLessThanOrEqual(2);
 });
 
 test("carrying a photo in hand across a shelf boundary places it on the target shelf", async ({

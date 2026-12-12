@@ -303,6 +303,21 @@ pub struct ShelfObject {
     pub pan_y: i64,
     /// The `photo` kind's downscaled picture as a data URL; `None` otherwise.
     pub image_data_url: Option<String>,
+    /// The reader-set uniform scale, percent of catalogue size, 40..=200.
+    /// Rows written before scale existed read back at the default.
+    #[serde(default = "default_scale_pct")]
+    pub scale_pct: i64,
+}
+
+/// The smallest reader-set scale, percent of catalogue.
+pub const OBJECT_SCALE_MIN_PCT: i64 = 40;
+/// The largest reader-set scale, percent of catalogue.
+pub const OBJECT_SCALE_MAX_PCT: i64 = 200;
+/// The scale a newly placed (or pre-scale) object stands at.
+pub const OBJECT_SCALE_DEFAULT_PCT: i64 = 100;
+
+fn default_scale_pct() -> i64 {
+    OBJECT_SCALE_DEFAULT_PCT
 }
 
 /// A shelf object's declared drawing box, in CSS pixels.
@@ -371,6 +386,20 @@ pub fn object_size_px(kind: ShelfObjectKind) -> ShelfObjectSize {
     }
 }
 
+/// One kind's box at a reader-set scale percent, proportions kept.
+///
+/// The rounding matches the web's `Math.round((dim * scalePct) / 100)` per
+/// dimension — `(dim * scale + 50) / 100` for the non-negative sizes here —
+/// so core room/paint refusals agree with what the wall paints. Mirrors
+/// `scaledSize` in `src/library/shelfObjectPlan.ts`; change both.
+pub fn object_scaled_size_px(kind: ShelfObjectKind, scale_pct: i64) -> ShelfObjectSize {
+    let base = object_size_px(kind);
+    ShelfObjectSize {
+        width: (base.width * scale_pct + 50) / 100,
+        height: (base.height * scale_pct + 50) / 100,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,6 +441,41 @@ mod tests {
         assert!(ShelfObjectDepth::Front.is_anchored());
         assert!(ShelfObjectDepth::Top.is_on_top());
         assert!(!ShelfObjectDepth::Board.is_anchored());
+    }
+
+    #[test]
+    fn a_scaled_size_keeps_proportions_and_rounds_like_the_wall() {
+        // At scale 100 every kind paints exactly its catalogue box.
+        for kind in [ShelfObjectKind::Skull, ShelfObjectKind::Candle] {
+            assert_eq!(
+                object_scaled_size_px(kind, OBJECT_SCALE_DEFAULT_PCT),
+                object_size_px(kind)
+            );
+        }
+        // A skull is 128 x 128: half and double are exact.
+        assert_eq!(
+            object_scaled_size_px(ShelfObjectKind::Skull, 50),
+            ShelfObjectSize {
+                width: 64,
+                height: 64
+            }
+        );
+        assert_eq!(
+            object_scaled_size_px(ShelfObjectKind::Skull, 200),
+            ShelfObjectSize {
+                width: 256,
+                height: 256
+            }
+        );
+        // A frame is 70 x 85: at 133% that is 93.1 x 113.05, rounding to
+        // 93 x 113 — the same numbers `Math.round` gives on the web.
+        assert_eq!(
+            object_scaled_size_px(ShelfObjectKind::Frame, 133),
+            ShelfObjectSize {
+                width: 93,
+                height: 113
+            }
+        );
     }
 
     #[test]

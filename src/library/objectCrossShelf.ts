@@ -40,6 +40,7 @@ function objectsFromDom(section: HTMLElement, shelfId: number): ShelfObject[] {
     bookId: el.dataset.anchorBook ? Number(el.dataset.anchorBook) : null,
     afterBookId: null,
     x: Number(el.dataset.objectX ?? 0),
+    scalePct: Number(el.dataset.objectScale ?? 100),
   });
   section.querySelectorAll<HTMLElement>(".v4-board-object").forEach((slot) => {
     const el = slot.querySelector<HTMLElement>('[data-testid="shelf-object"]');

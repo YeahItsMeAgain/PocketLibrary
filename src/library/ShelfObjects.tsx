@@ -6,12 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  isApiError,
-  platform,
-  type ShelfObject,
-  type ShelfObjectDepth,
-} from "../platform";
+import type { ShelfObject, ShelfObjectDepth } from "../platform";
 
 /** A committed object move or removal, so the wall can fold it into its list. */
 export interface ShelfObjectChange {
@@ -21,7 +16,8 @@ export interface ShelfObjectChange {
 
 import { createPortal } from "react-dom";
 
-import { OBJECT_SIZES } from "./shelfObjectPlan";
+import { objectScalePct, pinBoardLeftPx, sizeOfObject } from "./shelfObjectPlan";
+import { useObjectCommits, useObjectCornerResize } from "./useObjectCommits";
 import {
   crossHonours,
   crossShelfAt,
@@ -38,7 +34,6 @@ import {
   clampBoardLeftForCandidate,
   commitPlanFor,
   followedLeftPx,
-  landedDriftPx,
   previewFor,
   reserveWidthFor,
   rowItemsOf,
@@ -46,11 +41,16 @@ import {
   topSeatForItems,
   type DragSnapshot,
 } from "./objectPreview";
-import type { PileTopBand } from "./stackPose";
+import {
+  topObjectLeftPx,
+  topObjectTransformCss,
+  type PileTopBand,
+} from "./stackPose";
 
 export { anchorElement, clampBoardObjectPaint, useAnchorObjects } from "./shelfObjectAnchor";
 export {
   BoardObjectSlot,
+  ObjectResizeHandles,
   ShelfObjectView,
   objectBoxStyle,
 } from "./ShelfObjectView";
@@ -110,7 +110,8 @@ interface ObjectGesture {
   /** Drops the gesture's window-level listeners. */
   release: () => void;
   /** Where the object will land, in the layer's own coordinates. */
-  preview: { left: number; top: number; width: number; height: number } | null;
+  // transformCss: the host band's plane for a `top` preview.
+  preview: { left: number; top: number; width: number; height: number; transformCss?: string } | null;
   /** Each pile's painted top face, for a `top` object's seat. */
   stackTopFaces?: ReadonlyMap<number, number>;
   /** Each pile's host band, for an on-top drop's stored offset. */
@@ -187,6 +188,15 @@ export interface ShelfObjectDrag {
   liftedId: number | null;
   /** A tap pinned the depth bar: it owns the dock until dismissed. */
   pinned: boolean;
+  /** The tap-selected object's id: corner handles show for it alone. */
+  selectedId: number | null;
+  /** Begin a corner-handle resize drag for a selected object. */
+  cornerResizeStart: (
+    object: ShelfObject,
+    event: ReactPointerEvent<HTMLElement>,
+  ) => void;
+  /** The live percentage readout while a corner drag runs. */
+  resizeHud: ReactNode;
   /** The depth bar while an object is lifted; the portal it draws into. */
   control: ReactNode;
   /** The landing preview, drawn inside the case's own layer. */
@@ -234,7 +244,10 @@ export function useShelfObjectDrag({
   const gestureRef = useRef<ObjectGesture | null>(null);
   const [gesture, setGesture] = useState<ObjectGesture | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
   const busyRef = useRef(false);
+  /** A corner-handle drag owns the pointer; the object drag stands down. */
+  const cornerDragRef = useRef(false);
   // The preview's DOM node and the box it was last rendered at: pointermove
   // paints position by direct transform against this base, so a move costs
   // one style write and no render. React state changes only when the lane
@@ -262,109 +275,29 @@ export function useShelfObjectDrag({
     onBoardReserve?.(0);
   }, [onBoardReserve]);
 
-  const commit = useCallback(
-    async (
-      object: ShelfObject,
-      depth: ShelfObjectDepth,
-      anchorBookId: number | null,
-      x: number,
-      afterBookId: number | null = null,
-      previewLeftStrip?: number,
-      targetShelfId: number | null = null,
-    ) => {
-      if (
-        (targetShelfId ?? object.shelfId) === object.shelfId &&
-        depth === object.depth &&
-        anchorBookId === object.bookId &&
-        x === object.x &&
-        afterBookId === (object.afterBookId ?? null)
-      ) {
-        // Putting it back exactly where it stood is a legal no-op. Any
-        // explanation shown at pickup (e.g. why `on-top` was withheld) has now
-        // been answered by the reader's own choice, so clear it.
-        say(null);
-        return;
-      }
-      busyRef.current = true;
-      try {
-        let moved = await platform.moveShelfObject(
-          object.id,
-          depth,
-          anchorBookId,
-          x,
-          afterBookId,
-          targetShelfId,
-        );
-        onChanged({ object: moved });
-        // The row re-settles its lean margins around the change, which can
-        // shift the anchor book under the freshly painted object. If the
-        // landed box drifted from the previewed one, re-issue the move
-        // with the offset corrected — still one Undo entry, from the
-        // object as picked up to the object as landed.
-        if (previewLeftStrip !== undefined) {
-          // Two passes: a correction's re-settle can shift the anchor again.
-          for (let pass = 0; pass < 2; pass += 1) {
-            const drift = await landedDriftPx(
-              moved.shelfId,
-              moved.id,
-              previewLeftStrip,
-            );
-            if (drift === 0) break;
-            x += drift;
-            moved = await platform.moveShelfObject(
-              object.id,
-              depth,
-              anchorBookId,
-              x,
-              afterBookId,
-              targetShelfId,
-            );
-            onChanged({ object: moved });
-          }
-        }
-        onCommitted?.(object, moved);
-        say(null);
-      } catch (error) {
-        // The row was squeezed for a board drop that did not land; give the
-        // leans their room back.
-        onBoardReserve?.(0);
-        say(
-          isApiError(error)
-            ? error.message
-            : "That object could not be moved. It is unchanged.",
-        );
-        onChanged({ object });
-      } finally {
-        busyRef.current = false;
-      }
-    },
-    [onBoardReserve, onChanged, onCommitted, say],
-  );
+  /** Release and clear the lifted gesture (take-off's prelude). */
+  const clearGesture = useCallback(() => {
+    gestureRef.current?.release();
+    gestureRef.current = null;
+    setGesture(null);
+    onBoardReserve?.(0);
+  }, [onBoardReserve]);
 
-  const takeOff = useCallback(
-    async (object: ShelfObject) => {
-      busyRef.current = true;
-      gestureRef.current?.release();
-      gestureRef.current = null;
-      setGesture(null);
-      onBoardReserve?.(0);
-      try {
-        await platform.removeShelfObject(object.id);
-        onChanged({ object: null, removedId: object.id });
-        onCommitted?.(object, null);
-        say(null);
-      } catch (error) {
-        say(
-          isApiError(error)
-            ? error.message
-            : "That object could not be taken off the shelf.",
-        );
-      } finally {
-        busyRef.current = false;
-      }
-    },
-    [onBoardReserve, onChanged, onCommitted, say],
-  );
+  const { commit, takeOff, resize } = useObjectCommits({
+    busyRef,
+    clearGesture,
+    dismissGesture,
+    onChanged,
+    onCommitted,
+    onBoardReserve,
+    say,
+  });
+  const { cornerResizeStart, cornerHud } = useObjectCornerResize({
+    busyRef,
+    cornerDragRef,
+    resize,
+    objects,
+  });
 
   const bind = useCallback(
     (object: ShelfObject) => ({
@@ -382,11 +315,19 @@ export function useShelfObjectDrag({
         // preview then follows the finger with that offset preserved, as
         // in the free prototype: no centre-snap at pickup, no seam steps
         // mid-drag. Anchors are decided at commit from the followed box.
-        const grabOffsetX = event.clientX - sourceRect.left;
+        const size = sizeOfObject(object);
+        // A `top` object paints skewed about its base centre, so its bbox
+        // left is the foreshortened left: the gesture's box is the layout
+        // box, recovered from the painted centre, or the lift itself
+        // would jump the preview sideways by the foreshortening.
+        const layoutLeft =
+          object.depth === "top"
+            ? sourceRect.left + sourceRect.width / 2 - size.width / 2
+            : sourceRect.left;
+        const grabOffsetX = event.clientX - layoutLeft;
         const grabOffsetY = event.clientY - sourceRect.top;
-        const left = sourceRect.left - stripRect.left;
+        const left = layoutLeft - stripRect.left;
         const items = rowItemsOf(strip);
-        const size = OBJECT_SIZES[object.kind];
         // The move snapshot: measured once here (strip rect, measured case
         // interior, post-commit row items). Pointermove reads only this.
         const layer = cavity.querySelector<HTMLElement>(".v4-objects");
@@ -531,10 +472,11 @@ export function useShelfObjectDrag({
         say(withheld);
       },
       onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+        if (cornerDragRef.current) return;
         const current = gestureRef.current;
         if (!current?.bar) return;
         event.preventDefault();
-        const size = OBJECT_SIZES[current.object.kind];
+        const size = sizeOfObject(current.object);
         // Everything below reads the pickup snapshot, never the DOM: the
         // strip rect, the measured interior and the row items were all
         // measured at the grab. Position is painted by direct transform
@@ -567,6 +509,9 @@ export function useShelfObjectDrag({
         const activeObjects = activeTarget?.objects ?? current.objects;
         const activeStackTopFaces =
           activeTarget?.stackTopFaces ?? current.stackTopFaces;
+        const activeStackTopBands = activeTarget
+          ? undefined
+          : current.stackTopBands;
         const fingerX = event.clientX - moveSnap.stripLeft;
         const freeLeft = followedLeftPx(
           moveSnap,
@@ -670,7 +615,7 @@ export function useShelfObjectDrag({
           boardSeatForItems(
             activeSnap.items,
             activeObjects,
-            current.object.kind,
+            size,
             centreAnchorOf(activeSnap.items, candidateLeft + size.width / 2)
               ?.bookId ?? null,
             activeSnap.bounds,
@@ -682,7 +627,7 @@ export function useShelfObjectDrag({
           const clamped = clampBoardLeftForCandidate({
             desired: freeLeft,
             prev: current.left,
-            kind: current.object.kind,
+            candidateWidth: size.width,
             items: activeSnap.items,
             objects: activeObjects,
             moving: current.object,
@@ -697,6 +642,49 @@ export function useShelfObjectDrag({
           displayLeft = clamped.left;
           boardSeamAfterBookId = clamped.seamAfterBookId;
         }
+        if (depth === "top" && activeStackTopBands) {
+          // Pin beside settled top peers (through their stored seats):
+          // the drop lands where the preview stood; a full surface
+          // refuses at commit instead of painting over a peer.
+          const centre0 = freeLeft + size.width / 2;
+          const seat0 = topSeatForItems(
+            activeSnap.items,
+            centre0,
+            activeStackTopFaces,
+            activeStackTopBands,
+          );
+          const host = seat0
+            ? activeStackTopBands.get(seat0.baseBookId)
+            : undefined;
+          const pileItem = seat0
+            ? activeSnap.items.find((item) => item.bookId === seat0.baseBookId)
+            : undefined;
+          if (seat0 && host && pileItem) {
+            const intervals = activeObjects
+              .filter(
+                (peer) =>
+                  peer.depth === "top" &&
+                  peer.bookId === seat0.baseBookId &&
+                  peer.id !== current.object.id,
+              )
+              .map((peer) => {
+                const peerWidth = sizeOfObject(peer).width;
+                const left =
+                  pileItem.left +
+                  topObjectLeftPx(peer.x, peerWidth, host);
+                return { left, right: left + peerWidth };
+              });
+            if (intervals.length > 0) {
+              displayLeft = pinBoardLeftPx(
+                freeLeft,
+                current.left,
+                size.width,
+                intervals,
+                activeSnap.bounds,
+              );
+            }
+          }
+        }
         const nextFreeLeft = freeLeft;
         const centre = displayLeft + size.width / 2;
         const anchorBookId =
@@ -704,10 +692,19 @@ export function useShelfObjectDrag({
         const floorTop =
           activeSnap.stripBottom - activeSnap.origin.top - size.height;
         let desiredTop = floorTop;
+        let topTransformCss = "";
         if (depth === "top") {
-          desiredTop -=
-            topSeatForItems(activeSnap.items, centre, activeStackTopFaces)
-              ?.seat ?? 0;
+          const seatInfo = topSeatForItems(
+            activeSnap.items,
+            centre,
+            activeStackTopFaces,
+            activeStackTopBands,
+          );
+          desiredTop -= seatInfo?.seat ?? 0;
+          const host = seatInfo
+            ? activeStackTopBands?.get(seatInfo.baseBookId)
+            : undefined;
+          topTransformCss = host ? topObjectTransformCss(host) : "";
         }
         if (shelfChanged) {
           // The preview portals into the newly targeted case (or home):
@@ -723,7 +720,8 @@ export function useShelfObjectDrag({
           if (previewEl) {
             previewEl.style.transform =
               `translate3d(${displayLeft - previewBaseRef.current.left}px, ` +
-              `${desiredTop - previewBaseRef.current.top}px, 0)`;
+              `${desiredTop - previewBaseRef.current.top}px, 0)` +
+              (topTransformCss ? ` ${topTransformCss}` : "");
           }
         }
         const next: ObjectGesture = {
@@ -741,7 +739,13 @@ export function useShelfObjectDrag({
           targetShelfId: activeShelfId,
           target: activeTarget ?? current.target,
           preview: shelfChanged
-            ? { left: displayLeft, top: desiredTop, width: size.width, height: size.height }
+            ? {
+                left: displayLeft,
+                top: desiredTop,
+                width: size.width,
+                height: size.height,
+                transformCss: topTransformCss || undefined,
+              }
             : current.preview,
         };
         gestureRef.current = next;
@@ -758,6 +762,7 @@ export function useShelfObjectDrag({
         }
       },
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
+        if (cornerDragRef.current) return;
         const current = gestureRef.current;
         if (!current) return;
         event.preventDefault();
@@ -980,12 +985,18 @@ export function useShelfObjectDrag({
         kind={gesture.object.kind}
         depth={gesture.depth ?? gesture.object.depth}
         options={gesture.options}
-        withheld={gesture.withheld}
+        // The bar's note line is the only channel visible while it is
+        // open, so a live refusal speaks there; the lane's withheld
+        // reason is the fallback.
+        withheld={notice ?? gesture.withheld}
         anchorBookId={gesture.anchorBookId}
         bar={gesture.bar}
         onPick={pick}
         onClose={dismissGesture}
         onTakeOff={() => void takeOff(gesture.object)}
+        scalePct={objectScalePct(gesture.object)}
+        onScaleCommit={(scalePct) => void resize(gesture.object, scalePct)}
+        objectId={gesture.object.id}
         onEditPicture={
           gesture.object.kind === "photo" && onEditPicture
             ? () => {
@@ -998,10 +1009,24 @@ export function useShelfObjectDrag({
       />
     ) : null;
 
+  const resizeHud = cornerHud ? (
+    <div
+      className="object-resize-hud"
+      data-testid="object-resize-hud"
+      aria-hidden="true"
+      style={{ left: cornerHud.x, top: cornerHud.y }}
+    >
+      {cornerHud.pct}%
+    </div>
+  ) : null;
+
   return {
     bind,
     liftedId: gesture?.lifted ? gesture.object.id : null,
     pinned: gesture?.pinned ?? false,
+    selectedId: gesture?.pinned ? gesture.object.id : null,
+    cornerResizeStart,
+    resizeHud,
     control,
     preview,
     notice,

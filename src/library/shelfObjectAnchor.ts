@@ -7,7 +7,12 @@ import {
   pinBoardLeftPx,
   type ObstacleInterval,
 } from "./shelfObjectPlan";
-import { topObjectLeftPx, type PileTopBand } from "./stackPose";
+import {
+  topObjectBottomAtCentrePx,
+  topObjectLeftPx,
+  topObjectTransformCss,
+  type PileTopBand,
+} from "./stackPose";
 
 /**
  * Where an anchored object sits: the element it describes (a spine, or the
@@ -125,6 +130,17 @@ export function useAnchorObjects(
     // placement pass, never per pointermove), so a stored x from any build
     // paints against the panel the reader sees.
     const bounds = interiorBoundsOf(strip);
+    // On-top objects settle per pile (below), so several may rest on one
+    // stack without painting over each other.
+    const pendingTops: Array<{
+      element: HTMLElement;
+      stackId: number;
+      storedX: number;
+      host: PileTopBand | undefined;
+      desiredLeft: number;
+      pileLeft: number;
+      pileTopFace: number;
+    }> = [];
     for (const element of Array.from(
       layer.querySelectorAll<HTMLElement>("[data-testid='shelf-object']"),
     )) {
@@ -147,20 +163,75 @@ export function useAnchorObjects(
         ? anchor.element.offsetLeft +
           topObjectLeftPx(storedX, element.offsetWidth, host)
         : anchor.element.offsetLeft + storedX;
+      if (element.dataset.depth === "top") {
+        const stackId = Number(anchor.element.dataset.bookId);
+        pendingTops.push({
+          element,
+          stackId,
+          storedX,
+          host,
+          desiredLeft,
+          pileLeft: anchor.element.offsetLeft,
+          pileTopFace:
+            stackTopFaces?.get(stackId) ??
+            Number(anchor.pile?.dataset.stackTopFace ?? 0),
+        });
+        continue;
+      }
       element.style.left = `${clampToInteriorPx(
         desiredLeft,
         element.offsetWidth,
         bounds,
       )}px`;
-      if (element.dataset.depth === "top") {
-        // The pile's own painted top face is the chair. The pure geometry has
-        // it; the DOM attribute is the fallback for a pile mounted before the
-        // map caught up.
-        const stackId = Number(anchor.element.dataset.bookId);
-        const fromGeometry = stackTopFaces?.get(stackId);
-        const topFace =
-          fromGeometry ?? Number(anchor.pile?.dataset.stackTopFace ?? 0);
-        element.style.bottom = `${topFace}px`;
+      element.style.transform = "";
+    }
+    // Settle each pile's on-top objects left-to-right beside the ones
+    // already settled, inside the interior — the same paint-only rule
+    // board pieces settle by. Commits refuse a stored overlap, so this
+    // only ever moves paint the interior clamp displaced (or a legacy
+    // pair stored intersecting by an older build).
+    const byPile = new Map<number, typeof pendingTops>();
+    for (const pending of pendingTops) {
+      const group = byPile.get(pending.stackId);
+      if (group) group.push(pending);
+      else byPile.set(pending.stackId, [pending]);
+    }
+    for (const group of byPile.values()) {
+      group.sort((a, b) => a.desiredLeft - b.desiredLeft);
+      const placed: ObstacleInterval[] = [];
+      for (const pending of group) {
+        const { element } = pending;
+        const width = element.offsetWidth;
+        const left = pinBoardLeftPx(
+          pending.desiredLeft,
+          pending.desiredLeft,
+          width,
+          placed,
+          bounds,
+        );
+        placed.push({ left, right: left + width });
+        element.style.left = `${left}px`;
+        // The chair is the top book's own cover, at the object's contact
+        // point inset from the front lip (see `topObjectSeatPx`): the pure
+        // geometry has it per object; the pile's scalar top face is only
+        // the fallback for a pile mounted before the host map caught up.
+        // The painted plane turns with the host band (`topObjectTransformCss`),
+        // origin at the base centre, so the base lies on the cover line
+        // while the verticals stay vertical.
+        if (pending.host) {
+          // The seat follows the painted centre: pinning may have
+          // shifted the box beside a peer or off the case edge, and at
+          // a yaw the cover line under the shifted centre is higher or
+          // lower than under the stored seat.
+          element.style.bottom = `${topObjectBottomAtCentrePx(
+            left - pending.pileLeft + width / 2,
+            pending.host,
+          )}px`;
+          element.style.transform = topObjectTransformCss(pending.host);
+        } else {
+          element.style.bottom = `${pending.pileTopFace}px`;
+          element.style.transform = "";
+        }
       }
     }
   }, [layerRef, stackTopFaces, stackTopBands]);

@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::{Error, Result};
 use crate::metadata;
-use crate::models::{CoverSource, Room, ShelfObjectKind, object_size_px};
+use crate::models::{CoverSource, Room, ShelfObjectKind, object_scaled_size_px};
 use crate::shelf_room::{DEFAULT_SHELF_WIDTH_PX, fits, free_px, needed_px, used_px};
 use crate::source::ScannedBook;
 use crate::spine_width::{spine_identity_seed, spine_width_px};
@@ -296,12 +296,14 @@ pub(super) fn row_widths_excluding(
 ) -> Result<Vec<i64>> {
     let mut widths = row_item_widths_excluding(conn, shelf_id, exclude)?;
     let mut statement = conn.prepare(
-        "SELECT kind FROM shelf_object
+        "SELECT kind, scale_pct FROM shelf_object
          WHERE shelf_id = ?1 AND depth = 'board' ORDER BY id",
     )?;
     let objects = statement
-        .query_map([shelf_id], |row| row.get::<_, ShelfObjectKind>(0))?
-        .map(|row| row.map(|kind| object_size_px(kind).width))
+        .query_map([shelf_id], |row| {
+            Ok((row.get::<_, ShelfObjectKind>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .map(|row| row.map(|(kind, scale_pct)| object_scaled_size_px(kind, scale_pct).width))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     widths.extend(objects);
     Ok(widths)

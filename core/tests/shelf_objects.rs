@@ -10,6 +10,11 @@ mod common;
 
 use common::{FakeDir, database, database_at};
 use pocketlibrary_core::shelf_room::SPINE_GAP_PX;
+use pocketlibrary_core::spine_width::spine_identity_seed;
+use pocketlibrary_core::stack_pose::{
+    BandShape, PILE_REFERENCE_YAW_DEG, band_depth_px, band_half_extent_px, band_length_px,
+    band_thickness_px, pile_anchor_left_px,
+};
 use pocketlibrary_core::{
     Api, ShelfObjectDepth, ShelfObjectKind, ShelfObjectStyle, ShelfPhotoFinish, ShelfPrintVariant,
     object_size_px,
@@ -39,6 +44,70 @@ fn shelf_id(api: &Api, ordinal: i64) -> i64 {
         .find(|shelf| shelf.ordinal == ordinal)
         .unwrap_or_else(|| panic!("shelf {ordinal} exists"))
         .id
+}
+
+/// The top book's surface extent in stored-x pile coordinates (the left
+/// edge at the reference yaw), from the pile's stated geometry: the top
+/// band's centre is its `dx` measured from the pile anchor, and its
+/// half-extent is its length and depth turned at the reference yaw.
+fn top_extent(api: &Api, stack_id: i64) -> (f64, f64) {
+    let stack = api
+        .list_stacks()
+        .expect("stacks")
+        .into_iter()
+        .find(|stack| stack.stack_id == stack_id)
+        .expect("the pile");
+    let books = api.list_books().expect("books");
+    let bands: Vec<BandShape> = stack
+        .bands
+        .iter()
+        .map(|band| {
+            let book = books
+                .iter()
+                .find(|book| book.id == band.book_id)
+                .expect("band book");
+            let seed = spine_identity_seed(&book.content_hash, &book.title, &book.authors);
+            let length = band_length_px(seed);
+            BandShape {
+                length_px: length,
+                depth_px: band_depth_px(length),
+                thickness_px: band_thickness_px(seed),
+                yaw_deg: band.yaw_deg,
+                dx_px: band.dx_px,
+                dz_px: band.dz_px,
+            }
+        })
+        .collect();
+    let top = bands.last().expect("the pile has a top band");
+    let centre = top.dx_px - pile_anchor_left_px(&bands);
+    let half = band_half_extent_px(top.length_px, 0.0, PILE_REFERENCE_YAW_DEG);
+    // Stored x is measured from the near-edge datum at the reference
+    // yaw, so the extent in stored space shifts right by it — the same
+    // shift the service applies.
+    let datum =
+        (top.depth_px / 2.0) * (PILE_REFERENCE_YAW_DEG * std::f64::consts::PI / 180.0).sin();
+    (centre - half + datum, centre + half + datum)
+}
+
+/// Scan three books, lay them in a pile, and report the shelf, the pile's
+/// base book and the first whole stored-x inside the top book's surface.
+fn a_pile_top(api: &Api) -> (i64, i64, i64) {
+    let shelf = shelf_id(api, 0);
+    api.set_shelf_width(shelf, 800).expect("widen");
+    let alpha = book_id(api, "alpha");
+    let beta = book_id(api, "beta");
+    let gamma = book_id(api, "gamma");
+    api.form_stack(&[alpha, beta, gamma]).expect("pile");
+    let left = top_extent(api, alpha).0.ceil() as i64;
+    (shelf, alpha, left)
+}
+
+fn listed_object(api: &Api, id: i64) -> pocketlibrary_core::ShelfObject {
+    api.list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .find(|object| object.id == id)
+        .expect("the object is listed")
 }
 
 #[test]
@@ -1089,4 +1158,437 @@ fn crossing_onto_an_occupied_anchor_bumps_the_occupant_on_the_target() {
     assert_eq!(crossed.shelf_id, second.id);
     assert_eq!(crossed.depth, ShelfObjectDepth::Front);
     assert_eq!(crossed.book_id, Some(gamma));
+}
+
+#[test]
+fn a_resized_object_keeps_its_scale_across_a_relist_a_restart_and_a_move() {
+    let (_dir, path, api) = database_at();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    let frame = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Frame,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            7,
+        )
+        .expect("front frame");
+    assert_eq!(
+        frame.scale_pct, 100,
+        "a new placement stands at catalogue size"
+    );
+
+    let resized = api
+        .resize_shelf_object(frame.id, 150)
+        .expect("resize the frame");
+    assert_eq!(resized.scale_pct, 150);
+    assert_eq!(
+        resized.depth,
+        ShelfObjectDepth::Front,
+        "resize is pose, not placement"
+    );
+    assert_eq!(resized.book_id, Some(alpha));
+    assert_eq!(resized.x, 7);
+    drop(api);
+
+    let reopened = Api::open(&path).expect("reopen");
+    let listed = reopened
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .find(|object| object.id == frame.id)
+        .expect("the frame is listed");
+    assert_eq!(listed.scale_pct, 150, "the scale survives a restart");
+
+    // Anchored depths spend no row width, so the full range is allowed
+    // there, and a move carries the scale with the object.
+    assert_eq!(
+        reopened
+            .resize_shelf_object(frame.id, 40)
+            .expect("smallest scale")
+            .scale_pct,
+        40
+    );
+    assert_eq!(
+        reopened
+            .resize_shelf_object(frame.id, 200)
+            .expect("largest scale")
+            .scale_pct,
+        200
+    );
+    let moved = reopened
+        .move_shelf_object(frame.id, ShelfObjectDepth::Behind, Some(alpha), Some(3))
+        .expect("move behind alpha");
+    assert_eq!(moved.scale_pct, 200, "a move keeps the object's scale");
+    let listed = reopened
+        .list_shelf_objects()
+        .expect("objects")
+        .into_iter()
+        .find(|object| object.id == frame.id)
+        .expect("the frame is listed");
+    assert_eq!(listed.scale_pct, 200);
+}
+
+#[test]
+fn a_scale_outside_40_to_200_is_refused_and_changes_nothing() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    let alpha = book_id(&api, "alpha");
+    let car = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Front,
+            Some(alpha),
+            0,
+        )
+        .expect("front car");
+    api.resize_shelf_object(car.id, 120)
+        .expect("resize the car");
+
+    for scale_pct in [39, 201] {
+        let error = api
+            .resize_shelf_object(car.id, scale_pct)
+            .expect_err("an out-of-range scale is refused");
+        assert_eq!(error.code, "invalid_object_scale", "{error:?}");
+    }
+    let listed = api.list_shelf_objects().expect("objects");
+    assert_eq!(listed[0].scale_pct, 120, "a refused resize stored nothing");
+
+    let missing = api
+        .resize_shelf_object(9999, 100)
+        .expect_err("no such object");
+    assert_eq!(missing.code, "shelf_object_not_found");
+}
+
+#[test]
+fn a_board_object_that_outgrows_the_shelf_room_refuses_to_resize_with_numbers() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    // Exactly the room for the spine plus the skull at catalogue size: the
+    // skull fits at 100% with nothing left over, and at 200% it needs twice
+    // its catalogue width (128 px -> 256 px) plus the seam gap.
+    let spine = api.shelf_room(shelf).expect("room").used_px;
+    let skull_width = object_size_px(ShelfObjectKind::Skull).width;
+    api.set_shelf_width(shelf, spine + skull_width + SPINE_GAP_PX)
+        .expect("tight fit");
+    let skull = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
+        .expect("board skull");
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
+
+    let error = api
+        .resize_shelf_object(skull.id, 200)
+        .expect_err("the doubled skull does not fit the board");
+    assert_eq!(error.code, "shelf_full", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains(&format!("{} px", 256 + SPINE_GAP_PX)),
+        "needs the scaled width plus its gap: {}",
+        error.message
+    );
+    assert!(
+        error
+            .message
+            .contains(&format!("{} px free", skull_width + SPINE_GAP_PX)),
+        "names the room the skull's own slot frees: {}",
+        error.message
+    );
+
+    let listed = api.list_shelf_objects().expect("objects");
+    assert_eq!(
+        listed[0].scale_pct, 100,
+        "the refused resize stored nothing"
+    );
+    assert_eq!(api.shelf_room(shelf).expect("room").free_px, 0);
+}
+
+#[test]
+fn a_resized_board_object_spends_room_at_its_scaled_width() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha"])).expect("scan");
+    let shelf = shelf_id(&api, 0);
+    api.set_shelf_width(shelf, 800).expect("widen");
+    let skull = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Board,
+            None,
+            0,
+        )
+        .expect("board skull");
+    let before = api.shelf_room(shelf).expect("room").used_px;
+
+    // The catalogue skull is 128 px wide; at 150% it spends 192 px, so the
+    // row spends 64 px more and the free room falls by the same.
+    let resized = api.resize_shelf_object(skull.id, 150).expect("resize");
+    assert_eq!(resized.scale_pct, 150);
+    let room = api.shelf_room(shelf).expect("room");
+    assert_eq!(room.used_px - before, 192 - 128, "the scaled spend");
+
+    // Shrinking hands the room straight back.
+    api.resize_shelf_object(skull.id, 100)
+        .expect("back to catalogue");
+    assert_eq!(api.shelf_room(shelf).expect("room").used_px, before);
+}
+
+#[test]
+fn many_mixed_kinds_rest_side_by_side_on_one_stack_top() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let (shelf, base, left) = a_pile_top(&api);
+
+    // Candle (28 px), hourglass (54 px) and owl (64 px) with a little air
+    // between them: 150 px against the top book's true surface extent.
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left,
+        )
+        .expect("candle on top");
+    let hourglass = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Hourglass,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left + 32,
+        )
+        .expect("hourglass beside the candle");
+    let owl = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Owl,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left + 86,
+        )
+        .expect("owl beside the hourglass");
+
+    for (object, x) in [(&candle, left), (&hourglass, left + 32), (&owl, left + 86)] {
+        let listed = listed_object(&api, object.id);
+        assert_eq!(
+            listed.depth,
+            ShelfObjectDepth::Top,
+            "every top object keeps its depth — none is bumped"
+        );
+        assert_eq!(listed.book_id, Some(base));
+        assert_eq!(listed.x, x);
+        assert_eq!(listed.scale_pct, 100);
+    }
+    assert_eq!(api.list_shelf_objects().expect("objects").len(), 3);
+}
+
+#[test]
+fn overlapping_a_top_peer_is_refused_and_the_occupant_is_not_bumped() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let (shelf, base, left) = a_pile_top(&api);
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left,
+        )
+        .expect("candle on top");
+
+    // A skull starting 10 px into the candle's 28 px box paints over it.
+    let error = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left + 10,
+        )
+        .expect_err("the skull may not settle over the candle");
+    assert_eq!(error.code, "object_top_overlap", "{error:?}");
+    assert!(
+        error.message.contains("skull") && error.message.contains("candle"),
+        "names both pieces: {}",
+        error.message
+    );
+    assert!(
+        error.message.contains("beside it along the pile"),
+        "says where to put it instead: {}",
+        error.message
+    );
+
+    let objects = api.list_shelf_objects().expect("objects");
+    assert_eq!(objects.len(), 1, "the refused skull is not placed");
+    let occupant = listed_object(&api, candle.id);
+    assert_eq!(
+        occupant.depth,
+        ShelfObjectDepth::Top,
+        "not bumped to the board"
+    );
+    assert_eq!(occupant.book_id, Some(base));
+    assert_eq!(occupant.x, left, "and not moved an inch");
+}
+
+#[test]
+fn a_top_object_past_the_surface_end_is_refused_with_numbers() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let (shelf, base, left) = a_pile_top(&api);
+    let (_, right) = top_extent(&api, base);
+    api.place_shelf_object(
+        shelf,
+        ShelfObjectKind::Candle,
+        ShelfObjectDepth::Top,
+        Some(base),
+        left,
+    )
+    .expect("candle on top");
+
+    // A skull whose right edge runs 118 px past the surface end, beside —
+    // not over — the candle.
+    let overhang_x = right.floor() as i64 - 10;
+    let error = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Skull,
+            ShelfObjectDepth::Top,
+            Some(base),
+            overhang_x,
+        )
+        .expect_err("the skull may not overhang the top book");
+    assert_eq!(error.code, "object_top_full", "{error:?}");
+    assert!(
+        error.message.contains("128 px"),
+        "needs the skull's catalogue width: {}",
+        error.message
+    );
+    // Free is the largest clear stretch of surface: everything past the
+    // candle's right edge to the surface end, floored to whole px.
+    let expected_free = (right - (left + 28) as f64).floor() as i64;
+    assert!(
+        expected_free > 0 && error.message.contains(&format!("{expected_free} px free")),
+        "names the free surface ({expected_free} px): {}",
+        error.message
+    );
+    assert_eq!(
+        api.list_shelf_objects().expect("objects").len(),
+        1,
+        "the overhanging skull is not placed"
+    );
+}
+
+#[test]
+fn moving_onto_an_occupied_top_is_refused_and_bumps_nobody() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let (shelf, base, left) = a_pile_top(&api);
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left,
+        )
+        .expect("candle on top");
+    let car = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left + 32,
+        )
+        .expect("car beside the candle");
+
+    let error = api
+        .move_shelf_object(car.id, ShelfObjectDepth::Top, Some(base), Some(left + 5))
+        .expect_err("the car may not be dragged onto the candle");
+    assert_eq!(error.code, "object_top_overlap", "{error:?}");
+    assert!(
+        error.message.contains("car") && error.message.contains("candle"),
+        "names both pieces: {}",
+        error.message
+    );
+
+    let candle_after = listed_object(&api, candle.id);
+    assert_eq!(
+        candle_after.depth,
+        ShelfObjectDepth::Top,
+        "the occupant stays"
+    );
+    assert_eq!(candle_after.x, left);
+    let car_after = listed_object(&api, car.id);
+    assert_eq!(
+        car_after.depth,
+        ShelfObjectDepth::Top,
+        "the refused mover keeps its seat on top"
+    );
+    assert_eq!(car_after.x, left + 32, "exactly where it stood");
+}
+
+#[test]
+fn resizing_a_top_object_wider_into_its_peer_is_refused() {
+    let (_dir, api) = database();
+    api.scan(&source(&["alpha", "beta", "gamma"]))
+        .expect("scan");
+    let (shelf, base, left) = a_pile_top(&api);
+    let car = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Car,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left,
+        )
+        .expect("car on top");
+    let candle = api
+        .place_shelf_object(
+            shelf,
+            ShelfObjectKind::Candle,
+            ShelfObjectDepth::Top,
+            Some(base),
+            left + 78,
+        )
+        .expect("candle beside the car");
+
+    // At double size the car is 148 px wide and paints 70 px into the candle.
+    let error = api
+        .resize_shelf_object(car.id, 200)
+        .expect_err("the doubled car may not grow into the candle");
+    assert_eq!(error.code, "object_top_overlap", "{error:?}");
+    assert!(
+        error.message.contains("car") && error.message.contains("candle"),
+        "names both pieces: {}",
+        error.message
+    );
+
+    let car_after = listed_object(&api, car.id);
+    assert_eq!(car_after.scale_pct, 100, "a refused resize stored nothing");
+    assert_eq!(car_after.depth, ShelfObjectDepth::Top);
+    let candle_after = listed_object(&api, candle.id);
+    assert_eq!(
+        candle_after.depth,
+        ShelfObjectDepth::Top,
+        "the peer is untouched"
+    );
+    assert_eq!(candle_after.x, left + 78);
 }

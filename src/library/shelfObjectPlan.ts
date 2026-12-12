@@ -143,6 +143,34 @@ export function objectSize(kind: ShelfObjectKind): {
   return OBJECT_SIZES[kind];
 }
 
+export const OBJECT_SCALE_MIN_PCT = 40;
+export const OBJECT_SCALE_MAX_PCT = 200;
+
+/** An object's stored scale percent; rows written before scale read 100. */
+export function objectScalePct(object: ShelfObject): number {
+  return object.scalePct ?? 100;
+}
+
+/** One kind's box at a scale percent, proportions kept, px rounded. */
+export function scaledSize(
+  kind: ShelfObjectKind,
+  scalePct: number,
+): { width: number; height: number } {
+  const base = OBJECT_SIZES[kind];
+  return {
+    width: Math.round((base.width * scalePct) / 100),
+    height: Math.round((base.height * scalePct) / 100),
+  };
+}
+
+/** The box one object actually paints and spends room at. */
+export function sizeOfObject(object: ShelfObject): {
+  width: number;
+  height: number;
+} {
+  return scaledSize(object.kind, objectScalePct(object));
+}
+
 /** The objects standing on the board, in creation order. */
 export function boardObjects(
   objects: readonly ShelfObject[],
@@ -150,9 +178,9 @@ export function boardObjects(
   return objects.filter((object) => object.depth === "board");
 }
 
-/** The widths of the objects that spend row width. */
+/** The widths of the objects that spend row width, at their scales. */
 export function boardObjectWidths(objects: readonly ShelfObject[]): number[] {
-  return boardObjects(objects).map((object) => objectSize(object.kind).width);
+  return boardObjects(objects).map((object) => sizeOfObject(object).width);
 }
 
 /**
@@ -263,7 +291,7 @@ export function depthPlan({
   // moving object's own width from the sum is enough: its gap was one of them.
   const used = shelfItemsUsedPx(bookWidths, others);
   const items = bookWidths.length + others.filter((object) => object.depth === "board").length;
-  const width = objectSize(moving.kind).width;
+  const width = sizeOfObject(moving).width;
   const needed = itemNeededPx(items, width);
   const free = freePx(roomPx, used);
   const boardFits = used + needed <= roomPx;
@@ -313,7 +341,7 @@ export function depthPlan({
     }
     // Attaching here bumps the occupant onto the board. Never offer that when
     // the board cannot take it; the bump would silently become something else.
-    const occupantWidth = objectSize(occupant.kind).width;
+    const occupantWidth = sizeOfObject(occupant).width;
     const bumpNeeded = itemNeededPx(items, occupantWidth);
     if (used + bumpNeeded <= roomPx) {
       options.push(depth);

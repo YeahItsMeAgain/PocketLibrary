@@ -32,7 +32,10 @@ import {
   spineReserveVars,
 } from "./spineVars";
 import { spineWear } from "./spine/dressing";
-import { boardObjectsByAnchor } from "./shelfObjectPlan";
+import {
+  boardObjectsByAnchor,
+  objectScalePct,
+} from "./shelfObjectPlan";
 import {
   StackItem,
   pileTopFaceOf,
@@ -41,6 +44,7 @@ import {
 } from "./StackLayer";
 import {
   BoardObjectSlot,
+  ObjectResizeHandles,
   ShelfObjectView,
   clampBoardObjectPaint,
   useAnchorObjects,
@@ -874,12 +878,20 @@ export const ShelfCase = memo(function ShelfCase({
                       height: hit.height,
                     }}
                     {...objectDrag.bind(object)}
-                  />
+                  >
+                    {objectDrag.selectedId === object.id ? (
+                      <ObjectResizeHandles
+                        object={object}
+                        onStart={objectDrag.cornerResizeStart}
+                      />
+                    ) : null}
+                  </div>
                 );
               })}
             </div>
           ) : null}
           {objectDrag.control}
+          {objectDrag.resizeHud}
           {objectDrag.notice && !objectDrag.control ? (
             <p
               className="shelf-object-notice"
@@ -966,7 +978,8 @@ function areShelfCaseEqual(prev: ShelfCaseProps, next: ShelfCaseProps): boolean 
       left.depth !== right.depth ||
       left.bookId !== right.bookId ||
       (left.afterBookId ?? null) !== (right.afterBookId ?? null) ||
-      left.x !== right.x
+      left.x !== right.x ||
+      objectScalePct(left) !== objectScalePct(right)
     ) {
       return false;
     }
