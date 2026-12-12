@@ -11,3 +11,10 @@ import path from "node:path";
 export const APP_VERSION: string = JSON.parse(
   readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
 ).version;
+
+/** The core schema version the app must report, read from `core/src/lib.rs`. */
+export const SCHEMA_VERSION: number = Number(
+  /pub const SCHEMA_VERSION[^=]*=\s*(\d+)/.exec(
+    readFileSync(path.join(process.cwd(), "core/src/lib.rs"), "utf8"),
+  )?.[1],
+);
