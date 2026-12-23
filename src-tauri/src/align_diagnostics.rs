@@ -32,7 +32,10 @@ pub fn sections(app: &AppHandle) -> Vec<(&'static str, String)> {
 }
 
 fn queue_section(app: &AppHandle) -> String {
-    let status = app.state::<AlignQueue>().status();
+    let Some(queue_state) = app.try_state::<AlignQueue>() else {
+        return "queue unavailable while the app starts".to_owned();
+    };
+    let status = queue_state.status();
     let queue = &status.queue;
     let window = queue
         .window
@@ -47,7 +50,10 @@ fn queue_section(app: &AppHandle) -> String {
             )
         })
         .unwrap_or_else(|| "none".to_owned());
-    let playback = app.state::<PlaybackBridge>().snapshot();
+    let playback = app
+        .try_state::<PlaybackBridge>()
+        .map(|bridge| bridge.snapshot())
+        .unwrap_or_default();
     let playhead = playback
         .book_id
         .map(|book_id| format!("book={book_id} at={}ms", playback.position_ms))
@@ -119,7 +125,9 @@ fn maps_section(app: &AppHandle) -> String {
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return "no maps".to_owned();
     };
-    let api = app.state::<Api>();
+    let Some(api) = app.try_state::<Api>() else {
+        return "unreadable while the library opens".to_owned();
+    };
     let mut files = 0_u64;
     let mut bytes = 0_u64;
     let mut newest: Option<SystemTime> = None;

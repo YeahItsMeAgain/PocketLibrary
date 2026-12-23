@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -56,8 +57,16 @@ class AlignPlugin(activity: Activity) : Plugin(activity) {
   /** Ask once per process; a queue re-arm must never re-prompt the person. */
   private var notificationPermissionAsked = false
 
+  /**
+   * The latest START Android refused while the app was in the background.
+   * The supervisor retries on its own, and [onResume] starts this at once as
+   * soon as a foreground-service start is allowed again.
+   */
+  private var pendingStart: Intent? = null
+
   override fun onResume(activity: AppCompatActivity) {
     host = activity
+    flushPendingStart()
   }
 
   @Command
@@ -71,26 +80,57 @@ class AlignPlugin(activity: Activity) : Plugin(activity) {
 
     requestNotificationPermission()
 
+    val intent = AlignService.intent(host, AlignService.ACTION_START).apply {
+      putExtra(AlignService.EXTRA_TITLE, args.title)
+      putExtra(AlignService.EXTRA_DETAIL, args.detail)
+      putExtra(AlignService.EXTRA_PROGRESS, args.progress)
+    }
     try {
-      val intent = AlignService.intent(host, AlignService.ACTION_START).apply {
-        putExtra(AlignService.EXTRA_TITLE, args.title)
-        putExtra(AlignService.EXTRA_DETAIL, args.detail)
-        putExtra(AlignService.EXTRA_PROGRESS, args.progress)
-      }
-      if (AlignService.active != null) {
-        // A re-arm from the Rust supervisor while the service already owns the
-        // notification: a plain startService is allowed from the background
-        // and the service keeps its wake lock.
-        host.startService(intent)
-      } else {
-        ContextCompat.startForegroundService(host, intent)
-      }
+      startService(intent)
+      pendingStart = null
       invoke.resolve(JSObject())
+    } catch (error: IllegalStateException) {
+      // Android 12+ refuses startForegroundService from the background. Work
+      // continues in-process and the queue stays resumable; start the
+      // notification on resume instead of latching the service unreachable.
+      pendingStart = intent
+      Log.i(TAG, "the alignment service start is deferred until the app resumes", error)
+      val result = JSObject()
+      result.put("deferred", true)
+      invoke.resolve(result)
     } catch (error: Exception) {
       invoke.reject(
         error.message ?: "Android could not start the alignment service.",
         "alignService",
       )
+    }
+  }
+
+  /**
+   * Start or re-arm the service, using a plain start when it already owns a
+   * foreground notification and a foreground start otherwise.
+   */
+  private fun startService(intent: Intent) {
+    if (AlignService.active != null) {
+      // A re-arm from the Rust supervisor while the service already owns the
+      // notification: a plain startService is allowed from the background
+      // and the service keeps its wake lock.
+      host.startService(intent)
+    } else {
+      ContextCompat.startForegroundService(host, intent)
+    }
+  }
+
+  private fun flushPendingStart() {
+    val intent = pendingStart ?: return
+    try {
+      startService(intent)
+      pendingStart = null
+    } catch (error: IllegalStateException) {
+      Log.i(TAG, "the pending alignment service start is still deferred", error)
+    } catch (error: Exception) {
+      pendingStart = null
+      Log.w(TAG, "the pending alignment service start failed", error)
     }
   }
 
@@ -141,8 +181,18 @@ class AlignPlugin(activity: Activity) : Plugin(activity) {
     action: String,
     extras: (Intent) -> Unit,
   ) {
+    if (action == AlignService.ACTION_STOP) {
+      // The work is over: a deferred start must not resurrect it later.
+      pendingStart = null
+    }
     if (AlignService.active == null) {
-      invoke.resolve(JSObject())
+      // A deferred START already carries the queue's request; fold a later
+      // progress update into it so the notification is current when it can
+      // finally start.
+      pendingStart?.let(extras)
+      val result = JSObject()
+      result.put("deferred", true)
+      invoke.resolve(result)
       return
     }
     try {
@@ -180,6 +230,7 @@ class AlignPlugin(activity: Activity) : Plugin(activity) {
   }
 
   private companion object {
+    const val TAG = "PocketLibraryAlign"
     const val NOTIFICATION_REQUEST = 42_010
   }
 }

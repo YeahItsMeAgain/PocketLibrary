@@ -402,9 +402,6 @@ const STOP: &str = "stopPack";
 static APP_HANDLE: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
 #[cfg(target_os = "android")]
-static REFUSED: AtomicBool = AtomicBool::new(false);
-
-#[cfg(target_os = "android")]
 pub(crate) fn install(app: AppHandle) {
     let _ = APP_HANDLE.set(app);
 }
@@ -490,8 +487,6 @@ pub(crate) fn watch(app: AppHandle) {
     {
         return;
     }
-    REFUSED.store(false, Ordering::SeqCst);
-
     std::thread::spawn(move || {
         let mut started = false;
         let mut shown: Option<ServiceView> = None;
@@ -514,58 +509,50 @@ pub(crate) fn watch(app: AppHandle) {
             }
 
             let view = current_view(&app);
-            if REFUSED.load(Ordering::SeqCst) {
-                // Android refused the notification: no wake lock, no
-                // re-arm. The transfer continues in-process; the page
-                // remains the progress surface.
-                started = false;
-                shown = None;
+            // A refused notification is not a permanent latch: the service
+            // was stopped, so keep re-arming it every thirtieth tick. The
+            // tap-time command defers while Android forbids a background
+            // start; the next foreground resume starts it.
+            let step = if started && ticks.is_multiple_of(30) && view.is_some() {
+                ServiceStep::Start
             } else {
-                let step = if started && ticks.is_multiple_of(30) && view.is_some() {
-                    ServiceStep::Start
-                } else {
-                    service_step(started, view.as_ref(), shown.as_ref())
-                };
-                match step {
-                    ServiceStep::Start | ServiceStep::Update => {
-                        let command = if step == ServiceStep::Start {
-                            START
-                        } else {
-                            PROGRESS
-                        };
-                        match tauri::async_runtime::block_on(send(
-                            &app,
-                            command,
-                            view_payload(view.as_ref().expect("step has a view")),
-                        )) {
-                            Ok(()) => {
-                                started = true;
-                                shown = view.clone();
-                                unreachable = false;
-                            }
-                            Err(error) if !unreachable => {
-                                unreachable = true;
-                                crate::log_diag(
-                                    &app,
-                                    Level::Warn,
-                                    "pack.service_unreachable",
-                                    &format!(
-                                        "the pack service could not be started: {}",
-                                        error.code
-                                    ),
-                                );
-                            }
-                            Err(_) => {}
+                service_step(started, view.as_ref(), shown.as_ref())
+            };
+            match step {
+                ServiceStep::Start | ServiceStep::Update => {
+                    let command = if step == ServiceStep::Start {
+                        START
+                    } else {
+                        PROGRESS
+                    };
+                    match tauri::async_runtime::block_on(send(
+                        &app,
+                        command,
+                        view_payload(view.as_ref().expect("step has a view")),
+                    )) {
+                        Ok(()) => {
+                            started = true;
+                            shown = view.clone();
+                            unreachable = false;
                         }
+                        Err(error) if !unreachable => {
+                            unreachable = true;
+                            crate::log_diag(
+                                &app,
+                                Level::Warn,
+                                "pack.service_unreachable",
+                                &format!("the pack service could not be started: {}", error.code),
+                            );
+                        }
+                        Err(_) => {}
                     }
-                    ServiceStep::Stop => {
-                        let _ =
-                            tauri::async_runtime::block_on(send(&app, STOP, serde_json::json!({})));
-                        started = false;
-                        shown = None;
-                    }
-                    ServiceStep::Idle => {}
                 }
+                ServiceStep::Stop => {
+                    let _ = tauri::async_runtime::block_on(send(&app, STOP, serde_json::json!({})));
+                    started = false;
+                    shown = None;
+                }
+                ServiceStep::Idle => {}
             }
 
             if view.is_none() {
@@ -681,7 +668,7 @@ impl Action {
             Self::Pause => "paused from the notification",
             Self::Cancel => "cancelled from the notification",
             Self::Timeout => "stopped at Android's dataSync limit",
-            Self::Refused => "stopped because Android refused the notification",
+            Self::Refused => "deferred because Android refused a background notification",
             Self::TaskRemoved => "kept running after the task was removed",
             Self::WakeLockLost => "could not hold the partial wake lock",
             Self::ServiceLost => "lost its foreground service",
@@ -803,9 +790,8 @@ fn on_action(payload: &str) {
             action.event(),
             &format!("{named} {}{detail}", action.label()),
         );
-        if matches!(action, Action::Refused) {
-            REFUSED.store(true, Ordering::SeqCst);
-        }
+        // Refused is only a warning: the watcher keeps re-arming the
+        // service, and a tap/foreground resume can start it again.
     });
     if result.is_err() {
         eprintln!("pocketlibrary: pack action could not be handled");

@@ -189,6 +189,126 @@ fn session_options(data_dir: &Path) -> SessionOptions {
     }
 }
 
+/// Add the selected files to the shared session, first clearing a restored
+/// entry that the previous process left paused or errored.
+///
+/// The session persists every torrent it saw. A pause (notification stop,
+/// retry, or an app kill while paused) is restored with `paused: true`, and a
+/// disk or integrity failure stays in `Error`; `add_torrent` then returns the
+/// existing handle without touching it. Failing on that handle would make
+/// every retry fail identically, so resume a paused entry and reset an
+/// errored one while keeping its staged pieces.
+async fn acquire_torrent(
+    session: &Arc<Session>,
+    plan: &TorrentPlan,
+    listed: &ListOnlyResponse,
+    indices: &[usize],
+) -> std::result::Result<(usize, Arc<ManagedTorrent>), TorrentFailure> {
+    let info_hash = listed.info_hash;
+    if let Some(existing) = session.get(TorrentIdOrHash::Hash(info_hash)) {
+        if existing.output_folder() != plan.save_dir.as_path() {
+            let _ = session
+                .delete(TorrentIdOrHash::Id(existing.id()), false)
+                .await;
+        } else {
+            let stats = existing.stats();
+            match stats.state {
+                TorrentStatsState::Paused | TorrentStatsState::Initializing { paused: true } => {
+                    log_event(
+                        Level::Info,
+                        "torrent.resume",
+                        &format!(
+                            "{}: resuming the shared session entry after it was paused",
+                            plan.info_hash
+                        ),
+                    );
+                    if let Err(error) = session.unpause(&existing).await {
+                        log_event(
+                            Level::Warn,
+                            "torrent.resume",
+                            &format!(
+                                "{}: the paused session entry could not resume ({error:#}); starting it fresh",
+                                plan.info_hash
+                            ),
+                        );
+                        if let Err(error) = session
+                            .delete(TorrentIdOrHash::Id(existing.id()), false)
+                            .await
+                        {
+                            log_event(
+                                Level::Warn,
+                                "torrent.reset",
+                                &format!(
+                                    "{}: the paused session entry could not be dropped: {error:#}",
+                                    plan.info_hash
+                                ),
+                            );
+                        }
+                    }
+                }
+                TorrentStatsState::Error => {
+                    log_event(
+                        Level::Warn,
+                        "torrent.reset",
+                        &format!(
+                            "{}: the shared session entry stopped in error ({}); starting it fresh",
+                            plan.info_hash,
+                            stats
+                                .error
+                                .as_deref()
+                                .unwrap_or("the engine gave no detail")
+                        ),
+                    );
+                    if let Err(error) = session
+                        .delete(TorrentIdOrHash::Id(existing.id()), false)
+                        .await
+                    {
+                        log_event(
+                            Level::Warn,
+                            "torrent.reset",
+                            &format!(
+                                "{}: the errored session entry could not be dropped: {error:#}",
+                                plan.info_hash
+                            ),
+                        );
+                    }
+                }
+                TorrentStatsState::Live | TorrentStatsState::Initializing { paused: false } => {}
+            }
+        }
+    }
+
+    // `overwrite: true` is mandatory for a resumed directory: without it the
+    // filesystem storage fails on the first existing file.
+    let added = session
+        .add_torrent(
+            AddTorrent::TorrentFileBytes(listed.torrent_bytes.clone()),
+            Some(AddTorrentOptions {
+                only_files: Some(indices.to_vec()),
+                overwrite: true,
+                output_folder: Some(plan.save_dir.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+        )
+        .await;
+    match added {
+        Ok(AddTorrentResponse::Added(id, handle))
+        | Ok(AddTorrentResponse::AlreadyManaged(id, handle)) => Ok((id, handle)),
+        Ok(AddTorrentResponse::ListOnly(_)) => Err(TorrentFailure::Metadata),
+        Err(error) => {
+            log_event(
+                Level::Error,
+                "torrent.add",
+                &format!(
+                    "{}: the torrent could not be added: {error:#}",
+                    plan.info_hash
+                ),
+            );
+            Err(TorrentFailure::Transfer)
+        }
+    }
+}
+
 /// The transfer task: create or reuse the session, read the torrent's own file
 /// list, add only the audio files, then report progress until done, cancelled or
 /// failed.
@@ -289,45 +409,10 @@ async fn drive(
     // If that entry points at another row's staging directory, this add would
     // silently write there; drop the entry (keeping its files) so this plan owns
     // its own folder.
-    let info_hash = listed.info_hash;
-    if let Some(existing) = session.get(TorrentIdOrHash::Hash(info_hash))
-        && existing.output_folder() != plan.save_dir.as_path()
-    {
-        let _ = session
-            .delete(TorrentIdOrHash::Id(existing.id()), false)
-            .await;
-    }
-
-    // `overwrite: true` is mandatory for a resumed directory: without it the
-    // filesystem storage fails on the first existing file.
-    let added = session
-        .add_torrent(
-            AddTorrent::TorrentFileBytes(listed.torrent_bytes),
-            Some(AddTorrentOptions {
-                only_files: Some(indices),
-                overwrite: true,
-                output_folder: Some(plan.save_dir.to_string_lossy().into_owned()),
-                ..Default::default()
-            }),
-        )
-        .await;
-    let (id, torrent) = match added {
-        Ok(AddTorrentResponse::Added(id, handle))
-        | Ok(AddTorrentResponse::AlreadyManaged(id, handle)) => (id, handle),
-        Ok(AddTorrentResponse::ListOnly(_)) => {
-            transfer.fail(TorrentFailure::Metadata);
-            return;
-        }
-        Err(error) => {
-            log_event(
-                Level::Error,
-                "torrent.add",
-                &format!(
-                    "{}: the torrent could not be added: {error:#}",
-                    plan.info_hash
-                ),
-            );
-            transfer.fail(TorrentFailure::Transfer);
+    let (id, torrent) = match acquire_torrent(&session, &plan, &listed, &indices).await {
+        Ok(torrent) => torrent,
+        Err(failure) => {
+            transfer.fail(failure);
             return;
         }
     };
@@ -361,11 +446,32 @@ async fn drive(
             return;
         }
         if matches!(stats.state, TorrentStatsState::Paused) {
-            // Cancel sets its flag before pausing, so a pause seen here came
-            // from somewhere else; failing beats polling a handle that will
-            // never move again.
-            transfer.fail(TorrentFailure::Transfer);
-            return;
+            // Cancel sets its flag before pausing, so this transfer's own
+            // cancel returned above. A pause arriving here came from the
+            // shared session (a raced cancel, or a restored entry): resume it
+            // rather than failing a handle that can still make progress.
+            log_event(
+                Level::Warn,
+                "torrent.paused",
+                &format!(
+                    "{}: the shared session entry paused during the download; resuming it",
+                    plan.info_hash
+                ),
+            );
+            if let Err(error) = session.unpause(&torrent).await {
+                log_event(
+                    Level::Error,
+                    "torrent.paused",
+                    &format!(
+                        "{}: the paused torrent could not resume: {error:#}",
+                        plan.info_hash
+                    ),
+                );
+                transfer.fail(TorrentFailure::Transfer);
+                return;
+            }
+            tokio::time::sleep(POLL).await;
+            continue;
         }
         transfer.update(&stats);
         if stats.finished {
@@ -755,6 +861,86 @@ mod tests {
         assert_eq!(progress.phase, TorrentPhase::Downloading);
         assert_eq!(progress.bytes, 40);
         assert_eq!(progress.total_bytes, 100);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_paused_shared_session_entry_is_resumed_instead_of_failing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bytes = bencode_torrent(&["Book/01 - Chapter One.mp3"]);
+        let meta = parse_torrent(&bytes).expect("torrent");
+        let save_dir = dir.path().join("staging");
+        fs::create_dir_all(&save_dir).expect("staging");
+        let plan = TorrentPlan {
+            info_hash: meta.info_hash.clone(),
+            name: meta.name,
+            save_dir: save_dir.clone(),
+            trackers: meta.trackers,
+            files: meta.files,
+            total_bytes: meta.total_bytes,
+            source: TorrentSource::Bytes(bytes),
+            options: TorrentOptions::new(),
+        };
+        let mut options = session_options(dir.path());
+        options.dht = None;
+        options.disable_trackers = true;
+        let session = Session::new_with_opts(dir.path().join("output"), options)
+            .await
+            .expect("session");
+        let listed = add_list_only(&session, &plan, Duration::from_secs(5))
+            .await
+            .expect("listed");
+        let indices = audio_indices(&[PathBuf::from("Book/01 - Chapter One.mp3")]);
+        let added = session
+            .add_torrent(
+                AddTorrent::TorrentFileBytes(listed.torrent_bytes.clone()),
+                Some(AddTorrentOptions {
+                    paused: true,
+                    only_files: Some(indices.clone()),
+                    overwrite: true,
+                    output_folder: Some(plan.save_dir.to_string_lossy().into_owned()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .expect("add paused");
+        let (_, handle) = match added {
+            AddTorrentResponse::Added(id, handle)
+            | AddTorrentResponse::AlreadyManaged(id, handle) => (id, handle),
+            AddTorrentResponse::ListOnly(_) => panic!("expected a torrent handle"),
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(handle.stats().state, TorrentStatsState::Paused) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the paused torrent to finish its initial check");
+
+        let (_, resumed) = acquire_torrent(&session, &plan, &listed, &indices)
+            .await
+            .expect("acquire must resume the paused entry");
+        assert_eq!(resumed.id(), handle.id());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let stats = resumed.stats();
+                match stats.state {
+                    TorrentStatsState::Live | TorrentStatsState::Initializing { paused: false } => {
+                        break;
+                    }
+                    TorrentStatsState::Paused
+                    | TorrentStatsState::Initializing { paused: true } => {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    TorrentStatsState::Error => panic!("unexpected error: {:?}", stats.error),
+                }
+            }
+        })
+        .await
+        .expect("the resumed torrent to leave paused");
+        let _ = session.pause(&resumed).await;
     }
 
     fn expect_start_error(engine: &RqbitEngine, plan: TorrentPlan) -> Error {

@@ -31,9 +31,15 @@ pub(super) fn now_ms() -> i64 {
 pub(super) fn run_worker(app: AppHandle) {
     // Alignment is minutes of inference; keep the interface ahead of it.
     let yielded = crate::priority::idle_this_thread();
+    let Some(queue) = app.try_state::<AlignQueue>() else {
+        return;
+    };
+    let queue = queue.inner();
     loop {
-        let queue = app.state::<AlignQueue>();
-        let playback = app.state::<PlaybackBridge>().snapshot();
+        let playback = app
+            .try_state::<PlaybackBridge>()
+            .map(|bridge| bridge.snapshot())
+            .unwrap_or_default();
         let allow_background = playback.status != PlaybackStatus::Playing;
         if queue.cancel.load(Ordering::SeqCst) {
             break;
@@ -48,7 +54,9 @@ pub(super) fn run_worker(app: AppHandle) {
             break;
         };
         queue.stage_started(&item, AlignStage::Preparing);
-        let service = app.state::<AlignService>();
+        let Some(service) = app.try_state::<AlignService>() else {
+            break;
+        };
         if align_assets::model_paths(&queue.app_data_dir).is_none() {
             queue.set_model(AlignModelStatus {
                 state: "downloading".to_owned(),
@@ -121,9 +129,11 @@ pub(super) fn run_worker(app: AppHandle) {
     // memory back and hand the thread back to the blocking pool at its normal
     // class. A resident session would sit on a hundred megabytes between
     // listens and make the phone behave as if it were short of memory.
-    app.state::<AlignService>().release_aligner();
+    if let Some(service) = app.try_state::<AlignService>() {
+        service.release_aligner();
+    }
     if yielded {
         crate::priority::restore_this_thread();
     }
-    app.state::<AlignQueue>().worker_done();
+    queue.worker_done();
 }

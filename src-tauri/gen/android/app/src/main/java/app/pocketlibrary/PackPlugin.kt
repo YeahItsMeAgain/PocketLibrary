@@ -92,6 +92,13 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
   /** Ask once per process; a supervisor re-arm must never re-prompt. */
   private var notificationPermissionAsked = false
 
+  /**
+   * The latest START Android refused while the app was in the background.
+   * The supervisor retries on its own, and [onResume] starts this at once as
+   * soon as a foreground-service start is allowed again.
+   */
+  private var pendingStart: Intent? = null
+
   private val connectivityRegistered = AtomicBoolean(false)
 
   /** The last classification delivered, so a capabilities flapping between
@@ -188,6 +195,7 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
   override fun onResume(activity: AppCompatActivity) {
     host = activity
     ensureConnectivityCallback()
+    flushPendingStart()
   }
 
   private fun connectivityManager(): ConnectivityManager =
@@ -263,31 +271,62 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
     requestNotificationPermission()
     ensureConnectivityCallback()
 
+    val intent = PackService.intent(host, PackService.ACTION_START).apply {
+      putExtra(PackService.EXTRA_BUNDLE_ID, args.bundleId)
+      putExtra(PackService.EXTRA_TITLE, args.title)
+      putExtra(PackService.EXTRA_BYTES, args.bytes)
+      if (args.totalBytes > 0) {
+        putExtra(PackService.EXTRA_TOTAL_BYTES, args.totalBytes)
+      }
+      putExtra(PackService.EXTRA_DETAIL, args.detail)
+      putExtra(PackService.EXTRA_WAITING, args.waiting)
+    }
     try {
-      val intent = PackService.intent(host, PackService.ACTION_START).apply {
-        putExtra(PackService.EXTRA_BUNDLE_ID, args.bundleId)
-        putExtra(PackService.EXTRA_TITLE, args.title)
-        putExtra(PackService.EXTRA_BYTES, args.bytes)
-        if (args.totalBytes > 0) {
-          putExtra(PackService.EXTRA_TOTAL_BYTES, args.totalBytes)
-        }
-        putExtra(PackService.EXTRA_DETAIL, args.detail)
-        putExtra(PackService.EXTRA_WAITING, args.waiting)
-      }
-      if (PackService.active != null) {
-        // A re-arm from the Rust watcher while the service already owns
-        // the notification: a plain startService is allowed from the
-        // background and the service keeps its place.
-        host.startService(intent)
-      } else {
-        ContextCompat.startForegroundService(host, intent)
-      }
+      startService(intent)
+      pendingStart = null
       invoke.resolve(JSObject())
+    } catch (error: IllegalStateException) {
+      // Android 12+ refuses startForegroundService from the background. Keep
+      // the pack queued and start the notification on resume instead of
+      // failing the command and logging the service unreachable.
+      pendingStart = intent
+      Log.i(TAG, "the pack service start is deferred until the app resumes", error)
+      val result = JSObject()
+      result.put("deferred", true)
+      invoke.resolve(result)
     } catch (error: Exception) {
       invoke.reject(
         error.message ?: "Android could not start the pack service.",
         "packService",
       )
+    }
+  }
+
+  /**
+   * Start or re-arm the service, using a plain start when it already owns a
+   * foreground notification and a foreground start otherwise.
+   */
+  private fun startService(intent: Intent) {
+    if (PackService.active != null) {
+      // A re-arm from the Rust watcher while the service already owns
+      // the notification: a plain startService is allowed from the
+      // background and the service keeps its place.
+      host.startService(intent)
+    } else {
+      ContextCompat.startForegroundService(host, intent)
+    }
+  }
+
+  private fun flushPendingStart() {
+    val intent = pendingStart ?: return
+    try {
+      startService(intent)
+      pendingStart = null
+    } catch (error: IllegalStateException) {
+      Log.i(TAG, "the pending pack service start is still deferred", error)
+    } catch (error: Exception) {
+      pendingStart = null
+      Log.w(TAG, "the pending pack service start failed", error)
     }
   }
 
@@ -341,7 +380,15 @@ class PackPlugin(activity: Activity) : Plugin(activity) {
     action: String,
     extras: (Intent) -> Unit,
   ) {
+    if (action == PackService.ACTION_STOP || action == PackService.ACTION_FINISH) {
+      // The transfer is over: a deferred start must not resurrect it later.
+      pendingStart = null
+    }
     if (PackService.active == null) {
+      // A deferred START already carries the queue's request; fold a later
+      // progress update into it so the notification is current when it can
+      // finally start.
+      pendingStart?.let(extras)
       invoke.resolve(JSObject())
       return
     }

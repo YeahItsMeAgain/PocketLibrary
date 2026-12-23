@@ -139,6 +139,17 @@ pub struct UpdatesState {
     downloading: AtomicBool,
 }
 
+/// The update state once setup has managed it, or a retryable error while the
+/// shell is still starting.
+fn updates_of(app: &AppHandle) -> Result<tauri::State<'_, UpdatesState>, UpdateError> {
+    app.try_state::<UpdatesState>().ok_or_else(|| {
+        UpdateError::new(
+            "starting",
+            "The updater is still starting. Please try again.",
+        )
+    })
+}
+
 impl UpdatesState {
     pub fn from_config(config: &tauri::Config) -> Self {
         Self {
@@ -247,7 +258,7 @@ fn download_client() -> Result<wreq::Client, UpdateError> {
 #[tauri::command]
 pub async fn updates_check(app: AppHandle) -> Result<UpdateCheck, UpdateError> {
     let current = current_version();
-    let endpoint = app.state::<UpdatesState>().settings.endpoint()?.to_owned();
+    let endpoint = updates_of(&app)?.settings.endpoint()?.to_owned();
     let client = check_client()?;
 
     let response = client
@@ -260,7 +271,7 @@ pub async fn updates_check(app: AppHandle) -> Result<UpdateCheck, UpdateError> {
         .map_err(|_| UpdateError::network())?;
 
     if response.status().as_u16() == 204 {
-        let state = app.state::<UpdatesState>();
+        let state = updates_of(&app)?;
         *state.latest.lock().unwrap() = None;
         return Ok(UpdateCheck {
             current_version: current,
@@ -291,7 +302,7 @@ pub async fn updates_check(app: AppHandle) -> Result<UpdateCheck, UpdateError> {
     let manifest = ReleaseManifest::parse(&bytes)?;
     let available = manifest.is_newer_than(&current)?;
 
-    let state = app.state::<UpdatesState>();
+    let state = updates_of(&app)?;
     *state.latest.lock().unwrap() = available.then(|| manifest.clone());
 
     if !available {
@@ -320,7 +331,7 @@ pub async fn updates_download(
     on_event: Channel<DownloadEvent>,
 ) -> Result<DownloadedUpdate, UpdateError> {
     let (manifest, public_key) = {
-        let state = app.state::<UpdatesState>();
+        let state = updates_of(&app)?;
         let manifest = state
             .latest
             .lock()
@@ -330,11 +341,7 @@ pub async fn updates_download(
         (manifest, state.settings.public_key()?.to_owned())
     };
 
-    if app
-        .state::<UpdatesState>()
-        .downloading
-        .swap(true, Ordering::SeqCst)
-    {
+    if updates_of(&app)?.downloading.swap(true, Ordering::SeqCst) {
         return Err(UpdateError::new(
             "downloadInProgress",
             "An update download is already running.",
@@ -342,9 +349,7 @@ pub async fn updates_download(
     }
 
     let result = download_to_cache(&app, &manifest, &public_key, &on_event).await;
-    app.state::<UpdatesState>()
-        .downloading
-        .store(false, Ordering::SeqCst);
+    updates_of(&app)?.downloading.store(false, Ordering::SeqCst);
 
     let downloaded = result?;
     let summary = DownloadedUpdate {
@@ -352,7 +357,7 @@ pub async fn updates_download(
         bytes: manifest.size,
         sha256: manifest.sha256.to_ascii_lowercase(),
     };
-    *app.state::<UpdatesState>().downloaded.lock().unwrap() = Some(downloaded);
+    *updates_of(&app)?.downloaded.lock().unwrap() = Some(downloaded);
     Ok(summary)
 }
 
@@ -504,7 +509,7 @@ fn remove_stale_files(dir: &Path) {
 #[tauri::command]
 pub async fn updates_install(app: AppHandle) -> Result<InstallResult, UpdateError> {
     let (downloaded, public_key) = {
-        let state = app.state::<UpdatesState>();
+        let state = updates_of(&app)?;
         let downloaded = state
             .downloaded
             .lock()

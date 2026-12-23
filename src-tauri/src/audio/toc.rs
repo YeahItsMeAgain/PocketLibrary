@@ -361,11 +361,9 @@ fn prepare_inner(app: &AppHandle, book_id: i64, walk: bool) -> Result<PrepOutcom
 
     #[cfg(target_os = "android")]
     {
-        use pocketlibrary_core::Api;
-        use tauri::Manager;
         use tauri_plugin_android_fs::AndroidFsExt;
 
-        let api = app.state::<Api>();
+        let api = crate::api_of(app)?;
         let files = api.narration_files(book_id)?;
         if files.is_empty() {
             return Ok(PrepOutcome::Refused(

@@ -36,7 +36,7 @@ pub struct PlayRequest {
 pub fn play_request(app: &AppHandle, book_id: i64) -> Result<PlayRequest, ApiError> {
     use tauri_plugin_android_fs::AndroidFsExt;
 
-    let api = app.state::<Api>();
+    let api = crate::api_of(app)?;
     let book = api.book(book_id)?;
     let narration = api
         .narration(book_id)?
@@ -101,7 +101,7 @@ pub fn play_request(app: &AppHandle, book_id: i64) -> Result<PlayRequest, ApiErr
 ///
 /// Used when a live service is resumed and Rust only needs the offsets again.
 pub fn timeline_for(app: &AppHandle, book_id: i64) -> Result<Timeline, ApiError> {
-    let files: Vec<NarrationFile> = app.state::<Api>().narration_files(book_id)?;
+    let files: Vec<NarrationFile> = crate::api_of(app)?.narration_files(book_id)?;
     Ok(Timeline::from_files(&files))
 }
 

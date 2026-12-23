@@ -6,7 +6,7 @@ An Android-only reading room for the EPUBs, PDFs and audiobooks you already own.
 Point it at a folder, arrange the books on manual shelves, and read or listen in
 place. No account, sync service, store or telemetry.
 
-**Latest release 0.4.7** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
+**Latest release 0.4.8** · `app.pocketlibrary` · Android 8.0+ (API 24, arm64-v8a)
 
 ## Features
 
@@ -57,7 +57,7 @@ Download the signed APK from
 sideload it:
 
 ```bash
-adb install -r PocketLibrary-0.4.7.apk
+adb install -r PocketLibrary-0.4.8.apk
 ```
 
 The release is signed with `CN=PocketLibrary`. Installing over an earlier release
@@ -65,8 +65,8 @@ with the same key keeps the database, folder grant and settings. On first launch
 choose a normal subfolder such as `Documents/PocketLibrary`. Android will not
 grant the storage root or `Download`.
 
-APK: `PocketLibrary-0.4.7.apk` · 36,270,991 bytes · SHA-256
-`cb2091db059f6e2868e9ff0d73b6d2cacd679fcebf0f53fe7a3b9fd73159b3f3`.
+APK: `PocketLibrary-0.4.8.apk` · 36,270,627 bytes · SHA-256
+`13351ec55dd490e8ff954c45d940453d88079f9fbc1f969f348a0462afb10b4b`.
 
 ## Development
 

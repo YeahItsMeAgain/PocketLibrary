@@ -197,8 +197,10 @@ impl AlignService {
     /// records) invalidates the parse; the bytes and the parse itself are the
     /// expensive part and are not repeated for the same file.
     fn text(&self, app: &AppHandle, book_id: i64) -> Result<Arc<BookText>, String> {
-        let content_hash = app
-            .state::<pocketlibrary_core::Api>()
+        let Some(api) = app.try_state::<pocketlibrary_core::Api>() else {
+            return Err("The library is still opening.".to_owned());
+        };
+        let content_hash = api
             .book(book_id)
             .map_err(|error| error.message)?
             .content_hash;
@@ -714,9 +716,10 @@ fn log_align(app: &AppHandle, level: Level, event: &str, message: &str) {
 }
 
 fn alignment_source(app: &AppHandle, book_id: i64) -> Result<Option<AlignmentSource>, String> {
-    app.state::<pocketlibrary_core::Api>()
-        .alignment_source(book_id)
-        .map_err(|error| error.message)
+    let Some(api) = app.try_state::<pocketlibrary_core::Api>() else {
+        return Err("The library is still opening.".to_owned());
+    };
+    api.alignment_source(book_id).map_err(|error| error.message)
 }
 
 /// What a completed window says about where the narration is in the text.
@@ -806,7 +809,9 @@ fn book_total_ms(
 fn read_book_bytes(app: &AppHandle, book_id: i64) -> Result<Vec<u8>, String> {
     use tauri_plugin_android_fs::AndroidFsExt as _;
 
-    let api = app.state::<pocketlibrary_core::Api>();
+    let Some(api) = app.try_state::<pocketlibrary_core::Api>() else {
+        return Err("The library is still opening.".to_owned());
+    };
     let token = api
         .library_folder()
         .map_err(|error| error.message)?
@@ -825,7 +830,9 @@ fn read_book_bytes(app: &AppHandle, book_id: i64) -> Result<Vec<u8>, String> {
 
 #[cfg(not(target_os = "android"))]
 fn read_book_bytes(app: &AppHandle, book_id: i64) -> Result<Vec<u8>, String> {
-    let api = app.state::<pocketlibrary_core::Api>();
+    let Some(api) = app.try_state::<pocketlibrary_core::Api>() else {
+        return Err("The library is still opening.".to_owned());
+    };
     let path = api.book_path(book_id).map_err(|error| error.message)?;
     let root = std::env::var_os("ALIGN_LIBRARY_DIR")
         .map(std::path::PathBuf::from)

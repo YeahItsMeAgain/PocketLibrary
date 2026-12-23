@@ -3,7 +3,6 @@
 //! The commands here are thin wrappers over `pocketlibrary_core::Api`; the web
 //! UI reaches them only through the typed platform adapter.
 
-use std::collections::BTreeMap;
 use std::fs;
 #[cfg(target_os = "android")]
 use std::io::{Read, Write};
@@ -15,9 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-use pocketlibrary_core::diagnostics::{
-    self, Diagnostics, DiagnosticsEnvironment, DiagnosticsSummary, Level,
-};
+use pocketlibrary_core::diagnostics::{self, Diagnostics, DiagnosticsSummary, Level};
 use pocketlibrary_core::{
     Annotation, AnnotationKind, Api, ApiError, AppInfo, BackupPreview, BackupReport, Book,
     BookDetail, BookEdit, Bookmark, CoverChoices, CoverLookupOutcome, CoverOption,
@@ -48,6 +45,7 @@ mod priority;
 #[cfg(target_os = "android")]
 mod saf;
 mod search;
+mod shell;
 mod sources;
 mod spine_assets;
 mod spine_diagnostics;
@@ -173,7 +171,11 @@ pub(crate) struct AppDownloadSink {
 
 #[cfg(target_os = "android")]
 fn android_library_uri(app: &AppHandle) -> pocketlibrary_core::Result<FsUri> {
-    let api = app.state::<Api>();
+    let Some(api) = app.try_state::<Api>() else {
+        return Err(pocketlibrary_core::Error::SourceUnavailable {
+            message: "The library is still opening.".to_owned(),
+        });
+    };
     let token = api
         .library_folder()
         .map_err(|error| pocketlibrary_core::Error::SourceUnavailable {
@@ -208,16 +210,19 @@ fn spawn_download_worker(app: AppHandle) {
     download_service::watch(app.clone());
     tauri::async_runtime::spawn(async move {
         {
-            let api = app.state::<Api>();
+            let Some(api) = app.try_state::<Api>() else {
+                DOWNLOAD_WORKER_RUNNING.store(false, Ordering::SeqCst);
+                return;
+            };
             let sink = AppDownloadSink { app: app.clone() };
             if let Err(error) = api.process_downloads(&sink).await {
                 eprintln!("pocketlibrary: download worker stopped ({:?})", error.code);
             }
         }
         DOWNLOAD_WORKER_RUNNING.store(false, Ordering::SeqCst);
-        let api = app.state::<Api>();
-        let still_queued = api
-            .list_downloads()
+        let still_queued = app
+            .try_state::<Api>()
+            .and_then(|api| api.list_downloads().ok())
             .map(|rows| {
                 rows.iter()
                     .any(|row| matches!(row.state, pocketlibrary_core::DownloadState::Queued))
@@ -229,116 +234,8 @@ fn spawn_download_worker(app: AppHandle) {
     });
 }
 
-fn api_error(code: &'static str, message: impl Into<String>) -> ApiError {
-    ApiError {
-        code,
-        message: message.into(),
-    }
-}
-
-/// Keep a raw cause (which may contain paths or SAF text) in logs, not on the wire.
-fn logged_error(
-    code: &'static str,
-    user_message: impl Into<String>,
-    detail: impl std::fmt::Display,
-) -> ApiError {
-    eprintln!("pocketlibrary error ({code}): {detail}");
-    pocketlibrary_core::diagnostics::log_event(
-        Level::Error,
-        "command.failed",
-        &format!("{code}: {detail}"),
-    );
-    api_error(code, user_message)
-}
-
-fn diagnostics_of(app: &AppHandle) -> Arc<Diagnostics> {
-    app.state::<Arc<Diagnostics>>().inner().clone()
-}
-
-pub(crate) fn log_diag(app: &AppHandle, level: Level, event: &str, message: &str) {
-    diagnostics_of(app).append(level, event, message);
-}
-
-#[cfg(target_os = "android")]
-fn android_identity() -> (String, String) {
-    fn property(name: &str) -> Option<String> {
-        std::process::Command::new("getprop")
-            .arg(name)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            .filter(|value| !value.is_empty())
-    }
-    (
-        property("ro.build.version.release").unwrap_or_else(|| "Android".to_owned()),
-        property("ro.product.model").unwrap_or_else(|| "Android device".to_owned()),
-    )
-}
-
-#[cfg(not(target_os = "android"))]
-fn android_identity() -> (String, String) {
-    (
-        "not Android".to_owned(),
-        format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-    )
-}
-
-fn diagnostics_environment(app: &AppHandle) -> Result<DiagnosticsEnvironment, ApiError> {
-    let api = app.state::<Api>();
-    let info = api.app_info()?;
-    let books = api.list_books()?.len() as i64;
-    let shelves = api.list_shelves()?.len() as i64;
-    let labels = api.list_labels()?.len() as i64;
-    let downloads = api.list_downloads()?;
-    let failed = downloads
-        .iter()
-        .filter(|row| matches!(row.state, pocketlibrary_core::DownloadState::Failed))
-        .count() as i64;
-    let (android, device) = android_identity();
-    Ok(DiagnosticsEnvironment {
-        app_name: info.name,
-        app_version: info.app_version,
-        schema_version: info.schema_version,
-        android,
-        device,
-        counts: BTreeMap::from([
-            ("books".to_owned(), books),
-            ("shelves".to_owned(), shelves),
-            ("labels".to_owned(), labels),
-            ("downloads".to_owned(), downloads.len() as i64),
-            ("failedDownloads".to_owned(), failed),
-        ]),
-    })
-}
-
-fn diagnostics_zip(app: &AppHandle) -> Result<Vec<u8>, ApiError> {
-    let environment = diagnostics_environment(app)?;
-    diagnostics_of(app)
-        .export_zip(&environment)
-        .map_err(|error| {
-            logged_error(
-                "diagnostics_export",
-                "Diagnostics could not be prepared. Please try again.",
-                error,
-            )
-        })
-}
-
-pub(crate) async fn blocking<T, F>(task: F) -> Result<T, ApiError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, ApiError> + Send + 'static,
-{
-    match tauri::async_runtime::spawn_blocking(task).await {
-        Ok(result) => result,
-        Err(error) => Err(logged_error(
-            "internal",
-            "A background task failed. Please try again.",
-            error,
-        )),
-    }
-}
+pub(crate) use shell::{api_error, api_of, blocking, log_diag, logged_error, wait_for_api};
+use shell::{diagnostics_environment, diagnostics_of, diagnostics_zip};
 
 #[cfg(target_os = "android")]
 fn parse_folder_token(token: &str) -> FsUri {
@@ -361,7 +258,7 @@ fn grant_is_valid(app: &AppHandle, uri: &FsUri) -> bool {
 
 #[cfg(target_os = "android")]
 fn current_status(app: &AppHandle) -> Result<LibraryStatus, ApiError> {
-    let api = app.state::<Api>();
+    let api = wait_for_api(app)?;
     let valid = api
         .library_folder()?
         .map(|token| grant_is_valid(app, &parse_folder_token(&token)))
@@ -371,7 +268,7 @@ fn current_status(app: &AppHandle) -> Result<LibraryStatus, ApiError> {
 
 #[cfg(not(target_os = "android"))]
 fn current_status(app: &AppHandle) -> Result<LibraryStatus, ApiError> {
-    let api = app.state::<Api>();
+    let api = wait_for_api(app)?;
     api.library_status(false)
 }
 
@@ -410,7 +307,7 @@ fn choose_folder(app: &AppHandle) -> Result<LibraryStatus, ApiError> {
         )
     })?;
 
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     api.set_library_folder(&token, &name)?;
     log_diag(
         app,
@@ -431,7 +328,7 @@ fn choose_folder(app: &AppHandle) -> Result<LibraryStatus, ApiError> {
 
 #[cfg(target_os = "android")]
 fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     let Some(token) = api.library_folder()? else {
         return Err(api_error(
             "library_unavailable",
@@ -458,7 +355,9 @@ fn rescan(app: &AppHandle) -> Result<ScanReport, ApiError> {
     // must not wait for copies, and the task steps aside while audio plays.
     crate::library_tidy::schedule(&app);
     // A scan can auto-pair a narration; alignment starts for every pair.
-    app.state::<align_queue::AlignQueue>().enqueue_paired(&api);
+    if let Some(queue) = app.try_state::<align_queue::AlignQueue>() {
+        queue.enqueue_paired(&api);
+    }
     log_diag(
         app,
         Level::Info,
@@ -528,7 +427,7 @@ fn choose_device_cover_response(
             "That image is too large to use as a cover.",
         ));
     }
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     let preview = api.prepare_device_cover(book_id, &bytes)?;
     log_diag(
         app,
@@ -567,7 +466,7 @@ fn choose_device_cover_response(
 /// very large EPUBs need headroom; this is documented in the reader notes.
 #[cfg(target_os = "android")]
 fn read_book_response(app: &AppHandle, book_id: i64) -> Result<tauri::ipc::Response, ApiError> {
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     let token = api.library_folder()?.ok_or_else(|| {
         api_error(
             "library_unavailable",
@@ -626,7 +525,7 @@ fn read_book_response(_app: &AppHandle, _book_id: i64) -> Result<tauri::ipc::Res
 #[cfg(target_os = "android")]
 fn export_backup_response(app: &AppHandle) -> Result<Option<BackupExport>, ApiError> {
     let (bytes, books) = {
-        let api = app.state::<Api>();
+        let api = api_of(app)?;
         let bytes = api.export_backup()?;
         let books = api.list_books()?.len();
         (bytes, books)
@@ -736,10 +635,16 @@ fn preview_backup_response(app: &AppHandle) -> Result<Option<BackupSelection>, A
     }
 
     let preview = {
-        let api = app.state::<Api>();
+        let api = api_of(app)?;
         api.preview_backup(&bytes)?
     };
-    let token = app.state::<BackupExchange>().stash(bytes);
+    let exchange = app.try_state::<BackupExchange>().ok_or_else(|| {
+        api_error(
+            "starting",
+            "The backup exchange is still starting. Please try again.",
+        )
+    })?;
+    let token = exchange.stash(bytes);
     log_diag(
         app,
         Level::Info,
@@ -770,13 +675,19 @@ fn import_backup_response(
     token: &str,
     mode: ImportMode,
 ) -> Result<ImportOutcome, ApiError> {
-    let bytes = app.state::<BackupExchange>().take(token).ok_or_else(|| {
+    let exchange = app.try_state::<BackupExchange>().ok_or_else(|| {
+        api_error(
+            "starting",
+            "The backup exchange is still starting. Please try again.",
+        )
+    })?;
+    let bytes = exchange.take(token).ok_or_else(|| {
         api_error(
             "backup_selection_expired",
             "That archive is no longer selected. Choose it again.",
         )
     })?;
-    let report = app.state::<Api>().import_backup(&bytes, mode)?;
+    let report = api_of(app)?.import_backup(&bytes, mode)?;
     // Restored books arrive without a device-local path. A scan matches them
     // to files by content hash and fills the path; a missing grant must not
     // turn a successful import into an error.
@@ -943,12 +854,15 @@ async fn spine_generate(
     // An explicit generate leaves the automatic queue, so it runs next rather
     // than waiting behind earlier pending books. Retrying must also clear the
     // old failure before the new result is known.
-    app.state::<spine_queue::SpineQueue>()
-        .clear_failure(book_id);
-    app.state::<spine_queue::SpineQueue>().remove(book_id);
+    if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+        queue.clear_failure(book_id);
+        queue.remove(book_id);
+    }
     blocking(move || {
-        let service = app.state::<spine_service::SpineService>();
-        let api = app.state::<Api>();
+        let Some(service) = app.try_state::<spine_service::SpineService>() else {
+            return Err(api_error("starting", "The spine worker is still starting."));
+        };
+        let api = api_of(&app)?;
         service.generate(book_id, api.inner())
     })
     .await
@@ -958,7 +872,7 @@ async fn spine_generate(
 /// by the worker before inference.
 #[tauri::command]
 async fn spine_enqueue(app: AppHandle, book_ids: Vec<i64>) -> Result<(), ApiError> {
-    let api = app.state::<Api>();
+    let api = api_of(&app)?;
     let books = book_ids
         .into_iter()
         .map(|book_id| {
@@ -969,21 +883,35 @@ async fn spine_enqueue(app: AppHandle, book_ids: Vec<i64>) -> Result<(), ApiErro
             (book_id, title)
         })
         .collect();
-    app.state::<spine_queue::SpineQueue>().enqueue(books);
+    let queue = app.try_state::<spine_queue::SpineQueue>().ok_or_else(|| {
+        api_error(
+            "starting",
+            "The spine queue is still starting. Please try again.",
+        )
+    })?;
+    queue.enqueue(books);
     Ok(())
 }
 
 /// The full queue state, also pushed as `spine://queue`.
 #[tauri::command]
 fn spine_queue(app: AppHandle) -> Result<spine_queue::SpineQueueState, ApiError> {
-    Ok(app.state::<spine_queue::SpineQueue>().snapshot())
+    let queue = app.try_state::<spine_queue::SpineQueue>().ok_or_else(|| {
+        api_error(
+            "starting",
+            "The spine queue is still starting. Please try again.",
+        )
+    })?;
+    Ok(queue.snapshot())
 }
 
 /// Pause automatic jobs while the reader is open. An explicit generate still
 /// runs.
 #[tauri::command]
 fn spine_pause(app: AppHandle, paused: bool) -> Result<(), ApiError> {
-    app.state::<spine_queue::SpineQueue>().set_paused(paused);
+    if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+        queue.set_paused(paused);
+    }
     Ok(())
 }
 
@@ -995,7 +923,7 @@ async fn spine_set_style(
     style: pocketlibrary_core::SpineStyle,
 ) -> Result<(), ApiError> {
     blocking(move || {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         api.set_spine_style(book_id, style)
     })
     .await
@@ -1037,8 +965,10 @@ async fn spine_artifact(
     book_id: i64,
 ) -> Result<Option<spine_service::SpineArtifact>, ApiError> {
     blocking(move || {
-        let service = app.state::<spine_service::SpineService>();
-        let api = app.state::<Api>();
+        let service = app
+            .try_state::<spine_service::SpineService>()
+            .ok_or_else(|| api_error("starting", "The spine worker is still starting."))?;
+        let api = api_of(&app)?;
         service.artifact(book_id, api.inner())
     })
     .await
@@ -1056,7 +986,9 @@ async fn spine_cached_strips(
     app: AppHandle,
 ) -> Result<Vec<spine_service::SpineCachedStrip>, ApiError> {
     blocking(move || {
-        let service = app.state::<spine_service::SpineService>();
+        let service = app
+            .try_state::<spine_service::SpineService>()
+            .ok_or_else(|| api_error("starting", "The spine worker is still starting."))?;
         Ok(service
             .cached_strips()
             .into_iter()
@@ -1072,14 +1004,18 @@ async fn spine_status(app: AppHandle) -> Result<spine_service::SpineStatus, ApiE
     let status = blocking({
         let app = app.clone();
         move || {
-            let service = app.state::<spine_service::SpineService>();
+            let service = app
+                .try_state::<spine_service::SpineService>()
+                .ok_or_else(|| api_error("starting", "The spine worker is still starting."))?;
             Ok(service.status())
         }
     })
     .await?;
     // `status` resolves the bundled models. If jobs were waiting for them,
     // this is the moment they can start.
-    app.state::<spine_queue::SpineQueue>().kick();
+    if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+        queue.kick();
+    }
     Ok(status)
 }
 
@@ -1107,10 +1043,19 @@ fn diagnostics_summary(diag: tauri::State<'_, Arc<Diagnostics>>) -> DiagnosticsS
 async fn diagnostics_text(app: AppHandle) -> Result<String, ApiError> {
     blocking(move || {
         let environment = diagnostics_environment(&app)?;
-        let queue = app.state::<spine_queue::SpineQueue>().snapshot();
+        let queue = app
+            .try_state::<spine_queue::SpineQueue>()
+            .ok_or_else(|| api_error("starting", "The spine queue is still starting."))?
+            .snapshot();
         let mut sections = spine_diagnostics::sections(&app, &queue);
         sections.extend(align_diagnostics::sections(&app));
-        Ok(diagnostics_of(&app).export_text(&environment, &sections))
+        let diagnostics = diagnostics_of(&app).ok_or_else(|| {
+            api_error(
+                "starting",
+                "Diagnostics are still starting. Please try again.",
+            )
+        })?;
+        Ok(diagnostics.export_text(&environment, &sections))
     })
     .await
 }
@@ -1155,12 +1100,17 @@ async fn share_diagnostics(app: AppHandle) -> Result<Option<SharedDiagnostics>, 
 
 #[cfg(target_os = "android")]
 fn delete_book_response(app: &AppHandle, book_id: i64, delete_file: bool) -> Result<(), ApiError> {
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     let path = api.book_path(book_id)?;
-    app.state::<spine_queue::SpineQueue>().remove(book_id);
-    app.state::<spine_service::SpineService>()
-        .remove_cache(book_id);
-    app.state::<align_queue::AlignQueue>().remove_book(book_id);
+    if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+        queue.remove(book_id);
+    }
+    if let Some(service) = app.try_state::<spine_service::SpineService>() {
+        service.remove_cache(book_id);
+    }
+    if let Some(queue) = app.try_state::<align_queue::AlignQueue>() {
+        queue.remove_book(book_id);
+    }
     if delete_file {
         let token = api.library_folder()?.ok_or_else(|| {
             api_error(
@@ -1202,11 +1152,16 @@ fn delete_book_response(app: &AppHandle, book_id: i64, delete_file: bool) -> Res
 
 #[cfg(not(target_os = "android"))]
 fn delete_book_response(app: &AppHandle, book_id: i64, _delete_file: bool) -> Result<(), ApiError> {
-    let api = app.state::<Api>();
-    app.state::<spine_queue::SpineQueue>().remove(book_id);
-    app.state::<spine_service::SpineService>()
-        .remove_cache(book_id);
-    app.state::<align_queue::AlignQueue>().remove_book(book_id);
+    let api = api_of(app)?;
+    if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+        queue.remove(book_id);
+    }
+    if let Some(service) = app.try_state::<spine_service::SpineService>() {
+        service.remove_cache(book_id);
+    }
+    if let Some(queue) = app.try_state::<align_queue::AlignQueue>() {
+        queue.remove_book(book_id);
+    }
     api.delete_book(book_id)?;
     log_diag(
         app,
@@ -1219,7 +1174,7 @@ fn delete_book_response(app: &AppHandle, book_id: i64, _delete_file: bool) -> Re
 
 #[cfg(target_os = "android")]
 fn open_book_externally_response(app: &AppHandle, book_id: i64) -> Result<(), ApiError> {
-    let api = app.state::<Api>();
+    let api = api_of(app)?;
     let token = api.library_folder()?.ok_or_else(|| {
         api_error(
             "library_unavailable",
@@ -1251,7 +1206,9 @@ fn open_book_externally_response(app: &AppHandle, book_id: i64) -> Result<(), Ap
     // The opener returns as soon as the chooser is requested. Remember the
     // book and mark it reading on the next resume, so an opened chooser alone
     // never changes the shelf.
-    if let Ok(mut pending) = app.state::<PendingExternal>().book_id.lock() {
+    if let Some(external) = app.try_state::<PendingExternal>()
+        && let Ok(mut pending) = external.book_id.lock()
+    {
         *pending = Some(book_id);
     }
     log_diag(
@@ -1298,7 +1255,7 @@ async fn open_book_externally(app: AppHandle, book_id: i64) -> Result<(), ApiErr
 #[tauri::command]
 fn enqueue_download(app: AppHandle, request: DownloadRequest) -> Result<Download, ApiError> {
     let download = {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         api.enqueue_download(request)?
     };
     spawn_download_worker(app);
@@ -1318,7 +1275,7 @@ fn cancel_download(api: tauri::State<'_, Api>, id: i64) -> Result<(), ApiError> 
 #[tauri::command]
 fn retry_download(app: AppHandle, id: i64) -> Result<Download, ApiError> {
     let download = {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         api.retry_download(id)?
     };
     spawn_download_worker(app);
@@ -1495,7 +1452,9 @@ fn shelf_books(api: &Api, service: &spine_service::SpineService) -> Result<Vec<B
 
 #[tauri::command]
 fn list_books(app: AppHandle, api: tauri::State<'_, Api>) -> Result<Vec<Book>, ApiError> {
-    let service = app.state::<spine_service::SpineService>();
+    let service = app
+        .try_state::<spine_service::SpineService>()
+        .ok_or_else(|| api_error("starting", "The spine cache is still starting."))?;
     shelf_books(api.inner(), service.inner())
 }
 
@@ -1507,7 +1466,7 @@ fn list_shelves(api: tauri::State<'_, Api>) -> Result<Vec<Shelf>, ApiError> {
 #[tauri::command]
 async fn get_book_detail(app: AppHandle, id: i64) -> Result<BookDetail, ApiError> {
     blocking(move || {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         #[cfg(target_os = "android")]
         {
             if let Some(token) = api.library_folder()? {
@@ -1557,14 +1516,16 @@ async fn pair_narration(
     confirm: bool,
 ) -> Result<PairNarrationOutcome, ApiError> {
     blocking(move || {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         let outcome = api.pair_narration(book_id, narration_book_id, confirm)?;
         if matches!(&outcome, PairNarrationOutcome::Paired { .. }) {
             // The emptied audio row no longer has a shelf strip of its own.
-            app.state::<spine_queue::SpineQueue>()
-                .remove(narration_book_id);
-            app.state::<spine_service::SpineService>()
-                .remove_cache(narration_book_id);
+            if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+                queue.remove(narration_book_id);
+            }
+            if let Some(service) = app.try_state::<spine_service::SpineService>() {
+                service.remove_cache(narration_book_id);
+            }
             // Alignment begins at the chapter being listened to.
             align_queue::enqueue(&app, book_id);
         }
@@ -1576,15 +1537,18 @@ async fn pair_narration(
 #[tauri::command]
 async fn unpair_narration(app: AppHandle, book_id: i64) -> Result<i64, ApiError> {
     blocking(move || {
-        let api = app.state::<Api>();
+        let api = api_of(&app)?;
         let audio_book_id = api.unpair_narration(book_id)?;
-        app.state::<align_queue::AlignQueue>().remove_book(book_id);
+        if let Some(queue) = app.try_state::<align_queue::AlignQueue>() {
+            queue.remove_book(book_id);
+        }
         let title = api
             .book(audio_book_id)
             .map(|book| book.title)
             .unwrap_or_else(|_| "unknown title".to_owned());
-        app.state::<spine_queue::SpineQueue>()
-            .enqueue(vec![(audio_book_id, title)]);
+        if let Some(queue) = app.try_state::<spine_queue::SpineQueue>() {
+            queue.enqueue(vec![(audio_book_id, title)]);
+        }
         Ok(audio_book_id)
     })
     .await
@@ -1974,6 +1938,24 @@ pub fn run() {
             // in-app export is unreachable.
             spine_assets::mirror_logs_to_external(app.handle(), &data_dir);
             app.manage(Arc::clone(&diagnostics));
+            // Manage every state whose constructor does not need the catalogue
+            // before the slower `Api::open`: commands arriving while the
+            // database opens must not panic looking up their state.
+            app.manage(spine_service::SpineService::new(data_dir.clone()));
+            app.manage(pack_service::PackSupervisor::new(data_dir.clone()));
+            app.manage(align_service::AlignService::new(data_dir.clone()));
+            app.manage(align_queue::AlignQueue::new(
+                data_dir.clone(),
+                app.handle().clone(),
+            ));
+            let spine_queue = spine_queue::SpineQueue::new(data_dir.clone(), app.handle().clone());
+            app.manage(spine_queue);
+            let updates_state = updates::UpdatesState::from_config(app.config());
+            app.manage(updates_state);
+            app.manage(audio::PlaybackBridge::default());
+            app.manage(BackupExchange::default());
+            app.manage(PendingExternal::default());
+
             let unexpected = diagnostics.start_session()?;
             let api = Api::open(data_dir.join("library.db"))?;
             let info = api.app_info().map_err(|error| {
@@ -1994,15 +1976,6 @@ pub fn run() {
                 ),
             );
             app.manage(api);
-            app.manage(spine_service::SpineService::new(data_dir.clone()));
-            app.manage(pack_service::PackSupervisor::new(data_dir.clone()));
-            app.manage(align_service::AlignService::new(data_dir.clone()));
-            app.manage(align_queue::AlignQueue::new(
-                data_dir.clone(),
-                app.handle().clone(),
-            ));
-            let spine_queue = spine_queue::SpineQueue::new(data_dir.clone(), app.handle().clone());
-            app.manage(spine_queue);
             // Once per launch, queue the existing library behind any restored
             // jobs, but only books with no complete strip. This repairs a warm
             // install whose backfill flag was already cleared as well as a
@@ -2012,11 +1985,6 @@ pub fn run() {
                 app.state::<Api>().inner(),
                 app.state::<spine_service::SpineService>().inner(),
             );
-            let updates_state = updates::UpdatesState::from_config(app.config());
-            app.manage(updates_state);
-            app.manage(audio::PlaybackBridge::default());
-            app.manage(BackupExchange::default());
-            app.manage(PendingExternal::default());
             spawn_download_worker(app.handle().clone());
             // Re-queue unfinished automatic jobs from the previous process.
             app.state::<spine_queue::SpineQueue>().kick();
@@ -2088,11 +2056,11 @@ pub fn run() {
             pair_narration,
             unpair_narration,
             relink_narration,
-            align_queue::align_status,
-            align_queue::align_pause,
-            align_queue::align_stop,
-            align_queue::align_book,
-            align_queue::align_artifact,
+            align_queue::commands::align_status,
+            align_queue::commands::align_pause,
+            align_queue::commands::align_stop,
+            align_queue::commands::align_book,
+            align_queue::commands::align_artifact,
             audio::playback_play,
             audio::playback_pause,
             audio::playback_stop,
@@ -2203,14 +2171,18 @@ pub fn run() {
             // (and after a cancelled chooser). Mark the pending book then,
             // never at the moment the chooser opens.
             if matches!(event, tauri::RunEvent::Resumed) {
-                let pending = app
-                    .state::<PendingExternal>()
-                    .book_id
-                    .lock()
-                    .ok()
-                    .and_then(|mut book_id| book_id.take());
+                let pending = app.try_state::<PendingExternal>().and_then(|pending| {
+                    pending
+                        .book_id
+                        .lock()
+                        .ok()
+                        .and_then(|mut book_id| book_id.take())
+                });
                 if let Some(book_id) = pending {
-                    let api = app.state::<Api>();
+                    let Some(api) = app.try_state::<Api>() else {
+                        eprintln!("pocketlibrary: external reader status not saved (starting)");
+                        return;
+                    };
                     if let Err(error) = api.record_open(book_id) {
                         eprintln!(
                             "pocketlibrary: external reader status not saved ({:?})",

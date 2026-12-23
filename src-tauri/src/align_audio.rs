@@ -47,7 +47,9 @@ fn open_audio(app: &tauri::AppHandle, path: &str) -> Result<std::fs::File, Strin
     use tauri::Manager as _;
     use tauri_plugin_android_fs::AndroidFsExt as _;
 
-    let api = app.state::<pocketlibrary_core::Api>();
+    let Some(api) = app.try_state::<pocketlibrary_core::Api>() else {
+        return Err("The library is still opening.".to_owned());
+    };
     let token = api
         .library_folder()
         .map_err(|error| error.message)?

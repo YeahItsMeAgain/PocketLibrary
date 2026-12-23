@@ -162,7 +162,7 @@ enum Action {
     Cancel,
     /// Android 15's dataSync allowance ran out.
     Timeout,
-    /// Android refused the notification, so no transfer could be kept awake.
+    /// Android refused the notification while the app was in the background.
     Refused,
     /// The task was swiped away; the service kept the transfer alive.
     TaskRemoved,
@@ -195,7 +195,7 @@ impl Action {
             Self::Pause => "paused from the notification",
             Self::Cancel => "cancelled from the notification",
             Self::Timeout => "stopped at Android's dataSync limit",
-            Self::Refused => "stopped because Android refused the notification",
+            Self::Refused => "deferred because Android refused a background notification",
             Self::TaskRemoved => "kept running after the task was removed",
             Self::WakeLockLost => "could not hold the partial wake lock",
             Self::Battery => "reported the battery-optimisation state",
@@ -221,11 +221,17 @@ impl Action {
     ///
     /// A swipe no longer stops the transfer: the process survives and the next
     /// activity gets a window (see [`on_activity_resumed`]), so the queue keeps
-    /// the row. A wake lock or battery report is diagnostic only.
+    /// the row. A wake lock or battery report is diagnostic only. A refused
+    /// notification is also not final: the watcher re-arms the service, and
+    /// Android allows it again once the app is back in the foreground.
     fn stops_the_row(self) -> bool {
         match self {
-            Self::Pause | Self::Cancel | Self::Timeout | Self::Refused => true,
-            Self::TaskRemoved | Self::WakeLockLost | Self::Battery | Self::ServiceLost => false,
+            Self::Pause | Self::Cancel | Self::Timeout => true,
+            Self::Refused
+            | Self::TaskRemoved
+            | Self::WakeLockLost
+            | Self::Battery
+            | Self::ServiceLost => false,
         }
     }
 }
@@ -631,7 +637,9 @@ fn on_action(payload: &str) {
 
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let api = app.state::<Api>();
+            let Some(api) = app.try_state::<Api>() else {
+                return;
+            };
             match api.cancel_download(download_id) {
                 Ok(()) => crate::log_diag(
                     &app,
@@ -765,15 +773,11 @@ mod tests {
             Action::WakeLockLost,
             Action::Battery,
             Action::ServiceLost,
+            Action::Refused,
         ] {
             assert!(!action.stops_the_row(), "{action:?}");
         }
-        for action in [
-            Action::Pause,
-            Action::Cancel,
-            Action::Timeout,
-            Action::Refused,
-        ] {
+        for action in [Action::Pause, Action::Cancel, Action::Timeout] {
             assert!(action.stops_the_row(), "{action:?}");
         }
     }

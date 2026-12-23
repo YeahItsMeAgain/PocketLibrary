@@ -93,7 +93,7 @@ enum Action {
     Pause,
     /// The system's foreground-service allowance ran out.
     Timeout,
-    /// Android refused the notification, so no work could be kept awake.
+    /// Android refused the notification while the app was in the background.
     Refused,
     /// The task was swiped away; the service kept alignment alive.
     TaskRemoved,
@@ -109,7 +109,7 @@ impl Action {
         match self {
             Self::Pause => "paused from the notification",
             Self::Timeout => "stopped at Android's foreground-service limit",
-            Self::Refused => "stopped because Android refused the notification",
+            Self::Refused => "deferred because Android refused a background notification",
             Self::TaskRemoved => "kept running after the task was removed",
             Self::WakeLockLost => "could not hold the partial wake lock",
             Self::ServiceLost => "lost its foreground service",
@@ -128,8 +128,8 @@ impl Action {
     }
 
     /// Whether the queue must pause. Only the two cases where work has to stop
-    /// do; a swipe, a lost lock and a lost service leave the queue alone, and
-    /// `Refused` is handled by the supervisor (no service, so no re-arm).
+    /// do; a swipe, a lost lock, a lost service and a background refusal leave
+    /// the queue alone, and the supervisor keeps re-arming the service.
     fn pauses_the_queue(self) -> bool {
         matches!(self, Self::Pause | Self::Timeout)
     }
@@ -152,8 +152,6 @@ struct ActionReport {
 /// resumed at the next launch.
 #[cfg(target_os = "android")]
 static WANTED: AtomicBool = AtomicBool::new(false);
-#[cfg(target_os = "android")]
-static REFUSED: AtomicBool = AtomicBool::new(false);
 /// The app handle the JNI callback uses to reach managed state.
 #[cfg(target_os = "android")]
 static APP_HANDLE: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
@@ -202,7 +200,7 @@ pub(crate) fn watch(app: AppHandle) {
         let mut titles: HashMap<i64, String> = HashMap::new();
         let mut battery = None;
         let mut unreachable = false;
-        REFUSED.store(false, Ordering::SeqCst);
+        let mut deferred = false;
 
         loop {
             std::thread::sleep(Duration::from_secs(1));
@@ -264,43 +262,52 @@ pub(crate) fn watch(app: AppHandle) {
                 }
             }
 
-            if REFUSED.load(Ordering::SeqCst) {
-                // A refused notification means no wake lock and no reason to
-                // keep the process alive after a swipe. Leave the queue
-                // resumable and stop re-arming it for the rest of this pass.
-                WANTED.store(false, Ordering::SeqCst);
+            WANTED.store(true, Ordering::SeqCst);
+            // A refused notification is not a permanent latch: the service
+            // was stopped, so keep re-arming it every thirtieth tick. The
+            // tap-time command defers while Android forbids a background
+            // start; the next foreground resume starts it.
+            // A service the system destroyed must not end alignment
+            // silently, so every thirtieth tick sends an idempotent START
+            // that recreates the notification and retakes the lock.
+            let step = if started && ticks.is_multiple_of(CHECK_TICKS) {
+                ServiceStep::Start
             } else {
-                WANTED.store(true, Ordering::SeqCst);
-                // A service the system destroyed must not end alignment
-                // silently, so every thirtieth tick sends an idempotent START
-                // that recreates the notification and retakes the lock.
-                let step = if started && ticks.is_multiple_of(CHECK_TICKS) {
-                    ServiceStep::Start
-                } else {
-                    service_step(started, Some(&view), shown.as_ref())
-                };
-                match step {
-                    ServiceStep::Start | ServiceStep::Update => {
-                        let command = if step == ServiceStep::Start {
-                            START
-                        } else {
-                            UPDATE
-                        };
-                        let payload = if command == START {
-                            serde_json::json!({
-                                "title": &view.title,
-                                "detail": &view.detail,
-                                "progress": progress(&view),
-                            })
-                        } else {
-                            serde_json::json!({
-                                "detail": &view.detail,
-                                "progress": progress(&view),
-                            })
-                        };
-                        match tauri::async_runtime::block_on(send(&app, command, payload)) {
-                            Ok(()) => {
-                                if !started {
+                service_step(started, Some(&view), shown.as_ref())
+            };
+            match step {
+                ServiceStep::Start | ServiceStep::Update => {
+                    let command = if step == ServiceStep::Start {
+                        START
+                    } else {
+                        UPDATE
+                    };
+                    let payload = if command == START {
+                        serde_json::json!({
+                            "title": &view.title,
+                            "detail": &view.detail,
+                            "progress": progress(&view),
+                        })
+                    } else {
+                        serde_json::json!({
+                            "detail": &view.detail,
+                            "progress": progress(&view),
+                        })
+                    };
+                    match tauri::async_runtime::block_on(send(&app, command, payload)) {
+                        Ok(was_deferred) => {
+                            if was_deferred {
+                                if !deferred {
+                                    crate::log_diag(
+                                        &app,
+                                        Level::Info,
+                                        "align.service_deferred",
+                                        "Android deferred the background notification; it starts when the app returns to the foreground",
+                                    );
+                                    deferred = true;
+                                }
+                            } else {
+                                if deferred || !started {
                                     crate::log_diag(
                                         &app,
                                         Level::Info,
@@ -308,33 +315,33 @@ pub(crate) fn watch(app: AppHandle) {
                                         "alignment is running in the foreground service",
                                     );
                                 }
-                                started = true;
-                                shown = Some(view.clone());
-                                unreachable = false;
+                                deferred = false;
                             }
-                            Err(error) if !unreachable => {
-                                unreachable = true;
-                                crate::log_diag(
-                                    &app,
-                                    Level::Warn,
-                                    "align.service_unreachable",
-                                    &format!(
-                                        "the alignment service could not be started: {}",
-                                        error.code
-                                    ),
-                                );
-                            }
-                            Err(_) => {}
+                            started = true;
+                            shown = Some(view.clone());
+                            unreachable = false;
                         }
+                        Err(error) if !unreachable => {
+                            unreachable = true;
+                            crate::log_diag(
+                                &app,
+                                Level::Warn,
+                                "align.service_unreachable",
+                                &format!(
+                                    "the alignment service could not be started: {}",
+                                    error.code
+                                ),
+                            );
+                        }
+                        Err(_) => {}
                     }
-                    ServiceStep::Stop => {
-                        let _ =
-                            tauri::async_runtime::block_on(send(&app, STOP, serde_json::json!({})));
-                        WANTED.store(false, Ordering::SeqCst);
-                        break;
-                    }
-                    ServiceStep::Idle => {}
                 }
+                ServiceStep::Stop => {
+                    let _ = tauri::async_runtime::block_on(send(&app, STOP, serde_json::json!({})));
+                    WANTED.store(false, Ordering::SeqCst);
+                    break;
+                }
+                ServiceStep::Idle => {}
             }
 
             ticks = ticks.wrapping_add(1);
@@ -417,7 +424,7 @@ async fn send(
     app: &AppHandle,
     command: &str,
     payload: serde_json::Value,
-) -> Result<(), pocketlibrary_core::ApiError> {
+) -> Result<bool, pocketlibrary_core::ApiError> {
     use tauri::plugin::mobile::PluginInvokeError;
 
     let handle = app
@@ -433,7 +440,12 @@ async fn send(
     handle
         .run_mobile_plugin_async::<serde_json::Value>(command, payload)
         .await
-        .map(|_| ())
+        .map(|reply| {
+            reply
+                .get("deferred")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+        })
         .map_err(|error| match error {
             PluginInvokeError::InvokeRejected(response) => crate::logged_error(
                 "align_service_failed",
@@ -457,8 +469,8 @@ async fn send(
     _app: &AppHandle,
     _command: &str,
     _payload: serde_json::Value,
-) -> Result<(), pocketlibrary_core::ApiError> {
-    Ok(())
+) -> Result<bool, pocketlibrary_core::ApiError> {
+    Ok(false)
 }
 
 /// Receive one notification or lifecycle decision from the Kotlin service.
@@ -496,12 +508,8 @@ fn on_action(payload: &str) {
                 action.event(),
                 &format!("alignment {}{detail}", action.label()),
             );
-            if matches!(action, Action::Refused) {
-                // No service means no wake lock and no process keep-alive.
-                // Stop re-arming; the queue and the artifact stay resumable.
-                REFUSED.store(true, Ordering::SeqCst);
-                WANTED.store(false, Ordering::SeqCst);
-            }
+            // Refused is only a warning: the watcher keeps re-arming the
+            // service, and a foreground resume can start it again.
             return;
         }
 

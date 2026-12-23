@@ -116,11 +116,10 @@ pub fn sections(app: &AppHandle, queue: &SpineQueueState) -> Vec<(&'static str, 
         crate::spine_service::BUNDLE_ID,
         models_present
     );
-    let rows = attention_verdicts(
-        app.state::<Api>().inner(),
-        app.state::<SpineService>().inner(),
-        queue,
-    );
+    let rows = match (app.try_state::<Api>(), app.try_state::<SpineService>()) {
+        (Some(api), Some(service)) => attention_verdicts(api.inner(), service.inner(), queue),
+        _ => Vec::new(),
+    };
     vec![
         ("spine queue", queue_section),
         ("spine models", model_section),
@@ -211,10 +210,21 @@ pub struct SpineDiagnostics {
 pub async fn spine_diagnostics(app: AppHandle) -> Result<SpineDiagnostics, ApiError> {
     let app_for_kick = app.clone();
     let diagnostics = crate::blocking(move || {
-        let service = app.state::<SpineService>();
-        let api = app.state::<Api>();
+        let Some(service) = app.try_state::<SpineService>() else {
+            return Err(crate::api_error(
+                "starting",
+                "The spine worker is still starting.",
+            ));
+        };
+        let api = crate::api_of(&app)?;
         let status = service.status();
-        let queue = app.state::<SpineQueue>().snapshot();
+        let Some(queue) = app.try_state::<SpineQueue>() else {
+            return Err(crate::api_error(
+                "starting",
+                "The spine queue is still starting.",
+            ));
+        };
+        let queue = queue.snapshot();
         let report = service.cached_strips_report();
         let artifacts = service.artifact_book_ids();
         let strips: BTreeMap<i64, &pocketlibrary_core::spine_strip::SpineCachedStrip> = report
@@ -285,7 +295,9 @@ pub async fn spine_diagnostics(app: AppHandle) -> Result<SpineDiagnostics, ApiEr
     })
     .await?;
     // Reading status may have resolved the models; let any waiting jobs run.
-    app_for_kick.state::<SpineQueue>().kick();
+    if let Some(queue) = app_for_kick.try_state::<SpineQueue>() {
+        queue.kick();
+    }
     Ok(diagnostics)
 }
 

@@ -256,7 +256,9 @@ fn on_native_state(payload: &str) {
         let Some(app) = APP_HANDLE.get() else {
             return;
         };
-        let bridge = app.state::<PlaybackBridge>();
+        let Some(bridge) = app.try_state::<PlaybackBridge>() else {
+            return;
+        };
         let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
         let next = bridge.apply(report.into_state(timeline.as_ref()));
         let _ = app.emit(PLAYBACK_STATE_EVENT, next.clone());
@@ -326,7 +328,7 @@ pub extern "system" fn Java_app_pocketlibrary_AudioBridge_skipTarget(
 ) -> jni::sys::jlongArray {
     let target = std::panic::catch_unwind(|| {
         let app = APP_HANDLE.get()?;
-        let bridge = app.state::<PlaybackBridge>();
+        let bridge = app.try_state::<PlaybackBridge>()?;
         let book_id = bridge.snapshot().book_id?;
         let timeline = bridge.timeline_for(book_id)?;
         let (index, position) =
@@ -357,6 +359,17 @@ fn log_playback(app: &AppHandle, level: Level, event: &str, message: &str) {
     if let Some(diagnostics) = app.try_state::<std::sync::Arc<Diagnostics>>() {
         diagnostics.append(level, event, message);
     }
+}
+
+/// The player's state mirror once setup has managed it, or a retryable error
+/// while the shell is still starting.
+fn bridge_of(app: &AppHandle) -> Result<tauri::State<'_, PlaybackBridge>, ApiError> {
+    app.try_state::<PlaybackBridge>().ok_or_else(|| {
+        crate::api_error(
+            "starting",
+            "The player is still starting. Please try again.",
+        )
+    })
 }
 
 /// Start a Book's narration, or resume it when it is already the current Book.
@@ -416,7 +429,7 @@ pub async fn playback_play(
     #[cfg(not(target_os = "android"))]
     {
         let _ = (book_id, position_ms);
-        Ok(app.state::<PlaybackBridge>().snapshot())
+        Ok(bridge_of(&app)?.snapshot())
     }
 }
 
@@ -433,7 +446,7 @@ pub async fn playback_pause(app: AppHandle) -> Result<PlaybackState, ApiError> {
 
     #[cfg(not(target_os = "android"))]
     {
-        Ok(app.state::<PlaybackBridge>().snapshot())
+        Ok(bridge_of(&app)?.snapshot())
     }
 }
 
@@ -445,7 +458,7 @@ pub async fn playback_pause(app: AppHandle) -> Result<PlaybackState, ApiError> {
 /// again.
 #[tauri::command]
 pub async fn playback_stop(app: AppHandle) -> Result<PlaybackState, ApiError> {
-    let current = app.state::<PlaybackBridge>().snapshot();
+    let current = bridge_of(&app)?.snapshot();
     if current.book_id.is_some() {
         persist_position(&app, &current);
     }
@@ -455,10 +468,8 @@ pub async fn playback_stop(app: AppHandle) -> Result<PlaybackState, ApiError> {
         let _ = call_plugin(&app, "stop", serde_json::json!({})).await;
     }
 
-    let idle = app
-        .state::<PlaybackBridge>()
-        .apply(PlaybackState::default());
-    app.state::<PlaybackBridge>().clear_timeline();
+    let idle = bridge_of(&app)?.apply(PlaybackState::default());
+    bridge_of(&app)?.clear_timeline();
     let _ = app.emit(PLAYBACK_STATE_EVENT, idle.clone());
     Ok(idle)
 }
@@ -475,19 +486,22 @@ pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackS
 
     #[cfg(target_os = "android")]
     {
-        let book_id = app.state::<PlaybackBridge>().snapshot().book_id;
-        let timeline = book_id.and_then(|id| app.state::<PlaybackBridge>().timeline_for(id));
-        let payload = match timeline {
-            Some(timeline) => {
-                // The wire to Media3 is (file, offset); the wire to the app is
-                // one Position in the Book.
-                let (item_index, item_position_ms) = timeline.locate(position_ms);
-                serde_json::json!({
-                    "itemIndex": item_index,
-                    "positionMs": item_position_ms,
-                })
+        let payload = {
+            let bridge = bridge_of(&app)?;
+            let book_id = bridge.snapshot().book_id;
+            let timeline = book_id.and_then(|id| bridge.timeline_for(id));
+            match timeline {
+                Some(timeline) => {
+                    // The wire to Media3 is (file, offset); the wire to the app is
+                    // one Position in the Book.
+                    let (item_index, item_position_ms) = timeline.locate(position_ms);
+                    serde_json::json!({
+                        "itemIndex": item_index,
+                        "positionMs": item_position_ms,
+                    })
+                }
+                None => serde_json::json!({ "positionMs": position_ms }),
             }
-            None => serde_json::json!({ "positionMs": position_ms }),
         };
         let state = call_plugin(&app, "seek", payload).await?;
         // The requirement is a seek immediately before a kill; write it before
@@ -499,7 +513,7 @@ pub async fn playback_seek(app: AppHandle, position_ms: i64) -> Result<PlaybackS
     #[cfg(not(target_os = "android"))]
     {
         let _ = position_ms;
-        Ok(app.state::<PlaybackBridge>().snapshot())
+        Ok(bridge_of(&app)?.snapshot())
     }
 }
 
@@ -519,16 +533,19 @@ pub async fn playback_set_speed(app: AppHandle, speed: f64) -> Result<PlaybackSt
     #[cfg(target_os = "android")]
     {
         let state = call_plugin(&app, "setSpeed", serde_json::json!({ "speed": speed })).await?;
-        let _ = app.state::<Api>().set_playback_speed(speed);
+        if let Some(api) = app.try_state::<Api>() {
+            let _ = api.set_playback_speed(speed);
+        }
         Ok(state)
     }
 
     #[cfg(not(target_os = "android"))]
     {
-        let speed = app.state::<Api>().set_playback_speed(speed)?;
-        let mut state = app.state::<PlaybackBridge>().snapshot();
+        let speed = crate::api_of(&app)?.set_playback_speed(speed)?;
+        let bridge = bridge_of(&app)?;
+        let mut state = bridge.snapshot();
         state.speed = speed;
-        Ok(app.state::<PlaybackBridge>().apply(state))
+        Ok(bridge.apply(state))
     }
 }
 
@@ -557,17 +574,20 @@ pub async fn playback_set_sleep_timer(
             serde_json::json!({ "minutes": minutes.unwrap_or(0) }),
         )
         .await?;
-        let _ = app.state::<Api>().set_sleep_timer_minutes(minutes);
+        if let Some(api) = app.try_state::<Api>() {
+            let _ = api.set_sleep_timer_minutes(minutes);
+        }
         Ok(state)
     }
 
     #[cfg(not(target_os = "android"))]
     {
-        let minutes = app.state::<Api>().set_sleep_timer_minutes(minutes)?;
-        let mut state = app.state::<PlaybackBridge>().snapshot();
+        let minutes = crate::api_of(&app)?.set_sleep_timer_minutes(minutes)?;
+        let bridge = bridge_of(&app)?;
+        let mut state = bridge.snapshot();
         state.sleep_timer_minutes = minutes;
         state.sleep_timer_remaining_ms = minutes.map(|minutes| minutes * 60_000);
-        Ok(app.state::<PlaybackBridge>().apply(state))
+        Ok(bridge.apply(state))
     }
 }
 
@@ -651,7 +671,7 @@ async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<Playback
             if let Ok(live) = invoke_plugin(app, "state", serde_json::json!({})).await
                 && (live.book_id.is_some() || live.status != PlaybackStatus::Idle)
             {
-                let state = app.state::<PlaybackBridge>().apply(live);
+                let state = bridge_of(app)?.apply(live);
                 if announce {
                     let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
                 }
@@ -660,7 +680,7 @@ async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<Playback
             // The service died with the process, but the Position it wrote
             // through Rust did not. Reopen paused at the last played moment.
             if let Some(restored) = restored_state(app) {
-                let state = app.state::<PlaybackBridge>().apply(restored);
+                let state = bridge_of(app)?.apply(restored);
                 if announce {
                     let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
                 }
@@ -669,7 +689,7 @@ async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<Playback
         }
     }
 
-    Ok(app.state::<PlaybackBridge>().snapshot())
+    Ok(bridge_of(app)?.snapshot())
 }
 
 /// Stop the player when the Book owning it is deleted.
@@ -677,7 +697,10 @@ async fn read_playback_state(app: &AppHandle, announce: bool) -> Result<Playback
 /// Called by the delete command before the row disappears, so playback never
 /// outlives the file it is reading.
 pub(crate) async fn stop_if_playing(app: &AppHandle, book_id: i64) {
-    if app.state::<PlaybackBridge>().snapshot().book_id != Some(book_id) {
+    let Some(bridge) = app.try_state::<PlaybackBridge>() else {
+        return;
+    };
+    if bridge.snapshot().book_id != Some(book_id) {
         return;
     }
 
@@ -686,10 +709,11 @@ pub(crate) async fn stop_if_playing(app: &AppHandle, book_id: i64) {
         let _ = call_plugin(app, "stop", serde_json::json!({})).await;
     }
 
-    let idle = app
-        .state::<PlaybackBridge>()
-        .apply(PlaybackState::default());
-    app.state::<PlaybackBridge>().clear_timeline();
+    let Some(bridge) = app.try_state::<PlaybackBridge>() else {
+        return;
+    };
+    let idle = bridge.apply(PlaybackState::default());
+    bridge.clear_timeline();
     let _ = app.emit(PLAYBACK_STATE_EVENT, idle);
 }
 
@@ -699,7 +723,7 @@ async fn android_play(
     book_id: i64,
     position_ms: Option<i64>,
 ) -> Result<PlaybackState, ApiError> {
-    let current = app.state::<PlaybackBridge>().snapshot();
+    let current = bridge_of(&app)?.snapshot();
     // The mirror can hold a Position restored from a previous process while
     // the service itself has nothing loaded. Ask the service, not the mirror,
     // whether it can resume this Book without a URI.
@@ -712,21 +736,17 @@ async fn android_play(
             PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Buffering
         );
 
-    let speed = app.state::<Api>().playback_speed().unwrap_or(1.0);
+    let api = crate::api_of(&app)?;
+    let speed = api.playback_speed().unwrap_or(1.0);
     // A fresh service is told the chosen timer length; a resume keeps whatever
     // countdown the live service already holds.
-    let sleep_timer_minutes = app
-        .state::<Api>()
-        .sleep_timer_minutes()
-        .ok()
-        .flatten()
-        .unwrap_or(0);
+    let sleep_timer_minutes = api.sleep_timer_minutes().ok().flatten().unwrap_or(0);
 
     let payload = if resuming {
         // Resume without touching SAF: a tree walk before every pause/resume
         // would make the button feel slow on a large library. The offsets are
         // still needed, and they come from the catalogue alone.
-        let timeline = match app.state::<PlaybackBridge>().timeline_for(book_id) {
+        let timeline = match bridge_of(&app)?.timeline_for(book_id) {
             Some(timeline) => timeline,
             None => {
                 crate::blocking({
@@ -736,8 +756,7 @@ async fn android_play(
                 .await?
             }
         };
-        app.state::<PlaybackBridge>()
-            .set_timeline(book_id, timeline.clone());
+        bridge_of(&app)?.set_timeline(book_id, timeline.clone());
         let (item_index, item_position_ms) =
             timeline.locate(position_ms.unwrap_or(live.position_ms));
         serde_json::json!({
@@ -754,11 +773,10 @@ async fn android_play(
         .await?;
         // The service reports and seeks per file; keep the map from the moment
         // the playlist is handed over.
-        app.state::<PlaybackBridge>()
-            .set_timeline(book_id, request.timeline.clone());
+        bridge_of(&app)?.set_timeline(book_id, request.timeline.clone());
         // A fresh service still owes the listener the Position they stopped at.
         let start = position_ms
-            .or_else(|| app.state::<Api>().audio_position(book_id).ok().flatten())
+            .or_else(|| api.audio_position(book_id).ok().flatten())
             .unwrap_or(0);
         let (item_index, item_position_ms) = request.timeline.locate(start);
         let items: Vec<serde_json::Value> = request
@@ -837,8 +855,11 @@ async fn invoke_plugin(
             }
         })?;
 
-    let bridge = app.state::<PlaybackBridge>();
-    let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
+    let timeline = if let Some(book_id) = report.book_id {
+        bridge_of(app)?.timeline_for(book_id)
+    } else {
+        None
+    };
     Ok(report.into_state(timeline.as_ref()))
 }
 
@@ -850,7 +871,7 @@ async fn call_plugin(
     payload: serde_json::Value,
 ) -> Result<PlaybackState, ApiError> {
     let state = invoke_plugin(app, command, payload).await?;
-    let state = app.state::<PlaybackBridge>().apply(state);
+    let state = bridge_of(app)?.apply(state);
     let _ = app.emit(PLAYBACK_STATE_EVENT, state.clone());
     if let Some(queue) = app.try_state::<crate::align_queue::AlignQueue>() {
         queue.on_playback(&state);
@@ -882,112 +903,4 @@ mod android {
 pub use android::plugin as android_plugin;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_status_round_trips_through_its_atomic_code() {
-        for status in [
-            PlaybackStatus::Idle,
-            PlaybackStatus::Buffering,
-            PlaybackStatus::Playing,
-            PlaybackStatus::Paused,
-            PlaybackStatus::Ended,
-            PlaybackStatus::Error,
-        ] {
-            assert_eq!(PlaybackStatus::from_code(status.code()), status);
-        }
-        assert_eq!(PlaybackStatus::from_code(255), PlaybackStatus::Idle);
-    }
-
-    #[test]
-    fn a_state_report_round_trips_through_the_wire_shape() {
-        let report =
-            r#"{"bookId":7,"status":"playing","positionMs":1234,"durationMs":90000,"error":null}"#;
-        let state: PlaybackState = serde_json::from_str(report).expect("parse report");
-        assert_eq!(
-            state,
-            PlaybackState {
-                book_id: Some(7),
-                status: PlaybackStatus::Playing,
-                position_ms: 1234,
-                duration_ms: 90_000,
-                error: None,
-                speed: 1.0,
-                sleep_timer_minutes: None,
-                sleep_timer_remaining_ms: None,
-            }
-        );
-        let wire = serde_json::to_value(&state).expect("serialise");
-        assert_eq!(wire["bookId"], 7);
-        assert_eq!(wire["positionMs"], 1234);
-    }
-
-    #[test]
-    fn a_partial_report_falls_back_to_idle_defaults() {
-        let state: PlaybackState =
-            serde_json::from_str(r#"{"status":"ended"}"#).expect("parse report");
-        assert_eq!(state.status, PlaybackStatus::Ended);
-        assert_eq!(state.book_id, None);
-        assert_eq!(state.position_ms, 0);
-        assert_eq!(state.duration_ms, 0);
-        assert_eq!(state.speed, 1.0);
-        assert_eq!(state.sleep_timer_minutes, None);
-    }
-
-    #[test]
-    fn a_per_file_report_maps_onto_the_whole_book() {
-        let bridge = PlaybackBridge::default();
-        bridge.set_timeline(7, Timeline::new([(0, 1_800_000), (1_800_000, 2_400_000)]));
-        let report: NativeReport = serde_json::from_str(
-            r#"{"bookId":7,"status":"playing","itemIndex":1,"positionMs":5000,"durationMs":2400000,"speed":1.0}"#,
-        )
-        .expect("parse a per-file report");
-        let timeline = report.book_id.and_then(|id| bridge.timeline_for(id));
-        let state = report.into_state(timeline.as_ref());
-        assert_eq!(state.position_ms, 1_805_000);
-        assert_eq!(state.duration_ms, 4_200_000);
-        assert_eq!(state.book_id, Some(7));
-    }
-
-    #[test]
-    fn a_report_without_a_timeline_keeps_the_players_own_numbers() {
-        let bridge = PlaybackBridge::default();
-        let report: NativeReport = serde_json::from_str(
-            r#"{"bookId":9,"itemIndex":2,"positionMs":5000,"durationMs":90000}"#,
-        )
-        .expect("parse a plain report");
-        assert!(bridge.timeline_for(9).is_none());
-        let state = report.into_state(None);
-        assert_eq!(state.position_ms, 5_000);
-        assert_eq!(state.duration_ms, 90_000);
-    }
-
-    #[test]
-    fn a_timeline_belongs_only_to_the_book_it_was_built_for() {
-        let bridge = PlaybackBridge::default();
-        bridge.set_timeline(1, Timeline::new([(0, 1_000)]));
-        assert!(bridge.timeline_for(1).is_some());
-        assert!(bridge.timeline_for(2).is_none());
-        bridge.clear_timeline();
-        assert!(bridge.timeline_for(1).is_none());
-    }
-
-    #[test]
-    fn the_bridge_mirrors_the_latest_report() {
-        let bridge = PlaybackBridge::default();
-        assert_eq!(bridge.snapshot().status, PlaybackStatus::Idle);
-        let next = PlaybackState {
-            book_id: Some(3),
-            status: PlaybackStatus::Paused,
-            position_ms: 42,
-            duration_ms: 100,
-            error: None,
-            speed: 1.25,
-            sleep_timer_minutes: Some(30),
-            sleep_timer_remaining_ms: Some(1_800_000),
-        };
-        assert_eq!(bridge.apply(next.clone()), next);
-        assert_eq!(bridge.snapshot(), next);
-    }
-}
+mod tests;

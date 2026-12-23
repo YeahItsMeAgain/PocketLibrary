@@ -36,10 +36,8 @@ pub(crate) fn schedule(app: &AppHandle) {
     // tidy waits for the next trigger rather than competing with audio; a
     // paused book is fine.
     if app
-        .state::<crate::audio::PlaybackBridge>()
-        .snapshot()
-        .status
-        == crate::audio::PlaybackStatus::Playing
+        .try_state::<crate::audio::PlaybackBridge>()
+        .is_some_and(|bridge| bridge.snapshot().status == crate::audio::PlaybackStatus::Playing)
     {
         return;
     }
@@ -51,7 +49,10 @@ pub(crate) fn schedule(app: &AppHandle) {
         crate::priority::idle_this_thread();
         // The copy itself must not queue ahead of the player's reads.
         crate::priority::idle_io();
-        let api = app.state::<Api>();
+        let Some(api) = app.try_state::<Api>() else {
+            RUNNING.store(false, Ordering::SeqCst);
+            return;
+        };
         run_silently(&app, &api);
         crate::priority::restore_this_thread();
         RUNNING.store(false, Ordering::SeqCst);

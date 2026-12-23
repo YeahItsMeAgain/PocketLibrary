@@ -500,6 +500,9 @@ impl SpineQueue {
     /// Start the single worker if it is not already running. Safe to call from
     /// enqueue, resume, status and startup.
     pub fn kick(&self) {
+        if self.app.try_state::<Api>().is_none() {
+            return;
+        }
         if self.worker_running.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -528,12 +531,17 @@ fn align_pack_ready(app: &AppHandle) -> bool {
 }
 
 fn run_worker(app: AppHandle) {
+    let Some(queue) = app.try_state::<SpineQueue>() else {
+        return;
+    };
+    let queue = queue.inner();
     loop {
-        let queue = app.state::<SpineQueue>();
         if !queue.has_work() {
             break;
         }
-        let service = app.state::<SpineService>();
+        let Some(service) = app.try_state::<SpineService>() else {
+            break;
+        };
         // Models are required. Keep jobs pending instead of dropping them; a
         // later status check or enqueue kicks the worker again.
         if !service.models_ready() {
@@ -550,7 +558,9 @@ fn run_worker(app: AppHandle) {
         let Some(book_id) = queue.peek() else {
             break;
         };
-        let api = app.state::<Api>();
+        let Some(api) = app.try_state::<Api>() else {
+            break;
+        };
         let title = book_title(api.inner(), book_id);
         if service.is_cached(book_id, api.inner()) {
             queue.skip_cached(book_id, &title);
@@ -592,19 +602,21 @@ fn run_worker(app: AppHandle) {
             }
         }
     }
-    app.state::<SpineQueue>().worker_done();
+    queue.worker_done();
 }
 
 /// Explicit retry for the chip and the Settings panel. The shell clears each
 /// failed state before handing the books back to the queue.
 #[tauri::command]
 pub async fn spine_retry(app: AppHandle, book_ids: Vec<i64>) -> Result<(), ApiError> {
-    let api = app.state::<Api>();
+    let api = crate::api_of(&app)?;
     let books = book_ids
         .into_iter()
         .filter_map(|book_id| api.book(book_id).ok().map(|book| (book.id, book.title)))
         .collect::<Vec<_>>();
-    app.state::<SpineQueue>().retry(books);
+    if let Some(queue) = app.try_state::<SpineQueue>() {
+        queue.retry(books);
+    }
     Ok(())
 }
 

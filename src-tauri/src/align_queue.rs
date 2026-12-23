@@ -5,6 +5,7 @@
 //! and `align://queue` / `align://progress`. Completed chapters are written to
 //! the artifact before the next one starts, so `stop` or a kill keeps them.
 
+pub(crate) mod commands;
 mod emitter;
 #[cfg(test)]
 mod tests;
@@ -186,13 +187,10 @@ impl AlignQueue {
     }
 
     fn enqueue_book_with(&self, book_id: i64, retry_gaps: bool) {
-        let Some(source) = self
-            .app
-            .state::<pocketlibrary_core::Api>()
-            .alignment_source(book_id)
-            .ok()
-            .flatten()
-        else {
+        let Some(api) = self.app.try_state::<pocketlibrary_core::Api>() else {
+            return;
+        };
+        let Some(source) = api.alignment_source(book_id).ok().flatten() else {
             return;
         };
         let units = source.units();
@@ -251,13 +249,16 @@ impl AlignQueue {
     /// The listener's position, from the player first and the saved Position
     /// second. It is a place in the whole narration, like every other Position.
     fn playhead_position(&self, book_id: i64, total_ms: i64) -> i64 {
-        let playback = self.app.state::<PlaybackBridge>().snapshot();
-        if playback.book_id == Some(book_id) && playback.position_ms > 0 {
-            return playback.position_ms.max(0);
+        if let Some(playback) = self.app.try_state::<PlaybackBridge>()
+            && playback.snapshot().book_id == Some(book_id)
+            && playback.snapshot().position_ms > 0
+        {
+            return playback.snapshot().position_ms.max(0);
         }
-        self.app
-            .state::<pocketlibrary_core::Api>()
-            .reading_state(book_id)
+        let Some(api) = self.app.try_state::<pocketlibrary_core::Api>() else {
+            return 0;
+        };
+        api.reading_state(book_id)
             .ok()
             .map(|state| (state.progress.clamp(0.0, 1.0) * total_ms.max(1) as f64) as i64)
             .filter(|position| *position > 0)
@@ -274,8 +275,8 @@ impl AlignQueue {
         // The service caches the parsed text and the artifact read per Book,
         // so this is a lookup rather than another EPUB parse (see
         // `AlignService::completed_window`).
-        self.app
-            .state::<AlignService>()
+        let service = self.app.try_state::<AlignService>()?;
+        service
             .completed_window(&self.app, book_id, position)
             .ok()
             .flatten()
@@ -283,8 +284,8 @@ impl AlignQueue {
 
     /// The completed window that mostly covers `candidate`, if any.
     fn covering_window(&self, book_id: i64, candidate: AlignWindow) -> Option<AlignWindow> {
-        self.app
-            .state::<AlignService>()
+        let service = self.app.try_state::<AlignService>()?;
+        service
             .covering_window(&self.app, book_id, candidate)
             .ok()
             .flatten()
@@ -477,11 +478,10 @@ impl AlignQueue {
         let Some((book_id, position)) = self.playhead() else {
             return;
         };
-        let Ok(Some(source)) = self
-            .app
-            .state::<pocketlibrary_core::Api>()
-            .alignment_source(book_id)
-        else {
+        let Some(api) = self.app.try_state::<pocketlibrary_core::Api>() else {
+            return;
+        };
+        let Ok(Some(source)) = api.alignment_source(book_id) else {
             return;
         };
         if !source.needs_windows() {
@@ -579,7 +579,11 @@ impl AlignQueue {
         source: &pocketlibrary_core::align::AlignmentSource,
         count: usize,
     ) -> usize {
-        let playback = self.app.state::<PlaybackBridge>().snapshot();
+        let playback = self
+            .app
+            .try_state::<PlaybackBridge>()
+            .map(|bridge| bridge.snapshot())
+            .unwrap_or_default();
         let total = source
             .duration_ms
             .unwrap_or_else(|| source.units().iter().map(|unit| unit.duration_ms).sum())
@@ -588,9 +592,8 @@ impl AlignQueue {
             Some(playback.position_ms)
         } else {
             self.app
-                .state::<pocketlibrary_core::Api>()
-                .reading_state(book_id)
-                .ok()
+                .try_state::<pocketlibrary_core::Api>()
+                .and_then(|api| api.reading_state(book_id).ok())
                 .map(|state| (state.progress.clamp(0.0, 1.0) * total as f64) as i64)
                 .filter(|position| *position > 0)
         };
@@ -687,7 +690,9 @@ impl AlignQueue {
         }
         let app = self.app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let queue = app.state::<AlignQueue>();
+            let Some(queue) = app.try_state::<AlignQueue>() else {
+                return;
+            };
             loop {
                 queue.decision_again.store(false, Ordering::SeqCst);
                 let status =
@@ -744,9 +749,11 @@ impl AlignQueue {
     }
 
     pub fn artifact(&self, book_id: i64) -> Result<Option<AlignmentArtifact>, String> {
-        self.app
-            .state::<AlignService>()
-            .artifact(&self.app, book_id)
+        let service = self
+            .app
+            .try_state::<AlignService>()
+            .ok_or_else(|| "The alignment service is still starting.".to_owned())?;
+        service.artifact(&self.app, book_id)
     }
 
     /// Forget a Book's pending work and completed artifact.
@@ -760,7 +767,9 @@ impl AlignQueue {
         if let Ok(mut floor) = self.window_floor.lock() {
             floor.remove(&book_id);
         }
-        self.app.state::<AlignService>().remove_book(book_id);
+        if let Some(service) = self.app.try_state::<AlignService>() {
+            service.remove_book(book_id);
+        }
         self.persist();
         self.emit_queue();
     }
@@ -931,6 +940,9 @@ impl AlignQueue {
     }
 
     pub fn kick(&self) {
+        if self.app.try_state::<pocketlibrary_core::Api>().is_none() {
+            return;
+        }
         if self.worker_running.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -946,8 +958,10 @@ impl AlignQueue {
         if self.cancel.load(Ordering::SeqCst) {
             return;
         }
-        let playing =
-            self.app.state::<PlaybackBridge>().snapshot().status == PlaybackStatus::Playing;
+        let playing = self
+            .app
+            .try_state::<PlaybackBridge>()
+            .is_some_and(|bridge| bridge.snapshot().status == PlaybackStatus::Playing);
         if self.has_work(!playing) {
             self.kick();
         }
@@ -963,35 +977,7 @@ impl AlignQueue {
 
 /// Programmatic entry point used by pairing and by `align_book`.
 pub(crate) fn enqueue(app: &AppHandle, book_id: i64) {
-    app.state::<AlignQueue>().enqueue_book(book_id);
-}
-
-#[tauri::command]
-pub fn align_status(app: AppHandle) -> AlignStatus {
-    app.state::<AlignQueue>().status()
-}
-
-#[tauri::command]
-pub fn align_pause(app: AppHandle, paused: bool) {
-    app.state::<AlignQueue>().set_paused(paused);
-}
-
-#[tauri::command]
-pub fn align_stop(app: AppHandle) {
-    app.state::<AlignQueue>().stop();
-}
-
-#[tauri::command]
-pub fn align_book(app: AppHandle, book_id: i64) {
-    app.state::<AlignQueue>().retry_book(book_id);
-}
-
-#[tauri::command]
-pub fn align_artifact(
-    app: AppHandle,
-    book_id: i64,
-) -> Result<Option<AlignmentArtifact>, pocketlibrary_core::ApiError> {
-    app.state::<AlignQueue>()
-        .artifact(book_id)
-        .map_err(|message| crate::api_error("align_failed", message))
+    if let Some(queue) = app.try_state::<AlignQueue>() {
+        queue.enqueue_book(book_id);
+    }
 }

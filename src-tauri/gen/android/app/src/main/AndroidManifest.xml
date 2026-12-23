@@ -76,7 +76,12 @@
             android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
         <!-- PROVIDERS FOR ANDROID FS PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->
-        
+        <provider
+            android:name="okayu.tauri.plugin.android.fs.AFCustomFileProvider"
+            android:authorities="${applicationId}.tpafs-custom-file-provider"
+            android:exported="false"
+            android:grantUriPermissions="true" >
+        </provider>
         <!-- PROVIDERS FOR ANDROID FS PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->
     </application>
     <!-- ANDROID FS PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->

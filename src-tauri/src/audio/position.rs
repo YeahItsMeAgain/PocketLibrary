@@ -21,7 +21,9 @@ pub(super) fn persist_position(app: &AppHandle, state: &PlaybackState) {
         return;
     };
     let position = state.position_ms.max(0);
-    let api = app.state::<Api>();
+    let Some(api) = app.try_state::<Api>() else {
+        return;
+    };
     match state.status {
         PlaybackStatus::Ended => {
             // The end is the mark the shelf's gold ribbon reads. A manual
