@@ -3,7 +3,7 @@ import { SPINE_GAP_PX, freePx, neededPx, usedPx } from "./shelfRoom.ts";
 
 /**
  * Shelf objects: the little plant, candle, frame, skull, toy car, lantern,
- * hourglass, alarm clock, globe, owl and framed photo that stand on a shelf,
+ * hourglass, alarm clock, globe, owl, dragon on a skull and framed photo that stand on a shelf,
  * and the room they spend. A frame's cat print and a photo's dressing are
  * variants on their kinds; depths and sizes are kind-level, as before.
  *
@@ -67,6 +67,7 @@ export const OBJECT_KINDS: readonly ShelfObjectKind[] = [
   "alarmclock",
   "globe",
   "owl",
+  "dragon",
   "photo",
 ];
 
@@ -90,6 +91,10 @@ export const OBJECT_SIZES: Record<
   alarmclock: { width: 84, height: 92 },
   globe: { width: 92, height: 128 },
   owl: { width: 64, height: 96 },
+  // The surveyed wingspan prototype's 220 × 178 scene box, bottom on the
+  // floor: wide enough for the spread bat wings, compact enough to sit on a
+  // shelf beside the skull.
+  dragon: { width: 220, height: 178 },
   // A photo wears the cat frame's box; only the print slot differs.
   photo: { width: 70, height: 85 },
 };

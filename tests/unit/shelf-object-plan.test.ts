@@ -54,6 +54,7 @@ describe("objectSize", () => {
     assert.deepEqual(objectSize("candle"), { width: 28, height: 88 });
     assert.deepEqual(objectSize("car"), { width: 74, height: 36 });
     assert.deepEqual(objectSize("skull"), { width: 128, height: 128 });
+    assert.deepEqual(objectSize("dragon"), { width: 220, height: 178 });
     assert.deepEqual(objectSize("frame"), { width: 70, height: 85 });
   });
 

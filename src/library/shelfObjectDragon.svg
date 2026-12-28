@@ -1,0 +1,1082 @@
+<ellipse cx="110" cy="172" rx="82" ry="3" fill="#000" opacity=".45"/>
+
+  <!-- dd:wing-left -->
+  <g clip-path="url(#ddClipWingL)">
+    <rect x="0" y="0" width="220" height="178" fill="#2b2e38"/>
+
+    <!-- dd:wing-left-panels: pleated membrane facets between finger bones, scalloped trailing edge -->
+    <path d="M 52 34 L 34 7 Q 33.1 19.9 26.9 29.1 Z" fill="#474c59"/>
+    <path d="M 52 34 L 26.9 29.1 Q 20.6 38.4 9 44 Z" fill="#2e323d"/>
+    <path d="M 52 34 L 9 44 Q 16.5 53.9 17.5 64.4 Z" fill="#3f4451"/>
+    <path d="M 52 34 L 17.5 64.4 Q 18.5 74.9 13 86 Z" fill="#2c303a"/>
+    <path d="M 52 34 L 13 86 Q 23.5 91.6 28.2 100.4 Z" fill="#383d49"/>
+    <path d="M 52 34 L 28.2 100.4 Q 33 109.1 32 121 Z" fill="#272b35"/>
+    <path d="M 52 34 L 32 121 Q 43 121.8 49.7 127.6 Z" fill="#323642"/>
+    <path d="M 52 34 L 49.7 127.6 Q 56.5 133.3 59 144 Z" fill="#242730"/>
+
+    <!-- dd:wing-left-inner: membrane sheet flowing off the dragon's flank and tucking behind the skull -->
+    <path d="M 52 34 L 59 144 C 63 148 74 147 82 145 C 94 141 104 132 108 118 C 112 108 112 98 112 92 L 113 84 L 114 74 L 113 66 L 105 62.2 L 82 53.5 Z" fill="#292d37"/>
+
+    <!-- dd:wing-left-value-planes -->
+    <path d="M 52 34 L 82 53.5 L 105 62.2 L 113 66 L 114 71 L 103 67 L 74 56 Z" fill="#3a3f4c"/>
+    <path d="M 52 34 L 74 56 L 72 84 L 62 71 Z" fill="#313541"/>
+    <path d="M 52 34 L 62 80 L 60 118 L 55 82 Z" fill="#2d313c"/>
+    <path d="M 52 34 L 55 96 L 58 128 L 59 144 Z" fill="#252831"/>
+    <!-- cast shadow pleats alongside the finger bones -->
+    <path d="M 52 34 L 9 44 L 21 51 L 52 38 Z" fill="#22252f" opacity=".55"/>
+    <path d="M 52 34 L 13 86 L 24 90 L 52 38 Z" fill="#20232c" opacity=".5"/>
+    <path d="M 52 34 L 32 121 L 41 122 L 52 38 Z" fill="#1e2129" opacity=".55"/>
+    <path d="M 52 34 L 59 144 L 64 139 L 55 46 Z" fill="#1e2129" opacity=".5"/>
+    <!-- membrane catch-lights along the scalloped trailing edge -->
+    <path d="M 34 7 Q 33.1 19.9 26.9 29.1 Q 23.4 23.8 24.2 17.4 Q 27.2 11.8 34 7 Z" fill="#59606e" opacity=".7"/>
+    <path d="M 9 44 Q 16.5 53.9 17.5 64.4 Q 13.5 61.6 11.6 56 Q 10 50 9 44 Z" fill="#59606e" opacity=".55"/>
+    <path d="M 13 86 Q 23.5 91.6 28.2 100.4 Q 23.4 98.4 19.2 93.4 Q 15.6 90 13 86 Z" fill="#59606e" opacity=".45"/>
+
+    <!-- dd:wing-left-veins: membrane folds stretched between the flank and the finger fan -->
+    <g fill="none" stroke-linejoin="miter" stroke-linecap="butt">
+      <path d="M 108 69 C 92 64 75 54 58 41 M 110 80 C 94 75 78 65 66 54 M 103 96 C 90 92 76 86 68 78" stroke="#1c1e27" stroke-width="1"/>
+      <path d="M 107 67.4 C 92 62.4 76 52.8 59 40 M 109 78.4 C 94 73.5 79 63.8 67.4 53" stroke="#737887" stroke-width=".55" opacity=".5"/>
+      <path d="M 44 52 L 36 62 M 41 66 L 34 78 M 43 86 L 39 96 M 45 104 L 43 112" stroke="#1c1e27" stroke-width=".8" opacity=".8"/>
+    </g>
+
+    <!-- dd:wing-left-rim -->
+    <path d="M 34 7 Q 33.1 19.9 26.9 29.1 Q 20.6 38.4 9 44 Q 16.5 53.9 17.5 64.4 Q 18.5 74.9 13 86 Q 23.5 91.6 28.2 100.4 Q 33 109.1 32 121 Q 43 121.8 49.7 127.6 Q 56.5 133.3 59 144" fill="none" stroke="#6f7484" stroke-width="2.8"/>
+    <path d="M 34 7 Q 33.1 19.9 26.9 29.1 Q 20.6 38.4 9 44 Q 16.5 53.9 17.5 64.4 Q 18.5 74.9 13 86 Q 23.5 91.6 28.2 100.4 Q 33 109.1 32 121 Q 43 121.8 49.7 127.6 Q 56.5 133.3 59 144" fill="none" stroke="#b6bcc8" stroke-width="1" opacity=".8"/>
+  </g>
+
+  <!-- dd:wing-right -->
+  <g clip-path="url(#ddClipWingR)">
+    <rect x="0" y="0" width="220" height="178" fill="#2a2d37"/>
+
+    <!-- dd:wing-right-panels: pleated membrane facets between finger bones, scalloped trailing edge -->
+    <path d="M 174 30 L 188 11 Q 187 22.9 191.8 31.6 Z" fill="#474c59"/>
+    <path d="M 174 30 L 191.8 31.6 Q 196.5 40.4 207 46 Z" fill="#2d313c"/>
+    <path d="M 174 30 L 207 46 Q 200.5 54.5 200.5 63 Z" fill="#3e4350"/>
+    <path d="M 174 30 L 200.5 63 Q 200.5 71.5 207 80 Z" fill="#2b2f39"/>
+    <path d="M 174 30 L 207 80 Q 198 84.4 195 91.4 Z" fill="#373c48"/>
+    <path d="M 174 30 L 195 91.4 Q 192 98.4 195 108 Z" fill="#262a33"/>
+    <path d="M 174 30 L 195 108 Q 182.2 111.3 174 119.3 Z" fill="#313541"/>
+    <path d="M 174 30 L 174 119.3 Q 165.7 127.3 162 140 Z" fill="#23262f"/>
+
+    <!-- dd:wing-right-inner: membrane sheet flowing from the dragon's back behind the raised arm and skull -->
+    <path d="M 174 30 L 162 140 C 158 144 150 145 143 143 C 135 140 127 134 122 124 C 118 114 118 103 122 96 L 132 90 L 139 80 L 140 68 L 139 60 L 144 55 L 150 52 L 156 38.5 Z" fill="#282b35"/>
+
+    <!-- dd:wing-right-value-planes -->
+    <path d="M 174 30 L 156 38.5 L 150 52 L 144 55 L 142 61 L 152 62 L 168 50 Z" fill="#363b47"/>
+    <path d="M 174 30 L 152 62 L 146 88 L 160 72 Z" fill="#30343f"/>
+    <path d="M 174 30 L 148 88 L 142 110 L 158 90 Z" fill="#2c303b"/>
+    <path d="M 174 30 L 160 78 L 160 112 L 170 80 Z" fill="#2e323d"/>
+    <!-- cast shadow pleats alongside the finger bones -->
+    <path d="M 174 30 L 207 46 L 196 52 L 174 35 Z" fill="#22252f" opacity=".55"/>
+    <path d="M 174 30 L 207 80 L 197 83 L 174 35 Z" fill="#20232c" opacity=".5"/>
+    <path d="M 174 30 L 195 108 L 186 109 L 174 35 Z" fill="#1e2129" opacity=".55"/>
+    <path d="M 174 30 L 162 140 L 158 136 L 170 46 Z" fill="#1e2129" opacity=".5"/>
+    <!-- membrane catch-lights along the scalloped trailing edge -->
+    <path d="M 188 11 Q 187 22.9 191.8 31.6 Q 192.6 25.2 191.6 19.2 Q 189.9 14.6 188 11 Z" fill="#59606e" opacity=".7"/>
+    <path d="M 207 46 Q 200.5 54.5 200.5 63 Q 204.5 60 206 54.2 Q 207 50 207 46 Z" fill="#59606e" opacity=".55"/>
+    <path d="M 207 80 Q 198 84.4 195 91.4 Q 199.6 89.8 203.2 85.6 Q 205.6 82.6 207 80 Z" fill="#59606e" opacity=".45"/>
+
+    <!-- dd:wing-right-veins: membrane folds stretched between the back and the finger fan -->
+    <g fill="none" stroke-linejoin="miter" stroke-linecap="butt">
+      <path d="M 148 68 C 156 60 164 50 171 40 M 144 85 C 154 75 164 61 172 48 M 138 104 C 148 94 156 82 163 70" stroke="#1c1e27" stroke-width="1"/>
+      <path d="M 148.6 66.4 C 157 58.4 164.6 48.6 171.4 39 M 144.6 83.4 C 154.4 73.6 164.2 60 171.6 47.4" stroke="#737887" stroke-width=".55" opacity=".5"/>
+      <path d="M 180 48 L 188 56 M 180 66 L 188 74 M 178 86 L 186 94 M 174 104 L 180 112" stroke="#1c1e27" stroke-width=".8" opacity=".8"/>
+    </g>
+
+    <!-- dd:wing-right-rim -->
+    <path d="M 188 11 Q 186.1 34.7 207 46 Q 194 63 207 80 Q 189.1 88.9 195 108 Q 169.5 114.7 162 140" fill="none" stroke="#6f7484" stroke-width="2.8"/>
+    <path d="M 188 11 Q 186.1 34.7 207 46 Q 194 63 207 80 Q 189.1 88.9 195 108 Q 169.5 114.7 162 140" fill="none" stroke="#b6bcc8" stroke-width="1" opacity=".8"/>
+  </g>
+
+  <!-- SKULL: rebuilt detail layer inside the SAME dgClipSkull silhouette -->
+  <g clip-path="url(#dgClipSkull)">
+    <rect x="0" y="0" width="220" height="178" fill="#666b78"/>
+
+    <!-- ===== cranium planes: layered hard-edged facets ===== -->
+    <!-- left side-turn plane -->
+    <path d="M 71.5 95.5 L 76 86 L 82 99.5 L 77 102 L 72 101 Z" fill="#585d6c"/>
+    <!-- right forehead mid plane -->
+    <path d="M 114 81 L 128 83 L 140 91.5 L 144.5 97.5 L 146 108 L 142.5 104 L 142 102 L 128 100 L 113 99.5 L 113 90 Z" fill="#747988"/>
+    <!-- upper-right eminence catch -->
+    <path d="M 128 83 L 136 86.5 L 143 92.5 L 140.5 95.5 L 132.5 90 Z" fill="#808596"/>
+    <!-- right edge turn to shadow -->
+    <path d="M 140.5 95.5 L 144.5 97.5 L 146 108 L 142.5 104 L 141 100 Z" fill="#545968"/>
+    <!-- lit forehead plane, hard midline ridge cut -->
+    <path d="M 90 83 L 101 80 L 114 81 L 113 90 L 112 99.5 L 106 100 L 98 99.5 L 90 100.5 L 82 99.5 L 77 97 L 74 93 L 77 89 L 83 85 Z" fill="#9aa0ad"/>
+    <!-- crest catch -->
+    <path d="M 84 88 L 93 84.5 L 104 85 L 105 91.5 L 96 94.5 L 86 94 Z" fill="#c2c7d1" opacity=".8"/>
+    <!-- secondary left catch wedge -->
+    <path d="M 80 91.5 L 86 88 L 90.5 88.5 L 86.5 92 L 81 95 Z" fill="#b6bcc8" opacity=".6"/>
+    <!-- frontal eminence bulges above the brow crest -->
+    <path d="M 83 98.6 L 94 96.4 L 101 98.6 L 99 100.4 L 88 100 Z" fill="#aeb4c1" opacity=".75"/>
+    <path d="M 114 99.4 L 124.5 97 L 138.5 99.4 L 138 101.4 L 124.5 101 L 114.5 100.8 Z" fill="#8c92a3"/>
+    <!-- medial ridge facet -->
+    <path d="M 104.5 84 L 106.8 83.6 L 105.6 96.4 L 103.2 96.8 Z" fill="#8a91a1"/>
+    <!-- temporal line grooves -->
+    <path d="M 88.5 85 L 82.5 92.5 L 77.8 98.8" fill="none" stroke="#3c404d" stroke-width="1.1"/>
+    <path d="M 133.2 86.6 L 139.6 93 L 143.2 98.8" fill="none" stroke="#3c404d" stroke-width="1.1"/>
+    <path d="M 133.8 86 L 140.2 92.4 L 143.6 97.8" fill="none" stroke="#a6acb9" stroke-width=".6" opacity=".7"/>
+
+    <!-- ===== cheekbone planes ===== -->
+    <path d="M 72 118 L 70 121 L 70 126 L 73 129.5 L 76 128.5 L 74.5 123 L 75.5 119.5 Z" fill="#8f95a3"/>
+    <path d="M 71 127.6 L 74.6 131.4 L 78 135.6 L 79 142 L 74.4 136.4 Z" fill="#494d5a"/>
+    <path d="M 143.5 117 L 147.5 120 L 148.4 124.5 L 145 129 L 142 128.5 L 142.5 123 L 140.5 119.5 Z" fill="#8f95a3"/>
+    <path d="M 138.6 122.6 L 146.8 121 L 148.4 124.6 L 146.6 128.6 L 141.8 131.4 L 139 136.6 L 136.4 134.8 Z" fill="#7b8191"/>
+    <!-- under-zygomatic hollows -->
+    <path d="M 139.4 132.6 L 145.6 129.4 L 142.2 135.6 L 139.4 138.4 Z" fill="#4d5160"/>
+    <path d="M 71 129.6 L 73.6 132 L 75.6 137.4 L 73.6 135.6 Z" fill="#3f4350"/>
+
+    <!-- ===== maxilla planes & canine pillars ===== -->
+    <path d="M 87 126 L 132 126 L 132 141 L 87 141 Z" fill="#5c6170"/>
+    <path d="M 87 128.4 L 101 128.4 L 99 136 L 94.5 139.6 L 88 138.2 Z" fill="#7d8290"/>
+    <path d="M 117.5 128.4 L 128 128 L 131 137.6 L 124 139.6 L 118.5 135 Z" fill="#636878"/>
+    <path d="M 99.6 129.4 L 102.2 129.4 L 101.8 141 L 99 141 Z" fill="#80869a" opacity=".7"/>
+    <path d="M 113.4 130 L 116.2 130 L 117.2 141 L 114.2 141 Z" fill="#80869a" opacity=".65"/>
+    <path d="M 89.6 128.6 L 90.6 128.6 L 89.6 139.8 L 88.4 139.2 Z" fill="#3f4350" opacity=".8"/>
+    <path d="M 126.8 128.4 L 127.8 128.4 L 130 138.4 L 128.8 139 Z" fill="#3f4350" opacity=".8"/>
+
+    <!-- ===== side buttresses (jaw) ===== -->
+    <path d="M 79 141 L 94 141 L 94 167 L 79 167 Z" fill="#565b68"/>
+    <path d="M 79 142 L 82.6 142 L 82.6 157.2 L 79 158.4 Z" fill="#747a8a"/>
+    <path d="M 82.6 142 L 89 142 L 88.4 157.2 L 82.6 157.2 Z" fill="#5d6271"/>
+    <path d="M 89 142 L 94 141 L 94 157 L 88.4 157.2 Z" fill="#434754"/>
+    <path d="M 83 146.6 L 92.6 146.2 M 82.8 151.6 L 92 151.2 M 82.8 156.4 L 91.8 156" fill="none" stroke="#2f323d" stroke-width=".7" opacity=".85"/>
+    <!-- carved patera stud on the left jaw buttress -->
+    <g>
+      <path d="M 85.6 146.6 L 86.7 148.1 L 85.6 149.6 L 84.5 148.1 Z" fill="#b6bcc8"/>
+      <path d="M 85.6 151.6 L 86.7 153.1 L 85.6 154.6 L 84.5 153.1 Z" fill="#4f5465"/>
+      <path d="M 82.6 150.6 L 84.1 149.5 L 85.6 150.6 L 84.1 151.7 Z" fill="#a6acb9"/>
+      <path d="M 87.1 150.6 L 88.6 149.5 L 90.1 150.6 L 88.6 151.7 Z" fill="#4a4f60"/>
+      <circle cx="85.6" cy="150.6" r=".9" fill="#1d1e26"/>
+      <circle cx="85.35" cy="150.35" r=".35" fill="#d6dbe4"/>
+    </g>
+    <path d="M 129 141 L 138.5 141 L 140 163 L 129 164 Z" fill="#565b68"/>
+    <path d="M 134.4 141 L 138.5 141 L 140 163 L 136 164 Z" fill="#6d7282"/>
+
+    <!-- ===== plinth: octagonal chamfer + meander band + LXXIX tablet ===== -->
+    <!-- right & left side returns, with gadroon flutes -->
+    <path d="M 130.2 159.4 L 138 160.8 L 138.8 163 L 130.6 165 Z" fill="#343845"/>
+    <path d="M 82.8 159.4 L 79.6 159.4 L 78.8 161.6 L 80 164.6 L 82.8 165 Z" fill="#333744"/>
+    <path d="M 134.2 160.4 L 135 163.2 M 136.2 160.8 L 137 163 M 80.8 160.6 L 80.5 162.6" fill="none" stroke="#1d1f28" stroke-width=".55" opacity=".85"/>
+    <!-- top chamfer bevel (lit) -->
+    <path d="M 84 156.2 L 129.5 156.2 L 133.2 159.4 L 130.2 159.4 L 128.2 157.6 L 85.2 157.6 L 82.8 159.4 L 79.6 159.4 Z" fill="#b3b9c5"/>
+    <!-- front face -->
+    <path d="M 82.8 159.4 L 130.2 159.4 L 130.4 165 L 128.4 166.9 L 84.6 166.9 L 82.8 165 Z" fill="url(#sdPlinth)"/>
+    <!-- arris edges -->
+    <path d="M 130.2 159.4 L 130.6 165" fill="none" stroke="#a6acb9" stroke-width=".7"/>
+    <path d="M 82.8 159.4 L 82.8 165" fill="none" stroke="#8f95a3" stroke-width=".6"/>
+    <!-- bottom shadow step -->
+    <path d="M 82.6 164.8 L 130.6 164.8 L 128.6 167.2 L 86 167.2 Z" fill="#3f4350"/>
+    <path d="M 82.6 164.8 L 130.6 164.8" fill="none" stroke="#9aa0ad" stroke-width=".6" opacity=".85"/>
+    <!-- recessed band -->
+    <path d="M 84.6 160.1 L 128.8 160.1 L 128.8 163.3 L 84.6 163.3 Z" fill="#2a2d38"/>
+    <path d="M 84.6 160.1 L 128.8 160.1 L 128.8 160.55 L 84.6 160.55 Z" fill="#13141b"/>
+    <path d="M 84.6 162.95 L 128.8 162.95 L 128.8 163.3 L 84.6 163.3 Z" fill="#6f7586"/>
+    <!-- meander keys -->
+    <path d="M 85.4 163 L 85.4 160.55 L 90.4 160.55 L 90.4 162.3 L 87.15 162.3 L 87.15 161.45 L 88.75 161.45 M 91.9 163 L 91.9 160.55 L 96.9 160.55 L 96.9 162.3 L 93.65 162.3 L 93.65 161.45 L 95.25 161.45" fill="none" stroke="#a9afbc" stroke-width=".72" stroke-linejoin="miter"/>
+    <path d="M 121 163 L 121 160.55 L 126 160.55 L 126 162.3 L 122.75 162.3 L 122.75 161.45 L 124.35 161.45" fill="none" stroke="#a9afbc" stroke-width=".72" stroke-linejoin="miter"/>
+    <!-- key eye embers -->
+    <rect x="87.9" y="161.55" width=".8" height=".8" fill="#e86f1a"/>
+    <rect x="123.5" y="161.55" width=".8" height=".8" fill="#e86f1a"/>
+    <!-- cartouche tablet -->
+    <path d="M 98.8 159.4 L 119.6 159.4 L 119.6 164.1 L 98.8 164.1 Z" fill="#17171f"/>
+    <path d="M 98.8 159.4 L 119.6 159.4" fill="none" stroke="#c2c7d1" stroke-width=".55"/>
+    <path d="M 98.8 164.1 L 119.6 164.1" fill="none" stroke="#8f95a3" stroke-width=".55"/>
+    <path d="M 98.8 159.4 L 98.8 164.1 M 119.6 159.4 L 119.6 164.1" fill="none" stroke="#8f95a3" stroke-width=".55"/>
+    <path d="M 100.9 160.45 L 102.15 161.72 L 100.9 162.99 L 99.65 161.72 Z" fill="url(#dgEmber)"/>
+    <path d="M 117.5 160.45 L 118.75 161.72 L 117.5 162.99 L 116.25 161.72 Z" fill="url(#dgEmber)"/>
+    <text x="109.2" y="162.92" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="3.15" letter-spacing=".28" fill="#e4e7ee">LXXIX</text>
+    <!-- plinth chips / spalls -->
+    <path d="M 89.4 167.2 L 91.6 165.8 L 94 167.2 Z" fill="#17171f"/>
+    <path d="M 94 167.2 L 95.2 166.1 L 96.2 167.2 Z" fill="#5d6271"/>
+    <path d="M 112.6 165.4 L 114 164.9 L 114.8 165.6 L 113.4 166 Z" fill="#b3b9c5" opacity=".55"/>
+    <path d="M 86.8 162 L 88 161.2 L 88.6 162.2 L 87.4 162.8 Z" fill="#7e8494" opacity=".6"/>
+
+    <!-- ===== fracture network (incised + ember-lit cores) ===== -->
+    <path d="M 123.6 96.4 L 128 95.4 L 130.6 97.7 L 135 96.5 L 138.6 99.7 L 142.4 98.7" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 130.6 97.7 L 131.4 101.6" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <path d="M 128 95.4 L 125.4 94.2" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <!-- right temple web radiating from the gem -->
+    <path d="M 143.2 113.8 L 143.8 110.6 L 141.8 108.2 L 142.8 105.2" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 145.6 118.8 L 148.4 120 L 148.2 123.6" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 142.8 122.6 L 141.8 126 L 144.2 129.4 L 143.4 133" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <path d="M 140.2 118.6 L 138 120.2" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <path d="M 144.8 121.8 L 146.8 124.2" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <!-- gem web continued down the cheek into the broken jaw -->
+    <path d="M 141.8 126 L 140 129.4 L 140.6 132.6" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 140.6 132.6 L 138.8 135.4 L 139.8 139.8 L 138.4 143.4" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+      <path d="M 138.8 135.4 L 139.8 139.8 L 138.8 142" fill="none" stroke="url(#sdCrackHot)" stroke-width="0.65"/>
+    <path d="M 139.8 139.8 L 141.2 137.4" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <!-- left cheek -->
+    <path d="M 75.4 129.6 L 78.6 132.4 L 77.2 135.8 L 81.4 138.2 L 83.4 141.4" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 78.6 132.4 L 82.4 131.6" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <!-- maxilla -->
+    <path d="M 97.8 128.8 L 95.2 132.2 L 96.6 135.8 L 94.8 138.6" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <path d="M 96.6 135.8 L 98.6 137" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+    <path d="M 118.4 128 L 121.4 130.4 L 120 134.2 L 123.4 137.6 L 122.6 140.4" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+      <path d="M 120 134.2 L 123.4 137.6" fill="none" stroke="url(#sdCrackHot)" stroke-width="0.65"/>
+    <!-- left jaw -->
+    <path d="M 93.2 143.2 L 91 146.2 L 92 149.6 L 90.6 152.4 L 92.4 155.6" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+      <path d="M 92 149.6 L 90.6 152.4 L 91.4 154.2" fill="none" stroke="url(#sdCrackHot)" stroke-width="0.65"/>
+    <!-- plinth fracture from the broken corner into the LXXIX tablet -->
+    <path d="M 131.6 158.2 L 128.6 159.8 L 125 159 L 121.8 160.2" fill="none" stroke="#1d1e26" stroke-width="1.55"/>
+    <path d="M 125 159 L 123.4 157.6" fill="none" stroke="#1d1e26" stroke-width="0.8" opacity="0.92"/>
+
+    <!-- ===== spalled notches on the silhouette + pitted stone flecks ===== -->
+    <path d="M 139.4 89.6 L 142.2 92.2 L 139.8 92.8 Z" fill="#1b1c25"/>
+    <path d="M 145.8 110.6 L 147.8 112.4 L 145.6 113.6 Z" fill="#1b1c25"/>
+    <path d="M 147.6 122.2 L 145.8 123.6 L 147.8 125.6 Z" fill="#1b1c25"/>
+    <path d="M 78.4 143.8 L 80.8 145 L 78.6 146.8 Z" fill="#1b1c25"/>
+    <!-- stone flecks (lit then shadow) -->
+    <path d="M 133.6 89 L 136.2 88.2 L 136.9 90.1 L 134.6 90.6 Z" fill="#a6acb9" opacity=".7"/>
+    <path d="M 125.2 91.6 L 126.8 90.8 L 127.4 92.6 L 125.8 93.2 Z" fill="#545968"/>
+    <path d="M 77.2 92.4 L 80.4 90 L 81.6 92 L 79 94 Z" fill="#c2c7d1" opacity=".6"/>
+    <path d="M 72.4 123.6 L 75.2 121.8 L 76 124 L 73.6 125.6 Z" fill="#b6bcc8" opacity=".7"/>
+    <path d="M 76.8 129.6 L 79 128.8 L 79.8 131 L 77.6 131.8 Z" fill="#3f4350"/>
+    <path d="M 143.6 125.2 L 146.2 124.4 L 146.2 127 L 143.8 127.8 Z" fill="#b6bcc8" opacity=".6"/>
+    <path d="M 89.4 131.2 L 92 130.4 L 92.8 132.4 L 90.2 133.4 Z" fill="#9aa0ad" opacity=".6"/>
+    <path d="M 124.4 131.2 L 126.8 130.2 L 128 132.6 L 125.4 133.2 Z" fill="#9aa0ad" opacity=".5"/>
+    <path d="M 84.6 143.6 L 86.8 142.8 L 87.4 144.6 L 85.2 145.2 Z" fill="#8a90a0" opacity=".6"/>
+
+    <!-- ===== inscription VESVVIVS, chiselled into the lit brow ===== -->
+    <g transform="translate(83.4 97.2) rotate(-19.4)" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="2.3" letter-spacing=".18">
+      <text x=".28" y=".34" fill="#dfe3ea" opacity=".5">VESVVIVS</text>
+      <text x="0" y="0" fill="#2c2f3b" opacity=".92">VESVVIVS</text>
+    </g>
+    <path d="M 83.6 98.5 L 93.6 94.9" fill="none" stroke="#2c2f3b" stroke-width=".55" opacity=".8"/>
+    <path d="M 83.6 99 L 93.6 95.4" fill="none" stroke="#dfe3ea" stroke-width=".4" opacity=".5"/>
+
+    <!-- ===== inlaid ember gem in the right temple ===== -->
+    <path d="M 142.9 113 L 147 118.4 L 142.7 123.8 L 138.6 118.4 Z" fill="#1a1b24"/>
+    <path d="M 142.9 113.4 L 139 118.4" fill="none" stroke="#c2c7d1" stroke-width=".8"/>
+    <path d="M 142.7 123.4 L 146.6 118.5" fill="none" stroke="#7b8191" stroke-width=".7"/>
+    <path d="M 142.8 114.6 L 145.4 118.5 L 142.6 122.2 L 140.2 118.4 Z" fill="url(#sdGem)"/>
+    <path d="M 140.4 118.4 L 142.8 114.9 L 142.8 118.4 Z" fill="#ffe0a8"/>
+    <path d="M 142.8 114.9 L 145.1 118.4 L 142.8 118.4 Z" fill="#f59a3e"/>
+    <path d="M 140.4 118.4 L 142.8 118.4 L 142.6 121.9 Z" fill="#b54312"/>
+    <path d="M 142.2 116 L 142.8 115.4 L 143 116.4 L 142.5 116.9 Z" fill="#fff3d6"/>
+  </g>
+
+  <!-- sd: carved laurel brow crest (two six-leaf sprays) -->
+  <g>
+    <path d="M 99.4 101.2 L 94.2 99.9 L 89.8 99.5 L 85.4 100.3 L 81.4 102.1 L 79.6 103.6" fill="none" stroke="#2c2f3a" stroke-width="1.1"/>
+    <path d="M 99.4 100.4 L 94.2 99.1 L 89.8 98.7 L 85.4 99.5 L 81.4 101.3 L 79.6 102.8" fill="none" stroke="#8a8f9c" stroke-width=".55" opacity=".8"/>
+    <path d="M 98.3 100.4 L 97.32 98.4 L 94.7 97 Z" fill="#9aa0ad"/>
+      <path d="M 98.3 100.4 L 94.7 97 L 96.25 99.54 Z" fill="#4d5364"/>
+      <path d="M 98.3 100.4 L 94.7 97" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 94.1 99 L 92.78 97.3 L 90 96.6 Z" fill="#9aa0ad"/>
+      <path d="M 94.1 99 L 90 96.6 L 91.97 98.68 Z" fill="#4d5364"/>
+      <path d="M 94.1 99 L 90 96.6" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 89.8 98.6 L 88.11 97.23 L 85.2 97.1 Z" fill="#9aa0ad"/>
+      <path d="M 89.8 98.6 L 85.2 97.1 L 87.63 98.71 Z" fill="#4d5364"/>
+      <path d="M 89.8 98.6 L 85.2 97.1" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 85.4 99.4 L 83.45 98.49 L 80.6 99 Z" fill="#9aa0ad"/>
+      <path d="M 85.4 99.4 L 80.6 99 L 83.32 99.97 Z" fill="#4d5364"/>
+      <path d="M 85.4 99.4 L 80.6 99" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 81.4 101.2 L 79.51 100.89 L 77.2 102 Z" fill="#9aa0ad"/>
+      <path d="M 81.4 101.2 L 77.2 102 L 79.76 102.18 Z" fill="#4d5364"/>
+      <path d="M 81.4 101.2 L 77.2 102" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+    <path d="M 115.6 102.7 L 121 102 L 126 101.8 L 131 102 L 136 102.8 L 140.6 104.6" fill="none" stroke="#2c2f3a" stroke-width="1.1"/>
+    <path d="M 115.6 101.9 L 121 101.2 L 126 101 L 131 101.2 L 136 102 L 140.6 103.8" fill="none" stroke="#8a8f9c" stroke-width=".55" opacity=".8"/>
+    <path d="M 116.4 101.8 L 116.98 99.82 L 119.2 98.2 Z" fill="#9aa0ad"/>
+      <path d="M 116.4 101.8 L 119.2 98.2 L 118.18 100.75 Z" fill="#4d5364"/>
+      <path d="M 116.4 101.8 L 119.2 98.2" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 121 101 L 121.92 99.14 L 124.4 97.9 Z" fill="#9aa0ad"/>
+      <path d="M 121 101 L 124.4 97.9 L 122.94 100.26 Z" fill="#4d5364"/>
+      <path d="M 121 101 L 124.4 97.9" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 126 100.8 L 127.19 99.13 L 129.8 98.3 Z" fill="#9aa0ad"/>
+      <path d="M 126 100.8 L 129.8 98.3 L 128 100.37 Z" fill="#4d5364"/>
+      <path d="M 126 100.8 L 129.8 98.3" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 131 101 L 132.71 99.69 L 135.6 99.5 Z" fill="#9aa0ad"/>
+      <path d="M 131 101 L 135.6 99.5 L 133.16 101.05 Z" fill="#4d5364"/>
+      <path d="M 131 101 L 135.6 99.5" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 136 101.8 L 137.93 100.89 L 140.8 101.2 Z" fill="#9aa0ad"/>
+      <path d="M 136 101.8 L 140.8 101.2 L 138.1 102.2 Z" fill="#4d5364"/>
+      <path d="M 136 101.8 L 140.8 101.2" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+      <path d="M 140.2 103.4 L 141.99 103.19 L 144.2 104.2 Z" fill="#9aa0ad"/>
+      <path d="M 140.2 103.4 L 144.2 104.2 L 141.77 104.29 Z" fill="#4d5364"/>
+      <path d="M 140.2 103.4 L 144.2 104.2" fill="none" stroke="#7f8697" stroke-width=".38" opacity=".9"/>
+  </g>
+
+  <!-- ===== sockets: angular depth planes + orbital rim ridges ===== -->
+  <!-- LEFT SOCKET (78.5-102.5 x 102.5-124.5) -->
+  <path d="M 79 106 L 85 103 L 94 102.5 L 101 105 L 102.5 112 L 101 118 L 95 123.5 L 86 124.5 L 80 121 L 78.5 113 Z" fill="#14151c"/>
+  <path d="M 80.6 107.4 L 85.4 104.6 L 93.6 104 L 92 106.4 L 86 107 L 82 109.8 Z" fill="#2a2c37"/>
+  <path d="M 100.8 111.6 L 101.2 117.6 L 97.2 121.8 L 95.2 122.4 L 98.6 117.6 L 99 112.4 Z" fill="#1e2029"/>
+  <path d="M 83.2 109.2 L 89 106.6 L 95 107 L 98.6 111.4 L 97.6 116.8 L 93 120.4 L 86.4 120.6 L 82.6 116.2 Z" fill="#08090d"/>
+  <path d="M 86 120.8 L 92.8 120.6 L 97.4 117.2 L 96.4 119.6 L 92.4 122.4 L 86 122.8 Z" fill="#262832"/>
+  <!-- RIGHT SOCKET (115.5-139 x 105-125.5) -->
+  <path d="M 116.5 107 L 122 105 L 131 105 L 137.5 107.5 L 139 114 L 137 120 L 131 124.5 L 122 125.5 L 117 122 L 115.5 114 Z" fill="#14151c"/>
+  <path d="M 118 108.2 L 122.4 106.2 L 130.4 106.2 L 128.4 108.4 L 122.6 108.8 L 119.2 111.2 Z" fill="#2b2d38"/>
+  <path d="M 137 108.8 L 138.2 114 L 136.4 119.4 L 134 121 L 136.4 115 L 136.2 110 Z" fill="#1c1e27"/>
+  <path d="M 119.8 110.2 L 126 108.4 L 132 108.9 L 136 113 L 135 118.8 L 130 121.8 L 123.2 121.8 L 119.4 117.2 Z" fill="#08090d"/>
+  <path d="M 123 122 L 129.8 122 L 134.8 119 L 133.6 121.8 L 129.6 124 L 122.6 124 Z" fill="#262832"/>
+  <!-- supraorbital ridge (lit bevel above each socket edge) -->
+  <path d="M 79.6 104.9 L 85.4 102 L 94 101.5 L 101.2 104 L 102.8 107.4" fill="none" stroke="#c2c7d1" stroke-width="1.1"/>
+  <path d="M 116.2 106 L 122 104 L 131 104 L 137.8 106.5 L 139.4 109.8" fill="none" stroke="#c2c7d1" stroke-width="1.1"/>
+  <!-- lateral orbital rims -->
+  <path d="M 78.6 105.8 L 78 112 L 78.4 116.6 L 79.6 121" fill="none" stroke="#b0b6c3" stroke-width="1.1"/>
+  <path d="M 140 110.4 L 140.3 113.2" fill="none" stroke="#9aa0ad" stroke-width="1"/>
+  <!-- infraorbital rims: lit lip + hard under-shadow -->
+  <path d="M 80.2 122 L 86 125.4 L 95 124.5 L 100.4 119.4" fill="none" stroke="#b0b6c3" stroke-width="1.2"/>
+  <path d="M 80.6 123.4 L 86 126.6 L 95 125.7 L 99.6 121.6" fill="none" stroke="#30333f" stroke-width="1" opacity=".85"/>
+  <path d="M 138 121 L 131 125.5 L 122 126.5 L 117 123" fill="none" stroke="#9aa0ad" stroke-width="1.2"/>
+  <path d="M 137.4 122.2 L 131 126.7 L 122 127.7 L 116.8 124.2" fill="none" stroke="#30333f" stroke-width="1" opacity=".85"/>
+
+  <!-- ===== sculpted nasal aperture: septum, chambers, nasal spine ===== -->
+  <path d="M 104.6 119.4 L 108.4 113.4 L 109.2 115.8 L 106.2 120 Z" fill="#2c2f3a"/>
+  <path d="M 114 119.8 L 116.4 124.8 L 116.2 127.2 L 113.4 121 Z" fill="#23252f"/>
+  <path d="M 109 111.5 L 113.5 118 L 117 124.5 L 116.5 128 L 113 127.5 L 109 124 L 105 127.5 L 101.5 128 L 101 124.5 L 104.5 118 Z" fill="#14151c"/>
+  <path d="M 103.6 120.6 L 106 119.4 L 108.2 122.4 L 108.2 126.4 L 105.2 126.8 L 102.6 125.2 Z" fill="#08090d"/>
+  <path d="M 110.4 122 L 112.8 118.4 L 114.6 120.8 L 116 124.6 L 113.4 126.6 L 110.6 126 Z" fill="#08090d"/>
+  <!-- septum -->
+  <path d="M 108.6 114.6 L 110.4 115.6 L 110.8 121.6 L 112.8 126.6 L 109.2 128 L 107.9 123 L 107.8 118 Z" fill="#4a4e5c"/>
+  <path d="M 108.3 115.6 L 107.8 118 L 107.7 123 L 108.8 126.2" fill="none" stroke="#c2c7d1" stroke-width=".8"/>
+  <path d="M 110 116.2 L 110.6 121.8 L 112.4 126.4" fill="none" stroke="#23232b" stroke-width=".8"/>
+  <!-- nasal bones (lit left, shadowed right) + rim lights -->
+  <path d="M 102.8 109.6 L 107.6 109 L 107.4 112 L 104 114.8 L 102.4 112.6 Z" fill="#b0b6c3"/>
+  <path d="M 110.6 109.4 L 116.2 108 L 116.6 113 L 113.6 116 L 110.9 112.4 Z" fill="#7c8292"/>
+  <path d="M 104 117.4 L 101.4 124.4 L 101.6 127.4" fill="none" stroke="#b6bcc8" stroke-width=".9"/>
+  <path d="M 116.6 124 L 117.1 127.4" fill="none" stroke="#2c2f3a" stroke-width="1"/>
+  <!-- anterior nasal spine -->
+  <path d="M 104.4 128.2 L 109.2 126.2 L 112.4 128.2 L 109.2 129.4 Z" fill="#9aa0ad"/>
+  <path d="M 102.8 128.8 L 109.2 128.6 L 114.4 127.8 L 114 129.2 L 109.2 130.1 L 104 129.9 Z" fill="#3a3e49" opacity=".85"/>
+
+  <!-- ===== alveolar lit wedge ===== -->
+  <path d="M 102 130 L 109 128.5 L 116 130 L 114 137.5 L 104 137.5 Z" fill="#8f95a3"/>
+  <path d="M 109 128.5 L 116 130 L 114 137.5 L 110.6 137.5 Z" fill="#7c8292"/>
+
+  <!-- ===== teeth: individually shaped, rooted, chipped ===== -->
+  <!-- shaped gum/cavity hugging the teeth (not a black frame) -->
+  <path d="M 94.1 141.4 L 108 140.8 L 122 141.2 L 128.6 142.4 L 129 149 L 128.2 153.8 L 125.2 156.4 L 120 156.7 L 114 156.9 L 107.2 156.5 L 100.8 156 L 94.3 155.7 L 94.6 147.5 Z" fill="#2c2f3a"/>
+  <!-- dark only in the tooth gaps + broken-tooth recess -->
+  <path d="M 100.8 142 L 101.8 142 L 101.8 148 L 100.8 148 Z M 107.1 141.6 L 108.1 141.6 L 108.2 148.2 L 107.2 148.2 Z M 114 141.3 L 115.1 141.3 L 115.1 147.6 L 114.1 147.6 Z M 121.3 141.3 L 122.4 141.3 L 122.4 147.4 L 121.4 147.4 Z" fill="#14151b"/>
+  <path d="M 94.6 147.4 L 108 147 L 121.6 147.2 L 127.6 148.4 L 94.6 148.9 Z" fill="#14151b"/>
+  <path d="M 122.2 143 L 128.4 144.2 L 128.4 150.2 L 122.2 150.6 Z" fill="#14151b"/>
+  <!-- upper roots, tapering up into the gum -->
+  <path d="M 95.4 142.4 L 97.3 138.6 L 99.4 142.4 Z M 102.6 142.4 L 104.3 139.4 L 106.4 142.4 Z M 109.4 142.4 L 111.1 138.8 L 112.9 142.4 Z M 116.4 142.4 L 118.2 139.5 L 119.9 142.4 Z" fill="#625d5f"/>
+  <path d="M 96.5 141.8 L 97.3 139.4 L 97.8 141.8 Z M 110.2 141.8 L 111.1 139.4 L 111.6 141.8 Z M 117.3 141.8 L 118.2 140.1 L 118.7 141.8 Z" fill="#8f8984" opacity=".75"/>
+  <!-- gum line seating the roots -->
+  <path d="M 94.4 141.6 L 108 141.1 L 122 141.6 L 127.6 142.8" fill="none" stroke="#2f323d" stroke-width="1.2" opacity=".85"/>
+  <!-- upper teeth: individually shaped, two-tone facets + top bevel -->
+  <path d="M 94.2 141.9 L 100.9 141.4 L 100.7 147.5 L 97.4 148.7 L 94.5 147.4 L 94 145.6 Z" fill="url(#sdTooth)"/>
+  <path d="M 98.9 141.5 L 100.9 141.4 L 100.7 147.5 L 98.8 148.2 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 94.3 141.9 L 100.9 141.4 L 100.9 142.4 L 94.5 143 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 101.7 142.1 L 107.2 141.6 L 107.4 148 L 104.8 149 L 101.9 147.8 Z" fill="url(#sdTooth)"/>
+  <path d="M 105.6 141.7 L 107.2 141.6 L 107.4 148 L 105.7 148.6 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 101.8 142.1 L 107.2 141.6 L 107.2 142.6 L 102 143.1 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 108 141.7 L 114.2 141.3 L 114.4 147.4 L 111.7 149.3 L 108.4 147.9 Z" fill="url(#sdTooth)"/>
+  <path d="M 112.5 141.4 L 114.2 141.3 L 114.4 147.4 L 112.6 148.5 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 108.1 141.7 L 114.2 141.3 L 114.2 142.3 L 108.3 142.7 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 115 141.6 L 121.4 141.3 L 121.6 147.2 L 118.2 148.4 L 115.2 147.4 Z" fill="url(#sdTooth)"/>
+  <path d="M 119.6 141.4 L 121.4 141.3 L 121.6 147.2 L 119.8 148 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 115.1 141.6 L 121.4 141.3 L 121.4 142.3 L 115.3 142.6 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 122.3 142.3 L 124 143.6 L 125.7 142.5 L 127.5 143.8 L 128.3 146.7 L 126.9 147.9 L 122.4 147.6 Z" fill="url(#sdTooth)"/>
+  <path d="M 125.7 142.5 L 127.5 143.8 L 128.3 146.7 L 126.4 147.7 L 126.1 145 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 122.4 142.4 L 124 143.6 L 124.2 144.6 L 122.6 143.4 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 96.8 143 L 97.4 145.4 L 97 147.2 M 111.2 142.2 L 111.8 144.6 L 111.4 146.4 M 117.6 142.2 L 117.2 144.2 M 103.8 142.6 L 104.2 144.4" fill="none" stroke="#4b4649" stroke-width=".5"/>
+  <!-- lower teeth -->
+  <path d="M 94.7 150.3 L 97.3 149.6 L 100.1 149.8 L 100.3 155.5 L 97.2 156.3 L 94.9 155.3 Z" fill="url(#sdTooth)"/>
+  <path d="M 98.7 149.8 L 100.1 149.8 L 100.3 155.5 L 98.7 155.9 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 96.2 150 L 97.3 149.6 L 100.1 149.8 L 100.1 150.6 L 96.4 150.7 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 100.9 149.9 L 103.7 149.7 L 107.3 149.9 L 107.3 156.1 L 104.1 156.8 L 101.1 156.1 Z" fill="url(#sdTooth)"/>
+  <path d="M 105.7 149.8 L 107.3 149.9 L 107.3 156.1 L 105.8 156.5 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 101 149.9 L 107.3 149.9 L 107.3 150.8 L 101.1 150.9 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 108.1 149.8 L 111.3 150 L 114.9 149.6 L 115.1 156.3 L 111.7 157 L 108.3 156.5 Z" fill="url(#sdTooth)"/>
+  <path d="M 113.1 149.7 L 114.9 149.6 L 115.1 156.3 L 113.2 156.7 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 108.2 149.8 L 111.3 150 L 114.9 149.6 L 114.9 150.5 L 111.3 150.9 L 108.3 150.7 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 115.9 149.8 L 118.9 149.9 L 121.7 150 L 121.7 155.9 L 118.9 156.6 L 116.1 155.9 Z" fill="url(#sdTooth)"/>
+  <path d="M 120.1 150 L 121.7 150 L 121.7 155.9 L 120.2 156.3 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 116 149.8 L 121.7 150 L 121.7 150.8 L 116.1 150.8 Z" fill="#e6dfcf" opacity=".78"/>
+  <path d="M 122.5 150.2 L 125.3 150 L 128.1 150.8 L 128.1 153.6 L 126.3 155.3 L 124.7 154.6 L 122.7 155.1 Z" fill="url(#sdTooth)"/>
+  <path d="M 126.6 150.4 L 128.1 150.8 L 128.1 153.6 L 126.6 154.4 Z" fill="#77726f" opacity=".68"/>
+  <path d="M 122.6 150.2 L 125.3 150 L 128.1 150.8 L 128 151.6 L 125.2 150.8 L 122.7 151 Z" fill="#e6dfcf" opacity=".78"/>
+  <!-- cracked lower-right tooth with ember core -->
+  <path d="M 125.4 150.3 L 124.9 152.4 L 125.9 154.2" fill="none" stroke="#1b1c25" stroke-width=".8"/>
+  <path d="M 125.3 150.7 L 125 152.3" fill="none" stroke="#ff9a3c" stroke-width=".55"/>
+  <!-- lower gum shadow under the tooth necks -->
+  <path d="M 94.8 150.3 L 100 149.9 M 101 150.1 L 107.2 150.1 M 108.4 150.1 L 114.8 150 M 116.2 150.1 L 121.6 150.2" fill="none" stroke="#4b4649" stroke-width=".45" opacity=".8"/>
+
+  <!-- ===== damaged right jaw: ragged cavity, bone chips, ember shard cluster ===== -->
+  <path d="M 128.6 149.6 L 135 146.6 L 140.4 148.8 L 138.2 151.8 L 143.2 154.8 L 147.4 157.8 L 146.6 160.8 L 143 164 L 137 165.2 L 131.6 163 L 128.4 157 Z" fill="#23232b"/>
+  <path d="M 131.4 152.6 L 135.4 150 L 139.2 152.4 L 137.8 156.2 L 140.8 158.4 L 139.2 162.4 L 134.2 161.8 L 132.4 158 Z" fill="#110e16"/>
+  <!-- bone chips around the break -->
+  <path d="M 128.2 147.2 L 131.2 146.2 L 130.8 149.2 L 128.6 149.8 Z" fill="#7d8290"/>
+  <path d="M 127.2 150.4 L 132.6 148.2 L 131.8 154.4 L 127.4 157.4 Z" fill="#8f95a3"/>
+  <path d="M 135.4 159.6 L 141.4 161.6 L 138.4 165.6 L 132.4 163.6 Z" fill="#565b68"/>
+  <path d="M 132.8 160.4 L 135.6 161.4 L 134 163.6 L 131.8 162.8 Z" fill="#7d8290" opacity=".8"/>
+  <!-- dark stone shard roots -->
+  <path d="M 130.2 151.4 L 133.8 149.4 L 133.6 155 L 130.8 156.8 Z" fill="#383b45"/>
+  <path d="M 138.4 146.4 L 140.8 147.4 L 140.6 150.4 L 138.8 150 Z" fill="#383b45"/>
+  <!-- ember shards: hero + satellites -->
+  <path d="M 131.8 152.6 L 133.6 150.6 L 133.6 154 Z" fill="#b84a12"/>
+  <path d="M 134.4 152.2 L 137.6 147.6 L 140.2 151.6 L 137 156.4 Z" fill="url(#dgEmber)"/>
+  <path d="M 139.4 153.6 L 143.4 152.4 L 146.2 156.6 L 142.2 159.6 Z" fill="url(#dgEmber)"/>
+  <path d="M 141.6 157.6 L 145.6 159.4 L 143 163 L 139 161.4 Z" fill="#f07a1c"/>
+  <path d="M 128.8 156.2 L 130.6 155.2 L 130.8 157.6 L 129.2 158.4 Z" fill="#383b45"/>
+  <path d="M 140.6 159.2 L 143.2 160.2 L 141.8 163.6 L 139.6 162.4 Z" fill="#8e250b"/>
+  <!-- molten seam leaking along the bottom step -->
+  <path d="M 125 164.4 L 128 164.8 L 131.4 163.6 L 132.6 164.4 L 129.4 165.8 L 126 165.5 Z" fill="#e86f1a"/>
+  <path d="M 127.8 165 L 130.4 164.3 L 130.8 165 L 128.4 165.6 Z" fill="#ffc879"/>
+
+  <!-- dd:tail (same v7 band + hook; added ridge band, chevrons, ember hairlines) -->
+  <path d="M 128 88 C 112 86 92 88 78 98 C 72 106 70 120 73 132 C 75 138 80 142 86 139" fill="none" stroke="#15161d" stroke-width="4.6" opacity=".65"/>
+  <g clip-path="url(#ddClipTail)">
+    <rect x="0" y="0" width="220" height="178" fill="url(#ddGradTail)"/>
+    <!-- dorsal ridge band + catch -->
+    <path d="M 132 81 C 120 78 108 76 96 77 C 83 78 72 85 66 95 C 62 102 60 114 61 125 C 62 133 66 139 72 141 L 75 138 C 70 134 67 128 66 120 C 65 110 68 100 73 93 C 80 85 92 82 104 82 C 114 82 124 85 131 89 Z" fill="#6b7080"/>
+    <path d="M 130 83.2 C 118 80.2 106 78.2 96 79.2 C 84 80.2 75 86.2 69 96 C 65 103 63 114 64 125" fill="none" stroke="#aab0bd" stroke-width="1.15" opacity=".9"/>
+    <path d="M 132 81 L 124 80 L 120 77.9 L 117 80.4 L 112 78.8 L 108 77 L 104 79.5 L 99 77.8 L 95 78.6 L 91 77 L 87 80 L 82 80 L 78 83.5 L 74 84.2 L 70 88 L 66 91 L 63 96 L 60 101 L 60 113 L 62 122 L 64 128 L 68 134 L 72 139 L 73 141 C 66 139 62 133 61 125 C 60 114 62 102 66 95 C 72 85 83 78 96 77 C 108 76 120 78 132 81 Z" fill="#858b99" opacity=".62"/>
+    <!-- warm bounce strip along crown contact -->
+    <path d="M 100 89 L 112 87.6 L 123 91.6 L 112 91.4 Z" fill="#7a3a26" opacity=".38"/>
+    <!-- inner/lower shadow plane + hook underside -->
+    <path d="M 130 96 L 127 91.5 C 115 86.5 101 86 91 90.8 C 83 94.5 77 102 75 110 C 73 116 71 124 72 130 C 73 134 75 136 78 134.5 C 82 129 85 123 89 119 C 88.5 124 88 131 86 136 C 84 140 78 142 73 140.5 L 76 137 C 79 137 81 132 82 126 C 82.5 120 84 116 86 112 C 82 107 77 110 76 119 L 74 113 C 75 104 81 96 90 91.5 C 101 86.5 114 86.5 126 91.5 Z" fill="#282a34" opacity=".72"/>
+
+    <!-- dd:tail-chevrons -->
+    <g fill="none" stroke-linejoin="miter" stroke-linecap="butt">
+      <path d="M 122 81 L 118.5 87.5 L 122.5 94 M 113 80 L 109.5 86 L 113.5 92 M 104 80 L 100 86 L 104.5 91.5 M 95 80.5 L 91 87 L 96 92" stroke="#242630" stroke-width="1.25"/>
+      <path d="M 122 81 L 118.5 87.5 M 113 80 L 109.5 86 M 104 80 L 100 86 M 95 80.5 L 91 87" stroke="#9aa0ad" stroke-width=".85" opacity=".7"/>
+      <path d="M 86 84 L 82.5 89.5 L 89 94.5 M 70 95 L 75.2 99 L 80.5 93.5 M 65 108 L 71 111 L 77 105 M 63 120 L 69 122.5 L 75 117" stroke="#242630" stroke-width="1.2"/>
+      <path d="M 70 95 L 75.2 99 L 80.5 93.5 M 65 108 L 71 111 L 77 105 M 63 120 L 69 122.5 L 75 117" stroke="#8f95a3" stroke-width=".75" opacity=".55"/>
+      <path d="M 67 131 L 71 133.5 L 74 127 M 76 140.5 L 78.5 136 L 74.5 133.5 M 82 139.5 L 81 134 L 79.5 133 M 86.5 133.5 L 83.5 129.5 L 85 125" stroke="#1f212b" stroke-width="1.15"/>
+      <path d="M 76 140.5 L 78.5 136 M 82 139.5 L 81 134 M 86.5 133.5 L 83.5 129.5" stroke="#8a8f9c" stroke-width=".7" opacity=".55"/>
+      <!-- ember hairlines near hip -->
+      <path d="M 125 85 L 122 88 L 124 91 M 117 86 L 114 88.5 L 115.5 91" stroke="#3a1b1c" stroke-width="1.8"/>
+      <path d="M 125 85 L 122 88 L 124 91 M 117 86 L 114 88.5 L 115.5 91" stroke="#e86f1a" stroke-width=".8"/>
+      <path d="M 124.2 85.6 L 122.8 87.5 M 116.2 86.8 L 114.8 88.2" stroke="#ffd18a" stroke-width=".4"/>
+    </g>
+  </g>
+
+  <!-- ember hook tip inside the lower-left socket + warm socket lip -->
+  <path d="M 85.4 129 C 86.6 124.8 88 121 89.8 118.2 L 91.2 119.6 C 89.8 123.4 88 127.8 86.4 131 Z" fill="#e86f1a"/>
+  <path d="M 88.2 122.4 L 89.7 118.6 L 90.7 119.7 L 89.2 123.6 Z" fill="#ffb35c"/>
+  <path d="M 82.4 126.6 C 85.4 125 88 122.4 90.2 119.2" fill="none" stroke="#8f250b" stroke-width="1.1" opacity=".85"/>
+
+  <!-- dd:dorsal-spines (small back-swept plates along the nape) -->
+  <g>
+    <path d="M 118.7 49.3 L 124.1 47.6 L 121.7 51.2 Z" fill="#4f5462"/>
+    <path d="M 119.6 49.9 L 122.9 48.2 L 120.7 50.6 Z" fill="#7d8291"/>
+    <path d="M 122.4 51.7 L 127.6 49.6 L 125.5 53.4 Z" fill="#4f5462"/>
+    <path d="M 123.3 52.2 L 126.5 50.3 L 124.5 52.8 Z" fill="#7d8291"/>
+    <path d="M 126.1 53.7 L 131.1 51.2 L 129.3 55.2 Z" fill="#4f5462"/>
+    <path d="M 127.1 54.1 L 130.0 52.0 L 128.2 54.7 Z" fill="#7d8291"/>
+    <path d="M 129.6 55.3 L 134.5 52.5 L 132.9 56.6 Z" fill="#4f5462"/>
+    <path d="M 130.6 55.7 L 133.4 53.4 L 131.8 56.2 Z" fill="#7d8291"/>
+  </g>
+
+  <!-- dd:crest-fan (ragged, uneven, swept-back stone fan with ribbed leading facets behind the head) -->
+  <g>
+    <!-- dark hub behind the head -->
+    <path d="M 102.0 27.0 L 106.2 27.8 L 108.8 32.2 L 109.0 38.0 L 107.2 42.8 L 105.0 41.2 L 103.4 34.0 Z" fill="#242732"/>
+    <!-- plate A: long ragged top plate swept up-right -->
+    <path d="M 102.4 27.4 L 107.2 21.6 L 112.0 16.2 L 115.8 11.6 L 113.6 15.6 L 112.2 15.0 L 112.6 17.8 L 110.0 21.8 L 109.4 23.8 L 108.6 24.6 L 105.2 29.2 Z" fill="#3e434f"/>
+    <path d="M 115.8 11.6 L 113.6 15.6 L 112.2 15.0 L 112.6 17.8 L 110.0 21.8 L 109.4 23.8 L 110.4 24.6 L 107.8 30.8 L 104.6 29.6 L 108.2 25.2 L 111.0 20.6 L 111.8 17.4 L 113.2 17.2 L 114.4 14.8 Z" fill="#2c303c"/>
+    <path d="M 104.2 26.6 L 108.0 21.4 L 112.2 16.4 L 114.8 13.6" fill="none" stroke="#9aa0ad" stroke-width=".5" opacity=".85"/>
+    <path d="M 108.8 24.6 L 112.8 19.8" fill="none" stroke="#5f6473" stroke-width=".45" opacity=".8"/>
+    <!-- plate B: long ragged plate -->
+    <path d="M 103.8 29.2 L 109.6 24.2 L 116.0 19.2 L 120.0 16.4 L 123.6 15.0 L 121.0 18.2 L 119.4 18.4 L 120.6 20.6 L 116.4 23.8 L 115.8 24.8 L 109.2 30.6 Z" fill="#3b404c"/>
+    <path d="M 123.6 15.0 L 121.0 18.2 L 119.4 18.4 L 120.6 20.6 L 116.4 23.8 L 115.8 24.8 L 117.0 25.4 L 112.0 31.4 L 108.4 30.6 L 115.4 24.8 L 119.0 21.4 L 118.4 19.8 L 120.4 19.0 L 122.0 17.4 Z" fill="#282c37"/>
+    <path d="M 105.2 28.6 L 110.0 24.4 L 116.2 19.4 L 120.2 16.6 L 122.8 15.6" fill="none" stroke="#9aa0ad" stroke-width=".5" opacity=".85"/>
+    <path d="M 111.4 26.2 L 117.4 21.8" fill="none" stroke="#5f6473" stroke-width=".45" opacity=".8"/>
+    <!-- plate C: upper-mid swept plate -->
+    <path d="M 104.8 31.4 L 112.4 27.6 L 120.6 23.8 L 127.8 22.8 L 123.2 26.8 L 117.6 29.8 L 109.2 33.8 Z" fill="#3d424e"/>
+    <path d="M 127.8 22.8 L 125.0 27.6 L 126.6 29.6 L 121.2 31.8 L 112.4 35.4 L 108.4 34.0 L 117.2 30.0 L 123.2 26.8 Z" fill="#2d313d"/>
+    <path d="M 106.2 31.0 L 112.6 27.8 L 120.8 24.0 L 126.6 23.2" fill="none" stroke="#9aa0ad" stroke-width=".5" opacity=".85"/>
+    <path d="M 114.8 29.2 L 120.8 26.2" fill="none" stroke="#5f6473" stroke-width=".45" opacity=".75"/>
+    <!-- plate D: mid plate -->
+    <path d="M 105.6 34.0 L 113.2 32.0 L 120.8 30.2 L 126.6 31.0 L 122.4 33.6 L 116.6 35.0 L 108.4 36.6 Z" fill="#3a3f4b"/>
+    <path d="M 126.6 31.0 L 123.8 34.8 L 125.2 37.0 L 119.6 37.6 L 111.8 38.2 L 107.0 37.4 L 116.6 35.2 L 122.4 33.6 Z" fill="#2a2e39"/>
+    <path d="M 106.8 34.0 L 113.4 32.2 L 120.8 30.4 L 125.8 31.2" fill="none" stroke="#9aa0ad" stroke-width=".5" opacity=".85"/>
+    <!-- plate E: lower plate -->
+    <path d="M 105.8 37.6 L 112.4 38.2 L 117.8 39.6 L 121.0 42.0 L 117.2 41.6 L 113.0 41.4 L 107.4 40.4 Z" fill="#353946"/>
+    <path d="M 121.0 42.0 L 117.6 43.8 L 118.2 45.8 L 113.6 43.8 L 108.4 41.8 L 106.6 40.2 L 113.2 41.6 L 117.2 41.6 Z" fill="#282c37"/>
+    <path d="M 107.2 38.0 L 112.6 38.6 L 117.8 40.0 L 120.2 41.8" fill="none" stroke="#9aa0ad" stroke-width=".5" opacity=".8"/>
+    <!-- plate F: short lowest plate -->
+    <path d="M 105.2 41.2 L 109.6 42.6 L 113.6 45.8 L 112.8 47.6 L 109.2 45.6 L 106.2 43.6 Z" fill="#353946"/>
+    <path d="M 113.6 45.8 L 112.2 48.4 L 108.6 46.8 L 105.6 44.4 L 106.4 43.8 L 109.2 45.6 L 112.8 47.6 Z" fill="#252934"/>
+    <path d="M 105.6 41.6 L 109.6 43.0 L 112.8 45.6" fill="none" stroke="#8a8f9c" stroke-width=".45" opacity=".8"/>
+  </g>
+
+  <!-- dd:horns-back (three chunky faceted ember-crystal crust clusters rooted along the crown and crest leading edge; blocky, no needles) -->
+  <g>
+    <!-- ===== cluster 1: front-left crown ===== -->
+    <path d="M 89.8 29.6 L 89.8 24.6 L 89.4 22.8 L 90.2 20.0 L 91.0 17.6 L 92.8 18.8 L 94.0 21.6 L 93.6 24.4 L 94.2 27.2 L 94.6 30.0 Z" fill="#a63a12"/>
+    <path d="M 89.8 29.6 L 89.8 24.6 L 89.4 22.8 L 90.2 20.0 L 91.0 17.6 L 91.6 21.0 L 91.2 23.8 L 91.6 26.0 L 91.4 28.2 L 92.0 29.8 Z" fill="#d0521a"/>
+    <path d="M 90.0 29.2 L 90.0 24.6 L 89.6 22.8 L 90.4 20.2 L 90.8 18.6 L 90.9 21.4 L 90.5 24.0 L 90.8 26.2 L 90.6 28.4 Z" fill="#e8641a"/>
+    <path d="M 90.4 20.2 L 91.0 17.6 L 92.8 18.8 L 92.0 21.2 L 91.2 20.8 Z" fill="#ffb35c"/>
+    <path d="M 90.8 19.0 L 91.2 17.8 L 92.2 18.5 L 91.6 19.6 Z" fill="#ffe0a0"/>
+    <path d="M 92.8 18.8 L 94.0 21.6 L 93.6 24.4 L 94.2 27.2 L 94.6 30.0 L 92.0 29.8 L 92.0 25.8 L 92.4 23.2 L 92.0 21.2 Z" fill="#741d0a"/>
+
+    <path d="M 93.2 30.0 L 93.4 26.4 L 93.0 24.6 L 94.0 22.4 L 95.6 20.8 L 96.4 23.6 L 96.2 26.2 L 96.6 30.2 Z" fill="#9a3210"/>
+    <path d="M 93.2 30.0 L 93.4 26.4 L 93.0 24.6 L 94.0 22.4 L 95.6 20.8 L 95.6 23.6 L 95.4 26.0 L 95.8 30.0 Z" fill="#c94e17"/>
+    <path d="M 94.0 22.4 L 95.6 20.8 L 96.4 23.6 L 95.4 24.4 L 94.6 23.2 Z" fill="#ff8a2a"/>
+    <path d="M 95.6 20.8 L 96.4 23.6 L 96.2 26.2 L 96.6 30.2 L 95.8 30.0 L 95.4 26.0 L 95.6 23.6 Z" fill="#6b1c0a"/>
+
+    <!-- cluster 1 crust roots -->
+    <path d="M 89.6 29.8 L 90.8 28.4 L 92.4 29.0 L 92.2 30.6 L 90.4 30.8 Z" fill="#85280e"/>
+    <path d="M 90.2 29.6 L 90.8 28.9 L 91.8 29.3 L 91.4 30.3 Z" fill="#c2501c"/>
+    <path d="M 93.4 30.2 L 94.6 28.8 L 96.0 29.4 L 95.8 30.8 L 94.2 31.0 Z" fill="#74200c"/>
+    <path d="M 94.0 30.0 L 94.6 29.3 L 95.4 29.7 L 94.8 30.5 Z" fill="#9a3210"/>
+
+    <!-- ===== cluster 2: center crown (tallest, blocky faceted chunk) ===== -->
+    <path d="M 96.4 30.2 L 96.6 25.6 L 96.2 23.8 L 97.0 21.4 L 96.8 18.4 L 98.0 14.6 L 99.2 11.4 L 101.0 12.8 L 102.0 16.6 L 101.6 19.6 L 102.4 22.4 L 102.0 25.6 L 102.4 30.8 Z" fill="#a63a12"/>
+    <path d="M 96.4 30.2 L 96.6 25.6 L 96.2 23.8 L 97.0 21.4 L 96.8 18.4 L 98.0 14.6 L 99.2 11.4 L 99.6 16.2 L 99.0 19.4 L 99.6 22.2 L 99.2 25.2 L 99.6 27.6 L 99.2 30.4 Z" fill="#d0521a"/>
+    <path d="M 96.6 29.8 L 96.8 25.6 L 96.5 23.8 L 97.2 21.5 L 97.2 18.6 L 98.2 15.2 L 98.4 18.4 L 98.0 21.8 L 98.4 24.6 L 98.0 27.6 L 98.2 30.2 Z" fill="#e8641a"/>
+    <path d="M 98.0 14.6 L 99.2 11.4 L 101.0 12.8 L 100.4 16.2 L 99.2 15.4 Z" fill="#ffb35c"/>
+    <path d="M 99.2 11.4 L 100.8 12.8 L 100.2 14.4 L 99.0 13.2 Z" fill="#ffe0a0"/>
+    <path d="M 99.6 16.2 L 101.0 12.8 L 102.0 16.6 L 101.6 19.6 L 102.4 22.4 L 102.0 25.6 L 102.4 30.8 L 100.6 30.6 L 100.8 26.2 L 100.4 23.2 L 100.8 20.0 L 100.4 16.8 Z" fill="#c2501c"/>
+    <path d="M 101.0 12.8 L 102.0 16.6 L 101.6 19.6 L 102.4 22.4 L 102.0 25.6 L 102.4 30.8 L 100.6 30.6 L 100.8 26.2 L 100.4 23.2 L 100.8 20.0 L 100.4 16.8 Z" fill="#741d0a"/>
+
+    <path d="M 100.8 30.8 L 101.0 27.0 L 100.6 25.0 L 101.6 22.8 L 102.2 20.2 L 103.6 19.0 L 104.2 22.0 L 103.8 24.4 L 104.4 27.2 L 104.6 31.2 Z" fill="#9a3210"/>
+    <path d="M 100.8 30.8 L 101.0 27.0 L 100.6 25.0 L 101.6 22.8 L 102.2 20.2 L 103.6 19.0 L 103.2 22.4 L 103.0 25.0 L 103.4 27.6 L 103.4 31.0 Z" fill="#c94e17"/>
+    <path d="M 102.2 20.2 L 103.6 19.0 L 103.8 21.8 L 102.8 22.6 L 102.4 21.6 Z" fill="#ffb35c"/>
+    <path d="M 103.6 19.0 L 104.2 22.0 L 103.8 24.4 L 104.4 27.2 L 104.6 31.2 L 103.4 31.0 L 103.4 27.6 L 103.0 25.0 L 103.2 22.4 Z" fill="#6b1c0a"/>
+
+    <!-- cluster 2 crust roots -->
+    <path d="M 96.2 30.4 L 97.4 28.8 L 99.0 29.4 L 98.8 31.0 L 96.8 31.4 Z" fill="#85280e"/>
+    <path d="M 96.8 30.2 L 97.4 29.4 L 98.4 29.8 L 97.8 30.8 Z" fill="#c2501c"/>
+    <path d="M 100.8 31.0 L 102.0 29.6 L 103.4 30.2 L 103.2 31.6 L 101.4 31.8 Z" fill="#74200c"/>
+    <path d="M 101.4 30.8 L 102.0 30.1 L 102.8 30.5 L 102.2 31.3 Z" fill="#9a3210"/>
+
+    <!-- ===== cluster 3: crest leading edge, upper-right (chunky, seated high) ===== -->
+    <path d="M 103.4 30.6 L 103.8 26.8 L 103.4 25.0 L 104.6 22.6 L 105.4 20.0 L 107.2 18.0 L 109.4 16.4 L 109.8 19.8 L 109.0 22.6 L 109.6 25.4 L 108.8 28.2 L 108.6 31.0 Z" fill="#9a3210"/>
+    <path d="M 103.4 30.6 L 103.8 26.8 L 103.4 25.0 L 104.6 22.6 L 105.4 20.0 L 107.2 18.0 L 109.4 16.4 L 108.0 20.4 L 107.2 23.4 L 107.0 26.4 L 106.6 29.2 L 106.8 30.9 Z" fill="#c94e17"/>
+    <path d="M 103.6 30.0 L 104.0 26.8 L 103.6 25.0 L 104.8 22.8 L 105.6 20.4 L 107.2 18.6 L 106.6 21.8 L 106.0 24.6 L 105.8 27.6 L 105.4 30.4 Z" fill="#e8641a"/>
+    <path d="M 107.2 18.0 L 109.4 16.4 L 109.8 19.8 L 108.2 20.6 L 107.4 20.2 Z" fill="#ffb35c"/>
+    <path d="M 109.2 16.6 L 109.7 19.0 L 108.8 19.6 L 108.4 17.8 Z" fill="#ffe0a0"/>
+    <path d="M 108.0 20.4 L 109.4 16.4 L 109.8 19.8 L 109.0 22.6 L 109.6 25.4 L 108.8 28.2 L 108.6 31.0 L 107.0 30.8 L 107.2 26.6 L 107.4 23.6 Z" fill="#b84414"/>
+    <path d="M 109.4 16.4 L 109.8 19.8 L 109.0 22.6 L 109.6 25.4 L 108.8 28.2 L 108.6 31.0 L 107.6 30.8 L 107.8 26.6 L 108.2 23.8 L 108.2 20.8 Z" fill="#6b1c0a"/>
+
+    <!-- cluster 3 crust roots (seated on the crest ridge, y <= 31.6) -->
+    <path d="M 103.0 31.0 L 104.0 29.6 L 105.2 30.2 L 105.0 31.6 L 103.6 31.8 Z" fill="#74200c"/>
+    <path d="M 103.6 30.8 L 104.1 30.1 L 104.8 30.5 L 104.3 31.3 Z" fill="#9a3210"/>
+
+    <!-- small crust nub between clusters 2 and 3 -->
+    <path d="M 104.6 30.4 L 105.4 28.8 L 106.4 29.4 L 106.0 30.8 Z" fill="#9a3210"/>
+    <path d="M 105.0 30.2 L 105.5 29.3 L 106.0 29.7 L 105.6 30.5 Z" fill="#c2501c"/>
+  </g>
+
+  <!-- dd:body (short banded S-neck, compact torso, haunches) -->
+  <g clip-path="url(#ddClipBody)">
+    <rect x="0" y="0" width="220" height="178" fill="url(#ddGradBody)"/>
+
+    <!-- neck form strips (nape lit, mid, throat shadow) -->
+    <path d="M 107.5 41.0 L 107.7 41.3 L 108.1 41.8 L 108.5 42.4 L 108.9 43.1 L 109.4 43.7 L 109.9 44.4 L 110.4 45.1 L 110.9 45.8 L 111.4 46.3 L 111.9 46.9 L 112.4 47.5 L 112.9 48.0 L 113.4 48.6 L 113.9 49.1 L 114.5 49.6 L 115.0 50.1 L 115.6 50.6 L 116.1 51.1 L 116.7 51.6 L 117.3 52.0 L 118.0 52.5 L 118.6 52.9 L 119.3 53.3 L 119.9 53.7 L 120.6 54.2 L 121.2 54.6 L 121.9 54.9 L 122.5 55.3 L 123.2 55.7 L 123.9 56.0 L 124.5 56.3 L 125.2 56.7 L 125.8 57.0 L 126.5 57.3 L 127.1 57.6 L 127.7 57.9 L 128.3 58.1 L 129.0 58.4 L 129.6 58.6 L 130.2 58.9 L 130.8 59.1 L 131.4 59.3 L 131.9 59.5 L 132.3 59.7 L 132.7 59.8 L 133.8 56.8 L 133.5 56.7 L 133.0 56.5 L 132.5 56.3 L 132.0 56.1 L 131.4 55.9 L 130.8 55.7 L 130.2 55.4 L 129.6 55.2 L 129.0 54.9 L 128.5 54.7 L 127.8 54.4 L 127.2 54.1 L 126.6 53.8 L 125.9 53.5 L 125.3 53.2 L 124.7 52.8 L 124.1 52.5 L 123.5 52.2 L 122.9 51.8 L 122.2 51.4 L 121.6 51.0 L 121.0 50.6 L 120.4 50.2 L 119.8 49.8 L 119.2 49.4 L 118.7 49.0 L 118.2 48.6 L 117.7 48.2 L 117.2 47.8 L 116.7 47.3 L 116.2 46.8 L 115.7 46.3 L 115.2 45.8 L 114.7 45.3 L 114.3 44.8 L 113.8 44.3 L 113.4 43.8 L 113.0 43.2 L 112.5 42.6 L 112.0 41.9 L 111.6 41.2 L 111.1 40.6 L 110.7 40.0 L 110.4 39.5 L 110.1 39.1 Z" fill="#4c5160"/>
+    <path d="M 105.0 42.7 L 105.3 43.1 L 105.6 43.5 L 106.0 44.1 L 106.5 44.8 L 107.0 45.5 L 107.5 46.2 L 108.0 46.9 L 108.6 47.6 L 109.1 48.3 L 109.6 48.9 L 110.1 49.5 L 110.7 50.1 L 111.2 50.6 L 111.8 51.2 L 112.4 51.8 L 113.0 52.4 L 113.6 52.9 L 114.2 53.4 L 114.9 53.9 L 115.6 54.4 L 116.2 54.9 L 116.9 55.4 L 117.6 55.9 L 118.3 56.3 L 119.0 56.7 L 119.7 57.1 L 120.4 57.5 L 121.1 57.9 L 121.8 58.3 L 122.5 58.7 L 123.2 59.0 L 123.9 59.4 L 124.6 59.7 L 125.2 60.0 L 125.9 60.3 L 126.5 60.6 L 127.2 60.9 L 127.8 61.2 L 128.5 61.4 L 129.1 61.7 L 129.7 61.9 L 130.3 62.1 L 130.8 62.3 L 131.2 62.5 L 131.6 62.6 L 132.7 59.8 L 132.3 59.7 L 131.9 59.5 L 131.4 59.3 L 130.8 59.1 L 130.2 58.9 L 129.6 58.6 L 129.0 58.4 L 128.3 58.1 L 127.7 57.9 L 127.1 57.6 L 126.5 57.3 L 125.8 57.0 L 125.2 56.7 L 124.5 56.3 L 123.9 56.0 L 123.2 55.7 L 122.5 55.3 L 121.9 54.9 L 121.2 54.6 L 120.6 54.2 L 119.9 53.7 L 119.3 53.3 L 118.6 52.9 L 118.0 52.5 L 117.3 52.0 L 116.7 51.6 L 116.1 51.1 L 115.6 50.6 L 115.0 50.1 L 114.5 49.6 L 113.9 49.1 L 113.4 48.6 L 112.9 48.0 L 112.4 47.5 L 111.9 46.9 L 111.4 46.3 L 110.9 45.8 L 110.4 45.1 L 109.9 44.4 L 109.4 43.7 L 108.9 43.1 L 108.5 42.4 L 108.1 41.8 L 107.7 41.3 L 107.5 41.0 Z" fill="#3a3e4a"/>
+    <path d="M 101.9 44.9 L 102.2 45.2 L 102.5 45.7 L 102.9 46.3 L 103.3 46.9 L 103.9 47.7 L 104.4 48.4 L 105.0 49.2 L 105.6 50.0 L 106.2 50.7 L 106.8 51.4 L 107.3 52.0 L 107.9 52.7 L 108.5 53.3 L 109.1 53.9 L 109.8 54.5 L 110.4 55.2 L 111.1 55.8 L 111.8 56.4 L 112.6 57.0 L 113.3 57.5 L 114.1 58.0 L 114.8 58.6 L 115.6 59.1 L 116.3 59.5 L 117.1 60.0 L 117.8 60.4 L 118.5 60.8 L 119.2 61.3 L 120.0 61.7 L 120.8 62.1 L 121.5 62.4 L 122.2 62.8 L 122.9 63.1 L 123.6 63.5 L 124.3 63.8 L 125.0 64.1 L 125.6 64.4 L 126.4 64.7 L 127.1 65.0 L 127.7 65.2 L 128.4 65.5 L 129.0 65.7 L 129.5 65.9 L 129.9 66.0 L 130.2 66.2 L 131.6 62.6 L 131.2 62.5 L 130.8 62.3 L 130.3 62.1 L 129.7 61.9 L 129.1 61.7 L 128.5 61.4 L 127.8 61.2 L 127.2 60.9 L 126.5 60.6 L 125.9 60.3 L 125.2 60.0 L 124.6 59.7 L 123.9 59.4 L 123.2 59.0 L 122.5 58.7 L 121.8 58.3 L 121.1 57.9 L 120.4 57.5 L 119.7 57.1 L 119.0 56.7 L 118.3 56.3 L 117.6 55.9 L 116.9 55.4 L 116.2 54.9 L 115.6 54.4 L 114.9 53.9 L 114.2 53.4 L 113.6 52.9 L 113.0 52.4 L 112.4 51.8 L 111.8 51.2 L 111.2 50.6 L 110.7 50.1 L 110.1 49.5 L 109.6 48.9 L 109.1 48.3 L 108.6 47.6 L 108.0 46.9 L 107.5 46.2 L 107.0 45.5 L 106.5 44.8 L 106.0 44.1 L 105.6 43.5 L 105.3 43.1 L 105.0 42.7 Z" fill="#262934"/>
+    <path d="M 110.1 40.4 L 110.5 41.0 L 111.0 41.6 L 111.4 42.3 L 111.9 43.0 L 112.4 43.6 L 112.9 44.2 L 113.3 44.7 L 113.7 45.2 L 114.2 45.8 L 114.7 46.3 L 115.2 46.8 L 115.7 47.3 L 116.2 47.8 L 116.7 48.3 L 117.2 48.7 L 117.7 49.2 L 118.2 49.6 L 118.8 50.0 L 119.4 50.4 L 120.0 50.8 L 120.6 51.2 L 121.2 51.6 L 121.9 52.0 L 122.5 52.4 L 123.2 52.8 L 123.8 53.1 L 124.4 53.5 L 125.0 53.8 L 125.6 54.1 L 126.3 54.4 L 126.9 54.7 L 127.5 55.0 L 128.2 55.3" fill="none" stroke="#8a8f9c" stroke-width=".7" opacity=".4"/>
+    <!-- banded serpent seams across the short neck -->
+    <g fill="none" stroke-linecap="butt">
+      <path d="M 113.4 44.6 Q 109.4 46.7 106.6 50.4 M 118.4 49.4 Q 114.8 52.4 112.9 56.6 M 123.9 53.0 Q 120.8 56.4 119.5 60.8 M 130.0 55.9 Q 127.4 59.7 126.6 64.2" stroke="#262832" stroke-width="1" opacity=".55"/>
+      <path d="M 112.7 43.8 Q 108.6 45.9 105.9 49.6 M 117.5 48.8 Q 114.0 51.7 112.0 55.9 M 122.9 52.4 Q 119.8 55.9 118.5 60.3 M 129.0 55.5 Q 126.3 59.2 125.5 63.8" stroke="#8f95a3" stroke-width=".55" opacity=".4"/>
+      <path d="M 109.8 53.2 Q 110.2 51.9 111.5 51.5 M 116.1 58.2 Q 116.2 56.8 117.4 56.2 M 123.4 62.2 Q 123.2 60.8 124.4 60.1 M 129.3 64.8 Q 129.1 63.4 130.2 62.5" stroke="#22242e" stroke-width=".7" opacity=".65"/>
+    </g>
+    <!-- torso: crouched-dragon anatomy (base -> ribcage scutes -> back -> folded haunch) -->
+    <!-- torso base under-fill so no clip background shows between planes -->
+    <path d="M 114 68 L 130 64 L 141 62 L 149 72 L 151 86 L 147 97 L 135 99 L 124 97 L 113 85 L 111 74 Z" fill="#383c48"/>
+
+    <!-- ribcage barrel: stacked ventral scutes wrapping from the throat around to the rump -->
+    <g>
+      <!-- scute 1: pectoral (lit, faces the upper-left light) -->
+      <path d="M 114.0 82.4 L 125.0 79.0 Q 131.0 78.1 137.0 78.1 L 143.0 82.2 L 137.0 82.6 Q 131.0 82.4 125.6 83.7 L 117.6 86.3 Z" fill="#676c7b"/>
+      <path d="M 117.4 81.3 L 125.2 79.3 Q 131.0 78.4 136.2 78.4" fill="none" stroke="#abb1be" stroke-width=".8" opacity=".85"/>
+      <path d="M 117.8 86.4 L 125.7 83.8 Q 131.0 82.6 137.0 82.7 L 142.0 82.4" fill="none" stroke="#23262f" stroke-width="1.05" opacity=".85"/>
+
+      <!-- scute 2 -->
+      <path d="M 116.2 88.6 L 125.6 84.3 Q 131.2 83.0 137.4 82.9 L 144.0 82.6 L 144.0 86.4 L 138.0 86.2 Q 133.0 86.5 127.0 88.1 L 120.6 92.1 Z" fill="#5a5f6d"/>
+      <path d="M 120.6 86.5 L 126.2 84.6 Q 131.6 83.5 137.4 83.5" fill="none" stroke="#9ba1ae" stroke-width=".7" opacity=".7"/>
+      <path d="M 120.6 92.2 L 127.0 88.3 Q 133.0 86.6 138.0 86.3 L 143.6 86.2" fill="none" stroke="#23262f" stroke-width="1.05" opacity=".85"/>
+
+      <!-- scute 3 -->
+      <path d="M 120.8 93.5 L 127.4 88.7 Q 133.4 87.0 138.6 86.6 L 143.6 86.3 L 143.0 91.2 L 138.6 91.4 Q 134.0 91.4 129.8 92.9 L 125.6 97.2 Z" fill="#4c5160"/>
+      <path d="M 123.0 91.3 L 127.6 89.0 Q 133.2 87.5 138.2 87.2" fill="none" stroke="#8b91a0" stroke-width=".65" opacity=".65"/>
+      <path d="M 125.6 97.3 L 129.8 92.9 Q 134.0 91.4 138.6 91.4 L 142.8 91.2" fill="none" stroke="#23262f" stroke-width="1.05" opacity=".8"/>
+
+      <!-- scute 4: lower belly tucking under the folded thigh -->
+      <path d="M 125.4 97.5 L 129.8 93.0 Q 134.2 91.5 139.2 91.4 L 142.2 95.4 Q 136.0 95.0 131.8 97.0 L 129.6 99.4 Z" fill="#3d414e"/>
+      <path d="M 128.2 94.8 L 130.4 93.2 Q 133.6 91.9 136.8 91.8" fill="none" stroke="#7e8492" stroke-width=".6" opacity=".55"/>
+    </g>
+
+    <!-- back / dorsal plane: lit top of the back from the nape behind the shoulder out to the rump -->
+    <path d="M 133.6 78.4 L 135.2 74.9 L 138.6 76.8 L 142.4 80.7 L 144.5 82.0 L 147.8 82.2 L 149.7 82.8 L 149.8 85.4 L 146.8 85.0 L 143.4 84.6 L 140.2 84.2 L 137.5 82.6 L 134.8 80.8 Z" fill="#5f6473"/>
+    <path d="M 135.4 75.5 L 138.4 77.3 L 141.9 80.9 M 144.8 82.4 L 148.8 82.8" fill="none" stroke="#a8aebb" stroke-width=".75" opacity=".8"/>
+
+    <!-- folded haunch / thigh over the hip (D-shaped hindquarter: flat slanted front against the belly, round rump silhouette) -->
+    <g>
+      <!-- cast shadow of the haunch onto the belly scutes -->
+      <path d="M 144.0 85.0 L 142.0 87.6 L 140.0 90.4 L 138.4 93.2 L 137.4 96.0 L 137.0 98.4" fill="none" stroke="#191b23" stroke-width="1.5" opacity=".42"/>
+      <!-- thigh mass (mid value) -->
+      <path d="M 143.8 84.7 L 146.8 85.0 L 149.8 85.5 L 150.3 88.2 L 150.0 90.2 L 149.2 92.2 L 147.6 94.6 L 145.2 96.8 L 142.0 98.4 L 138.6 99.0 L 136.6 98.6 L 136.8 95.8 L 137.8 93.0 L 139.4 90.2 L 141.4 87.4 Z" fill="#4c5160"/>
+      <!-- lit hip crest + forward knee plane (one continuous lit face from hip top down the leading edge) -->
+      <path d="M 143.8 84.7 L 146.8 85.0 L 149.8 85.5 L 150.1 87.6 L 145.6 87.6 L 143.2 89.6 L 141.6 92.0 L 140.7 94.6 L 140.4 97.2 L 138.4 98.9 L 136.6 98.6 L 136.8 95.8 L 137.8 93.0 L 139.4 90.2 L 141.4 87.4 Z" fill="#626776"/>
+      <!-- inner fold crease where the lit knee plane tucks against the thigh side -->
+      <path d="M 145.6 87.8 L 143.4 89.6 L 141.8 92.0 L 140.9 94.6 L 140.5 97.2" fill="none" stroke="#23252f" stroke-width=".85" opacity=".6"/>
+      <!-- outer turn of the haunch (shadow side against the wing) -->
+      <path d="M 149.9 86.8 L 150.2 88.8 L 149.9 90.7 L 149.1 92.6 L 147.6 94.9 L 145.2 97.0 L 142.0 98.6 L 138.6 99.2 L 137.6 98.8 L 138.6 97.7 L 141.4 97.3 L 144.0 95.8 L 146.4 93.4 L 148.1 90.6 L 148.8 88.2 L 148.9 86.2 Z" fill="#3a3e4b"/>
+      <!-- tucked foot peeking from under the knee onto the skull crown -->
+      <path d="M 131.2 96.9 L 134.6 95.4 L 137.6 97.0 L 137.0 98.9 L 133.4 98.7 L 131.0 97.9 Z" fill="#454a58"/>
+      <path d="M 131.6 97.0 L 134.4 95.8" fill="none" stroke="#8a90a0" stroke-width=".55" opacity=".55"/>
+      <!-- contact shadow at the bottom edge on the skull crown -->
+      <path d="M 135.4 97.0 L 137.0 98.5 L 139.6 98.8 L 143.4 97.6 L 146.8 95.2" fill="none" stroke="#191b23" stroke-width="1" opacity=".5"/>
+    </g>
+
+    <!-- occlusion under the planted forearm / palm along the chest's left edge -->
+    <path d="M 117.4 80.6 L 123.1 82.8 L 126.1 86.2 L 127.4 86.5 L 127.4 91.4 L 125.6 91.9 L 125.5 94.2 L 127.4 94.6 L 127.0 96.0 L 124.8 95.6 L 123.6 91.8 L 123.4 85.8 L 119.6 81.8 Z" fill="#191b23" opacity=".32"/>
+    <!-- occlusion under the raised arm along the back's upper edge -->
+    <path d="M 134.7 78.4 L 142.2 81.2 L 144.4 82.4 L 147.8 82.5 L 149.6 83.0 L 149.6 84.0 L 144.4 83.4 L 139.6 81.8 L 134.7 80.0 Z" fill="#171920" opacity=".25"/>
+  </g>
+
+  <!-- dd:head (charcoal statuette dragon: slim wedge snout with small hooked beak, heavy peaked brow over a glaring ember slit eye, narrow snarling maw with a few fangs, swept cheek frills) -->
+  <g clip-path="url(#ddClipBody)">
+    <!-- head under-fill (generous; the clip defines the outer silhouette) -->
+    <path d="M 80.0 36.0 L 83.0 33.0 L 86.0 30.2 L 88.4 27.0 L 91.2 28.0 L 94.0 25.4 L 97.6 24.4 L 101.2 24.6 L 103.6 26.0 L 107.6 27.6 L 110.0 31.6 L 107.2 34.0 L 108.4 37.4 L 106.2 39.2 L 106.8 42.4 L 104.6 44.0 L 103.8 46.6 L 101.4 48.4 L 96.6 49.6 L 91.6 50.0 L 88.0 49.0 L 86.2 47.2 L 86.2 45.0 L 82.0 44.4 L 78.4 44.0 L 77.2 41.0 Z" fill="url(#ddGradHead)"/>
+
+    <!-- crown/saddle plane (lit) + silver catch along the top silhouette -->
+    <path d="M 88.0 27.4 L 90.8 29.0 L 93.8 25.8 L 97.2 24.8 L 100.8 25.0 L 102.8 26.2 L 101.6 27.6 L 98.8 26.6 L 96.0 26.8 L 93.4 28.0 L 91.0 29.8 L 89.0 28.6 Z" fill="#484c59"/>
+    <path d="M 90.8 29.2 L 93.8 26.2 L 97.2 25.2 L 100.6 25.4 L 102.4 26.4" fill="none" stroke="#9aa0ad" stroke-width=".55" opacity=".8"/>
+
+    <!-- occiput plane turning away from the light, with a sparse cool rim -->
+    <path d="M 100.8 25.0 C 102.8 25.8 104.4 27.4 105.2 29.4 C 105.8 31.6 106.0 34.2 105.6 36.8 C 105.2 39.0 104.4 40.8 103.4 42.4 L 102.2 41.6 L 103.2 38.6 L 103.6 35.0 L 102.8 31.4 L 101.2 28.4 Z" fill="#2c2f3a"/>
+    <path d="M 101.4 25.6 C 102.8 26.4 104.0 27.8 104.8 29.6 C 105.4 31.6 105.6 34.0 105.2 36.4 C 104.8 38.4 104.2 40.0 103.2 41.4" fill="none" stroke="#6a6f7f" stroke-width=".45" opacity=".7"/>
+
+    <!-- heavy peaked brow ridge: lit top plane, silver catch, dark overhang -->
+    <path d="M 88.0 27.4 L 90.8 29.0 L 93.6 27.8 L 96.8 27.6 L 100.0 28.2 L 102.2 29.4 L 101.4 30.4 L 98.2 29.4 L 95.0 29.2 L 92.2 30.0 L 90.2 31.0 L 89.0 30.2 L 87.8 29.4 Z" fill="#565b69"/>
+    <path d="M 88.0 29.0 L 88.2 27.6 L 90.8 29.2 L 93.6 28.0 L 96.8 27.8 L 100.0 28.4 L 101.8 29.4" fill="none" stroke="#aab0bd" stroke-width=".5" opacity=".9"/>
+    <path d="M 89.0 30.2 L 90.2 31.0 L 92.2 30.0 L 95.0 29.2 L 98.2 29.4 L 101.4 30.4 L 100.6 31.8 L 97.6 30.8 L 94.8 30.6 L 92.2 31.6 L 90.6 32.6 L 89.2 31.6 Z" fill="#101118"/>
+
+    <!-- deep eye socket tucked under the brow overhang -->
+    <path d="M 90.2 32.6 L 91.2 31.4 L 94.0 30.2 L 97.4 30.2 L 98.2 31.2 L 96.2 32.8 L 92.8 33.6 L 90.8 33.4 Z" fill="#0a0b12"/>
+    <!-- fierce slanted ember slit eye: bold, sharp at both corners, readable at 220px -->
+    <path d="M 90.6 32.8 C 92.0 31.6 94.4 30.8 97.2 30.6 C 96.0 31.9 93.4 33.1 90.6 32.8 Z" fill="#e86f1a"/>
+    <path d="M 90.8 32.6 C 92.2 31.5 94.4 30.8 96.8 30.6 C 95.0 31.2 92.6 32.0 91.2 32.8 Z" fill="#ffb35c"/>
+    <path d="M 91.2 32.5 L 92.2 31.9 L 92.6 32.1 L 91.8 32.8 Z" fill="#ffe9bb"/>
+    <path d="M 93.6 31.0 L 94.2 30.9 L 93.7 32.8 L 93.1 33.0 Z" fill="#0a0b12"/>
+    <path d="M 91.4 33.3 L 93.2 33.3 L 95.6 32.5 L 97.6 31.2" fill="none" stroke="#565b69" stroke-width=".45" opacity=".85"/>
+
+    <!-- slim snout bridge (lit top plane; outer edge trimmed by the clip) + silver catch + dark crease -->
+    <path d="M 89.4 29.2 L 86.6 31.2 L 84.2 33.4 L 81.8 35.6 L 80.0 37.4 L 79.0 39.2 L 79.2 40.4 L 80.2 40.4 L 81.0 38.6 L 82.6 37.0 L 85.0 34.8 L 87.6 32.6 L 90.0 30.6 Z" fill="#565b69"/>
+    <path d="M 88.4 30.4 L 86.4 32.0 L 84.0 34.2 L 81.8 36.4 L 80.4 38.0 L 79.6 39.6" fill="none" stroke="#aab0bd" stroke-width=".5" opacity=".85"/>
+    <path d="M 90.0 30.6 L 87.6 32.6 L 85.0 34.8 L 82.6 37.0 L 81.0 38.6 L 80.2 40.2" fill="none" stroke="#1c1f28" stroke-width=".5" opacity=".85"/>
+
+    <!-- muzzle side plane (dark charcoal); bottom edge is the curved roof of the maw -->
+    <path d="M 90.0 30.6 L 87.6 32.6 L 85.0 34.8 L 82.6 37.0 L 81.0 38.6 L 80.2 40.4 C 81.4 39.6 83.0 39.0 85.0 38.8 C 88.0 38.4 92.0 38.6 95.0 39.4 C 96.8 39.8 98.2 40.4 99.0 41.0 L 100.2 40.2 L 99.8 36.8 L 97.6 34.4 L 94.4 33.4 L 92.2 33.2 L 91.4 32.0 Z" fill="#2a2d38"/>
+    <!-- upper muzzle lit facet along the bridge -->
+    <path d="M 88.8 31.8 L 86.6 33.8 L 84.2 36.0 L 82.2 38.0 L 83.0 38.8 L 85.0 36.8 L 87.6 34.2 L 90.2 31.6 Z" fill="#363a46"/>
+    <!-- lower muzzle shadow band just above the lip -->
+    <path d="M 80.4 39.2 C 82.0 38.6 83.4 38.2 85.0 38.0 C 88.0 37.6 92.0 37.8 95.4 38.6 C 97.4 39.1 98.8 39.8 99.8 40.6 L 99.0 41.0 C 98.2 40.4 96.8 39.8 95.0 39.4 C 92.0 38.6 88.0 38.4 85.0 38.8 C 83.0 39.0 81.4 39.6 80.2 40.4 Z" fill="#1c1f28"/>
+    <!-- muzzle scale facets + dry-brush edges -->
+    <path d="M 85.8 34.6 L 87.2 33.6 L 88.4 34.4 L 86.6 35.6 Z" fill="#30333f"/>
+    <path d="M 85.8 34.6 L 87.2 33.6 L 88.4 34.4" fill="none" stroke="#565b69" stroke-width=".45" opacity=".7"/>
+    <path d="M 83.8 36.4 L 85.0 35.4 L 85.8 36.0 L 84.8 37.0 Z" fill="#2e313c"/>
+    <path d="M 83.8 36.4 L 85.0 35.4 L 85.8 36.0" fill="none" stroke="#4c5160" stroke-width=".4" opacity=".7"/>
+
+    <!-- small hooked beak tip (stone only, subtle silver catch) -->
+    <path d="M 80.2 37.4 C 78.8 38.2 78.0 39.6 78.6 40.8 C 78.9 41.4 79.4 41.8 80.0 42.2 C 80.2 41.4 80.4 40.6 80.6 40.0 C 80.9 39.2 81.0 38.2 80.8 37.4 Z" fill="#4c5160"/>
+    <path d="M 80.0 37.8 C 78.8 38.6 78.2 39.6 78.8 40.8" fill="none" stroke="#aab0bd" stroke-width=".5" opacity=".9"/>
+    <path d="M 78.8 40.6 C 79.0 41.2 79.4 41.6 79.8 41.9 L 80.2 41.2 C 79.8 41.4 79.4 41.2 79.0 40.8 Z" fill="#7d8291"/>
+
+    <!-- nostril slit (subtle dark ember, no orange wart) -->
+    <path d="M 81.2 36.8 L 82.6 35.4 L 83.4 35.8 L 82.0 37.4 Z" fill="#12131b"/>
+    <path d="M 81.7 36.8 L 82.5 36.0 L 82.9 36.2 L 82.1 37.0 Z" fill="#6e2a12"/>
+
+    <!-- cheek plate: dark stone, short subtle cheekbone edge, shadow underside, jaw hinge -->
+    <path d="M 97.0 32.2 L 100.2 31.2 L 103.2 31.8 L 105.0 34.0 L 105.2 37.0 L 104.0 39.6 L 102.0 40.6 L 99.8 39.6 L 98.6 36.8 L 97.2 34.4 Z" fill="#2e313c"/>
+    <path d="M 96.8 32.4 L 100.0 31.0 L 102.4 31.6 L 103.6 32.6 L 103.2 33.2 L 102.2 32.6 L 100.0 32.4 L 97.2 33.6 Z" fill="#484c59"/>
+    <path d="M 97.2 32.4 L 100.0 31.2 L 102.2 31.8" fill="none" stroke="#8a8f9c" stroke-width=".4" opacity=".8"/>
+    <path d="M 98.6 36.8 L 99.8 39.6 L 102.0 40.6 L 104.0 39.6 L 105.2 37.0 L 103.8 37.8 L 102.2 38.4 L 100.4 37.4 Z" fill="#1c1f28"/>
+    <path d="M 99.8 39.6 L 102.0 40.6 L 104.0 39.6 L 104.8 38.2 L 105.2 40.0 L 103.8 42.2 L 102.4 43.4 L 100.2 42.4 L 99.2 41.4 Z" fill="#181b24"/>
+    <path d="M 100.6 34.2 L 102.8 33.6 L 103.8 36.2 L 101.6 37.2 Z" fill="#2a2d38"/>
+    <path d="M 100.6 34.2 L 102.8 33.6 L 103.8 36.2" fill="none" stroke="#484c59" stroke-width=".4" opacity=".65"/>
+    <!-- nape collar: back of the jaw/throat overlapping the neck's cut end -->
+    <path d="M 102.0 25.8 L 107.8 27.8 L 110.8 32.2 L 111.6 37.6 L 111.2 41.4 L 107.8 43.8 L 104.8 45.6 L 102.8 44.4 L 103.0 42.4 L 104.2 40.2 L 104.4 37.0 L 103.0 32.6 Z" fill="#1c1f29"/>
+    <path d="M 103.0 28.4 L 107.2 29.6 L 109.8 33.6 L 110.6 37.8 L 110.2 40.8 L 107.4 42.6 L 104.8 44.2 L 103.6 43.4 L 104.6 41.2 L 104.8 38.4 L 104.0 35.2 L 103.4 31.8 Z" fill="#262934"/>
+
+    <!-- narrow snarling maw: deep near-black maroon, faint throat glow, no bright tongue -->
+    <path d="M 78.0 41.4 C 80.2 39.8 82.4 39.0 85.0 38.8 C 88.0 38.4 92.0 38.4 95.2 39.2 C 97.0 39.7 98.4 40.3 99.4 41.0 L 100.0 41.6 L 99.0 42.2 C 96.0 43.2 92.0 44.2 87.6 45.6 L 83.0 47.6 L 80.0 45.6 Z" fill="#1a0c13"/>
+    <path d="M 79.6 41.8 C 81.4 40.6 83.6 39.8 85.6 39.6 L 87.4 42.8 L 86.2 45.4 L 82.4 44.4 L 80.2 43.2 Z" fill="#0f0810"/>
+    <path d="M 95.8 41.4 L 99.0 41.2 L 99.8 41.8 L 98.6 42.6 L 95.8 43.2 Z" fill="#43140f"/>
+    <path d="M 96.4 41.8 L 98.4 41.6" fill="none" stroke="#8f3314" stroke-width=".45" opacity=".8"/>
+    <path d="M 91.6 43.2 C 93.6 42.8 95.6 42.5 97.4 42.5 L 96.6 43.2 C 94.8 43.4 93.0 43.7 91.6 44.0 Z" fill="#34141a"/>
+
+    <!-- a few irregular fangs (less bright cream): big upper canine, medium upper, tiny upper -->
+    <path d="M 81.6 39.9 L 83.2 39.4 L 82.2 42.8 Z" fill="#c9c3b6"/>
+    <path d="M 82.2 42.8 L 83.2 39.4 L 82.7 39.5 Z" fill="#938e84"/>
+    <path d="M 88.4 38.6 L 89.5 38.6 L 88.9 40.8 Z" fill="#b0aa9e"/>
+    <path d="M 94.6 39.3 L 95.4 39.5 L 94.9 40.6 Z" fill="#8f8a80"/>
+
+    <!-- slim lower jaw: pointed chin, curved belly, deep at the hinge -->
+    <path d="M 86.6 43.4 C 91.8 42.8 96.0 41.9 99.0 41.0 L 101.4 41.8 L 103.0 43.2 L 103.4 44.6 C 101.8 45.9 98.8 46.9 94.8 47.4 C 91.8 47.7 89.0 47.0 87.6 45.6 L 86.6 44.4 Z" fill="#262934"/>
+    <path d="M 86.6 43.4 C 91.8 42.8 96.0 41.9 99.0 41.0 L 99.8 41.6 C 96.6 42.6 92.8 43.4 88.4 44.4 L 87.4 45.2 L 86.8 44.2 Z" fill="#4c5160"/>
+    <path d="M 87.0 43.5 C 91.8 43.0 96.0 42.1 98.8 41.2" fill="none" stroke="#9aa0ad" stroke-width=".45" opacity=".85"/>
+    <path d="M 88.4 44.4 C 92.8 43.4 96.6 42.6 99.8 41.6 L 101.8 42.2 L 101.2 44.2 C 99.0 45.6 96.0 46.6 92.8 47.1 C 90.8 47.3 89.2 46.8 88.2 45.6 Z" fill="#262934"/>
+    <path d="M 88.2 45.6 C 89.2 46.8 90.8 47.3 92.8 47.1 C 96.0 46.6 99.0 45.6 101.2 44.2 L 103.4 44.6 L 103.2 46.0 C 100.8 47.6 97.2 48.8 93.2 49.2 C 90.4 49.4 88.0 48.6 86.4 47.0 L 86.0 45.4 L 86.2 43.6 L 86.8 43.6 Z" fill="#141720"/>
+    <path d="M 86.6 43.4 L 87.6 43.6 L 88.4 43.4 L 87.2 44.4 Z" fill="#565b69"/>
+
+    <!-- lower fangs (medium + small) -->
+    <path d="M 88.6 43.4 L 89.7 43.0 L 88.7 40.8 Z" fill="#c4beb1"/>
+    <path d="M 88.7 40.8 L 89.7 43.0 L 89.1 43.2 Z" fill="#908b81"/>
+    <path d="M 93.0 42.4 L 93.9 42.1 L 93.1 40.6 Z" fill="#a39e93"/>
+  </g>
+  <!-- swept-back cheek frill spikes (unclipped, layered over the cheek back and neck) -->
+  <g>
+    <path d="M 101.8 26.8 L 108.2 25.8 L 103.2 29.8 Z" fill="#313541"/>
+    <path d="M 101.8 26.8 L 108.2 25.8 L 104.0 28.2 Z" fill="#444957"/>
+    <path d="M 101.8 26.8 L 108.2 25.8" fill="none" stroke="#8a8f9c" stroke-width=".5" opacity=".9"/>
+    <path d="M 103.0 30.0 L 109.8 31.8 L 104.2 34.4 Z" fill="#2f3340"/>
+    <path d="M 103.0 30.0 L 109.8 31.8 L 104.6 32.2 Z" fill="#424754"/>
+    <path d="M 103.0 30.0 L 109.8 31.8" fill="none" stroke="#8a8f9c" stroke-width=".5" opacity=".9"/>
+    <path d="M 104.2 34.6 L 109.4 37.2 L 104.6 38.6 Z" fill="#2d303d"/>
+    <path d="M 104.2 34.6 L 109.4 37.2 L 105.2 36.2 Z" fill="#404552"/>
+    <path d="M 104.2 34.6 L 109.4 37.2" fill="none" stroke="#8a8f9c" stroke-width=".5" opacity=".9"/>
+  </g>
+
+  <!-- dd:wing-arms (visible wing roots on the dragon's back + humerus/elbow/forearm/wrist limbs + finger bones over the membranes; the two approved arms are drawn later and stay on top) -->
+  <g>
+    <!-- dd:wing-left-arm: root plate on the left flank/shoulder -> humerus -> elbow -> forearm -> wrist -> thumb hook + fingers -->
+    <g>
+      <!-- contact shadow seating the root plate on the flank -->
+      <path d="M 106.5 72.5 L 117.5 65.5 L 121 68.8 L 113.5 77 L 107 77.5 Z" fill="#15161d" opacity=".32"/>
+      <!-- shoulder-blade / wing-root plate seated on the left flank -->
+      <path d="M 101.5 57.5 L 97 53.5 L 104 52.5 L 108.5 54 Z" fill="#5a5f6d"/>
+      <path d="M 97.4 53.6 L 104 52.8" fill="none" stroke="#aab0bd" stroke-width=".7"/>
+      <path d="M 98.5 64 L 101.5 57.5 L 109 54 L 115.5 57.5 L 117 64.5 L 113 72 L 106.5 75 L 100.5 71 Z" fill="#474c59"/>
+      <path d="M 101.5 57.5 L 109 54 L 115.5 57.5 L 112.5 61 L 103.5 61 Z" fill="#8f95a3"/>
+      <path d="M 103.5 61 L 112.5 61 L 114.5 67 L 107.5 69 L 101.5 65.5 Z" fill="#5f6472"/>
+      <path d="M 107.5 69 L 114.5 67 L 117 64.5 L 113 72 L 106.5 75 L 100.5 71 Z" fill="#2c2f3a"/>
+      <path d="M 101.5 57.5 L 109 54 L 115.5 57.5" fill="none" stroke="#c2c7d1" stroke-width="1" opacity=".9"/>
+
+      <!-- humerus -->
+      <path d="M 105.8 58.5 L 83.1 50.5 L 80.9 56.5 L 103.2 65.5 Z" fill="#5a5f6d"/>
+      <path d="M 105.8 58.5 L 83.1 50.5 L 82.4 52.4 L 105.0 60.6 Z" fill="#8f95a3"/>
+      <path d="M 105.0 60.6 L 82.4 52.4 L 80.9 56.5 L 103.2 65.5 Z" fill="#30323c"/>
+      <path d="M 105.7 58.8 L 83.2 50.8" fill="none" stroke="#c2c7d1" stroke-width="1.1" opacity=".9"/>
+      <path d="M 96.6 54.8 L 93.4 62.4" fill="none" stroke="#30323c" stroke-width=".85"/>
+
+      <!-- shoulder socket ring over the humerus base -->
+      <path d="M 99.9 60.5 L 102.7 57.1 L 106.7 58.2 L 108 61.7 L 105.4 65 L 101.2 64.4 Z" fill="#6a6f7f"/>
+      <path d="M 100.7 60.4 L 102.8 58 L 106 58.9 L 103.9 60.9 Z" fill="#b6bcc8"/>
+      <path d="M 101.2 64.4 L 105.4 65 L 108 61.7 L 106 62.1 L 102.9 62.8 Z" fill="#30323c"/>
+
+      <!-- elbow knuckle + elbow spur -->
+      <path d="M 77.2 53.2 L 79.1 49 L 83.5 48.1 L 87.4 51 L 87 55.7 L 83.3 58.6 L 78.8 57 Z" fill="#666b7a"/>
+      <path d="M 78.1 52.5 L 79.8 49.6 L 83.5 48.8 L 86.3 51 L 83 53.2 L 79.4 53.2 Z" fill="#b0b6c2"/>
+      <path d="M 83 53.2 L 86.3 51 L 87 55.7 L 83.3 58.6 L 78.8 57 L 80.2 55.2 Z" fill="#30323c"/>
+      <path d="M 79.5 55.6 L 74.2 59.4 L 80.8 59.6 Z" fill="#4f5462"/>
+      <path d="M 79.6 55.8 L 75.2 58.9 L 79.4 58 Z" fill="#8f95a3"/>
+
+      <!-- forearm -->
+      <path d="M 84.2 50.2 L 53.7 31.3 L 50.3 36.7 L 80.8 56.9 Z" fill="#5f6472"/>
+      <path d="M 84.2 50.2 L 53.7 31.3 L 52.5 33.3 L 82.5 52.8 Z" fill="#8a8f9c"/>
+      <path d="M 82.5 52.8 L 52.5 33.3 L 50.3 36.7 L 80.8 56.9 Z" fill="#2f323c"/>
+      <path d="M 84.0 50.5 L 53.6 31.6" fill="none" stroke="#c2c7d1" stroke-width="1.2" opacity=".85"/>
+      <path d="M 62.6 40.8 L 68.8 40.7 L 71.3 46.4 L 65.2 46.6 Z" fill="#6f7484"/>
+      <path d="M 62.6 40.8 L 68.8 40.7 L 69.8 43.2 L 63.5 43.3 Z" fill="#b6bcc8"/>
+
+      <!-- finger bones -->
+      <!-- F1 -->
+      <path d="M 51.6 30.1 L 36.3 8.9 L 32.9 5.4 L 34.9 9.9 L 48.6 32.1 Z" fill="#4f5462"/>
+      <path d="M 51.6 30.1 L 36.3 8.9 L 32.9 5.4 L 50.1 31.1 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 48.6 32.1 L 34.9 9.9 L 32.9 5.4" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 41.2 17.9 L 44 18.6 L 43.7 21.5 L 40.9 20.7 Z" fill="#666b7a"/>
+      <path d="M 41.6 18.4 L 43.5 19 L 43.2 20.8 L 42.3 19.8 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F2 -->
+      <path d="M 47.1 33.3 L 13.5 42.1 L 7.5 44.4 L 13.9 43.7 L 48 36.8 Z" fill="#4f5462"/>
+      <path d="M 47.1 33.3 L 13.5 42.1 L 7.5 44.4 L 47.5 35 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 48 36.8 L 13.9 43.7 L 7.5 44.4" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 27.6 39.7 L 29.3 37.3 L 31.9 38.7 L 30.2 41 Z" fill="#666b7a"/>
+      <path d="M 28.2 39.5 L 29.5 38 L 31 38.9 L 29.8 39.4 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F3 -->
+      <path d="M 46.5 38.4 L 16.3 80.2 L 11.2 88.3 L 17.6 81.2 L 49.4 40.5 Z" fill="#4f5462"/>
+      <path d="M 46.5 38.4 L 16.3 80.2 L 11.2 88.3 L 47.9 39.4 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 49.4 40.5 L 17.6 81.2 L 11.2 88.3" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 30.3 62.9 L 30.1 60 L 32.9 59.4 L 33.1 62.3 Z" fill="#666b7a"/>
+      <path d="M 30.7 62.5 L 30.6 60.4 L 32.4 60.1 L 31.8 61.3 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F4 -->
+      <path d="M 48.2 42.6 L 33.3 111.6 L 31.2 124.5 L 34.9 112 L 51.7 43.5 Z" fill="#4f5462"/>
+      <path d="M 48.2 42.6 L 33.3 111.6 L 31.2 124.5 L 49.9 43 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 51.7 43.5 L 34.9 112 L 31.2 124.5" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 41.1 81.4 L 39.7 78.8 L 42.1 77.1 L 43.5 79.7 Z" fill="#666b7a"/>
+      <path d="M 41.2 80.8 L 40.4 79 L 41.9 78 L 41.8 79.3 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F5 -->
+      <path d="M 54.5 45.3 L 59.1 131.9 L 59.2 147.8 L 57.4 132 L 50.9 45.5 Z" fill="#4f5462"/>
+      <path d="M 54.5 45.3 L 59.1 131.9 L 59.2 147.8 L 52.7 45.4 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 50.9 45.5 L 57.4 132 L 59.2 147.8" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 55.8 93.1 L 57.5 90.8 L 55.5 88.7 L 53.7 91 Z" fill="#666b7a"/>
+      <path d="M 55.7 92.5 L 56.9 90.8 L 55.5 89.6 L 55.4 90.9 Z" fill="#aab0bd" opacity=".9"/>
+
+      <!-- thumb hook at the wrist -->
+      <path d="M 55.2 31.6 C 57.4 25.2 61 20 67.4 16 L 69.2 19.6 C 63.8 22.6 60.6 26.8 59.2 33 Z" fill="#4f5462"/>
+      <path d="M 67.4 16 L 69.2 19.6 C 66 21.3 63.3 23.5 61.5 25.8 L 59.6 24.4 C 61.6 21.4 64.3 18.6 67.4 16 Z" fill="#2f323c"/>
+      <path d="M 56.6 28.8 C 58.8 23.6 62 19.4 66.8 16.6" fill="none" stroke="#b6bcc8" stroke-width="1"/>
+
+      <!-- wrist knuckle -->
+      <path d="M 47 32.3 L 49.8 27.8 L 54.9 27.2 L 58.5 31 L 57.4 36.6 L 53 39.9 L 48.3 37.2 Z" fill="#6a6f7f"/>
+      <path d="M 47.9 31.6 L 50.3 28.6 L 54.9 28 L 57.4 30.8 L 53.5 33 L 49.3 33.5 Z" fill="#b0b6c2"/>
+      <path d="M 48.1 31.6 L 50.4 28.8 L 54.9 28.2" fill="none" stroke="#d6dbe4" stroke-width=".8" opacity=".8"/>
+      <path d="M 53.5 33 L 57.4 30.8 L 57.4 36.6 L 53 39.9 L 48.3 37.2 L 49.3 34.8 Z" fill="#30323c"/>
+      <path d="M 52.6 32.2 L 54.3 33.8 L 52.6 35.6 L 50.9 33.8 Z" fill="#23252f"/>
+    </g>
+
+    <!-- dd:wing-right-arm: root plate on the upper back -> humerus -> elbow -> forearm -> wrist -> thumb hook + fingers -->
+    <g>
+      <!-- contact shadow seating the root plate on the back -->
+      <path d="M 138 58 L 150.5 53.5 L 157 59 L 156.5 65.5 L 150 70.5 L 141 66 Z" fill="#15161d" opacity=".28"/>
+      <!-- shoulder-blade / wing-root plate perched on the upper back behind the raised shoulder -->
+      <path d="M 137.5 55 L 135 51.8 L 141 51.4 L 143 53.4 Z" fill="#5a5f6d"/>
+      <path d="M 135.4 52 L 141 51.6" fill="none" stroke="#aab0bd" stroke-width=".7"/>
+      <path d="M 134 58 L 140 53 L 148 51.5 L 154 56 L 155.5 63 L 151 69 L 143 68.5 L 136.5 64 Z" fill="#474c59"/>
+      <path d="M 140 53 L 148 51.5 L 154 56 L 150 59.5 L 141.5 57.5 Z" fill="#8f95a3"/>
+      <path d="M 141.5 57.5 L 150 59.5 L 152 66 L 144 64.5 L 138 60 Z" fill="#5f6472"/>
+      <path d="M 144 64.5 L 152 66 L 151 69 L 143 68.5 L 136.5 64 Z" fill="#2c2f3a"/>
+      <path d="M 140 53 L 148 51.5 L 154 56" fill="none" stroke="#c2c7d1" stroke-width="1" opacity=".9"/>
+
+      <!-- humerus -->
+      <path d="M 144.4 54.9 L 153.1 36.4 L 158.5 38.8 L 150.6 57.7 Z" fill="#5a5f6d"/>
+      <path d="M 144.4 54.9 L 153.1 36.4 L 154.5 37 L 146.2 55.7 Z" fill="#8f95a3"/>
+      <path d="M 146.2 55.7 L 154.5 37 L 158.5 38.8 L 150.6 57.7 Z" fill="#30323c"/>
+      <path d="M 144.6 54.7 L 153.2 36.3" fill="none" stroke="#c2c7d1" stroke-width="1.1" opacity=".9"/>
+      <path d="M 146 50.8 L 150.5 53.2" fill="none" stroke="#30323c" stroke-width=".85"/>
+
+      <!-- shoulder socket ring over the humerus base -->
+      <path d="M 143.6 55.9 L 146.3 53.2 L 150.2 54.1 L 151.5 57.4 L 149.1 60.4 L 145.2 59.7 Z" fill="#6a6f7f"/>
+      <path d="M 144.3 55.9 L 146.4 53.9 L 149.6 54.6 L 147.3 56.4 Z" fill="#b6bcc8"/>
+      <path d="M 145.2 59.7 L 149.1 60.4 L 151.5 57.4 L 149.6 57.8 L 146.7 58.4 Z" fill="#30323c"/>
+
+      <!-- elbow knuckle + elbow spur -->
+      <path d="M 151 37.4 L 152.9 33.2 L 157.3 32.3 L 161.2 35.2 L 160.8 39.9 L 157.1 42.8 L 152.6 41.2 Z" fill="#666b7a"/>
+      <path d="M 151.9 36.7 L 153.6 33.8 L 157.3 33 L 160.1 35.2 L 156.8 37.4 L 153.2 37.4 Z" fill="#b0b6c2"/>
+      <path d="M 156.8 37.4 L 160.1 35.2 L 160.8 39.9 L 157.1 42.8 L 152.6 41.2 L 154 39.4 Z" fill="#30323c"/>
+      <path d="M 153.1 34.8 L 149.6 29.6 L 155.8 32.3 Z" fill="#4f5462"/>
+      <path d="M 153.2 34.3 L 150.3 30.8 L 154.1 32 Z" fill="#8f95a3"/>
+
+      <!-- forearm -->
+      <path d="M 154.5 34.5 L 172.9 27.2 L 175.2 32.8 L 157 40.7 Z" fill="#5f6472"/>
+      <path d="M 154.5 34.5 L 172.9 27.2 L 173.7 29.3 L 155.5 36.7 Z" fill="#8a8f9c"/>
+      <path d="M 155.5 36.7 L 173.7 29.3 L 175.2 32.8 L 157 40.7 Z" fill="#2f323c"/>
+      <path d="M 154.7 34.8 L 173 27.5" fill="none" stroke="#c2c7d1" stroke-width="1.2" opacity=".85"/>
+
+      <!-- finger bones -->
+      <!-- F1 -->
+      <path d="M 174 26.9 L 186.1 12.2 L 188.8 9.9 L 187.4 13.2 L 176.9 29.1 Z" fill="#4f5462"/>
+      <path d="M 174 26.9 L 186.1 12.2 L 188.8 9.9 L 175.5 28 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 176.9 29.1 L 187.4 13.2 L 188.8 9.9" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 182.7 18.2 L 179.9 18.8 L 180.1 21.7 L 182.9 21.1 Z" fill="#666b7a"/>
+      <path d="M 182.4 18.6 L 180.4 19.2 L 180.6 21 L 181.6 20 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F2 -->
+      <path d="M 178.1 30 L 203.2 43.2 L 207.5 46.2 L 202.4 44.7 L 176.6 33.2 Z" fill="#4f5462"/>
+      <path d="M 178.1 30 L 203.2 43.2 L 207.5 46.2 L 177.3 31.6 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 176.6 33.2 L 202.4 44.7 L 207.5 46.2" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 192.7 39.1 L 191.6 36.4 L 188.8 37.2 L 189.9 39.8 Z" fill="#666b7a"/>
+      <path d="M 192.2 38.8 L 191.3 37 L 189.6 37.6 L 190.7 38.3 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F3 -->
+      <path d="M 178.9 34.1 L 203.5 73.2 L 207.5 80.8 L 202.1 74.1 L 175.8 36.1 Z" fill="#4f5462"/>
+      <path d="M 178.9 34.1 L 203.5 73.2 L 207.5 80.8 L 177.3 35.1 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 175.8 36.1 L 202.1 74.1 L 207.5 80.8" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 192 57.2 L 192.3 54.3 L 189.5 53.5 L 189.2 56.4 Z" fill="#666b7a"/>
+      <path d="M 191.6 56.7 L 191.8 54.7 L 190 54.3 L 190.6 55.5 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F4 -->
+      <path d="M 177.9 37.6 L 193.6 99.5 L 195.8 111.1 L 192 100 L 174.4 38.6 Z" fill="#4f5462"/>
+      <path d="M 177.9 37.6 L 193.6 99.5 L 195.8 111.1 L 176.2 38.1 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 174.4 38.6 L 192 100 L 195.8 111.1" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 185.5 72.7 L 186.8 70.1 L 184.3 68.4 L 183.1 71.1 Z" fill="#666b7a"/>
+      <path d="M 185.3 72.1 L 186.1 70.2 L 184.6 69.3 L 184.7 70.6 Z" fill="#aab0bd" opacity=".9"/>
+      <!-- F5 -->
+      <path d="M 171 41.2 L 162.5 127.8 L 161.6 143.8 L 164.2 128 L 174.5 41.6 Z" fill="#4f5462"/>
+      <path d="M 171 41.2 L 162.5 127.8 L 161.6 143.8 L 172.8 41.4 Z" fill="#7d8291" opacity=".9"/>
+      <path d="M 174.5 41.6 L 164.2 128 L 161.6 143.8" fill="none" stroke="#232530" stroke-width=".9"/>
+      <path d="M 167.6 89.1 L 165.9 86.7 L 168 84.7 L 169.7 87.1 Z" fill="#666b7a"/>
+      <path d="M 167.6 88.5 L 166.5 86.8 L 167.9 85.6 L 168 86.9 Z" fill="#aab0bd" opacity=".9"/>
+
+      <!-- thumb hook at the wrist -->
+      <path d="M 172.4 27.4 C 170.8 21.6 167.6 17 161.4 13.8 L 159.8 17.4 C 164.8 20.2 167.8 24.2 169.4 30 Z" fill="#4f5462"/>
+      <path d="M 161.4 13.8 L 159.8 17.4 C 162.8 19.3 165.4 21.8 167.1 24.7 L 169 23.4 C 167.2 19.9 164.7 16.5 161.4 13.8 Z" fill="#2f323c"/>
+      <path d="M 171.2 24.8 C 169.5 20 166.5 16.2 162.1 14.2" fill="none" stroke="#b6bcc8" stroke-width="1"/>
+
+      <!-- wrist knuckle -->
+      <path d="M 169 28.3 L 171.8 23.8 L 176.9 23.2 L 180.5 27 L 179.4 32.6 L 175 35.9 L 170.3 33.2 Z" fill="#6a6f7f"/>
+      <path d="M 169.9 27.6 L 172.3 24.6 L 176.9 24 L 179.4 26.8 L 175.5 29 L 171.3 29.5 Z" fill="#b0b6c2"/>
+      <path d="M 170.1 27.6 L 172.4 24.8 L 176.9 24.2" fill="none" stroke="#d6dbe4" stroke-width=".8" opacity=".8"/>
+      <path d="M 175.5 29 L 179.4 26.8 L 179.4 32.6 L 175 35.9 L 170.3 33.2 L 171.3 30.8 Z" fill="#30323c"/>
+      <path d="M 174.6 28.2 L 176.3 29.8 L 174.6 31.6 L 172.9 29.8 Z" fill="#23252f"/>
+    </g>
+  </g>
+
+  <!-- dd:planted-arm-hand (forearm gauntlet + ridged talons on upper forehead) -->
+  <path d="M 105 94 L 127 92 L 125 101 L 121 105 L 110 108 L 102 102 Z" fill="#15161d" opacity=".42"/>
+  <!-- hard-edged contact shadows under the three planted talon tips -->
+  <path d="M 95.8 104.8 L 100.6 102.4 L 100.3 104.4 L 97 106 Z" fill="#15161d" opacity=".38"/>
+  <path d="M 107.4 109.6 L 109.8 106.9 L 109 110 L 107.8 110.9 Z" fill="#15161d" opacity=".38"/>
+  <path d="M 119.4 104.8 L 122.7 102.6 L 122 105 L 120.1 105.8 Z" fill="#15161d" opacity=".38"/>
+  <g>
+    <!-- shoulder/upper arm -->
+    <path d="M 128 58 L 136 57 L 142 62 L 141 70 L 134 73 L 127 67 Z" fill="#5a5f6d"/>
+    <path d="M 129 59 L 136 58 L 141 62 L 138 65 L 132 63 Z" fill="#8a8f9c"/>
+    <path d="M 129 65 L 135 63.5 L 139.5 66 L 136 69.5 L 130 68.5 Z" fill="#6f7484"/>
+    <path d="M 128 67 L 134 73 L 141 70 L 139.5 68 L 134 70.5 L 129.5 65.5 Z" fill="#2f323c"/>
+
+    <path d="M 129 65 L 136 64 L 140 70 L 134 78 L 120 79 L 115 74 L 122 68 Z" fill="#5f6472"/>
+    <path d="M 129.5 65.5 L 135.5 65 L 139 70 L 134 70.5 L 123 69.7 L 117 73 Z" fill="#9aa0ad" opacity=".9"/>
+    <path d="M 115 74 L 120 79 L 134 78 L 138 74 L 133 76 L 121 76.5 Z" fill="#2f323c" opacity=".85"/>
+
+    <!-- elbow knuckle + spur -->
+    <path d="M 109.5 72 L 114 69.5 L 118 72.5 L 117.5 78 L 113 80 L 109 77 Z" fill="#6a6f7f"/>
+    <path d="M 110 72.3 L 114 70.3 L 117 72.8 L 113 73.5 Z" fill="#b0b6c2"/>
+    <path d="M 113 80 L 117.5 78 L 117 76.2 L 113 77.6 L 110.2 76 Z" fill="#30323c"/>
+    <path d="M 110 72 L 105.5 69.5 L 110.8 74.8 Z" fill="#4f5462"/>
+    <path d="M 110 72.3 L 106.5 70.3 L 110 73.8 Z" fill="#8a8f9c"/>
+
+    <g transform="translate(2.5 0)">
+    <!-- forearm gauntlet -->
+    <path d="M 115 70 L 119 75 L 110 84 L 104 89 L 99 86 L 99 81 L 106 76 Z" fill="#555a68"/>
+    <path d="M 115 70 L 119 75 L 110 83 L 102 87 L 100 83 L 107 77 Z" fill="#6f7484"/>
+    <path d="M 115.5 70.8 L 118.2 74.8 L 110 82.3 L 103 86.5" fill="none" stroke="#9aa0ad" stroke-width="1.1" opacity=".9"/>
+    <path d="M 99 86 L 104 89 L 110 84 L 119 75 L 118 78 L 109 88.5 L 100.5 88 Z" fill="#30323c"/>
+    <path d="M 108.5 76 L 113.5 79.5 M 103.5 81 L 108.5 85" fill="none" stroke="#30323c" stroke-width=".9"/>
+
+    <!-- wrist cuff -->
+    <path d="M 97 81 L 102 79.5 L 105 83 L 103 88 L 98 89 L 96 85 Z" fill="#666b7a"/>
+    <path d="M 97.5 81.5 L 102 80.2 L 104 83 L 99.5 84 Z" fill="#aab0bd"/>
+    <path d="M 98 89 L 103 88 L 105 83 L 103.5 82.5 L 101.5 86.5 L 97.4 87.3 Z" fill="#30323c"/>
+
+    <!-- ember vein between gauntlet plates -->
+    <path d="M 106.4 77.8 L 110.2 78.4 L 109 80.8 L 111.6 82.2 M 109 80.8 L 107.2 83 L 104.8 82.8" fill="none" stroke="#231921" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+    <path d="M 106.4 77.8 L 110.2 78.4 L 109 80.8 L 111.6 82.2 M 109 80.8 L 107.2 83 L 104.8 82.8" fill="none" stroke="url(#dgEmber)" stroke-width=".75" stroke-linejoin="miter" stroke-linecap="butt"/>
+    <path d="M 106.8 78 L 109.5 78.5 M 109.2 81 L 107.6 82.6" fill="none" stroke="#ffd18a" stroke-width=".36"/>
+
+    </g>
+
+    <!-- palm / metacarpal block -->
+    <path d="M 103 85 L 112 82 L 122 82.5 L 127 87 L 125 93 L 121 97 L 113 96.5 L 106 93 L 102 88 Z" fill="#4f535f"/>
+    <path d="M 104 85 L 112 82.5 L 121.5 83 L 125.5 87 L 121 86.5 L 112 86 L 105 88 Z" fill="#7d8291"/>
+    <path d="M 105 85.2 L 112 83 L 121 83.5 L 124 86" fill="none" stroke="#c2c7d1" stroke-width="1" opacity=".8"/>
+    <path d="M 105 88 L 112 86 L 121 86.5 L 125 88 L 124.5 92 L 120.5 96.5 L 113.5 96 L 107 93 Z" fill="#3e424e"/>
+    <!-- knuckle pads -->
+    <path d="M 106 87 L 110.5 85.5 L 113.5 88.5 L 112 92.5 L 107.5 92 Z" fill="#666b7a"/>
+    <path d="M 106.8 87.3 L 110.2 86.2 L 112.4 88.5 L 108.5 89.2 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 114 87.5 L 119 86.5 L 122 89.5 L 120.5 93.5 L 115.5 93.2 Z" fill="#6a6f7f"/>
+    <path d="M 114.8 87.9 L 118.6 87.2 L 120.8 89.6 L 116.2 90.2 Z" fill="#aab0bd" opacity=".85"/>
+    <path d="M 113 86.5 L 112 93 M 120 86.8 L 120 93.5" fill="none" stroke="#232530" stroke-width="1"/>
+    <path d="M 109 93.5 L 111.5 95 L 114.5 94 M 121.8 92.5 L 123.4 94" fill="none" stroke="#8f250b" stroke-width=".85"/>
+
+    <!-- digit 1 (outer/left) -->
+    <path d="M 106.5 90.5 L 110.5 92 L 104.5 98 L 100.5 96.5 Z" fill="#5a5f6d"/>
+    <path d="M 106.5 91 L 110 92.2 L 104.3 97.3" fill="none" stroke="#9aa0ad" stroke-width=".9"/>
+    <path d="M 105 97.5 L 109 94.5 L 110.5 97 L 106.5 99.8 Z" fill="#2f323c" opacity=".85"/>
+    <path d="M 99 95.5 L 102.5 93.5 L 105 96.5 L 102.5 99.5 L 99.5 98.5 Z" fill="#6a6f7f"/>
+    <path d="M 99.7 96 L 102.4 94.5 L 104.2 96.6 L 101.8 97.6 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 101.8 96.2 L 103.6 98.6 L 100.8 100.4 L 98.6 99.4 L 99.5 97.2 Z" fill="#383b45"/>
+    <path d="M 100.8 100.4 L 103.6 98.6 L 100.8 102.4 L 95.8 104.3 L 98.2 100.6 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 102.6 98.4 L 99.8 102 L 96.8 103.6" fill="none" stroke="#ffd18a" stroke-width=".7"/>
+    <path d="M 100.4 100.6 L 96.5 104.1" fill="none" stroke="#6e2312" stroke-width=".8"/>
+
+    <!-- digit 2 (middle, longest) -->
+    <path d="M 113.5 91 L 117.5 92.5 L 113 99.5 L 108.5 98 Z" fill="#5a5f6d"/>
+    <path d="M 113.7 91.6 L 117 92.8 L 112.8 98.5" fill="none" stroke="#9aa0ad" stroke-width=".9"/>
+    <path d="M 111.5 99 L 116.5 95 L 117 98 L 112.5 101.5 Z" fill="#2f323c" opacity=".85"/>
+    <path d="M 107 97 L 110.5 95 L 113.2 98 L 111 101.5 L 107.5 100.5 Z" fill="#6a6f7f"/>
+    <path d="M 107.7 97.5 L 110.4 96 L 112.3 98.2 L 110 99.4 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 109 98.5 L 112.2 99 L 110.8 103.2 L 108.5 102.4 Z" fill="#383b45"/>
+    <path d="M 110.8 103.2 L 112.2 99 L 110.5 104.2 L 107.2 109.2 L 108.2 103.6 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 110.6 100.8 L 109.8 104.4 L 107.8 108.2" fill="none" stroke="#ffd18a" stroke-width=".7"/>
+    <path d="M 110.2 103.4 L 107.7 108.6" fill="none" stroke="#6e2312" stroke-width=".8"/>
+
+    <!-- digit 3 (inner/right) -->
+    <path d="M 119.5 90.5 L 124 90.5 L 125 97 L 120.8 98.2 Z" fill="#5a5f6d"/>
+    <path d="M 119.8 91.2 L 123.4 91.2 L 124.2 96.2" fill="none" stroke="#9aa0ad" stroke-width=".9"/>
+    <path d="M 121.5 98.2 L 125 97 L 125.6 100 L 122.4 102 Z" fill="#2f323c" opacity=".85"/>
+    <path d="M 119.8 96.5 L 123.5 95.5 L 126 98 L 124 101.5 L 120.5 100.3 Z" fill="#6a6f7f"/>
+    <path d="M 120.5 97 L 123.3 96.3 L 125 98.2 L 122.8 99.3 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 121.6 98.8 L 124.6 99.6 L 122.6 102.2 L 120.4 101.4 Z" fill="#383b45"/>
+    <path d="M 122.6 102.2 L 124.6 99.6 L 122.2 102.8 L 119.2 104.5 L 120.6 101.8 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 123.4 100.2 L 122 102.7 L 119.9 103.8" fill="none" stroke="#ffd18a" stroke-width=".65"/>
+  </g>
+
+  <!-- dd:raised-arm-hand (V-bent arm + cross-ridge grip on right wing fold) -->
+  <g>
+    <!-- contact shadow on wing fold -->
+    <path d="M 154 53 L 162 46 L 174 43 L 183 48 L 185 57 L 177 66 L 165 68 L 155 61 Z" fill="#15161d" opacity=".42"/>
+
+    <!-- shoulder pauldron -->
+    <path d="M 127 56 L 134 55 L 140 60 L 141 68 L 135 71 L 128 66 Z" fill="#5f6472"/>
+    <path d="M 128 56.5 L 134 55.8 L 139 60 L 135 62 L 130 61 Z" fill="#9aa0ad"/>
+    <path d="M 130 64 L 136 62.5 L 139.5 65.5 L 136 69 L 130.5 67.5 Z" fill="#6f7484"/>
+    <path d="M 128 66 L 135 71 L 141 68 L 139.5 65.8 L 134.5 68.3 L 129.5 63.8 Z" fill="#2f323c"/>
+
+    <!-- upper arm (shoulder -> elbow) -->
+    <path d="M 135 59 L 144 63 L 152 70 L 156 75 L 152 82 L 146 82 L 136 74 L 130 67 Z" fill="#5a5f6d"/>
+    <path d="M 135.5 59.5 L 143.5 63.5 L 151 70 L 155 74.5 L 151 76 L 144 71 L 134 65 Z" fill="#7d8291"/>
+    <path d="M 136 60 L 143.5 64 L 151 70.3 L 154.5 74" fill="none" stroke="#c2c7d1" stroke-width="1.1" opacity=".85"/>
+    <path d="M 130 67 L 136 74 L 146 82 L 152 82 L 156 76 L 150 79 L 143 76.5 L 134 70 Z" fill="#2f323c"/>
+    <path d="M 142 63.8 L 147 67.5 L 145.2 74.2 L 140 70.2 Z" fill="#4f5462" opacity=".8"/>
+    <path d="M 142.3 64.8 L 146 67.7 L 144.6 72.8" fill="none" stroke="#8a8f9c" stroke-width=".8" opacity=".7"/>
+
+    <!-- elbow knuckle + elbow spur -->
+    <path d="M 149 73 L 153.5 70.5 L 158 74 L 158 80 L 153.5 83.5 L 149 80 Z" fill="#666b7a"/>
+    <path d="M 149.8 73.3 L 153.5 71.3 L 157 74.2 L 153 76 Z" fill="#9aa0ad" opacity=".9"/>
+    <path d="M 153 82.3 L 157.5 79.8 L 157 77.5 L 153 79.5 L 149.8 77.2 Z" fill="#30323c"/>
+    <path d="M 149 78.5 L 144.2 82 L 149.8 83 Z" fill="#4f5462"/>
+    <path d="M 149 78.8 L 145.5 81.3 L 149.4 81.9 Z" fill="#8a8f9c"/>
+
+    <!-- forearm (elbow -> wrist) -->
+    <path d="M 153 72 L 164 61.5 L 168.5 64.5 L 166.5 71 L 158 80 L 153.5 79 Z" fill="#5a5f6d"/>
+    <path d="M 153.5 72.2 L 164 61.8 L 168 64.5 L 163 68.5 L 155 76.5 Z" fill="#7d8291"/>
+    <path d="M 154 72 L 164 62.3 L 167.3 64.7" fill="none" stroke="#c2c7d1" stroke-width="1" opacity=".85"/>
+    <path d="M 155 76.5 L 163 68.5 L 168 64.5 L 166.4 70.6 L 158 79.5 L 153.6 78.6 Z" fill="#2f323c"/>
+    <path d="M 158 67 L 161 74" fill="none" stroke="#30323c" stroke-width=".9"/>
+    <path d="M 159 68.8 L 160.8 69.6 L 159.8 71.8 L 162 72.8 M 160.8 69.6 L 162 68.4" fill="none" stroke="#231921" stroke-width="1.5" stroke-linejoin="miter" stroke-linecap="butt"/>
+    <path d="M 159 68.8 L 160.8 69.6 L 159.8 71.8 L 162 72.8 M 160.8 69.6 L 162 68.4" fill="none" stroke="url(#dgEmberCool)" stroke-width=".7" stroke-linejoin="miter" stroke-linecap="butt"/>
+
+    <!-- wrist cuff -->
+    <path d="M 162.5 59.5 L 167 57.5 L 171.5 60.5 L 170.5 66.5 L 166.5 68.5 L 163 65.5 Z" fill="#666b7a"/>
+    <path d="M 163.3 60.2 L 167 58.4 L 170.5 60.8 L 166.5 62.5 Z" fill="#9aa0ad" opacity=".9"/>
+    <path d="M 166.5 68.5 L 170.5 66.5 L 171.2 64 L 167.5 65.8 L 163.7 63.8 Z" fill="#30323c"/>
+
+    <!-- palm (irregular) + thumb bump -->
+    <path d="M 165 57 L 168 49 L 174 45.5 L 181 46.5 L 184 51.5 L 182.5 58 L 177 63 L 169 63.5 L 164.5 60.5 Z" fill="#4f535f"/>
+    <path d="M 165.5 56.5 L 168.5 49.5 L 174 46.3 L 180.5 47.2 L 182.5 51 L 176 51 L 170 54 Z" fill="#6f7484"/>
+    <path d="M 166.5 53.5 L 170 49.2 L 175 46.8 L 180.5 47.6" fill="none" stroke="#aab0bd" stroke-width="1" opacity=".85"/>
+    <path d="M 170 54 L 176 51 L 182.5 51 L 182 57.5 L 177 62.5 L 169 62.5 L 165 59.5 Z" fill="#3a3d49"/>
+    <path d="M 164.5 55 L 167 50 L 170 51.5 L 168.5 57.5 Z" fill="#5f6472"/>
+    <path d="M 165.2 54.6 L 167.2 51 L 168.6 53.4 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 172 55 L 176 54.5 L 177.5 58.5 L 173.5 60 Z" fill="#4f5462"/>
+    <!-- back-of-hand scutes + creases -->
+    <path d="M 171.5 52.5 L 176 51.5 L 178 54.8 L 174.2 56.5 Z" fill="#5f6472"/>
+    <path d="M 172 52.8 L 175.6 52 L 177 54.4 L 174.2 55.3 Z" fill="#9aa0ad" opacity=".8"/>
+    <path d="M 176.8 56.1 L 180.3 56 L 179.8 58 L 176.8 58.2 Z" fill="#6a6f7f" opacity=".75"/>
+    <path d="M 170.5 57.5 L 175 57.8 L 177.8 60.3 M 178.6 52.2 L 180.2 54.2" fill="none" stroke="#232530" stroke-width=".9"/>
+    <path d="M 178 53 L 179.2 54.2 M 174.5 59.5 L 176.5 60.8" fill="none" stroke="#d9651c" stroke-width=".7"/>
+    <!-- back claw / thumb of the gripping hand -->
+    <path d="M 177 46.5 L 182.5 39.5 L 185 44.5 L 181.5 48.5 Z" fill="#383b45"/>
+    <path d="M 182.5 39.5 L 185 44.5 L 181.5 47 L 180.2 44.2 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 182.7 41.3 L 184 44.2 L 182 45.8" fill="none" stroke="#ffd18a" stroke-width=".55"/>
+
+    <!-- finger 1 (top, wraps over ridge) -->
+    <path d="M 177 46.5 L 168 45.5 L 161 47.5 L 162.5 51.5 L 170 51 L 178 51 Z" fill="#4f5462"/>
+    <path d="M 176 47 L 168 46.2 L 162 48" fill="none" stroke="#9aa0ad" stroke-width="1"/>
+    <path d="M 162.5 51.5 L 170 51 L 178 51 L 177 53 L 168 52.5 L 162 53 Z" fill="#2f323c"/>
+    <path d="M 160 47 L 164 45.5 L 167 48.5 L 165.5 52.3 L 161.5 51.8 Z" fill="#6a6f7f"/>
+    <path d="M 160.8 47.4 L 163.8 46.2 L 166 48.6 L 162.5 49.4 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 161.5 48.5 L 156.5 47.4 L 154.8 49.5 L 155.8 51.6 L 160.3 51.4 Z" fill="#383b45"/>
+    <path d="M 154.8 49.5 L 156.5 47.4 L 151 49.4 L 155.8 51.6 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 154.6 49.5 L 156 48.4 L 152.3 49.4" fill="none" stroke="#ffd18a" stroke-width=".65"/>
+
+    <!-- finger 2 (middle) -->
+    <path d="M 179 52.5 L 171 56 L 162.5 57.5 L 162 61.5 L 171 61 L 180.5 58 Z" fill="#4f5462"/>
+    <path d="M 178.5 53.2 L 171 56.8 L 163 58.3" fill="none" stroke="#9aa0ad" stroke-width="1"/>
+    <path d="M 162 61.5 L 171 61 L 180.5 58 L 179.4 60.2 L 170.5 63 L 161.8 63.2 Z" fill="#2f323c"/>
+    <path d="M 158 58 L 162 56.5 L 165 59.5 L 164 63.5 L 159.5 63 Z" fill="#6a6f7f"/>
+    <path d="M 158.8 58.4 L 161.8 57.2 L 164 59.6 L 160.5 60.4 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 160.5 58.2 L 157.8 60.8 L 157 65 L 162.5 63.6 L 162 60.5 Z" fill="#383b45"/>
+    <path d="M 157.8 60.8 L 160.5 58.2 L 153 63 L 157 65 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 157.8 60.8 L 156.4 61.7 L 153.7 63" fill="none" stroke="#ffd18a" stroke-width=".65"/>
+
+    <!-- finger 3 (lower) -->
+    <path d="M 177 59 L 177.5 63.5 L 170.5 69.5 L 166 68 L 170 63.5 Z" fill="#4f5462"/>
+    <path d="M 176.3 59.8 L 176.5 63.3 L 170.2 68.5" fill="none" stroke="#9aa0ad" stroke-width="1"/>
+    <path d="M 166 68 L 170.5 69.5 L 177.5 63.5 L 177 61.5 L 170 67 L 166.5 66 Z" fill="#2f323c"/>
+    <path d="M 164 67.5 L 168 66 L 171 69 L 170 73 L 165.5 72.5 Z" fill="#6a6f7f"/>
+    <path d="M 164.8 67.9 L 167.8 66.8 L 170 69.1 L 166.5 69.9 Z" fill="#9aa0ad" opacity=".85"/>
+    <path d="M 165.5 69.5 L 168.5 70.5 L 165.5 75.2 L 163.5 75.5 L 163 72 Z" fill="#383b45"/>
+    <path d="M 165.5 75.2 L 168.5 70.5 L 165 75 L 158 77.5 L 160.5 73.5 Z" fill="url(#dgEmberCool)"/>
+    <path d="M 166.8 71.6 L 164.5 74.4 L 160.2 76.6" fill="none" stroke="#ffd18a" stroke-width=".65"/>
+  </g>

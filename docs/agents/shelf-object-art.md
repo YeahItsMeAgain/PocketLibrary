@@ -1,7 +1,7 @@
 # Shelf object art
 
 How the shelf objects on the case (plant, candle, car, skull, frame, lantern,
-hourglass, alarm clock, globe, owl, photo) are drawn. It records what has been
+hourglass, alarm clock, globe, owl, dragon on a skull, photo) are drawn. It records what has been
 learned the hard way. A shelf object is furniture, not a book. It has no jacket,
 spine, or reading state. The prototypes are `ordered.html` (variant B) and
 `free.html` (variant C) in [`prototype/`](../../.scratch/shelf-alive/prototype/).

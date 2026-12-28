@@ -113,6 +113,65 @@ CREATE UNIQUE INDEX idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, 
     WHERE book_id IS NOT NULL AND depth <> 'top';
 "#;
 
+/// Schema 24: the dragon on a skull joins the shelf object kinds.
+///
+/// The `kind` CHECK widens to accept `dragon`. SQLite cannot alter a CHECK in
+/// place, so the table is rebuilt with every v23 column and constraint and
+/// the existing rows are copied across unchanged — their styling, after-book
+/// anchor and scale all survive. The partial anchor index is recreated so a
+/// pile top still holds many objects.
+pub(crate) const MIGRATE_V23_TO_V24: &str = r#"
+DROP TABLE IF EXISTS shelf_object_new;
+
+CREATE TABLE shelf_object_new (
+    id              INTEGER PRIMARY KEY,
+    shelf_id        INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL
+                    CHECK (kind IN ('plant', 'candle', 'frame', 'skull', 'car',
+                                    'lantern', 'hourglass', 'alarmclock', 'globe', 'owl',
+                                    'dragon', 'photo')),
+    depth           TEXT NOT NULL
+                    CHECK (depth IN ('behind', 'board', 'front', 'top')),
+    book_id         INTEGER REFERENCES books(id) ON DELETE CASCADE,
+    x               INTEGER NOT NULL DEFAULT 0,
+    after_book_id   INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    created_at      INTEGER NOT NULL,
+    print_variant   TEXT NOT NULL DEFAULT 'current'
+                    CHECK (print_variant IN ('current', 'profile', 'sleep')),
+    finish          TEXT NOT NULL DEFAULT 'black'
+                    CHECK (finish IN ('black', 'gilt', 'walnut', 'silver')),
+    mat             INTEGER NOT NULL DEFAULT 1 CHECK (mat IN (0, 1)),
+    crop_zoom       INTEGER NOT NULL DEFAULT 100 CHECK (crop_zoom BETWEEN 100 AND 220),
+    pan_x           INTEGER NOT NULL DEFAULT 50 CHECK (pan_x BETWEEN 0 AND 100),
+    pan_y           INTEGER NOT NULL DEFAULT 50 CHECK (pan_y BETWEEN 0 AND 100),
+    image_data_url  TEXT
+                    CHECK (image_data_url IS NULL OR length(image_data_url) <= 600000),
+    scale_pct       INTEGER NOT NULL DEFAULT 100
+                    CHECK (scale_pct BETWEEN 40 AND 200),
+    CHECK ((depth = 'board') = (book_id IS NULL))
+);
+
+INSERT INTO shelf_object_new
+    (id, shelf_id, kind, depth, book_id, x, after_book_id, created_at,
+     print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url,
+     scale_pct)
+SELECT id, shelf_id, kind, depth, book_id, x, after_book_id, created_at,
+       print_variant, finish, mat, crop_zoom, pan_x, pan_y, image_data_url,
+       scale_pct
+FROM shelf_object;
+
+DROP TABLE shelf_object;
+
+ALTER TABLE shelf_object_new RENAME TO shelf_object;
+
+CREATE INDEX IF NOT EXISTS idx_shelf_object_shelf ON shelf_object (shelf_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, depth)
+    WHERE book_id IS NOT NULL AND depth <> 'top';
+CREATE INDEX IF NOT EXISTS idx_shelf_object_after
+    ON shelf_object (shelf_id, after_book_id)
+    WHERE after_book_id IS NOT NULL;
+"#;
+
 pub(crate) const MIGRATE_V10_TO_V11: &str = r#"
 CREATE TABLE IF NOT EXISTS shelf_object (
     id           INTEGER PRIMARY KEY,
@@ -371,6 +430,110 @@ mod tests {
             [],
         )
         .expect_err("one object per front anchor is still the database's rule");
+    }
+
+    #[test]
+    fn version_twenty_four_adds_dragon_and_keeps_stored_objects() {
+        let mut conn = Connection::open_in_memory().expect("in-memory database");
+        version_eight_with_books(&conn, &[("alpha", "Alpha", &[], 1)]);
+        migrate(&mut conn).expect("migrate to the current version");
+
+        // Recreate the version-23 table shape (no `dragon` in the kind CHECK)
+        // with a styled, scaled, after-anchored object on it, stamped 23 —
+        // exactly as a released 0.4.8 install holds one.
+        conn.execute_batch(
+            r#"
+            DROP TABLE shelf_object;
+            CREATE TABLE shelf_object (
+                id              INTEGER PRIMARY KEY,
+                shelf_id        INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+                kind            TEXT NOT NULL
+                                CHECK (kind IN ('plant', 'candle', 'frame', 'skull', 'car',
+                                                'lantern', 'hourglass', 'alarmclock', 'globe', 'owl', 'photo')),
+                depth           TEXT NOT NULL
+                                CHECK (depth IN ('behind', 'board', 'front', 'top')),
+                book_id         INTEGER REFERENCES books(id) ON DELETE CASCADE,
+                x               INTEGER NOT NULL DEFAULT 0,
+                after_book_id   INTEGER REFERENCES books(id) ON DELETE SET NULL,
+                created_at      INTEGER NOT NULL,
+                print_variant   TEXT NOT NULL DEFAULT 'current'
+                                CHECK (print_variant IN ('current', 'profile', 'sleep')),
+                finish          TEXT NOT NULL DEFAULT 'black'
+                                CHECK (finish IN ('black', 'gilt', 'walnut', 'silver')),
+                mat             INTEGER NOT NULL DEFAULT 1 CHECK (mat IN (0, 1)),
+                crop_zoom       INTEGER NOT NULL DEFAULT 100 CHECK (crop_zoom BETWEEN 100 AND 220),
+                pan_x           INTEGER NOT NULL DEFAULT 50 CHECK (pan_x BETWEEN 0 AND 100),
+                pan_y           INTEGER NOT NULL DEFAULT 50 CHECK (pan_y BETWEEN 0 AND 100),
+                image_data_url  TEXT
+                                CHECK (image_data_url IS NULL OR length(image_data_url) <= 600000),
+                scale_pct       INTEGER NOT NULL DEFAULT 100
+                                CHECK (scale_pct BETWEEN 40 AND 200),
+                CHECK ((depth = 'board') = (book_id IS NULL))
+            );
+            CREATE INDEX idx_shelf_object_shelf ON shelf_object (shelf_id, id);
+            CREATE UNIQUE INDEX idx_shelf_object_anchor ON shelf_object (shelf_id, book_id, depth)
+                WHERE book_id IS NOT NULL AND depth <> 'top';
+            CREATE INDEX idx_shelf_object_after ON shelf_object (shelf_id, after_book_id)
+                WHERE after_book_id IS NOT NULL;
+            INSERT INTO shelf_object
+                (id, shelf_id, kind, depth, book_id, x, after_book_id, created_at,
+                 print_variant, finish, mat, scale_pct)
+            VALUES (7, 1, 'frame', 'board', NULL, 12, 1, 100, 'profile', 'gilt', 0, 150);
+            "#,
+        )
+        .expect("the version-twenty-three shape");
+        conn.pragma_update(None, "user_version", 23)
+            .expect("stamp version twenty-three");
+
+        migrate(&mut conn).expect("migrate twenty-three to twenty-four");
+
+        let stored: (i64, String, String, i64, String, String, i64, i64) = conn
+            .query_row(
+                "SELECT id, kind, print_variant, scale_pct, finish, depth, x, after_book_id
+                 FROM shelf_object",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                },
+            )
+            .expect("the existing object survives the rebuild");
+        assert_eq!(
+            stored,
+            (
+                7,
+                "frame".to_owned(),
+                "profile".to_owned(),
+                150,
+                "gilt".to_owned(),
+                "board".to_owned(),
+                12,
+                1
+            )
+        );
+
+        conn.execute(
+            "INSERT INTO shelf_object
+                (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'dragon', 'front', 1, 0, 1)",
+            [],
+        )
+        .expect("the dragon on a skull is storable now");
+        conn.execute(
+            "INSERT INTO shelf_object
+                (shelf_id, kind, depth, book_id, x, created_at)
+             VALUES (1, 'lamp', 'board', NULL, 0, 1)",
+            [],
+        )
+        .expect_err("an unknown kind is still refused");
     }
 
     #[test]

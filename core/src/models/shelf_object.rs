@@ -1,6 +1,6 @@
 //! Shelf objects: the little things standing on a shelf board.
 //!
-//! An object has a kind (the eleven the wall draws) and a depth. `Behind` and
+//! An object has a kind (the twelve the wall draws) and a depth. `Behind` and
 //! `Front` overlap the one book they are anchored to and spend no row width;
 //! `Board` stands in the row and spends its own width, exactly like a spine;
 //! `Top` rests on a pile's painted top face (ticket 03).
@@ -29,6 +29,7 @@ pub enum ShelfObjectKind {
     AlarmClock,
     Globe,
     Owl,
+    Dragon,
     Photo,
 }
 
@@ -45,6 +46,7 @@ impl ShelfObjectKind {
             Self::AlarmClock => "alarmclock",
             Self::Globe => "globe",
             Self::Owl => "owl",
+            Self::Dragon => "dragon",
             Self::Photo => "photo",
         }
     }
@@ -63,6 +65,7 @@ impl ShelfObjectKind {
             "alarmclock" => Some(Self::AlarmClock),
             "globe" => Some(Self::Globe),
             "owl" => Some(Self::Owl),
+            "dragon" => Some(Self::Dragon),
             "photo" => Some(Self::Photo),
             _ => None,
         }
@@ -377,6 +380,12 @@ pub fn object_size_px(kind: ShelfObjectKind) -> ShelfObjectSize {
             width: 64,
             height: 96,
         },
+        // The surveyed wingspan prototype's 220 x 178 scene box. Mirrors
+        // `OBJECT_SIZES.dragon` in `src/library/shelfObjectPlan.ts`.
+        ShelfObjectKind::Dragon => ShelfObjectSize {
+            width: 220,
+            height: 178,
+        },
         // A photo wears the cat frame's box: the picture changes, the room it
         // spends does not. Mirrors `OBJECT_SIZES.photo`.
         ShelfObjectKind::Photo => ShelfObjectSize {
@@ -417,6 +426,7 @@ mod tests {
             ShelfObjectKind::AlarmClock,
             ShelfObjectKind::Globe,
             ShelfObjectKind::Owl,
+            ShelfObjectKind::Dragon,
             ShelfObjectKind::Photo,
         ] {
             assert_eq!(ShelfObjectKind::parse(kind.as_str()), Some(kind));
@@ -484,5 +494,8 @@ mod tests {
         // reads as a speck.
         assert!(object_size_px(ShelfObjectKind::Skull).height >= 125);
         assert!(object_size_px(ShelfObjectKind::Car).height >= 27);
+        // The dragon on a skull uses the surveyed 220 x 178 prototype box.
+        let dragon = object_size_px(ShelfObjectKind::Dragon);
+        assert_eq!((dragon.width, dragon.height), (220, 178));
     }
 }

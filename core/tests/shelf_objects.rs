@@ -927,7 +927,7 @@ fn a_board_object_may_not_settle_over_a_neighbour_or_a_book() {
 }
 
 #[test]
-fn the_shelf_object_kinds_are_the_eleven_the_wall_draws() {
+fn the_shelf_object_kinds_are_the_twelve_the_wall_draws() {
     // A wire-spelling guard: the UI's table and this one must agree.
     let spellings = [
         (ShelfObjectKind::Plant, "plant"),
@@ -940,6 +940,7 @@ fn the_shelf_object_kinds_are_the_eleven_the_wall_draws() {
         (ShelfObjectKind::AlarmClock, "alarmclock"),
         (ShelfObjectKind::Globe, "globe"),
         (ShelfObjectKind::Owl, "owl"),
+        (ShelfObjectKind::Dragon, "dragon"),
         (ShelfObjectKind::Photo, "photo"),
     ];
     for (kind, spelling) in spellings {
