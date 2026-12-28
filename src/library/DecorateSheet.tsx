@@ -8,7 +8,7 @@ import type {
 import { ShelfObjectArt } from "./shelfObjectArt";
 import { DEFAULT_PICTURE_STYLE } from "./shelfPicture";
 
-/** The eleven pieces' names, shared with the wall's own placement notices. */
+/** The twelve pieces' names, shared with the wall's own placement notices. */
 export const KIND_LABELS: Record<ShelfObjectKind, string> = {
   plant: "Potted plant",
   candle: "Pillar candle",
@@ -20,6 +20,7 @@ export const KIND_LABELS: Record<ShelfObjectKind, string> = {
   alarmclock: "Alarm clock",
   globe: "Globe",
   owl: "Owl",
+  dragon: "Dragon on a skull",
   photo: "Your picture",
 };
 
@@ -68,6 +69,11 @@ const CATALOGUE: readonly CatalogueEntry[] = [
     line: "Your photo, matted and framed.",
   },
   { kind: "skull", category: "curiosities", line: "Memento mori, with a grin." },
+  {
+    kind: "dragon",
+    category: "curiosities",
+    line: "A stone dragon perched on a skull.",
+  },
   {
     kind: "hourglass",
     category: "curiosities",

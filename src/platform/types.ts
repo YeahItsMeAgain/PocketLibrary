@@ -585,7 +585,7 @@ export type ShelfObjectDepth = "behind" | "board" | "front" | "top";
 
 /** The little objects the reader may stand on a shelf. */
 export type ShelfObjectKind = "plant" | "candle" | "frame" | "skull" | "car"
-  | "lantern" | "hourglass" | "alarmclock" | "globe" | "owl" | "photo";
+  | "lantern" | "hourglass" | "alarmclock" | "globe" | "owl" | "photo" | "dragon";
 
 /** Which cat print a `frame` stands. */
 export type ShelfPrintVariant = "current" | "profile" | "sleep";

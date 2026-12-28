@@ -15,6 +15,7 @@ use shelf_object::MIGRATE_V18_TO_V19 as SHELF_OBJECT_AFTER_MIGRATION;
 use shelf_object::MIGRATE_V19_TO_V20 as SHELF_OBJECT_STYLE_MIGRATION;
 use shelf_object::MIGRATE_V21_TO_V22 as SHELF_OBJECT_SCALE_MIGRATION;
 use shelf_object::MIGRATE_V22_TO_V23 as SHELF_OBJECT_MANY_TOP_MIGRATION;
+use shelf_object::MIGRATE_V23_TO_V24 as SHELF_OBJECT_DRAGON_MIGRATION;
 
 #[path = "migrations/stack.rs"]
 mod stack;
@@ -811,7 +812,20 @@ fn shelf_object_anchor_excludes_top(tx: &rusqlite::Transaction<'_>) -> Result<bo
     Ok(sql.is_some_and(|sql| sql.contains("'top'")))
 }
 
-/// Bring every shelf table (16..23) to its final shape, asking the
+/// Whether the `shelf_object` kind CHECK already allows `dragon` (schema 24).
+fn shelf_object_allows_dragon(tx: &rusqlite::Transaction<'_>) -> Result<bool> {
+    let sql: Option<String> = tx
+        .query_row(
+            "SELECT sql FROM sqlite_master
+             WHERE type = 'table' AND name = 'shelf_object'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    Ok(sql.is_some_and(|sql| sql.contains("'dragon'")))
+}
+
+/// Bring every shelf table (16..24) to its final shape, asking the
 /// tables what is already there. Each step is a no-op when a database
 /// already carries that step's result, whichever `user_version` it was
 /// stamped with, and creates the table it needs when one is absent:
@@ -827,15 +841,18 @@ fn shelf_object_anchor_excludes_top(tx: &rusqlite::Transaction<'_>) -> Result<bo
 ///   `after_book_id` a rewound database already carries),
 ///   `after_book_id` added when missing, rebuilt to the styled
 ///   twenty shape only when `print_variant` is missing, and
-///   `scale_pct` added when missing, and the anchor unique index made
+///   `scale_pct` added when missing, the anchor unique index made
 ///   partial (excluding `top`) when its stored SQL does not already say
-///   so. A database
+///   so, and the kind CHECK rebuilt to accept `dragon` when its stored
+///   SQL does not already say so. A database
 ///   rewound from nineteen or twenty therefore keeps its anchors and
 ///   styling instead of being rebuilt back to defaults. The scale is
-///   added last because the styled rebuild creates the table afresh
-///   and would drop a column added before it; the index follows the
-///   scale for the same reason — every rebuild above recreates the old
-///   one-object-per-anchor index, and convergence is what replaces it.
+///   added before the index because the styled rebuild creates the table
+///   afresh and would drop a column added before it; the index follows
+///   the scale for the same reason — every rebuild above recreates the
+///   old one-object-per-anchor index, and convergence is what replaces
+///   it. The dragon rebuild runs last so it preserves every column and
+///   index the steps above established.
 fn converge_shelf_shape(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     // Shelves: capacity era to width era, whichever column stands.
     let has_width_px = table_has_column(tx, "shelves", "width_px")?;
@@ -876,6 +893,9 @@ fn converge_shelf_shape(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     }
     if !shelf_object_anchor_excludes_top(tx)? {
         tx.execute_batch(SHELF_OBJECT_MANY_TOP_MIGRATION)?;
+    }
+    if !shelf_object_allows_dragon(tx)? {
+        tx.execute_batch(SHELF_OBJECT_DRAGON_MIGRATION)?;
     }
     Ok(())
 }

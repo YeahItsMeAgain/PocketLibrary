@@ -2,7 +2,7 @@
  * Decorate inside Edit mode, at true phone size.
  *
  * The reader-approved flow: the shelf's Edit plate enters Edit; the Edit bar's
- * Decorate action opens the eleven-piece catalogue; a card tap closes the sheet
+ * Decorate action opens the twelve-piece catalogue; a card tap closes the sheet
  * and puts the piece in hand; a tap on the shelf names the book; a depth lane
  * commits through `placeShelfObject`. Nothing is written by the card itself.
  *
@@ -132,7 +132,7 @@ async function addPlantFront(page: Page) {
   await expect(page.getByTestId("shelf-object")).toHaveCount(1);
 }
 
-test("Edit's Decorate action opens the eleven-piece sheet with a pinned Close", async ({
+test("Edit's Decorate action opens the twelve-piece sheet with a pinned Close", async ({
   page,
 }) => {
   await seed(page);
@@ -145,10 +145,10 @@ test("Edit's Decorate action opens the eleven-piece sheet with a pinned Close", 
     page.getByTestId("decorate-sheet").getByRole("heading", { name: "Decorate" }),
   ).toBeVisible();
   await expect(page.getByTestId("decorate-sheet")).not.toContainText("Shelf I");
-  // The whole catalogue is exactly the eleven real kinds. The photo card's
+  // The whole catalogue is exactly the twelve real kinds. The photo card's
   // art is a framed div, not an svg; every other card carries one svg.
   const cards = page.locator('[data-testid^="decorate-card-"]');
-  await expect(cards).toHaveCount(11);
+  await expect(cards).toHaveCount(12);
   for (const kind of [
     "plant",
     "candle",
@@ -156,6 +156,7 @@ test("Edit's Decorate action opens the eleven-piece sheet with a pinned Close", 
     "frame",
     "photo",
     "skull",
+    "dragon",
     "hourglass",
     "alarmclock",
     "globe",
@@ -269,7 +270,7 @@ test("Add another reopens the sheet with no badges on the cards", async ({
     "New",
   );
   await expect(page.getByTestId("decorate-sheet")).toContainText(
-    "1 of 11 on the wall",
+    "1 of 12 on the wall",
   );
   // The card stays tappable for another piece.
   await page.getByTestId("decorate-card-plant").tap();

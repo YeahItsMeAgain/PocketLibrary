@@ -4,6 +4,8 @@ import type {
   ShelfPrintVariant,
 } from "../platform";
 import { pictureStyleOf } from "./shelfPicture";
+import dragonBody from "./shelfObjectDragon.svg?raw";
+import dragonDefs from "./shelfObjectDragonDefs.svg?raw";
 
 /**
  * The shelf objects' art, as inline SVG.
@@ -117,6 +119,10 @@ export function ShelfObjectSprite() {
           />
         </symbol>
       </defs>
+      {/* The dragon on a skull's clips and gradients, kept beside the
+          sprite for the same reason as the skull's: inline `<use>` cannot
+          carry them, and every painted instance resolves them by id. */}
+      <defs dangerouslySetInnerHTML={{ __html: dragonDefs }} />
     </svg>
   );
 }
@@ -463,6 +469,22 @@ function owlSVG() {
 }
 
 /**
+ * The volcanic-stone dragon on a skull: charcoal planes, ember crystals, bat
+ * wings rooted at the shoulders. 220 × 178; its markup and page-level defs are
+ * kept as raw SVG beside this module so the large hand-drawn geometry is not
+ * re-parsed as JSX on every paint.
+ */
+function dragonSVG() {
+  return (
+    <svg
+      viewBox="0 0 220 178"
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: dragonBody }}
+    />
+  );
+}
+
+/**
  * A framed photo: the frame kind's box and mat, with the reader's picture in
  * the print slot. CSS (`.object-photo-frame` in shelf-objects.css) carries the
  * finish, mat and glass; the picture's crop and pan ride inline styles, the
@@ -528,6 +550,8 @@ export function ShelfObjectArt({
       return globeSVG();
     case "owl":
       return owlSVG();
+    case "dragon":
+      return dragonSVG();
     case "photo":
       return <PhotoFrameArt picture={pictureStyleOf(picture)} />;
   }
